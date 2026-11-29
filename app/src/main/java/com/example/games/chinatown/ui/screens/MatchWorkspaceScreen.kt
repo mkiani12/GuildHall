@@ -1,0 +1,877 @@
+package com.example.games.chinatown.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.core.achievements.EndGameAchievementPopupDialog
+import com.example.core.achievements.UnlockedBadgeAward
+import com.example.core.audio.BoardSfx
+import com.example.core.audio.LocalSoundManager
+import com.example.core.audio.rememberBoardHaptics
+import com.example.core.i18n.LocalAppStrings
+import com.example.core.profile.BotChipTag
+import com.example.core.profile.PixelAvatarMedallion
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.HairlineSepia
+import com.example.core.theme.ImperialJade
+import com.example.core.theme.IvoryCardSurface
+import com.example.core.theme.LacquerRed
+import com.example.core.theme.MahoganyInk
+import com.example.core.theme.ParchmentSurface
+import com.example.core.theme.RicePaperBackground
+import com.example.core.theme.clanColor
+import com.example.games.chinatown.engine.ChinatownEngine
+import com.example.games.chinatown.model.BusinessType
+import com.example.games.chinatown.model.GameMode
+import com.example.games.chinatown.model.GamePhase
+import com.example.games.chinatown.model.GameState
+import com.example.games.chinatown.model.PlayerState
+import com.example.games.chinatown.model.TradeOffer
+import com.example.games.chinatown.model.TradeStatus
+import com.example.games.chinatown.ui.components.BusinessEmblemIcon
+import com.example.games.chinatown.ui.components.ChinatownBoardCanvas
+import com.example.games.chinatown.ui.components.EndGameVictoryOverlay
+import com.example.games.chinatown.ui.components.MatchConsolePane
+import com.example.games.chinatown.ui.components.ParchmentTradeDeskModal
+import com.example.games.chinatown.ui.components.PlayerTurnDashboard
+import com.example.games.chinatown.ui.components.RulesReferenceBottomSheet
+import com.example.games.chinatown.viewmodel.SessionUiState
+import com.example.games.chinatown.viewmodel.TradeDraft
+
+@Composable
+fun MatchWorkspaceScreen(
+    uiState: SessionUiState,
+    soundEnabled: Boolean,
+    canReplaceWithBot: Boolean,
+    onToggleSound: () -> Unit,
+    onFocusBlock: (Int?) -> Unit,
+    onLotTapped: (Int) -> Unit,
+    onToggleKeepLot: (Int) -> Unit,
+    onConfirmKeepLots: () -> Unit,
+    onDrawShops: () -> Unit,
+    onSelectShopToBuild: (String?) -> Unit,
+    onUpdateTradeDraft: ((TradeDraft) -> TradeDraft) -> Unit,
+    onSendTradeOffer: () -> Unit,
+    onRespondTradeOffer: (String, Boolean) -> Unit,
+    onCounterTradeOffer: (TradeOffer) -> Unit,
+    onToggleDoneTrading: (Boolean) -> Unit,
+    onToggleDoneBuilding: (Boolean) -> Unit,
+    onAdvanceIncome: () -> Unit,
+    onRevealPrivacyCurtain: () -> Unit,
+    onSwitchPassAndPlayPlayer: (String) -> Unit,
+    onReplacePlayerWithBot: (String) -> Unit,
+    onDismissEndGameAwards: () -> Unit,
+    onReplayEndGameAwards: () -> Unit,
+    onClearBanner: () -> Unit,
+    onRematchPassAndPlay: () -> Unit,
+    onExitToHub: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val haptics = rememberBoardHaptics()
+    val soundManager = LocalSoundManager.current
+    val gameState = uiState.gameState ?: return
+    val viewingPlayer = gameState.playerById(uiState.viewingPlayerId ?: "") ?: gameState.players.first()
+    val phase = gameState.phaseEnum()
+
+    var selectedConsoleTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Hand, 1 = Trade Desk, 2 = Ledger
+    var isConsoleFullScreen by rememberSaveable { mutableStateOf(false) }
+    var lastSeenLedgerSize by remember(gameState.sessionId) { mutableIntStateOf(gameState.ledger.size) }
+    var showTradeDeskModal by remember { mutableStateOf(false) }
+    var showRules by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
+    var showVictoryOverlay by rememberSaveable(gameState.sessionId) { mutableStateOf(true) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // Auto-switch to Trade Desk tab when entering Phase 3, close modal when leaving Trade,
+    // and trigger celebratory pentatonic fanfare on Year-End Income or Final Standings.
+    LaunchedEffect(phase) {
+        selectedConsoleTab = when (phase) {
+            GamePhase.TRADE -> 1
+            else -> 0
+        }
+        if (phase != GamePhase.TRADE) {
+            showTradeDeskModal = false
+        }
+        if (phase == GamePhase.GAME_OVER) {
+            showVictoryOverlay = true
+            isConsoleFullScreen = false
+        }
+        if (phase == GamePhase.INCOME || phase == GamePhase.GAME_OVER) {
+            soundManager?.play(BoardSfx.MILESTONE_FANFARE)
+        }
+    }
+
+    LaunchedEffect(selectedConsoleTab, gameState.ledger.size) {
+        if (selectedConsoleTab == 2) {
+            lastSeenLedgerSize = gameState.ledger.size
+        }
+    }
+
+    LaunchedEffect(uiState.bannerMessage) {
+        val msg = uiState.bannerMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        onClearBanner()
+    }
+
+    BackHandler {
+        when {
+            phase == GamePhase.GAME_OVER && !showVictoryOverlay -> {
+                haptics.cardTap()
+                showVictoryOverlay = true
+            }
+            isConsoleFullScreen -> {
+                haptics.cardTap()
+                isConsoleFullScreen = false
+            }
+            uiState.focusedBlockId != null -> {
+                haptics.blockZoomOut()
+                onFocusBlock(null)
+            }
+            else -> showExitConfirm = true
+        }
+    }
+
+    // Live badge counts for the bottom console Tab Selector
+    val incomingOfferCount = gameState.tradeOffers.count {
+        it.status == TradeStatus.PENDING.name && it.toPlayerId == viewingPlayer.id
+    }
+    val totalPendingOfferCount = gameState.tradeOffers.count {
+        it.status == TradeStatus.PENDING.name &&
+            (it.toPlayerId == viewingPlayer.id || it.fromPlayerId == viewingPlayer.id)
+    }
+    val quota = ChinatownEngine.quotaFor(gameState.players.size, gameState.year)
+    val handBadgeCount = when (phase) {
+        GamePhase.DEAL_LOTS -> if (viewingPlayer.lotSelectionDone) 0 else {
+            (minOf(quota.keepLots, viewingPlayer.dealtLotIds.size) - uiState.selectedKeepLots.size).coerceAtLeast(1)
+        }
+        GamePhase.DRAW_SHOPS -> if (viewingPlayer.shopsDrawnThisYear) 0 else quota.drawShops
+        GamePhase.BUILD -> if (viewingPlayer.doneBuilding) 0 else {
+            val vacant = ChinatownEngine.ownedLotsForPlayer(gameState, viewingPlayer.id).count { it.businessType == null }
+            minOf(vacant, viewingPlayer.shopHand.size)
+        }
+        else -> 0
+    }
+    val unreadLedgerCount = if (selectedConsoleTab == 2) 0 else {
+        (gameState.ledger.size - lastSeenLedgerSize).coerceAtLeast(0)
+    }
+
+    Scaffold(
+        containerColor = RicePaperBackground,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (phase) {
+                GamePhase.GAME_OVER -> {
+                    // Render the finished Year 6 Chinatown board underneath the celebratory overlay
+                    // so players see their empire glowing behind the fireworks and can inspect it anytime.
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        MatchTopHud(
+                            gameState = gameState,
+                            viewingPlayer = viewingPlayer,
+                            soundEnabled = soundEnabled,
+                            canReplaceWithBot = false,
+                            onToggleSound = onToggleSound,
+                            onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+                            onReplacePlayerWithBot = onReplacePlayerWithBot,
+                            onShowRules = {
+                                haptics.cardTap()
+                                showRules = true
+                            },
+                            onRequestExit = {
+                                haptics.cardTap()
+                                showExitConfirm = true
+                            },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(10.dp)
+                                .navigationBarsPadding(),
+                        ) {
+                            ChinatownBoardCanvas(
+                                gameState = gameState,
+                                viewingPlayerId = viewingPlayer.id,
+                                focusedBlockId = uiState.focusedBlockId,
+                                selectedKeepLots = emptySet(),
+                                selectedShopToBuild = null,
+                                inspectedLotId = uiState.inspectedLotId,
+                                onFocusBlock = onFocusBlock,
+                                onLotTapped = onLotTapped,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+
+                            // Floating pill to re-open the Victory Overlay while inspecting the final board
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = !showVictoryOverlay,
+                                enter = fadeIn(tween(220)) + slideInVertically { it / 2 },
+                                exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 12.dp),
+                            ) {
+                                Button(
+                                    onClick = {
+                                        haptics.milestoneConfirm()
+                                        showVictoryOverlay = true
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                                    border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                                    shape = RoundedCornerShape(999.dp),
+                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp),
+                                    modifier = Modifier
+                                        .height(50.dp)
+                                        .testTag("reopen_victory_overlay_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.EmojiEvents,
+                                        contentDescription = null,
+                                        tint = BurnishedGoldBright,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.victoryShowOverlayButton,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = IvoryCardSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Animated End-of-Game Victory Overlay with Fireworks & Confetti
+                    AnimatedVisibility(
+                        visible = showVictoryOverlay,
+                        enter = fadeIn(tween(280)),
+                        exit = fadeOut(tween(220)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        EndGameVictoryOverlay(
+                            gameState = gameState,
+                            matchAwards = uiState.lastMatchEarnedAwards,
+                            onReplayBadges = onReplayEndGameAwards,
+                            onInspectBoard = { showVictoryOverlay = false },
+                            onRematch = if (gameState.modeEnum() == GameMode.PASS_AND_PLAY) onRematchPassAndPlay else null,
+                            onExitToHub = onExitToHub,
+                        )
+                    }
+                }
+                else -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Top Vintage Lacquer HUD & Player Turn Dashboard (no locale switcher here!)
+                        MatchTopHud(
+                            gameState = gameState,
+                            viewingPlayer = viewingPlayer,
+                            soundEnabled = soundEnabled,
+                            canReplaceWithBot = canReplaceWithBot,
+                            onToggleSound = onToggleSound,
+                            onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+                            onReplacePlayerWithBot = onReplacePlayerWithBot,
+                            onShowRules = {
+                                haptics.cardTap()
+                                showRules = true
+                            },
+                            onRequestExit = {
+                                haptics.cardTap()
+                                showExitConfirm = true
+                            },
+                        )
+
+                        // Adaptive Workspace with smooth slide-in, expansion, and fade animations
+                        // when toggling between Default Split and Full-Screen Console modes.
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                        ) {
+                            val isWide = maxWidth >= 720.dp
+                            val outerPadH = 10.dp
+                            val outerPadV = if (isWide) 10.dp else 8.dp
+                            val splitGap = if (isWide) 12.dp else 8.dp
+                            val innerWidth = (maxWidth - outerPadH * 2).coerceAtLeast(0.dp)
+                            val innerHeight = (maxHeight - outerPadV * 2).coerceAtLeast(0.dp)
+
+                            val splitBoardHeight = ((innerHeight - splitGap) * 0.52f).coerceAtLeast(0.dp)
+                            val splitConsoleHeight = ((innerHeight - splitGap) * 0.48f).coerceAtLeast(0.dp)
+                            val splitBoardWidth = ((innerWidth - splitGap) * 0.60f).coerceAtLeast(0.dp)
+                            val splitConsoleWidth = ((innerWidth - splitGap) * 0.40f).coerceAtLeast(0.dp)
+
+                            val consoleSpringSpec = spring<Dp>(
+                                dampingRatio = 0.88f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            )
+                            val animatedConsoleHeight by animateDpAsState(
+                                targetValue = if (isConsoleFullScreen) innerHeight else splitConsoleHeight,
+                                animationSpec = consoleSpringSpec,
+                                label = "consoleHeight",
+                            )
+                            val animatedConsoleWidth by animateDpAsState(
+                                targetValue = if (isConsoleFullScreen) innerWidth else splitConsoleWidth,
+                                animationSpec = consoleSpringSpec,
+                                label = "consoleWidth",
+                            )
+                            val boardAlpha by animateFloatAsState(
+                                targetValue = if (isConsoleFullScreen) 0f else 1f,
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                label = "boardAlpha",
+                            )
+                            val boardScale by animateFloatAsState(
+                                targetValue = if (isConsoleFullScreen) 0.96f else 1f,
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                label = "boardScale",
+                            )
+                            val boardSlideOffset by animateDpAsState(
+                                targetValue = if (isConsoleFullScreen) (-18).dp else 0.dp,
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                label = "boardSlideOffset",
+                            )
+                            val fullScreenScrimAlpha by animateFloatAsState(
+                                targetValue = if (isConsoleFullScreen) 1f else 0f,
+                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                label = "fullScreenScrimAlpha",
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = outerPadH, vertical = outerPadV)
+                            ) {
+                                // Board layer smoothly slides & fades as the bottom console expands
+                                Box(
+                                    modifier = (if (isWide) {
+                                        Modifier
+                                            .align(Alignment.CenterStart)
+                                            .width(splitBoardWidth)
+                                            .fillMaxHeight()
+                                    } else {
+                                        Modifier
+                                            .align(Alignment.TopCenter)
+                                            .fillMaxWidth()
+                                            .height(splitBoardHeight)
+                                    }).graphicsLayer {
+                                        alpha = boardAlpha
+                                        scaleX = boardScale
+                                        scaleY = boardScale
+                                        if (isWide) {
+                                            translationX = boardSlideOffset.toPx()
+                                        } else {
+                                            translationY = boardSlideOffset.toPx()
+                                        }
+                                    }
+                                ) {
+                                    ChinatownBoardCanvas(
+                                        gameState = gameState,
+                                        viewingPlayerId = viewingPlayer.id,
+                                        focusedBlockId = uiState.focusedBlockId,
+                                        selectedKeepLots = uiState.selectedKeepLots,
+                                        selectedShopToBuild = uiState.selectedShopToBuild,
+                                        inspectedLotId = uiState.inspectedLotId,
+                                        onFocusBlock = onFocusBlock,
+                                        onLotTapped = onLotTapped,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+
+                                // Subtle warm rice-paper scrim fades in behind full-screen console
+                                if (fullScreenScrimAlpha > 0.01f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(RicePaperBackground.copy(alpha = fullScreenScrimAlpha * 0.94f))
+                                    )
+                                }
+
+                                // Bottom / Side Console smoothly expands & slides into Full-Screen or Default Split
+                                MatchConsolePane(
+                                    gameState = gameState,
+                                    viewingPlayer = viewingPlayer,
+                                    uiState = uiState,
+                                    selectedTab = selectedConsoleTab,
+                                    isFullScreen = isConsoleFullScreen,
+                                    handBadgeCount = handBadgeCount,
+                                    incomingOfferCount = incomingOfferCount,
+                                    totalPendingOfferCount = totalPendingOfferCount,
+                                    unreadLedgerCount = unreadLedgerCount,
+                                    onToggleFullScreen = { isConsoleFullScreen = !isConsoleFullScreen },
+                                    onSelectTab = { selectedConsoleTab = it },
+                                    onToggleKeepLot = onToggleKeepLot,
+                                    onConfirmKeepLots = onConfirmKeepLots,
+                                    onDrawShops = onDrawShops,
+                                    onSelectShopToBuild = onSelectShopToBuild,
+                                    onUpdateTradeDraft = onUpdateTradeDraft,
+                                    onSendTradeOffer = onSendTradeOffer,
+                                    onRespondTradeOffer = onRespondTradeOffer,
+                                    onCounterTradeOffer = { offer ->
+                                        onCounterTradeOffer(offer)
+                                        selectedConsoleTab = 1
+                                        if (!isConsoleFullScreen) {
+                                            showTradeDeskModal = true
+                                        }
+                                    },
+                                    onOpenTradeDeskModal = { showTradeDeskModal = true },
+                                    onToggleDoneTrading = onToggleDoneTrading,
+                                    onToggleDoneBuilding = onToggleDoneBuilding,
+                                    onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+                                    modifier = if (isWide) {
+                                        Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .width(animatedConsoleWidth)
+                                            .fillMaxHeight()
+                                    } else {
+                                        Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .height(animatedConsoleHeight)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    // Year-End Income Ledger Modal Overlay
+                    if (phase == GamePhase.INCOME) {
+                        YearEndIncomeOverlay(
+                            gameState = gameState,
+                            onAdvance = {
+                                haptics.milestoneConfirm()
+                                onAdvanceIncome()
+                            },
+                        )
+                    }
+
+                    // Pass-and-Play Privacy Hand-Off Curtain
+                    uiState.privacyCurtainForPlayerId?.let { nextPlayerId ->
+                        val nextPlayer = gameState.playerById(nextPlayerId)
+                        if (nextPlayer != null && !nextPlayer.isBot && phase != GamePhase.INCOME) {
+                            PrivacyCurtainOverlay(
+                                player = nextPlayer,
+                                phase = phase,
+                                year = gameState.year,
+                                onReveal = {
+                                    haptics.milestoneConfirm()
+                                    onRevealPrivacyCurtain()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTradeDeskModal && phase == GamePhase.TRADE && uiState.privacyCurtainForPlayerId == null) {
+        ParchmentTradeDeskModal(
+            gameState = gameState,
+            viewingPlayer = viewingPlayer,
+            tradeDraft = uiState.tradeDraft,
+            onUpdateDraft = onUpdateTradeDraft,
+            onSendOffer = onSendTradeOffer,
+            onRespondOffer = onRespondTradeOffer,
+            onCounterOffer = onCounterTradeOffer,
+            onToggleDoneTrading = onToggleDoneTrading,
+            onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+            onDismiss = { showTradeDeskModal = false },
+        )
+    }
+
+    if (showRules) {
+        RulesReferenceBottomSheet(onDismiss = { showRules = false })
+    }
+
+    if (phase == GamePhase.GAME_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+        EndGameAchievementPopupDialog(
+            awards = uiState.pendingEndGameAwards,
+            onDismiss = onDismissEndGameAwards,
+        )
+    }
+
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            containerColor = IvoryCardSurface,
+            title = { Text(strings.leaveTableTitle, style = MaterialTheme.typography.headlineMedium) },
+            text = { Text(strings.leaveTableBody) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitConfirm = false
+                        onExitToHub()
+                    }
+                ) { Text(strings.leaveButton, color = LacquerRed) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) { Text(strings.stayButton) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun MatchTopHud(
+    gameState: GameState,
+    viewingPlayer: PlayerState,
+    soundEnabled: Boolean,
+    canReplaceWithBot: Boolean,
+    onToggleSound: () -> Unit,
+    onSwitchPassAndPlayPlayer: (String) -> Unit,
+    onReplacePlayerWithBot: (String) -> Unit,
+    onShowRules: () -> Unit,
+    onRequestExit: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val phase = gameState.phaseEnum()
+    Surface(
+        color = MahoganyInk,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = LacquerRed,
+                    ) {
+                        Text(
+                            text = strings.yearBadge(gameState.year),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = IvoryCardSurface,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.phaseTitle(phase),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = IvoryCardSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = strings.phaseHint(phase),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BurnishedGoldBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    IconButton(onClick = onToggleSound, modifier = Modifier.testTag("match_sound_toggle_button")) {
+                        Icon(
+                            imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = if (soundEnabled) strings.soundOnLabel else strings.soundOffLabel,
+                            tint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.55f),
+                        )
+                    }
+                    IconButton(onClick = onShowRules, modifier = Modifier.testTag("match_rules_button")) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = strings.rulesButton,
+                            tint = IvoryCardSurface,
+                        )
+                    }
+                    IconButton(onClick = onRequestExit, modifier = Modifier.testTag("match_exit_button")) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ExitToApp,
+                            contentDescription = strings.leaveButton,
+                            tint = IvoryCardSurface,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Multi-Player Pixel Avatar & Total Cash Turn Dashboard
+            PlayerTurnDashboard(
+                gameState = gameState,
+                viewingPlayer = viewingPlayer,
+                onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+                canReplaceWithBot = canReplaceWithBot,
+                onReplacePlayerWithBot = onReplacePlayerWithBot,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrivacyCurtainOverlay(
+    player: PlayerState,
+    phase: GamePhase,
+    year: Int,
+    onReveal: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MahoganyInk.copy(alpha = 0.96f))
+            .padding(28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+            border = BorderStroke(2.dp, BurnishedGold),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                PixelAvatarMedallion(
+                    avatarId = player.avatarId,
+                    ringColor = clanColor(player.colorIndex),
+                    size = 72.dp,
+                    isActive = true,
+                )
+                Text(
+                    text = "${strings.yearBadge(year)} · ${strings.phaseTitle(phase)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LacquerRed,
+                )
+                Text(
+                    text = "${strings.handDeviceTo} ${player.name}",
+                    style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = strings.keepHiddenHint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = onReveal,
+                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("reveal_privacy_curtain_button"),
+                ) {
+                    Text(String.format(strings.revealHandButton, player.name))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YearEndIncomeOverlay(
+    gameState: GameState,
+    onAdvance: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val chains = remember(gameState.boardLots) {
+        ChinatownEngine.computeAllBusinessChains(gameState.boardLots)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MahoganyInk.copy(alpha = 0.85f))
+            .padding(18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+            border = BorderStroke(2.dp, BurnishedGold),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Default.AccountBalance, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(28.dp))
+                    Column {
+                        Text(
+                            text = String.format(strings.yearIncomeLedgerTitle, strings.digits(gameState.year)),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = LacquerRed,
+                        )
+                        Text(strings.allBusinessesPaidOut, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                HorizontalDivider(color = HairlineSepia)
+
+                gameState.players.forEach { player ->
+                    val playerChains = chains.filter { it.ownerId == player.id }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ParchmentSurface,
+                        border = BorderStroke(1.dp, HairlineSepia),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PixelAvatarMedallion(
+                                        avatarId = player.avatarId,
+                                        ringColor = clanColor(player.colorIndex),
+                                        size = 30.dp,
+                                        isBot = player.isBot,
+                                    )
+                                    Text(player.name, style = MaterialTheme.typography.titleSmall)
+                                    if (player.isBot) BotChipTag()
+                                }
+                                Text(
+                                    text = "+${strings.formatUsd(player.lastRoundIncome)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ImperialJade,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            if (playerChains.isEmpty()) {
+                                Text(
+                                    text = strings.noOperatingBusinesses,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                playerChains.forEach { chain ->
+                                    val biz = BusinessType.fromNameSafe(chain.businessType)
+                                    val statusLabel = if (chain.complete) strings.completeStar
+                                    else "${strings.digits(chain.lotIds.size)}/${strings.digits(biz?.maxSize ?: 0)}"
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (biz != null) {
+                                            BusinessEmblemIcon(biz, Color(biz.colorHex), size = 14.dp)
+                                        }
+                                        Text(
+                                            text = "${biz?.let { strings.businessName(it) } ?: chain.businessType} ($statusLabel): ${strings.formatUsd(chain.payout)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "${strings.newFortuneLabel}: ${strings.formatUsd(player.cash)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BurnishedGold,
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onAdvance,
+                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("advance_after_income_button"),
+                ) {
+                    Text(
+                        if (gameState.year >= ChinatownEngine.TOTAL_YEARS) strings.viewFinalStandings
+                        else String.format(strings.advanceToYear, strings.digits(gameState.year + 1))
+                    )
+                }
+            }
+        }
+    }
+}

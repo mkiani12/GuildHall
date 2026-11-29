@@ -1,0 +1,300 @@
+package com.example.core.achievements
+
+import com.example.core.registry.GameCatalog
+import com.example.games.chinatown.engine.ChinatownBoardLayout
+import com.example.games.chinatown.engine.ChinatownEngine
+import com.example.games.chinatown.model.GamePhase
+import com.example.games.chinatown.model.GameState
+import com.example.games.chinatown.model.PlayerState
+
+enum class AchievementTier {
+    BRONZE,
+    SILVER,
+    GOLD,
+    IMPERIAL,
+}
+
+enum class AchievementId {
+    FIRST_MONOPOLY,
+    BIG_SPENDER,
+    MASTER_TRADER,
+    GRAND_RESTAURATEUR,
+    MOTT_STREET_TYCOON,
+    EMPIRE_ARCHITECT,
+    BLOCK_BARON,
+    FIRST_VICTORY,
+    HIGH_ROLLER_YEAR,
+    VETERAN_MERCHANT,
+}
+
+data class AchievementSpec(
+    val id: AchievementId,
+    val tier: AchievementTier,
+    val titleEn: String,
+    val titleFa: String,
+    val descEn: String,
+    val descFa: String,
+    val gameId: String = GameCatalog.CHINATOWN_ID,
+) {
+    fun title(isPersian: Boolean): String = if (isPersian) titleFa else titleEn
+    fun description(isPersian: Boolean): String = if (isPersian) descFa else descEn
+}
+
+data class LocalAchievementState(
+    val unlockedIds: Set<String> = emptySet(),
+    val unlockedAtEpochMs: Map<String, Long> = emptyMap(),
+    val matchesCompleted: Int = 0,
+    val totalWins: Int = 0,
+    val totalDealsClosed: Int = 0,
+    val totalCashSpent: Int = 0,
+    val totalMonopoliesBuilt: Int = 0,
+) {
+    fun isUnlocked(id: AchievementId): Boolean = id.name in unlockedIds
+    val unlockedCount: Int get() = AchievementCatalog.all.count { it.id.name in unlockedIds }
+}
+
+data class UnlockedBadgeAward(
+    val spec: AchievementSpec,
+    val earnedByPlayerName: String,
+    val earnedByAvatarId: Int,
+    val isFirstTimeUnlock: Boolean,
+)
+
+data class MatchAchievementResult(
+    val newlyUnlocked: List<UnlockedBadgeAward>,
+    val matchMilestones: List<UnlockedBadgeAward>,
+    val updatedState: LocalAchievementState,
+)
+
+object AchievementCatalog {
+    val all: List<AchievementSpec> = listOf(
+        AchievementSpec(
+            id = AchievementId.FIRST_MONOPOLY,
+            tier = AchievementTier.GOLD,
+            titleEn = "First Monopoly",
+            titleFa = "اولین انحصار",
+            descEn = "Complete a full-size adjacent business chain on Mott Street.",
+            descFa = "یک زنجیره کسب‌وکار کامل در خیابان مات بسازید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.BIG_SPENDER,
+            tier = AchievementTier.SILVER,
+            titleEn = "Big Spender",
+            titleFa = "ولخرج بزرگ",
+            descEn = "Spend $100,000 or more in cash across trade deals in a single match.",
+            descFa = "در طول یک بازی حداقل ۱۰۰٬۰۰۰ دلار پول نقد در معاملات خرج کنید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.MASTER_TRADER,
+            tier = AchievementTier.GOLD,
+            titleEn = "Master Trader",
+            titleFa = "استاد معامله",
+            descEn = "Close 5 or more deals at the Trade Desk in one match.",
+            descFa = "در یک بازی حداقل ۵ معامله موفق روی میز معامله ببندید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.GRAND_RESTAURATEUR,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Grand Empire",
+            titleFa = "امپراتور ۶ قطعه‌ای",
+            descEn = "Complete a 6-plot Restaurant, Antiques, or Factory chain ($140K/yr).",
+            descFa = "یک زنجیره کامل ۶ قطعه‌ای (رستوران، عتیقه یا کارخانه) تکمیل کنید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.MOTT_STREET_TYCOON,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Mott Street Tycoon",
+            titleFa = "ثروتمند خیابان مات",
+            descEn = "Finish Year 6 with a fortune of $750,000 or more.",
+            descFa = "پایان سال ششم را با ثروت ۷۵۰٬۰۰۰ دلار یا بیشتر تمام کنید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.EMPIRE_ARCHITECT,
+            tier = AchievementTier.GOLD,
+            titleEn = "Empire Architect",
+            titleFa = "معمار امپراتوری",
+            descEn = "Own 3 or more completed business chains at the end of Year 6.",
+            descFa = "در پایان بازی مالک ۳ یا بیشتر زنجیره کسب‌وکار تکمیل‌شده باشید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.BLOCK_BARON,
+            tier = AchievementTier.SILVER,
+            titleEn = "Block Baron",
+            titleFa = "بارون بلوک",
+            descEn = "Control 6 or more plots inside a single Chinatown city block.",
+            descFa = "کنترل ۶ قطعه زمین یا بیشتر را در یک بلوک شهری به دست بگیرید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.FIRST_VICTORY,
+            tier = AchievementTier.GOLD,
+            titleEn = "Chinatown Champion",
+            titleFa = "قهرمان محله چینی‌ها",
+            descEn = "Claim 1st place on the Year 6 Final Standings podium.",
+            descFa = "مقام اول را در رده‌بندی نهایی سال ششم به دست آورید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.HIGH_ROLLER_YEAR,
+            tier = AchievementTier.SILVER,
+            titleEn = "Golden Harvest",
+            titleFa = "برداشت طلایی",
+            descEn = "Collect $200,000 or more in your Year 6 income payout.",
+            descFa = "در درآمد پایان سال ششم حداقل ۲۰۰٬۰۰۰ دلار دریافت کنید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.VETERAN_MERCHANT,
+            tier = AchievementTier.BRONZE,
+            titleEn = "Seasoned Merchant",
+            titleFa = "تاجر کهنه‌کار",
+            descEn = "Complete 3 full 6-year matches on this device.",
+            descFa = "۳ بازی کامل ۶ ساله را در این دستگاه به پایان برسانید.",
+        ),
+    )
+
+    fun specFor(id: AchievementId): AchievementSpec = all.first { it.id == id }
+
+    fun byGame(gameId: String?): List<AchievementSpec> =
+        if (gameId.isNullOrBlank()) all else all.filter { it.gameId == gameId }
+}
+
+object AchievementEvaluator {
+
+    const val BIG_SPENDER_THRESHOLD = 100_000
+    const val MASTER_TRADER_DEALS = 5
+    const val TYCOON_FORTUNE = 750_000
+    const val HIGH_ROLLER_INCOME = 200_000
+    const val BLOCK_BARON_PLOTS = 6
+    const val EMPIRE_ARCHITECT_CHAINS = 3
+    const val VETERAN_MATCHES = 3
+
+    /**
+     * Evaluates all end-of-game achievements for the eligible human players in [targetPlayerIds].
+     * Returns newly unlocked badges, all milestones earned during this match, and the updated
+     * persistent [LocalAchievementState].
+     */
+    fun evaluateMatchEnd(
+        gameState: GameState,
+        targetPlayerIds: Set<String>,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        if (gameState.phaseEnum() != GamePhase.GAME_OVER || gameState.players.isEmpty()) {
+            return MatchAchievementResult(emptyList(), emptyList(), existingState)
+        }
+
+        val candidates = gameState.players.filter { it.id in targetPlayerIds && !it.isBot }
+            .ifEmpty { gameState.players.filter { !it.isBot } }
+            .ifEmpty { listOf(gameState.players.first()) }
+
+        val chains = ChinatownEngine.computeAllBusinessChains(gameState.boardLots)
+        val topCash = gameState.players.maxOf { it.cash }
+        val nextMatchesCompleted = existingState.matchesCompleted + 1
+
+        // Map each earned AchievementId -> best achieving PlayerState in this match
+        val earnedInMatch = linkedMapOf<AchievementId, PlayerState>()
+
+        fun record(id: AchievementId, player: PlayerState) {
+            if (id !in earnedInMatch) {
+                earnedInMatch[id] = player
+            }
+        }
+
+        // Order candidates by descending cash so top performer is credited if multiple tie
+        val orderedCandidates = candidates.sortedByDescending { it.cash }
+
+        var matchWins = 0
+        var matchDeals = 0
+        var matchSpent = 0
+        var matchMonopolies = 0
+
+        for (player in orderedCandidates) {
+            val playerChains = chains.filter { it.ownerId == player.id }
+            val completedChains = playerChains.filter { it.complete }
+            val completedCount = completedChains.size
+            val ownedLots = ChinatownEngine.ownedLotsForPlayer(gameState, player.id)
+            val maxLotsInOneBlock = ownedLots
+                .mapNotNull { ChinatownBoardLayout.lotById[it.lotId]?.blockId }
+                .groupingBy { it }
+                .eachCount()
+                .values
+                .maxOrNull() ?: 0
+
+            val isWinner = player.cash == topCash
+            if (isWinner) matchWins++
+            matchDeals += player.dealsClosed
+            matchSpent += player.cashSpentInTrades
+            matchMonopolies += completedCount
+
+            if (completedCount >= 1) {
+                record(AchievementId.FIRST_MONOPOLY, player)
+            }
+            if (player.cashSpentInTrades >= BIG_SPENDER_THRESHOLD) {
+                record(AchievementId.BIG_SPENDER, player)
+            }
+            if (player.dealsClosed >= MASTER_TRADER_DEALS) {
+                record(AchievementId.MASTER_TRADER, player)
+            }
+            if (completedChains.any { it.lotIds.size >= 6 }) {
+                record(AchievementId.GRAND_RESTAURATEUR, player)
+            }
+            if (player.cash >= TYCOON_FORTUNE) {
+                record(AchievementId.MOTT_STREET_TYCOON, player)
+            }
+            if (completedCount >= EMPIRE_ARCHITECT_CHAINS) {
+                record(AchievementId.EMPIRE_ARCHITECT, player)
+            }
+            if (maxLotsInOneBlock >= BLOCK_BARON_PLOTS) {
+                record(AchievementId.BLOCK_BARON, player)
+            }
+            if (isWinner) {
+                record(AchievementId.FIRST_VICTORY, player)
+            }
+            if (player.lastRoundIncome >= HIGH_ROLLER_INCOME) {
+                record(AchievementId.HIGH_ROLLER_YEAR, player)
+            }
+        }
+
+        if (nextMatchesCompleted >= VETERAN_MATCHES) {
+            record(AchievementId.VETERAN_MERCHANT, orderedCandidates.first())
+        }
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        // Emit awards in catalog display order (First Monopoly, Big Spender, Master Trader first!)
+        for (spec in AchievementCatalog.all) {
+            val earner = earnedInMatch[spec.id] ?: continue
+            val isFirstTime = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = earner.name,
+                earnedByAvatarId = earner.avatarId,
+                isFirstTimeUnlock = isFirstTime,
+            )
+            matchMilestones.add(award)
+            if (isFirstTime) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = nextMatchesCompleted,
+            totalWins = existingState.totalWins + matchWins.coerceAtMost(1),
+            totalDealsClosed = existingState.totalDealsClosed + matchDeals,
+            totalCashSpent = existingState.totalCashSpent + matchSpent,
+            totalMonopoliesBuilt = existingState.totalMonopoliesBuilt + matchMonopolies,
+        )
+
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+}

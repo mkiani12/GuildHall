@@ -1,0 +1,274 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared primitive helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRoomStatus(status) {
+      return status in ['LOBBY', 'IN_PROGRESS', 'FINISHED'];
+    }
+
+    function isValidPhase(phase) {
+      return phase in ['DEAL_LOTS', 'DRAW_SHOPS', 'TRADE', 'BUILD', 'INCOME', 'GAME_OVER'];
+    }
+
+    function isValidActionType(actionType) {
+      return actionType in [
+        'KEEP_LOTS',
+        'DRAW_SHOPS',
+        'PROPOSE_TRADE',
+        'RESPOND_TRADE',
+        'TOGGLE_DONE_TRADING',
+        'PLACE_SHOP',
+        'TOGGLE_DONE_BUILDING',
+        'ADVANCE_INCOME'
+      ];
+    }
+
+    function isValidGameMode(mode) {
+      return mode in ['PASS_AND_PLAY', 'NEARBY_LOCAL', 'ONLINE'];
+    }
+
+    // Registered GuildHall GameCatalog IDs (extend when onboarding new games; see CONTRIBUTING.md)
+    function isValidGameId(gameId) {
+      return gameId in ['chinatown_1965'];
+    }
+
+    // Pillar 2: Standalone Validation Blueprints
+    function isValidOnlineRoom(data) {
+      return data.keys().hasAll([
+          'gameId', 'roomCode', 'hostUid', 'memberUids', 'roster', 'status',
+          'year', 'phase', 'revision', 'boardState', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'gameId', 'roomCode', 'hostUid', 'memberUids', 'roster', 'status',
+          'year', 'phase', 'revision', 'boardState', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidGameId(data.gameId) &&
+        isValidRoomCode(data.roomCode) &&
+        data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 5 &&
+        data.memberUids[0] is string &&
+        data.roster is list && data.roster.size() >= 1 && data.roster.size() <= 5 &&
+        data.roster[0] is map &&
+        isValidRoomStatus(data.status) &&
+        data.year is int && data.year >= 1 && data.year <= 6 &&
+        isValidPhase(data.phase) &&
+        data.revision is int && data.revision >= 0 && data.revision <= 100000 &&
+        data.boardState is map &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRoomAction(data) {
+      return data.keys().hasAll([
+          'roomId', 'senderUid', 'hostUid', 'memberUids', 'actionType',
+          'payload', 'processed', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomId', 'senderUid', 'hostUid', 'memberUids', 'actionType',
+          'payload', 'processed', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidRoomCode(data.roomId) &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 5 &&
+        data.memberUids[0] is string &&
+        isValidActionType(data.actionType) &&
+        data.payload is map &&
+        data.processed is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMatchRecord(data) {
+      return data.keys().hasAll([
+          'gameId', 'mode', 'playerName', 'winnerName', 'finalCash', 'rank',
+          'playerCount', 'completedBusinesses', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'gameId', 'mode', 'playerName', 'winnerName', 'finalCash', 'rank',
+          'playerCount', 'completedBusinesses', 'createdAt'
+        ]) &&
+        isValidGameId(data.gameId) &&
+        isValidGameMode(data.mode) &&
+        data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40 &&
+        data.winnerName is string && data.winnerName.size() >= 1 && data.winnerName.size() <= 40 &&
+        data.finalCash is int && data.finalCash >= 0 && data.finalCash <= 50000000 &&
+        data.rank is int && data.rank >= 1 && data.rank <= 5 &&
+        data.playerCount is int && data.playerCount >= 3 && data.playerCount <= 5 &&
+        data.completedBusinesses is int && data.completedBusinesses >= 0 && data.completedBusinesses <= 30 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // Collection 1: Live Online Multiplayer Rooms
+    match /onlineRooms/{roomId} {
+      // Members can read their rooms; signed-in players with a valid room code can inspect an open lobby to join
+      allow get: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        (
+          request.auth.uid in existing().memberUids ||
+          (existing().status == 'LOBBY' && existing().memberUids.size() < 5)
+        );
+
+      // Pillar 8: Strict membership enforcement on list queries (client MUST filter whereArrayContains('memberUids', uid))
+      allow list: if isSignedIn() &&
+        request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        isValidOnlineRoom(incoming()) &&
+        incoming().roomCode == roomId &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().memberUids.size() == 1 &&
+        incoming().memberUids[0] == request.auth.uid &&
+        incoming().roster.size() == 1 &&
+        incoming().status == 'LOBBY' &&
+        incoming().year == 1 &&
+        incoming().phase == 'DEAL_LOTS' &&
+        incoming().revision == 0;
+
+      // Action-based update with mandatory validation helper first & terminal state lock
+      allow update: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        isValidOnlineRoom(incoming()) &&
+        existing().status != 'FINISHED' &&
+        incoming().gameId == existing().gameId &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action 1: Join an open LOBBY room (adds only self to memberUids)
+          (
+            existing().status == 'LOBBY' &&
+            incoming().status == 'LOBBY' &&
+            !(request.auth.uid in existing().memberUids) &&
+            request.auth.uid in incoming().memberUids &&
+            existing().memberUids.size() < 5 &&
+            incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roster', 'updatedAt'])
+          ) ||
+          // Action 2: Leave an open LOBBY room (non-host removes only self)
+          (
+            existing().status == 'LOBBY' &&
+            incoming().status == 'LOBBY' &&
+            request.auth.uid in existing().memberUids &&
+            request.auth.uid != existing().hostUid &&
+            !(request.auth.uid in incoming().memberUids) &&
+            incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+            existing().memberUids.hasAll(incoming().memberUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roster', 'updatedAt'])
+          ) ||
+          // Action 3: Member updates lobby seat settings (ready / color)
+          (
+            existing().status == 'LOBBY' &&
+            incoming().status == 'LOBBY' &&
+            request.auth.uid in existing().memberUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['roster', 'updatedAt'])
+          ) ||
+          // Action 4: Host starts game or commits authoritative state update
+          (
+            request.auth.uid == existing().hostUid &&
+            incoming().revision >= existing().revision &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'roster', 'status', 'year', 'phase', 'revision', 'boardState', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        existing().hostUid == request.auth.uid &&
+        existing().status == 'LOBBY';
+
+      // Collection 2: Subcollection of Player Actions inside an Online Room
+      match /actions/{actionId} {
+        allow get: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(actionId) &&
+          request.auth.uid in existing().memberUids;
+
+        allow list: if isSignedIn() &&
+          request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(actionId) &&
+          isValidRoomAction(incoming()) &&
+          incoming().roomId == roomId &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().processed == false &&
+          request.auth.uid in incoming().memberUids &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.status == 'IN_PROGRESS' &&
+          request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids &&
+          incoming().hostUid == get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid;
+
+        allow update: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(actionId) &&
+          isValidRoomAction(incoming()) &&
+          existing().hostUid == request.auth.uid &&
+          existing().processed == false &&
+          incoming().processed == true &&
+          incoming().roomId == existing().roomId &&
+          incoming().senderUid == existing().senderUid &&
+          incoming().hostUid == existing().hostUid &&
+          incoming().actionType == existing().actionType &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['processed', 'updatedAt']);
+
+        allow delete: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(actionId) &&
+          existing().hostUid == request.auth.uid;
+      }
+    }
+
+    // Collection 3: Per-User Career Match Ledger
+    match /users/{userId}/matchHistory/{matchId} {
+      allow get: if isSignedIn() &&
+        isValidId(matchId) &&
+        request.auth.uid == userId;
+
+      allow list: if isSignedIn() &&
+        request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(matchId) &&
+        request.auth.uid == userId &&
+        isValidMatchRecord(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+        isValidId(matchId) &&
+        request.auth.uid == userId;
+    }
+  }
+}

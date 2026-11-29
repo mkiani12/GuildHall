@@ -1,0 +1,153 @@
+package com.example.core.registry
+
+import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Immutable
+import com.example.R
+
+/**
+ * Standardized multiplayer modes required by every game in GuildHall.
+ */
+enum class GuildPlayMode {
+    NEARBY_LOCAL,
+    PASS_AND_PLAY,
+    ONLINE,
+}
+
+/**
+ * Curated game categories in the GuildHall bundle.
+ * Empty categories are hidden automatically from the Home Hub via [GameCatalog.nonEmptyCategories].
+ */
+enum class GameCategory(
+    val id: String,
+    val titleEn: String,
+    val titleFa: String,
+    val subtitleEn: String,
+    val subtitleFa: String,
+    @DrawableRes val iconRes: Int,
+    val accentHex: Long,
+) {
+    BOARD_GAMES(
+        id = "board_games",
+        titleEn = "Board Games",
+        titleFa = "بازی‌های رومیزی",
+        subtitleEn = "Strategy, negotiation, and tabletop classics",
+        subtitleFa = "استراتژی، مذاکره و کلاسیک‌های رومیزی",
+        iconRes = R.drawable.img_cat_board_games_1795945318188,
+        accentHex = 0xFFA31C1CL,
+    ),
+    CARDS(
+        id = "cards",
+        titleEn = "Cards",
+        titleFa = "بازی‌های کارتی",
+        subtitleEn = "Trick-taking, bluffing, and parlor decks",
+        subtitleFa = "بلوف، دست‌خوانی و بازی‌های کارتی",
+        iconRes = R.drawable.img_cat_cards_1795945319606,
+        accentHex = 0xFFC9931AL,
+    ),
+    SHOOTER(
+        id = "shooter",
+        titleEn = "Shooter",
+        titleFa = "تیراندازی",
+        subtitleEn = "Fast-reflex arena duels and tactical aim",
+        subtitleFa = "دوئل‌های سریع و نشانه‌گیری تاکتیکی",
+        iconRes = R.drawable.img_cat_shooter_1795945317992,
+        accentHex = 0xFF1B6B52L,
+    ),
+    OTHERS(
+        id = "others",
+        titleEn = "Others",
+        titleFa = "سایر بازی‌ها",
+        subtitleEn = "Party challenges, puzzles, and guild favorites",
+        subtitleFa = "چالش‌های گروهی، معما و بازی‌های متنوع",
+        iconRes = R.drawable.img_cat_others_1795945321033,
+        accentHex = 0xFF6A2C70L,
+    );
+
+    fun title(isPersian: Boolean): String = if (isPersian) titleFa else titleEn
+    fun subtitle(isPersian: Boolean): String = if (isPersian) subtitleFa else subtitleEn
+}
+
+/**
+ * Metadata contract describing a playable game module registered inside GuildHall.
+ * Every game added to [GameCatalog.allGames] inherits the global GuildHall theme,
+ * profile/avatar system, EN/FA localization, and standardized 3-mode launch flow.
+ */
+@Immutable
+data class GameDescriptor(
+    val gameId: String,
+    val category: GameCategory,
+    val titleEn: String,
+    val titleFa: String,
+    val subtitleEn: String,
+    val subtitleFa: String,
+    val badgeEn: String,
+    val badgeFa: String,
+    @DrawableRes val iconRes: Int,
+    @DrawableRes val bannerRes: Int,
+    val minPlayers: Int,
+    val maxPlayers: Int,
+    val estimatedMinutes: Int,
+    val supportedModes: List<GuildPlayMode> = listOf(
+        GuildPlayMode.NEARBY_LOCAL,
+        GuildPlayMode.PASS_AND_PLAY,
+        GuildPlayMode.ONLINE,
+    ),
+    val hasInteractiveTutorial: Boolean = false,
+    val hasRulesAid: Boolean = false,
+) {
+    fun title(isPersian: Boolean): String = if (isPersian) titleFa else titleEn
+    fun subtitle(isPersian: Boolean): String = if (isPersian) subtitleFa else subtitleEn
+    fun badge(isPersian: Boolean): String = if (isPersian) badgeFa else badgeEn
+}
+
+/**
+ * Central GuildHall Game Registry.
+ * Adding a [GameDescriptor] to [allGames] automatically reveals its [GameCategory] shelf
+ * on the GuildHall Home Hub and registers its `gameId` across Online Rooms & Trophy Hall.
+ */
+object GameCatalog {
+
+    const val CHINATOWN_ID = "chinatown_1965"
+
+    val allGames: List<GameDescriptor> = listOf(
+        GameDescriptor(
+            gameId = CHINATOWN_ID,
+            category = GameCategory.BOARD_GAMES,
+            titleEn = "Chinatown 1965",
+            titleFa = "محله چینی‌ها ۱۹۶۵",
+            subtitleEn = "Six years of deals, plots, and neighborhood empires on Mott Street.",
+            subtitleFa = "شش سال معامله، ملک‌داری و ساخت امپراتوری محلی در خیابان مات.",
+            badgeEn = "MOTT STREET · 1965",
+            badgeFa = "خیابان مات · ۱۹۶۵",
+            iconRes = R.drawable.img_chinatown_icon_1795885133362,
+            bannerRes = R.drawable.img_chinatown_hero_1795885132795,
+            minPlayers = 3,
+            maxPlayers = 5,
+            estimatedMinutes = 30,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+    )
+
+    val registeredGameIds: Set<String> = allGames.map { it.gameId }.toSet()
+
+    fun gamesInCategory(category: GameCategory): List<GameDescriptor> =
+        allGames.filter { it.category == category }
+
+    /**
+     * Returns only categories that currently contain at least one game.
+     * Empty categories (e.g., Cards, Shooter, Others when no games are registered yet) are omitted.
+     */
+    fun nonEmptyCategories(): List<GameCategory> =
+        GameCategory.entries.filter { category -> allGames.any { it.category == category } }
+
+    fun gameById(gameId: String?): GameDescriptor? =
+        allGames.firstOrNull { it.gameId == gameId }
+
+    fun defaultGame(): GameDescriptor = allGames.first()
+}

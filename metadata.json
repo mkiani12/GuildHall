@@ -1,0 +1,8 @@
+{
+  "name": "GuildHall",
+  "description": "GuildHall is a Plato-inspired vintage multiplayer game bundle featuring Pass-and-Play, Local Wi-Fi & Bluetooth Nearby, and Live Online Rooms across curated game categories, starting with Chinatown 1965.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

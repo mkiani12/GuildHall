@@ -1,0 +1,221 @@
+{
+  "entities": {
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Live multiplayer GuildHall room tagged with gameId, holding lobby roster and host-authoritative game state as native maps and lists.",
+      "type": "object",
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "enum": ["chinatown_1965"],
+          "description": "Registered GuildHall GameCatalog identifier for the game played in this room."
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "6-character uppercase room invite code matching the document ID."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room host who validates and commits authoritative game state."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list of 1 to 5 authenticated player UIDs currently seated in the room."
+        },
+        "roster": {
+          "type": "array",
+          "description": "Bounded list of 1 to 5 player seat maps containing uid, name, colorIndex, and ready flag."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["LOBBY", "IN_PROGRESS", "FINISHED"],
+          "description": "Lifecycle status of the online room."
+        },
+        "year": {
+          "type": "integer",
+          "description": "Current game year from 1 to 6."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["DEAL_LOTS", "DRAW_SHOPS", "TRADE", "BUILD", "INCOME", "GAME_OVER"],
+          "description": "Current turn phase of the active year."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonically increasing state revision counter updated by the host."
+        },
+        "boardState": {
+          "type": "object",
+          "description": "Native Firestore map storing players, boardLots, lotDeck, shopBag, tradeOffers, and ledger."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at room creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every room update."
+        }
+      },
+      "required": [
+        "gameId",
+        "roomCode",
+        "hostUid",
+        "memberUids",
+        "roster",
+        "status",
+        "year",
+        "phase",
+        "revision",
+        "boardState",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomAction": {
+      "title": "RoomAction",
+      "description": "Client-submitted player action intent processed by the room host.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "Parent online room code."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Authenticated UID of the player submitting the action."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Denormalized host UID of the parent room."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Denormalized list of room member UIDs for flat rule evaluation."
+        },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "KEEP_LOTS",
+            "DRAW_SHOPS",
+            "PROPOSE_TRADE",
+            "RESPOND_TRADE",
+            "TOGGLE_DONE_TRADING",
+            "PLACE_SHOP",
+            "TOGGLE_DONE_BUILDING",
+            "ADVANCE_INCOME"
+          ],
+          "description": "Action kind requested by the player."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Structured native map containing action parameters."
+        },
+        "processed": {
+          "type": "boolean",
+          "description": "Whether the host has already validated and applied this action."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at action creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on status update."
+        }
+      },
+      "required": [
+        "roomId",
+        "senderUid",
+        "hostUid",
+        "memberUids",
+        "actionType",
+        "payload",
+        "processed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Completed GuildHall match summary archived in a user's personal career ledger.",
+      "type": "object",
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "enum": ["chinatown_1965"],
+          "description": "Registered GuildHall GameCatalog identifier for the completed match."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["PASS_AND_PLAY", "NEARBY_LOCAL", "ONLINE"],
+          "description": "Multiplayer mode in which the match was played."
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Display name used by the player in the match."
+        },
+        "winnerName": {
+          "type": "string",
+          "description": "Display name of the match winner."
+        },
+        "finalCash": {
+          "type": "integer",
+          "description": "Final cash fortune earned by the player in USD."
+        },
+        "rank": {
+          "type": "integer",
+          "description": "Finishing placement from 1 to 5."
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Total number of players in the match (3 to 5)."
+        },
+        "completedBusinesses": {
+          "type": "integer",
+          "description": "Number of completed businesses owned by the player at Year 6."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when archived."
+        }
+      },
+      "required": [
+        "gameId",
+        "mode",
+        "playerName",
+        "winnerName",
+        "finalCash",
+        "rank",
+        "playerCount",
+        "completedBusinesses",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/onlineRooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/OnlineRoom"
+      },
+      "description": "Top-level collection of live online multiplayer Chinatown 1965 rooms indexed by 6-character room code."
+    },
+    "/onlineRooms/{roomId}/actions/{actionId}": {
+      "schema": {
+        "$ref": "#/entities/RoomAction"
+      },
+      "description": "Subcollection of player intent actions submitted within an online room for host validation."
+    },
+    "/users/{userId}/matchHistory/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/MatchRecord"
+      },
+      "description": "Per-user private archive of completed Chinatown 1965 matches."
+    }
+  }
+}

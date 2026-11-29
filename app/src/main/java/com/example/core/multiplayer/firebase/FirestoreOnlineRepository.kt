@@ -1,0 +1,721 @@
+package com.example.core.multiplayer.firebase
+
+import android.content.Context
+import androidx.annotation.Keep
+import com.example.R
+import com.example.core.registry.GameCatalog
+import com.example.games.chinatown.model.GamePhase
+import com.example.games.chinatown.model.GameState
+import com.example.games.chinatown.model.LedgerEvent
+import com.example.games.chinatown.model.LobbySeat
+import com.example.games.chinatown.model.LotState
+import com.example.games.chinatown.model.PlayerAction
+import com.example.games.chinatown.model.PlayerState
+import com.example.games.chinatown.model.TradeOffer
+import com.example.games.chinatown.model.TradeStatus
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+@Keep
+@IgnoreExtraProperties
+data class OnlineRoomSummary(
+    @DocumentId val id: String = "",
+    val gameId: String = GameCatalog.CHINATOWN_ID,
+    val roomCode: String = "",
+    val hostUid: String = "",
+    val memberUids: List<String> = emptyList(),
+    val status: String = "LOBBY",
+    val year: Int = 1,
+    val phase: String = GamePhase.DEAL_LOTS.name,
+    val revision: Int = 0,
+    val roster: List<LobbySeat> = emptyList(),
+    val gameState: GameState? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class MatchRecord(
+    @DocumentId val id: String = "",
+    val gameId: String = GameCatalog.CHINATOWN_ID,
+    val mode: String = "ONLINE",
+    val playerName: String = "",
+    val winnerName: String = "",
+    val finalCash: Int = 0,
+    val rank: Int = 1,
+    val playerCount: Int = 3,
+    val completedBusinesses: Int = 0,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+data class OnlineActionEnvelope(
+    val actionId: String,
+    val senderUid: String,
+    val processed: Boolean,
+    val action: PlayerAction,
+)
+
+/**
+ * Firestore repository for Live Online Multiplayer rooms, actions, and per-user career history.
+ * Strictly uses R.string.firestore_database_id (never default DB) and requires Google Sign-In.
+ */
+class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
+
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private val auth = Firebase.auth
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Please sign in with Google to use Live Online multiplayer.")
+    }
+
+    fun generateRoomCode(): String {
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return (1..6).map { alphabet.random() }.joinToString("")
+    }
+
+    suspend fun createRoom(
+        playerName: String,
+        colorIndex: Int = 0,
+        avatarId: Int = 0,
+        gameId: String = GameCatalog.CHINATOWN_ID,
+    ): Result<String> {
+        val code = generateRoomCode()
+        val path = "onlineRooms/$code"
+        val resolvedGameId = if (gameId in GameCatalog.registeredGameIds) gameId else GameCatalog.CHINATOWN_ID
+        return try {
+            val uid = requireUserId()
+            val cleanName = playerName.trim().ifBlank { "Host" }.take(30)
+            val seatMap = mapOf(
+                "uid" to uid,
+                "name" to cleanName,
+                "colorIndex" to colorIndex.coerceIn(0, 4),
+                "avatarId" to avatarId,
+                "isBot" to false,
+                "ready" to true,
+            )
+            val payload = mapOf(
+                "gameId" to resolvedGameId,
+                "roomCode" to code,
+                "hostUid" to uid,
+                "memberUids" to listOf(uid),
+                "roster" to listOf(seatMap),
+                "status" to "LOBBY",
+                "year" to 1,
+                "phase" to GamePhase.DEAL_LOTS.name,
+                "revision" to 0,
+                "boardState" to emptyMap<String, Any>(),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection("onlineRooms").document(code).set(payload).await()
+            Result.success(code)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinRoom(rawCode: String, playerName: String, avatarId: Int = 0): Result<String> {
+        val code = rawCode.trim().uppercase()
+        if (!code.matches(Regex("^[A-Z0-9]{6}$"))) {
+            return Result.failure(IllegalArgumentException("Enter a valid 6-character room code."))
+        }
+        val path = "onlineRooms/$code"
+        return try {
+            val uid = requireUserId()
+            val cleanName = playerName.trim().ifBlank { "Player" }.take(30)
+            val docRef = db.collection("onlineRooms").document(code)
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                return Result.failure(IllegalArgumentException("Room $code was not found."))
+            }
+            val room = parseRoomSnapshot(snap)
+                ?: return Result.failure(IllegalStateException("Room data could not be parsed."))
+
+            if (uid in room.memberUids) {
+                return Result.success(code)
+            }
+            if (room.status != "LOBBY") {
+                return Result.failure(IllegalStateException("Room $code has already started."))
+            }
+            if (room.memberUids.size >= 5) {
+                return Result.failure(IllegalStateException("Room $code is full (5/5 players)."))
+            }
+
+            val usedColors = room.roster.map { it.colorIndex }.toSet()
+            val nextColor = (0..4).firstOrNull { it !in usedColors } ?: (room.roster.size % 5)
+            val newRoster = room.roster.map { seat ->
+                mapOf(
+                    "uid" to seat.id,
+                    "name" to seat.name,
+                    "colorIndex" to seat.colorIndex,
+                    "avatarId" to seat.avatarId,
+                    "isBot" to seat.isBot,
+                    "ready" to seat.ready,
+                )
+            } + mapOf(
+                "uid" to uid,
+                "name" to cleanName,
+                "colorIndex" to nextColor,
+                "avatarId" to avatarId,
+                "isBot" to false,
+                "ready" to true,
+            )
+            val newMembers = room.memberUids + uid
+
+            docRef.update(
+                mapOf(
+                    "memberUids" to newMembers,
+                    "roster" to newRoster,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(code)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun leaveLobby(room: OnlineRoomSummary): Result<Unit> {
+        val path = "onlineRooms/${room.roomCode}"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("onlineRooms").document(room.roomCode)
+            if (room.hostUid == uid && room.status == "LOBBY") {
+                docRef.delete().await()
+            } else if (uid in room.memberUids && room.status == "LOBBY") {
+                val remainingMembers = room.memberUids.filterNot { it == uid }
+                val remainingRoster = room.roster.filterNot { it.id == uid }.map { seat ->
+                    mapOf(
+                        "uid" to seat.id,
+                        "name" to seat.name,
+                        "colorIndex" to seat.colorIndex,
+                        "avatarId" to seat.avatarId,
+                        "isBot" to seat.isBot,
+                        "ready" to seat.ready,
+                    )
+                }
+                docRef.update(
+                    mapOf(
+                        "memberUids" to remainingMembers,
+                        "roster" to remainingRoster,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun publishHostGameState(
+        roomCode: String,
+        state: GameState,
+        status: String = if (state.phaseEnum() == GamePhase.GAME_OVER) "FINISHED" else "IN_PROGRESS",
+    ): Result<Unit> {
+        val path = "onlineRooms/$roomCode"
+        return try {
+            requireUserId()
+            val boardMap = encodeGameStateToMap(state)
+            db.collection("onlineRooms").document(roomCode).update(
+                mapOf(
+                    "status" to status,
+                    "year" to state.year,
+                    "phase" to state.phase,
+                    "revision" to state.revision,
+                    "boardState" to boardMap,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitPlayerAction(
+        room: OnlineRoomSummary,
+        action: PlayerAction,
+    ): Result<Unit> {
+        val actionId = action.actionId.ifBlank { UUID.randomUUID().toString() }
+        val path = "onlineRooms/${room.roomCode}/actions/$actionId"
+        return try {
+            val uid = requireUserId()
+            val payloadMap = encodeActionPayloadToMap(action)
+            val docMap = mapOf(
+                "roomId" to room.roomCode,
+                "senderUid" to uid,
+                "hostUid" to room.hostUid,
+                "memberUids" to room.memberUids,
+                "actionType" to action.actionType,
+                "payload" to payloadMap,
+                "processed" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection("onlineRooms")
+                .document(room.roomCode)
+                .collection("actions")
+                .document(actionId)
+                .set(docMap)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markActionProcessed(roomCode: String, actionId: String): Result<Unit> {
+        val path = "onlineRooms/$roomCode/actions/$actionId"
+        return try {
+            requireUserId()
+            db.collection("onlineRooms")
+                .document(roomCode)
+                .collection("actions")
+                .document(actionId)
+                .update(
+                    mapOf(
+                        "processed" to true,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeMyRooms(): Flow<List<OnlineRoomSummary>> = flow {
+        val uid = requireUserId()
+        val path = "onlineRooms"
+        emitAll(
+            db.collection("onlineRooms")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { parseRoomSnapshot(it) }
+                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeRoom(roomCode: String): Flow<OnlineRoomSummary?> = flow {
+        val uid = requireUserId()
+        val path = "onlineRooms/$roomCode"
+        emitAll(
+            db.collection("onlineRooms")
+                .document(roomCode)
+                .snapshots()
+                .map { snap -> if (snap.exists()) parseRoomSnapshot(snap) else null }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(ex, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeRoomActions(roomCode: String): Flow<List<OnlineActionEnvelope>> = flow {
+        val uid = requireUserId()
+        val path = "onlineRooms/$roomCode/actions"
+        emitAll(
+            db.collection("onlineRooms")
+                .document(roomCode)
+                .collection("actions")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { parseActionSnapshot(it) }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun archiveMatchRecord(record: MatchRecord): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/matchHistory"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("matchHistory").document()
+            path = docRef.path
+            val resolvedGameId = if (record.gameId in GameCatalog.registeredGameIds) {
+                record.gameId
+            } else {
+                GameCatalog.CHINATOWN_ID
+            }
+            val payload = mapOf(
+                "gameId" to resolvedGameId,
+                "mode" to record.mode,
+                "playerName" to record.playerName.trim().ifBlank { "Player" }.take(40),
+                "winnerName" to record.winnerName.trim().ifBlank { "Winner" }.take(40),
+                "finalCash" to record.finalCash.coerceIn(0, 50_000_000),
+                "rank" to record.rank.coerceIn(1, 5),
+                "playerCount" to record.playerCount.coerceIn(3, 5),
+                "completedBusinesses" to record.completedBusinesses.coerceIn(0, 30),
+                "createdAt" to FieldValue.serverTimestamp(),
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeMatchHistory(): Flow<List<MatchRecord>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/matchHistory"
+        emitAll(
+            db.collection("users")
+                .document(uid)
+                .collection("matchHistory")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        MatchRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    // --- Native Map/List Serialization Helpers (Zero raw JSON strings in Firestore) ---
+
+    @Suppress("UNCHECKED_CAST")
+    private fun parseRoomSnapshot(doc: DocumentSnapshot): OnlineRoomSummary? {
+        val data = doc.getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: return null
+        val gameId = (data["gameId"] as? String)?.takeIf { it.isNotBlank() } ?: GameCatalog.CHINATOWN_ID
+        val roomCode = data["roomCode"] as? String ?: doc.id
+        val hostUid = data["hostUid"] as? String ?: ""
+        val memberUids = (data["memberUids"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        val status = data["status"] as? String ?: "LOBBY"
+        val year = (data["year"] as? Number)?.toInt() ?: 1
+        val phase = data["phase"] as? String ?: GamePhase.DEAL_LOTS.name
+        val revision = (data["revision"] as? Number)?.toInt() ?: 0
+
+        val rosterRaw = data["roster"] as? List<*> ?: emptyList<Any>()
+        val roster = rosterRaw.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val uid = m["uid"] as? String ?: return@mapNotNull null
+            LobbySeat(
+                id = uid,
+                name = m["name"] as? String ?: "Player",
+                colorIndex = (m["colorIndex"] as? Number)?.toInt() ?: 0,
+                avatarId = (m["avatarId"] as? Number)?.toInt() ?: 0,
+                isBot = m["isBot"] as? Boolean ?: false,
+                ready = m["ready"] as? Boolean ?: true,
+                host = uid == hostUid,
+            )
+        }
+
+        val boardStateMap = data["boardState"] as? Map<String, Any?>
+        val parsedGameState = if (boardStateMap != null && boardStateMap.isNotEmpty()) {
+            decodeGameStateFromMap(roomCode, year, phase, revision, boardStateMap)
+        } else null
+
+        return OnlineRoomSummary(
+            id = doc.id,
+            gameId = gameId,
+            roomCode = roomCode,
+            hostUid = hostUid,
+            memberUids = memberUids,
+            status = status,
+            year = year,
+            phase = phase,
+            revision = revision,
+            roster = roster,
+            gameState = parsedGameState,
+            createdAt = data["createdAt"] as? Timestamp,
+            updatedAt = data["updatedAt"] as? Timestamp,
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun parseActionSnapshot(doc: DocumentSnapshot): OnlineActionEnvelope? {
+        val data = doc.getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: return null
+        val senderUid = data["senderUid"] as? String ?: return null
+        val actionType = data["actionType"] as? String ?: return null
+        val processed = data["processed"] as? Boolean ?: false
+        val payload = data["payload"] as? Map<String, Any?> ?: emptyMap()
+
+        val keptLots = (payload["keptLotIds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+        val targetLotId = (payload["targetLotId"] as? Number)?.toInt()
+        val shopType = payload["shopType"] as? String
+        val tradeOfferId = payload["tradeOfferId"] as? String
+        val acceptTrade = payload["acceptTrade"] as? Boolean ?: false
+        val doneFlag = payload["doneFlag"] as? Boolean ?: true
+        val offerMap = payload["tradeOffer"] as? Map<String, Any?>
+        val offer = offerMap?.let { decodeTradeOffer(it) }
+
+        return OnlineActionEnvelope(
+            actionId = doc.id,
+            senderUid = senderUid,
+            processed = processed,
+            action = PlayerAction(
+                actionId = doc.id,
+                senderId = senderUid,
+                actionType = actionType,
+                keptLotIds = keptLots,
+                targetLotId = targetLotId,
+                shopType = shopType,
+                tradeOffer = offer,
+                tradeOfferId = tradeOfferId,
+                acceptTrade = acceptTrade,
+                doneFlag = doneFlag,
+            )
+        )
+    }
+
+    private fun encodeActionPayloadToMap(action: PlayerAction): Map<String, Any> {
+        val raw = mutableMapOf<String, Any?>(
+            "keptLotIds" to action.keptLotIds,
+            "targetLotId" to action.targetLotId,
+            "shopType" to action.shopType,
+            "tradeOfferId" to action.tradeOfferId,
+            "acceptTrade" to action.acceptTrade,
+            "doneFlag" to action.doneFlag,
+            "tradeOffer" to action.tradeOffer?.let { encodeTradeOffer(it) },
+        )
+        return raw.filterValues { it != null }.mapValues { it.value!! }
+    }
+
+    private fun encodeGameStateToMap(state: GameState): Map<String, Any> {
+        val playersList = state.players.map { p ->
+            mapOf(
+                "id" to p.id,
+                "name" to p.name,
+                "colorIndex" to p.colorIndex,
+                "avatarId" to p.avatarId,
+                "isBot" to p.isBot,
+                "cash" to p.cash,
+                "dealtLotIds" to p.dealtLotIds,
+                "lotSelectionDone" to p.lotSelectionDone,
+                "shopsDrawnThisYear" to p.shopsDrawnThisYear,
+                "shopHand" to p.shopHand,
+                "doneTrading" to p.doneTrading,
+                "doneBuilding" to p.doneBuilding,
+                "lastRoundIncome" to p.lastRoundIncome,
+                "dealsClosed" to p.dealsClosed,
+                "cashSpentInTrades" to p.cashSpentInTrades,
+            )
+        }
+        val lotsMap = state.boardLots.entries
+            .filter { it.value.ownerId != null || it.value.businessType != null }
+            .associate { (k, v) ->
+                k to mapOf(
+                    "ownerId" to v.ownerId,
+                    "businessType" to v.businessType,
+                ).filterValues { it != null }.mapValues { it.value!! }
+            }
+        val offersList = state.tradeOffers.takeLast(30).map { encodeTradeOffer(it) }
+        val ledgerList = state.ledger.takeLast(40).map { e ->
+            mapOf(
+                "id" to e.id,
+                "year" to e.year,
+                "summary" to e.summary,
+                "category" to e.category,
+            )
+        }
+        return mapOf(
+            "mode" to state.mode,
+            "players" to playersList,
+            "boardLots" to lotsMap,
+            "lotDeck" to state.lotDeck,
+            "discardLotDeck" to state.discardLotDeck,
+            "shopBag" to state.shopBag,
+            "tradeOffers" to offersList,
+            "ledger" to ledgerList,
+            "activeTurnPlayerIndex" to state.activeTurnPlayerIndex,
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun decodeGameStateFromMap(
+        sessionId: String,
+        year: Int,
+        phase: String,
+        revision: Int,
+        map: Map<String, Any?>,
+    ): GameState {
+        val mode = map["mode"] as? String ?: "ONLINE"
+        val players = (map["players"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val id = m["id"] as? String ?: return@mapNotNull null
+            PlayerState(
+                id = id,
+                name = m["name"] as? String ?: "Player",
+                colorIndex = (m["colorIndex"] as? Number)?.toInt() ?: 0,
+                avatarId = (m["avatarId"] as? Number)?.toInt() ?: 0,
+                isBot = m["isBot"] as? Boolean ?: false,
+                cash = (m["cash"] as? Number)?.toInt() ?: 50_000,
+                dealtLotIds = (m["dealtLotIds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
+                lotSelectionDone = m["lotSelectionDone"] as? Boolean ?: false,
+                shopsDrawnThisYear = m["shopsDrawnThisYear"] as? Boolean ?: false,
+                shopHand = (m["shopHand"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+                doneTrading = m["doneTrading"] as? Boolean ?: false,
+                doneBuilding = m["doneBuilding"] as? Boolean ?: false,
+                lastRoundIncome = (m["lastRoundIncome"] as? Number)?.toInt() ?: 0,
+                dealsClosed = (m["dealsClosed"] as? Number)?.toInt() ?: 0,
+                cashSpentInTrades = (m["cashSpentInTrades"] as? Number)?.toInt() ?: 0,
+            )
+        } ?: emptyList()
+
+        val rawLots = map["boardLots"] as? Map<String, Any?> ?: emptyMap()
+        val boardLots = (1..85).associate { lotId ->
+            val key = lotId.toString()
+            val lotMap = rawLots[key] as? Map<String, Any?>
+            key to LotState(
+                lotId = lotId,
+                ownerId = lotMap?.get("ownerId") as? String,
+                businessType = lotMap?.get("businessType") as? String,
+            )
+        }
+
+        val lotDeck = (map["lotDeck"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+        val discardLotDeck = (map["discardLotDeck"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+        val shopBag = (map["shopBag"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        val tradeOffers = (map["tradeOffers"] as? List<*>)?.mapNotNull {
+            (it as? Map<String, Any?>)?.let { m -> decodeTradeOffer(m) }
+        } ?: emptyList()
+        val ledger = (map["ledger"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            LedgerEvent(
+                id = m["id"] as? String ?: UUID.randomUUID().toString(),
+                year = (m["year"] as? Number)?.toInt() ?: year,
+                summary = m["summary"] as? String ?: "",
+                category = m["category"] as? String ?: "INFO",
+            )
+        } ?: emptyList()
+
+        return GameState(
+            sessionId = sessionId,
+            mode = mode,
+            year = year,
+            phase = phase,
+            revision = revision,
+            players = players,
+            boardLots = boardLots,
+            lotDeck = lotDeck,
+            discardLotDeck = discardLotDeck,
+            shopBag = shopBag,
+            tradeOffers = tradeOffers,
+            ledger = ledger,
+            activeTurnPlayerIndex = (map["activeTurnPlayerIndex"] as? Number)?.toInt() ?: 0,
+        )
+    }
+
+    private fun encodeTradeOffer(offer: TradeOffer): Map<String, Any> = mapOf(
+        "offerId" to offer.offerId,
+        "fromPlayerId" to offer.fromPlayerId,
+        "toPlayerId" to offer.toPlayerId,
+        "offeredCash" to offer.offeredCash,
+        "offeredLots" to offer.offeredLots,
+        "offeredShops" to offer.offeredShops,
+        "requestedCash" to offer.requestedCash,
+        "requestedLots" to offer.requestedLots,
+        "requestedShops" to offer.requestedShops,
+        "status" to offer.status,
+        "createdYear" to offer.createdYear,
+    )
+
+    private fun decodeTradeOffer(m: Map<String, Any?>): TradeOffer? {
+        val offerId = m["offerId"] as? String ?: return null
+        val fromId = m["fromPlayerId"] as? String ?: return null
+        val toId = m["toPlayerId"] as? String ?: return null
+        return TradeOffer(
+            offerId = offerId,
+            fromPlayerId = fromId,
+            toPlayerId = toId,
+            offeredCash = (m["offeredCash"] as? Number)?.toInt() ?: 0,
+            offeredLots = (m["offeredLots"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
+            offeredShops = (m["offeredShops"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            requestedCash = (m["requestedCash"] as? Number)?.toInt() ?: 0,
+            requestedLots = (m["requestedLots"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
+            requestedShops = (m["requestedShops"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            status = m["status"] as? String ?: TradeStatus.PENDING.name,
+            createdYear = (m["createdYear"] as? Number)?.toInt() ?: 1,
+        )
+    }
+}
