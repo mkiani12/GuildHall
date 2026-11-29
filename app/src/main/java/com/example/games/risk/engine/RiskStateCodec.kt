@@ -1,0 +1,250 @@
+package com.example.games.risk.engine
+
+import com.example.games.risk.model.RiskAction
+import com.example.games.risk.model.RiskBattleReport
+import com.example.games.risk.model.RiskCard
+import com.example.games.risk.model.RiskGameState
+import com.example.games.risk.model.RiskLogEntry
+import com.example.games.risk.model.RiskPendingOccupy
+import com.example.games.risk.model.RiskPhase
+import com.example.games.risk.model.RiskPlayerState
+import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTerritoryState
+import com.example.games.risk.model.RiskVictoryMode
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+
+/**
+ * Dual codec for Risk: Global Conquest:
+ * 1) Native Firestore Map/List encoder/decoder for `onlineRooms/{code}.boardState` & `actions`
+ * 2) Moshi JSON adapter for Nearby Connections LAN/Bluetooth P2P packets
+ */
+object RiskStateCodec {
+
+    private val moshi: Moshi = Moshi.Builder()
+        .addLast(KotlinJsonAdapterFactory())
+        .build()
+    private val stateAdapter = moshi.adapter(RiskGameState::class.java)
+    private val actionAdapter = moshi.adapter(RiskAction::class.java)
+
+    fun stateToJson(state: RiskGameState): String = stateAdapter.toJson(state)
+    fun stateFromJson(json: String): RiskGameState? = runCatching { stateAdapter.fromJson(json) }.getOrNull()
+
+    fun actionToJson(action: RiskAction): String = actionAdapter.toJson(action)
+    fun actionFromJson(json: String): RiskAction? = runCatching { actionAdapter.fromJson(json) }.getOrNull()
+
+    fun encodeActionPayload(action: RiskAction): Map<String, Any> {
+        val map = mutableMapOf<String, Any?>(
+            "territoryId" to action.territoryId,
+            "fromId" to action.fromId,
+            "toId" to action.toId,
+            "count" to action.count,
+            "attackDice" to action.attackDice,
+            "stopAtArmies" to action.stopAtArmies,
+            "cardIds" to action.cardIds,
+        )
+        return map.filterValues { it != null }.mapValues { it.value!! }
+    }
+
+    fun decodeAction(actionId: String, senderUid: String, actionType: String, payload: Map<String, Any?>): RiskAction {
+        return RiskAction(
+            actionId = actionId,
+            senderId = senderUid,
+            actionType = actionType,
+            territoryId = payload["territoryId"] as? String,
+            fromId = payload["fromId"] as? String,
+            toId = payload["toId"] as? String,
+            count = (payload["count"] as? Number)?.toInt() ?: 1,
+            attackDice = (payload["attackDice"] as? Number)?.toInt() ?: 3,
+            stopAtArmies = (payload["stopAtArmies"] as? Number)?.toInt() ?: 1,
+            cardIds = (payload["cardIds"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+        )
+    }
+
+    fun encodeStateToFirestoreMap(state: RiskGameState): Map<String, Any> {
+        val playersList = state.players.map { p ->
+            mutableMapOf<String, Any?>(
+                "id" to p.id,
+                "name" to p.name,
+                "colorIndex" to p.colorIndex,
+                "avatarId" to p.avatarId,
+                "isBot" to p.isBot,
+                "isEliminated" to p.isEliminated,
+                "reinforcementsRemaining" to p.reinforcementsRemaining,
+                "cards" to p.cards.map { encodeCard(it) },
+                "secretMissionId" to p.secretMissionId,
+                "eliminatedByPlayerId" to p.eliminatedByPlayerId,
+                "territoriesConquered" to p.territoriesConquered,
+                "battlesWon" to p.battlesWon,
+                "continentsHeldPeak" to p.continentsHeldPeak,
+                "cardSetsTraded" to p.cardSetsTraded,
+            ).filterValues { it != null }.mapValues { it.value!! }
+        }
+
+        val territoriesMap = state.territories.entries.associate { (k, v) ->
+            k to mutableMapOf<String, Any?>(
+                "ownerId" to v.ownerId,
+                "armies" to v.armies,
+            ).filterValues { it != null }.mapValues { it.value!! }
+        }
+
+        val raw = mutableMapOf<String, Any?>(
+            "mode" to state.mode,
+            "victoryMode" to state.victoryMode,
+            "setupStyle" to state.setupStyle,
+            "activePlayerIndex" to state.activePlayerIndex,
+            "players" to playersList,
+            "territories" to territoriesMap,
+            "cardDeck" to state.cardDeck.map { encodeCard(it) },
+            "discardPile" to state.discardPile.map { encodeCard(it) },
+            "setsTradedCount" to state.setsTradedCount,
+            "conqueredTerritoryThisTurn" to state.conqueredTerritoryThisTurn,
+            "fortifiedThisTurn" to state.fortifiedThisTurn,
+            "pendingOccupy" to state.pendingOccupy?.let {
+                mapOf(
+                    "fromTerritoryId" to it.fromTerritoryId,
+                    "toTerritoryId" to it.toTerritoryId,
+                    "minArmies" to it.minArmies,
+                    "maxArmies" to it.maxArmies,
+                )
+            },
+            "lastBattleReport" to state.lastBattleReport?.let {
+                mapOf(
+                    "attackerId" to it.attackerId,
+                    "defenderId" to it.defenderId,
+                    "fromTerritoryId" to it.fromTerritoryId,
+                    "toTerritoryId" to it.toTerritoryId,
+                    "attackerDice" to it.attackerDice,
+                    "defenderDice" to it.defenderDice,
+                    "attackerLosses" to it.attackerLosses,
+                    "defenderLosses" to it.defenderLosses,
+                    "conquered" to it.conquered,
+                    "wasBlitz" to it.wasBlitz,
+                    "roundsFought" to it.roundsFought,
+                )
+            },
+            "winnerId" to state.winnerId,
+            "winReasonEn" to state.winReasonEn,
+            "winReasonFa" to state.winReasonFa,
+            "battleLog" to state.battleLog.takeLast(35).map {
+                mapOf("id" to it.id, "turn" to it.turn, "summary" to it.summary, "category" to it.category)
+            },
+        )
+        return raw.filterValues { it != null }.mapValues { it.value!! }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun decodeStateFromFirestoreMap(
+        sessionId: String,
+        turnNumber: Int,
+        phase: String,
+        revision: Int,
+        map: Map<String, Any?>,
+    ): RiskGameState? {
+        if (map.isEmpty() || map["territories"] == null) return null
+        val players = (map["players"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val id = m["id"] as? String ?: return@mapNotNull null
+            RiskPlayerState(
+                id = id,
+                name = m["name"] as? String ?: "Commander",
+                colorIndex = (m["colorIndex"] as? Number)?.toInt() ?: 0,
+                avatarId = (m["avatarId"] as? Number)?.toInt() ?: 0,
+                isBot = m["isBot"] as? Boolean ?: false,
+                isEliminated = m["isEliminated"] as? Boolean ?: false,
+                reinforcementsRemaining = (m["reinforcementsRemaining"] as? Number)?.toInt() ?: 0,
+                cards = (m["cards"] as? List<*>)?.mapNotNull { decodeCard(it as? Map<String, Any?>) } ?: emptyList(),
+                secretMissionId = m["secretMissionId"] as? String,
+                eliminatedByPlayerId = m["eliminatedByPlayerId"] as? String,
+                territoriesConquered = (m["territoriesConquered"] as? Number)?.toInt() ?: 0,
+                battlesWon = (m["battlesWon"] as? Number)?.toInt() ?: 0,
+                continentsHeldPeak = (m["continentsHeldPeak"] as? Number)?.toInt() ?: 0,
+                cardSetsTraded = (m["cardSetsTraded"] as? Number)?.toInt() ?: 0,
+            )
+        } ?: emptyList()
+
+        val rawTerritories = map["territories"] as? Map<String, Any?> ?: emptyMap()
+        val territories = RiskWorldAtlas.territories.associate { def ->
+            val tm = rawTerritories[def.id] as? Map<String, Any?>
+            def.id to RiskTerritoryState(
+                territoryId = def.id,
+                ownerId = tm?.get("ownerId") as? String,
+                armies = (tm?.get("armies") as? Number)?.toInt() ?: 0,
+            )
+        }
+
+        val pendingMap = map["pendingOccupy"] as? Map<String, Any?>
+        val pendingOccupy = pendingMap?.let {
+            RiskPendingOccupy(
+                fromTerritoryId = it["fromTerritoryId"] as? String ?: return@let null,
+                toTerritoryId = it["toTerritoryId"] as? String ?: return@let null,
+                minArmies = (it["minArmies"] as? Number)?.toInt() ?: 1,
+                maxArmies = (it["maxArmies"] as? Number)?.toInt() ?: 1,
+            )
+        }
+
+        val battleMap = map["lastBattleReport"] as? Map<String, Any?>
+        val battleReport = battleMap?.let {
+            RiskBattleReport(
+                attackerId = it["attackerId"] as? String ?: return@let null,
+                defenderId = it["defenderId"] as? String ?: return@let null,
+                fromTerritoryId = it["fromTerritoryId"] as? String ?: return@let null,
+                toTerritoryId = it["toTerritoryId"] as? String ?: return@let null,
+                attackerDice = (it["attackerDice"] as? List<*>)?.mapNotNull { d -> (d as? Number)?.toInt() } ?: emptyList(),
+                defenderDice = (it["defenderDice"] as? List<*>)?.mapNotNull { d -> (d as? Number)?.toInt() } ?: emptyList(),
+                attackerLosses = (it["attackerLosses"] as? Number)?.toInt() ?: 0,
+                defenderLosses = (it["defenderLosses"] as? Number)?.toInt() ?: 0,
+                conquered = it["conquered"] as? Boolean ?: false,
+                wasBlitz = it["wasBlitz"] as? Boolean ?: false,
+                roundsFought = (it["roundsFought"] as? Number)?.toInt() ?: 1,
+            )
+        }
+
+        val log = (map["battleLog"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            RiskLogEntry(
+                id = m["id"] as? String ?: "",
+                turn = (m["turn"] as? Number)?.toInt() ?: turnNumber,
+                summary = m["summary"] as? String ?: "",
+                category = m["category"] as? String ?: "INFO",
+            )
+        } ?: emptyList()
+
+        return RiskGameState(
+            sessionId = sessionId,
+            mode = map["mode"] as? String ?: "ONLINE",
+            victoryMode = map["victoryMode"] as? String ?: RiskVictoryMode.WORLD_DOMINATION.name,
+            setupStyle = map["setupStyle"] as? String ?: RiskSetupStyle.AUTO_DEAL.name,
+            turnNumber = turnNumber,
+            activePlayerIndex = (map["activePlayerIndex"] as? Number)?.toInt() ?: 0,
+            phase = phase.ifBlank { RiskPhase.REINFORCE.name },
+            revision = revision,
+            players = players,
+            territories = territories,
+            cardDeck = (map["cardDeck"] as? List<*>)?.mapNotNull { decodeCard(it as? Map<String, Any?>) } ?: emptyList(),
+            discardPile = (map["discardPile"] as? List<*>)?.mapNotNull { decodeCard(it as? Map<String, Any?>) } ?: emptyList(),
+            setsTradedCount = (map["setsTradedCount"] as? Number)?.toInt() ?: 0,
+            conqueredTerritoryThisTurn = map["conqueredTerritoryThisTurn"] as? Boolean ?: false,
+            fortifiedThisTurn = map["fortifiedThisTurn"] as? Boolean ?: false,
+            pendingOccupy = pendingOccupy,
+            lastBattleReport = battleReport,
+            winnerId = map["winnerId"] as? String,
+            winReasonEn = map["winReasonEn"] as? String,
+            winReasonFa = map["winReasonFa"] as? String,
+            battleLog = log,
+        )
+    }
+
+    private fun encodeCard(card: RiskCard): Map<String, Any> = mutableMapOf<String, Any?>(
+        "id" to card.id,
+        "territoryId" to card.territoryId,
+        "type" to card.type,
+    ).filterValues { it != null }.mapValues { it.value!! }
+
+    private fun decodeCard(m: Map<String, Any?>?): RiskCard? {
+        if (m == null) return null
+        val id = m["id"] as? String ?: return null
+        val type = m["type"] as? String ?: "INFANTRY"
+        return RiskCard(id = id, territoryId = m["territoryId"] as? String, type = type)
+    }
+}

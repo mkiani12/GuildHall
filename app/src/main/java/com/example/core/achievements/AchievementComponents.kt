@@ -42,15 +42,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Domain
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MilitaryTech
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
@@ -120,6 +124,11 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.FIRST_VICTORY -> Icons.Default.MilitaryTech
     AchievementId.HIGH_ROLLER_YEAR -> Icons.Default.TrendingUp
     AchievementId.VETERAN_MERCHANT -> Icons.Default.AutoAwesome
+    AchievementId.RISK_FIRST_CONQUEST -> Icons.Default.Flag
+    AchievementId.RISK_CONTINENT_MARSHAL -> Icons.Default.Public
+    AchievementId.RISK_CARD_STRATEGIST -> Icons.Default.Style
+    AchievementId.RISK_BLITZ_COMMANDER -> Icons.Default.Bolt
+    AchievementId.RISK_GLOBAL_VICTOR -> Icons.Default.EmojiEvents
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {
@@ -232,7 +241,7 @@ fun EndGameAchievementPopupDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(2.5.dp, BurnishedGold),
             shape = RoundedCornerShape(24.dp),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
@@ -253,8 +262,8 @@ fun EndGameAchievementPopupDialog(
                             colors = listOf(
                                 MahoganyInk,
                                 Color(0xFF3A1E1A),
-                                IvoryCardSurface,
-                                IvoryCardSurface,
+                                MaterialTheme.colorScheme.surface,
+                                MaterialTheme.colorScheme.surface,
                             )
                         )
                     )
@@ -358,10 +367,10 @@ fun EndGameAchievementPopupDialog(
                             )
                         }
 
-                        // Badge Title & Description on Ivory Panel
+                        // Badge Title & Description Panel
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = ParchmentSurface,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(1.2.dp, BurnishedGold),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -373,20 +382,20 @@ fun EndGameAchievementPopupDialog(
                                 Text(
                                     text = award.spec.title(strings.isPersian),
                                     style = MaterialTheme.typography.headlineMedium,
-                                    color = LacquerRed,
+                                    color = MaterialTheme.colorScheme.primary,
                                     textAlign = TextAlign.Center,
                                 )
                                 Text(
                                     text = award.spec.description(strings.isPersian),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MahoganyInk,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
-                                    color = IvoryCardSurface,
-                                    border = BorderStroke(1.dp, HairlineSepia),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -401,7 +410,7 @@ fun EndGameAchievementPopupDialog(
                                         Text(
                                             text = "${strings.achievementEarnedByPrefix} ${award.earnedByPlayerName}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MahoganyInk,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -429,10 +438,10 @@ fun EndGameAchievementPopupDialog(
                                     currentIndex = idx
                                 },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (selected) BurnishedGoldContainer else ParchmentSurface,
+                                color = if (selected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                                 border = BorderStroke(
                                     width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) LacquerRed else HairlineSepia,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                 ),
                                 modifier = Modifier.testTag("popup_badge_chip_${item.spec.id.name}"),
                             ) {
@@ -446,7 +455,7 @@ fun EndGameAchievementPopupDialog(
                                         text = item.spec.title(strings.isPersian),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = MahoganyInk,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                     )
                                 }
@@ -467,13 +476,13 @@ fun EndGameAchievementPopupDialog(
                                 onDismiss()
                             },
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, HairlineSepia),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                                 .testTag("achievement_popup_skip_button"),
                         ) {
-                            Text(strings.closeLabel, color = MahoganyInk)
+                            Text(strings.closeLabel, color = MaterialTheme.colorScheme.onSurface)
                         }
                         Button(
                             onClick = {
@@ -532,7 +541,7 @@ fun MatchMilestonesStrip(
     val haptics = rememberBoardHaptics()
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = ParchmentSurface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         border = BorderStroke(1.5.dp, BurnishedGold),
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
@@ -555,13 +564,13 @@ fun MatchMilestonesStrip(
                     Icon(
                         imageVector = Icons.Default.WorkspacePremium,
                         contentDescription = null,
-                        tint = LacquerRed,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
                         text = strings.matchMilestonesHeader,
                         style = MaterialTheme.typography.titleSmall,
-                        color = MahoganyInk,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Surface(
@@ -595,10 +604,10 @@ fun MatchMilestonesStrip(
                             onReplayPopup()
                         },
                         shape = RoundedCornerShape(14.dp),
-                        color = IvoryCardSurface,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
                             width = if (award.isFirstTimeUnlock) 1.6.dp else 1.dp,
-                            color = if (award.isFirstTimeUnlock) BurnishedGold else HairlineSepia,
+                            color = if (award.isFirstTimeUnlock) BurnishedGold else MaterialTheme.colorScheme.outline,
                         ),
                     ) {
                         Row(
@@ -615,7 +624,7 @@ fun MatchMilestonesStrip(
                                     Text(
                                         text = award.spec.title(strings.isPersian),
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MahoganyInk,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     if (award.isFirstTimeUnlock) {
                                         Surface(
@@ -674,7 +683,7 @@ fun AchievementTrophyCaseDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(2.dp, BurnishedGold),
             shape = RoundedCornerShape(22.dp),
             modifier = Modifier
@@ -753,7 +762,7 @@ fun AchievementTrophyCaseDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(ParchmentSurface)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -783,7 +792,7 @@ fun AchievementTrophyCaseDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryCardSurface)
+                        .background(MaterialTheme.colorScheme.surface)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -793,14 +802,14 @@ fun AchievementTrophyCaseDialog(
                     Surface(
                         onClick = { selectedGameId = null },
                         shape = RoundedCornerShape(999.dp),
-                        color = if (allSelected) LacquerRed else ParchmentSurface,
-                        border = BorderStroke(1.dp, if (allSelected) BurnishedGold else HairlineSepia),
+                        color = if (allSelected) LacquerRed else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (allSelected) BurnishedGold else MaterialTheme.colorScheme.outline),
                         modifier = Modifier.testTag("trophy_filter_all"),
                     ) {
                         Text(
                             text = strings.allGamesFilterLabel,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (allSelected) IvoryCardSurface else MahoganyInk,
+                            color = if (allSelected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
@@ -809,8 +818,8 @@ fun AchievementTrophyCaseDialog(
                         Surface(
                             onClick = { selectedGameId = game.gameId },
                             shape = RoundedCornerShape(999.dp),
-                            color = if (active) LacquerRed else ParchmentSurface,
-                            border = BorderStroke(1.dp, if (active) BurnishedGold else HairlineSepia),
+                            color = if (active) LacquerRed else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (active) BurnishedGold else MaterialTheme.colorScheme.outline),
                             modifier = Modifier.testTag("trophy_filter_${game.gameId}"),
                         ) {
                             Row(
@@ -829,14 +838,14 @@ fun AchievementTrophyCaseDialog(
                                 Text(
                                     text = game.title(strings.isPersian),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (active) IvoryCardSurface else MahoganyInk,
+                                    color = if (active) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
                     }
                 }
 
-                HorizontalDivider(color = HairlineSepia)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 // Scrollable Badge Catalog
                 Column(
@@ -851,10 +860,10 @@ fun AchievementTrophyCaseDialog(
                         val gameDesc = GameCatalog.gameById(spec.gameId)
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (unlocked) BurnishedGoldContainer.copy(alpha = 0.45f) else ParchmentSurface,
+                            color = if (unlocked) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(
                                 width = if (unlocked) 1.5.dp else 1.dp,
-                                color = if (unlocked) BurnishedGold else HairlineSepia,
+                                color = if (unlocked) BurnishedGold else MaterialTheme.colorScheme.outline,
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -881,7 +890,7 @@ fun AchievementTrophyCaseDialog(
                                         Text(
                                             text = spec.title(strings.isPersian),
                                             style = MaterialTheme.typography.titleSmall,
-                                            color = if (unlocked) MahoganyInk else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (unlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
                                         if (unlocked) {
@@ -915,7 +924,7 @@ fun AchievementTrophyCaseDialog(
                                             Text(
                                                 text = gameDesc.title(strings.isPersian),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = LacquerRed,
+                                                color = MaterialTheme.colorScheme.primary,
                                             )
                                         }
                                     }
@@ -925,7 +934,7 @@ fun AchievementTrophyCaseDialog(
                     }
                 }
 
-                HorizontalDivider(color = HairlineSepia)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 Box(
                     modifier = Modifier
@@ -956,8 +965,8 @@ private fun StatMiniTile(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = IvoryCardSurface,
-        border = BorderStroke(1.dp, HairlineSepia),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier,
     ) {
         Column(
@@ -968,7 +977,7 @@ private fun StatMiniTile(
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = LacquerRed,
+                color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
             )
             Text(

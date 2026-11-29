@@ -8,6 +8,9 @@ import com.example.core.missions.DailyMissionManager
 import com.example.core.missions.DailyMissionProgress
 import com.example.core.missions.DailyMissionsState
 import com.example.core.missions.MissionEvent
+import com.example.core.multiplayer.firebase.FirestoreFriendsRepository
+import com.example.core.multiplayer.firebase.PlayerProfileRecord
+import com.example.core.multiplayer.firebase.RoomChatMessage
 import com.example.core.profile.PixelAvatarCatalog
 import com.example.core.profile.PlayerNameUtils
 import com.example.core.registry.GameCatalog
@@ -25,10 +28,12 @@ import com.example.games.chinatown.model.LotState
 import com.example.games.chinatown.model.PlayerAction
 import com.example.games.chinatown.model.TradeOffer
 import com.example.games.chinatown.ui.components.computeEndGameSummary
+import com.google.firebase.Timestamp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Date
 
 class ChinatownEngineTest {
 
@@ -493,5 +498,47 @@ class ChinatownEngineTest {
         assertEquals(0, day2.rerollCount)
         assertFalse(day2.dailyBonusClaimed)
         assertTrue(day2.missions.all { it.progress == 0 && !it.claimed })
+    }
+
+    @Test
+    fun friendsHelpersDeriveStableCodesPairIdsAndPresenceWindow() {
+        val codeA1 = FirestoreFriendsRepository.deriveFriendCode("uid_alice_001")
+        val codeA2 = FirestoreFriendsRepository.deriveFriendCode("uid_alice_001")
+        val codeB = FirestoreFriendsRepository.deriveFriendCode("uid_bob_002")
+
+        assertEquals(6, codeA1.length)
+        assertEquals(codeA1, codeA2)
+        assertTrue(codeA1.all { it in 'A'..'Z' || it in '0'..'9' })
+        assertFalse(codeA1 == codeB)
+
+        val pairAB = FirestoreFriendsRepository.friendshipPairId("uid_alice_001", "uid_bob_002")
+        val pairBA = FirestoreFriendsRepository.friendshipPairId("uid_bob_002", "uid_alice_001")
+        assertEquals(pairAB, pairBA)
+
+        val now = 1_000_000L
+        val activeOnline = PlayerProfileRecord(
+            uid = "u1",
+            friendCode = codeA1,
+            displayName = "Alice",
+            online = true,
+            lastSeenAt = Timestamp(Date(now - 60_000L)), // 1 min ago -> online
+        )
+        val staleOnline = activeOnline.copy(lastSeenAt = Timestamp(Date(now - 5 * 60_000L))) // 5 min ago -> stale/offline
+        val explicitlyOffline = activeOnline.copy(online = false, lastSeenAt = Timestamp(Date(now)))
+
+        assertTrue(activeOnline.isEffectivelyOnline(now))
+        assertFalse(staleOnline.isEffectivelyOnline(now))
+        assertFalse(explicitlyOffline.isEffectivelyOnline(now))
+    }
+
+    @Test
+    fun roomChatMessageSanitizesBoundsAndFormatsTimestamp() {
+        assertEquals("", RoomChatMessage.sanitizeText("    \n\t  "))
+        assertEquals("Ready to deal!", RoomChatMessage.sanitizeText("  Ready to deal!  "))
+        val oversized = "A".repeat(520)
+        assertEquals(RoomChatMessage.MAX_MESSAGE_LENGTH, RoomChatMessage.sanitizeText(oversized).length)
+        assertEquals("", RoomChatMessage.formatTime(null))
+        val formatted = RoomChatMessage.formatTime(Timestamp(Date(1_700_000_000_000L)))
+        assertTrue(formatted.matches(Regex("^\\d{2}:\\d{2}$")))
     }
 }

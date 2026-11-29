@@ -1,0 +1,1300 @@
+package com.example.hub
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MailOutline
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import com.example.core.audio.rememberBoardHaptics
+import com.example.core.i18n.LocalAppStrings
+import com.example.core.multiplayer.firebase.FirestoreFriendsRepository
+import com.example.core.multiplayer.firebase.FriendshipRecord
+import com.example.core.multiplayer.firebase.GoogleAuthHelper
+import com.example.core.multiplayer.firebase.OnlineRoomSummary
+import com.example.core.multiplayer.firebase.PlayerProfileRecord
+import com.example.core.multiplayer.firebase.RoomInviteRecord
+import com.example.core.profile.PixelAvatarMedallion
+import com.example.core.registry.GameCatalog
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.BurnishedGoldContainer
+import com.example.core.theme.HairlineSepia
+import com.example.core.theme.ImperialJade
+import com.example.core.theme.IvoryCardSurface
+import com.example.core.theme.LacquerRed
+import com.example.core.theme.MahoganyInk
+import com.example.core.theme.ParchmentSurface
+import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
+import com.example.games.chinatown.viewmodel.OnlineUiState
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+
+/**
+ * Friends Hub tab inside GuildHall's Main Hub.
+ * Gated behind Google Sign-In (Jetpack Credential Manager) and backed by Cloud Firestore:
+ * - Displays user's unique 6-character Guild Code with live online status.
+ * - Add friends by Guild Code, accept/decline incoming friend requests, cancel sent requests.
+ * - Live online/offline presence indicators sorted online-first.
+ * - Direct game room invitations (into active lobby or create a new private room + invite in one tap).
+ */
+@Composable
+fun FriendsHubTabContent(
+    displayName: String,
+    avatarId: Int,
+    friendsState: FriendsUiSnapshot,
+    activeOnlineRoom: OnlineRoomSummary?,
+    roomChatUnreadCount: Int = 0,
+    onSignedIn: (String) -> Unit,
+    onSignOutCleanup: suspend () -> Unit,
+    onSendFriendRequest: (String) -> Unit,
+    onAcceptFriendRequest: (String) -> Unit,
+    onRemoveOrDeclineFriendship: (String) -> Unit,
+    onInviteFriendToActiveRoom: (friendUid: String, friendName: String) -> Unit,
+    onCreateRoomAndInviteFriend: (friendUid: String, friendName: String, gameId: String) -> Unit,
+    onAcceptRoomInvite: (RoomInviteRecord) -> Unit,
+    onDeclineRoomInvite: (String) -> Unit,
+    onOpenActiveRoom: (gameId: String) -> Unit = {},
+    onClearStatusMessage: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    val haptics = rememberBoardHaptics()
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var authCheckDone by remember { mutableStateOf(false) }
+    var currentUser by remember { mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    var isAuthLoading by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+    var friendCodeInput by remember { mutableStateOf("") }
+    var copiedFeedback by remember { mutableStateOf(false) }
+    var inviteTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // uid to name
+
+    LaunchedEffect(Unit) {
+        GoogleAuthHelper.attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            scope = scope,
+            onAuthSuccess = {
+                val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+                currentUser = user
+                authCheckDone = true
+                if (user != null) onSignedIn(user.uid)
+            },
+            onUnauthenticated = {
+                currentUser = null
+                authCheckDone = true
+            },
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("friends_hub_tab"),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // 1. Mahogany & Brass Friends Hub Header (status-bar safe)
+            FriendsHubHeroHeader(
+                onlineFriendsCount = run {
+                    val myUid = currentUser?.uid ?: return@run 0
+                    val accepted = (friendsState.friendshipsState as? OnlineUiState.Success)
+                        ?.data
+                        ?.filter { it.status == "ACCEPTED" }
+                        .orEmpty()
+                    accepted.count { f ->
+                        friendsState.friendProfiles[f.otherUid(myUid)]?.isEffectivelyOnline() == true
+                    }
+                },
+                isSignedIn = currentUser != null,
+                onSignOut = {
+                    GoogleAuthHelper.signOut(
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        onBeforeSignOut = onSignOutCleanup,
+                        onSignOutComplete = { currentUser = null },
+                    )
+                },
+            )
+
+            // 2. Auth Gate OR Authenticated Friends Experience
+            if (!authCheckDone) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(color = LacquerRed)
+                }
+            } else if (currentUser == null) {
+                FriendsAuthGateCard(
+                    isLoading = isAuthLoading,
+                    authError = authError,
+                    onSignInClick = {
+                        haptics.cardTap()
+                        isAuthLoading = true
+                        authError = null
+                        GoogleAuthHelper.onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            scope = scope,
+                            onAuthSuccess = {
+                                val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+                                currentUser = user
+                                isAuthLoading = false
+                                if (user != null) onSignedIn(user.uid)
+                            },
+                            onAuthError = { msg ->
+                                authError = msg
+                                isAuthLoading = false
+                            },
+                            onAuthCancelled = {
+                                isAuthLoading = false
+                            },
+                        )
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            } else {
+                val myUid = currentUser!!.uid
+                val myFriendCode = friendsState.myProfile?.friendCode
+                    ?.takeIf { it.length == 6 }
+                    ?: FirestoreFriendsRepository.deriveFriendCode(myUid)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    // Feedback banner (friend request sent / invite sent / error)
+                    if (!friendsState.statusMessage.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            border = BorderStroke(1.dp, BurnishedGold),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = friendsState.statusMessage,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = onClearStatusMessage,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = strings.closeLabel,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Active Online Room & Chat quick return banner
+                    if (activeOnlineRoom != null && activeOnlineRoom.status != "FINISHED") {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MahoganyInk),
+                            border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("friends_active_room_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = String.format(
+                                            strings.activeRoomBannerFormat,
+                                            activeOnlineRoom.roomCode,
+                                            strings.digits(activeOnlineRoom.roster.size),
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = IvoryCardSurface,
+                                    )
+                                    if (roomChatUnreadCount > 0) {
+                                        Text(
+                                            text = "${strings.digits(roomChatUnreadCount)} ${strings.roomChatTitle}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = BurnishedGoldBright,
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onOpenActiveRoom(activeOnlineRoom.gameId)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("friends_open_room_chat_btn"),
+                                ) {
+                                    Icon(Icons.Default.SportsEsports, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = strings.openRoomAndChatButton,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // A. Your Guild Code & Online Presence Card
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.5.dp, BurnishedGold),
+                        shape = RoundedCornerShape(18.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box {
+                                PixelAvatarMedallion(
+                                    avatarId = avatarId,
+                                    ringColor = MaterialTheme.colorScheme.secondary,
+                                    size = 52.dp,
+                                    isActive = true,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .align(Alignment.BottomEnd)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondary)
+                                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = strings.yourGuildCodeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        letterSpacing = 0.8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = myFriendCode,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        letterSpacing = 2.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.testTag("my_guild_friend_code"),
+                                )
+                                Text(
+                                    text = if (copiedFeedback) strings.codeCopiedNotice else "${displayName.ifBlank { "Guild Player" }} · ${strings.statusOnlineLabel}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    clipboardManager.setText(AnnotatedString(myFriendCode))
+                                    copiedFeedback = true
+                                },
+                                border = BorderStroke(1.2.dp, BurnishedGold),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("copy_friend_code_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = strings.copyCodeButton,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = strings.copyCodeButton,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+
+                    // B. Add Friend by 6-Character Guild Code
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Default.PersonAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = strings.addFriendHeader,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = friendCodeInput,
+                                    onValueChange = { raw ->
+                                        friendCodeInput = raw.uppercase().filter { it.isLetterOrDigit() }.take(6)
+                                    },
+                                    label = { Text(strings.friendCodePlaceholder) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("add_friend_code_input"),
+                                )
+                                Button(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSendFriendRequest(friendCodeInput)
+                                        friendCodeInput = ""
+                                    },
+                                    enabled = friendCodeInput.length == 6 && !friendsState.isBusy,
+                                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .height(54.dp)
+                                        .testTag("send_friend_request_btn"),
+                                ) {
+                                    Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(strings.addFriendButton)
+                                }
+                            }
+                        }
+                    }
+
+                    // C. Incoming Game Room Invites
+                    val incomingInvites = friendsState.roomInvites.filter {
+                        it.recipientUid == myUid && it.status == "PENDING"
+                    }
+                    if (incomingInvites.isNotEmpty()) {
+                        Text(
+                            text = strings.incomingInvitesHeader,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LacquerRed,
+                        )
+                        incomingInvites.forEach { invite ->
+                            RoomInviteCard(
+                                invite = invite,
+                                isBusy = friendsState.isBusy,
+                                onJoin = {
+                                    haptics.tradeAccepted()
+                                    onAcceptRoomInvite(invite)
+                                },
+                                onDecline = {
+                                    haptics.cardTap()
+                                    onDeclineRoomInvite(invite.id)
+                                },
+                            )
+                        }
+                    }
+
+                    // D. Friendships & Requests State
+                    when (val fState = friendsState.friendshipsState) {
+                        is OnlineUiState.Loading -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(color = LacquerRed)
+                            }
+                        }
+                        is OnlineUiState.Error -> {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = fState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            }
+                        }
+                        is OnlineUiState.Success -> {
+                            val incomingRequests = fState.data.filter {
+                                it.status == "PENDING" && it.recipientUid == myUid
+                            }
+                            val outgoingRequests = fState.data.filter {
+                                it.status == "PENDING" && it.requesterUid == myUid
+                            }
+                            val acceptedFriends = fState.data
+                                .filter { it.status == "ACCEPTED" }
+                                .sortedByDescending { friendship ->
+                                    val profile = friendsState.friendProfiles[friendship.otherUid(myUid)]
+                                    if (profile?.isEffectivelyOnline() == true) 1 else 0
+                                }
+
+                            if (incomingRequests.isNotEmpty()) {
+                                Text(
+                                    text = strings.friendRequestsHeader,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                                incomingRequests.forEach { req ->
+                                    IncomingFriendRequestCard(
+                                        request = req,
+                                        onAccept = {
+                                            haptics.milestoneConfirm()
+                                            onAcceptFriendRequest(req.id)
+                                        },
+                                        onDecline = {
+                                            haptics.cardTap()
+                                            onRemoveOrDeclineFriendship(req.id)
+                                        },
+                                    )
+                                }
+                            }
+
+                            if (outgoingRequests.isNotEmpty()) {
+                                Text(
+                                    text = strings.sentRequestsHeader,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                outgoingRequests.forEach { req ->
+                                    OutgoingFriendRequestCard(
+                                        request = req,
+                                        onCancel = {
+                                            haptics.cardTap()
+                                            onRemoveOrDeclineFriendship(req.id)
+                                        },
+                                    )
+                                }
+                            }
+
+                            // Accepted Friends List
+                            Text(
+                                text = "${strings.friendsListHeader} (${strings.digits(acceptedFriends.size)})",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+
+                            if (acceptedFriends.isEmpty()) {
+                                FriendsEmptyStateCard()
+                            } else {
+                                acceptedFriends.forEach { friendship ->
+                                    val friendUid = friendship.otherUid(myUid)
+                                    val liveProfile = friendsState.friendProfiles[friendUid]
+                                    val friendName = liveProfile?.displayName?.ifBlank { null }
+                                        ?: friendship.otherName(myUid).ifBlank { "Guild Player" }
+                                    val friendAvatar = liveProfile?.avatarId ?: friendship.otherAvatarId(myUid)
+                                    val isOnline = liveProfile?.isEffectivelyOnline() == true
+                                    val statusSubtitle = if (isOnline) {
+                                        val act = liveProfile?.statusText?.takeIf { it.isNotBlank() }
+                                        if (act != null) "${strings.statusOnlineLabel} · $act" else strings.statusOnlineLabel
+                                    } else {
+                                        strings.statusOfflineLabel
+                                    }
+
+                                    FriendRowCard(
+                                        friendUid = friendUid,
+                                        friendName = friendName,
+                                        friendAvatarId = friendAvatar,
+                                        isOnline = isOnline,
+                                        statusSubtitle = statusSubtitle,
+                                        activeLobbyCode = activeOnlineRoom?.takeIf { it.status == "LOBBY" }?.roomCode,
+                                        onInviteClick = {
+                                            haptics.cardTap()
+                                            if (activeOnlineRoom != null && activeOnlineRoom.status == "LOBBY") {
+                                                onInviteFriendToActiveRoom(friendUid, friendName)
+                                            } else {
+                                                inviteTarget = friendUid to friendName
+                                            }
+                                        },
+                                        onRemoveClick = {
+                                            haptics.cardTap()
+                                            onRemoveOrDeclineFriendship(friendship.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        OnlineUiState.Idle -> Unit
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+        }
+    }
+
+    // Invite Friend to New Game Room Picker Dialog
+    val target = inviteTarget
+    if (target != null) {
+        InviteFriendToGameDialog(
+            friendName = target.second,
+            onConfirm = { chosenGameId ->
+                inviteTarget = null
+                onCreateRoomAndInviteFriend(target.first, target.second, chosenGameId)
+            },
+            onDismiss = { inviteTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun FriendsHubHeroHeader(
+    onlineFriendsCount: Int,
+    isSignedIn: Boolean,
+    onSignOut: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1D1412),
+                        Color(0xFF331815),
+                        Color(0xFF471C17),
+                    )
+                )
+            )
+            .statusBarsPadding(),
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawLine(
+                color = BurnishedGoldBright.copy(alpha = 0.25f),
+                start = Offset(0f, size.height - 2.dp.toPx()),
+                end = Offset(size.width, size.height - 2.dp.toPx()),
+                strokeWidth = 2.dp.toPx(),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = LacquerRed,
+                border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                modifier = Modifier.size(48.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Groups,
+                        contentDescription = strings.friendsHubTitle,
+                        tint = BurnishedGoldBright,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = strings.friendsHubTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = IvoryCardSurface,
+                    )
+                    if (isSignedIn) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = ImperialJade.copy(alpha = 0.9f),
+                            border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
+                        ) {
+                            Text(
+                                text = String.format(strings.onlineCountFormat, strings.digits(onlineFriendsCount)),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = IvoryCardSurface,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = strings.friendsHubSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IvoryCardSurface.copy(alpha = 0.84f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (isSignedIn) {
+                IconButton(
+                    onClick = onSignOut,
+                    modifier = Modifier.testTag("friends_sign_out_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                        contentDescription = "Sign out",
+                        tint = BurnishedGoldBright,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendsAuthGateCard(
+    isLoading: Boolean,
+    authError: String?,
+    onSignInClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.5.dp, BurnishedGold),
+        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                border = BorderStroke(1.2.dp, BurnishedGold),
+                modifier = Modifier.size(64.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Groups,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+            }
+            Text(
+                text = strings.signInFriendsTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = strings.signInFriendsBody,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (authError != null) {
+                Text(
+                    text = authError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Button(
+                onClick = onSignInClick,
+                enabled = !isLoading,
+                colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("friends_google_signin_btn"),
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        color = IvoryCardSurface,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    Text(strings.signInWithGoogle, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomInviteCard(
+    invite: RoomInviteRecord,
+    isBusy: Boolean,
+    onJoin: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val game = remember(invite.gameId) { GameCatalog.gameById(invite.gameId) ?: GameCatalog.defaultGame() }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        border = BorderStroke(1.6.dp, BurnishedGold),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("room_invite_card_${invite.id}"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PixelAvatarMedallion(
+                    avatarId = invite.senderAvatarId,
+                    ringColor = MaterialTheme.colorScheme.primary,
+                    size = 44.dp,
+                    isActive = true,
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = invite.senderName,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    Text(
+                        text = String.format(
+                            strings.invitedYouToRoomFormat,
+                            game.title(strings.isPersian),
+                            invite.roomCode,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.2.dp, BurnishedGold, RoundedCornerShape(10.dp)),
+                ) {
+                    Image(
+                        painter = painterResource(game.iconRes),
+                        contentDescription = game.title(strings.isPersian),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onJoin,
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("accept_room_invite_btn_${invite.id}"),
+                ) {
+                    Icon(Icons.Default.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.joinRoomButton)
+                }
+                OutlinedButton(
+                    onClick = onDecline,
+                    enabled = !isBusy,
+                    border = BorderStroke(1.dp, LacquerRed.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("decline_room_invite_btn_${invite.id}"),
+                ) {
+                    Text(strings.declineButton, color = LacquerRed)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IncomingFriendRequestCard(
+    request: FriendshipRecord,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("incoming_friend_req_${request.id}"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PixelAvatarMedallion(
+                avatarId = request.requesterAvatarId,
+                ringColor = BurnishedGold,
+                size = 42.dp,
+            )
+            Text(
+                text = request.requesterName,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Button(
+                onClick = onAccept,
+                colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("accept_friend_btn_${request.id}"),
+            ) {
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(strings.acceptFriendButton)
+            }
+            IconButton(
+                onClick = onDecline,
+                modifier = Modifier.testTag("decline_friend_btn_${request.id}"),
+            ) {
+                Icon(Icons.Default.Close, contentDescription = strings.declineButton, tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OutgoingFriendRequestCard(
+    request: FriendshipRecord,
+    onCancel: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PixelAvatarMedallion(
+                avatarId = request.recipientAvatarId,
+                ringColor = MaterialTheme.colorScheme.outline,
+                size = 38.dp,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = request.recipientName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = strings.pendingBadgeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onCancel) {
+                Text(strings.cancelRequestButton, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendRowCard(
+    friendUid: String,
+    friendName: String,
+    friendAvatarId: Int,
+    isOnline: Boolean,
+    statusSubtitle: String,
+    activeLobbyCode: String?,
+    onInviteClick: () -> Unit,
+    onRemoveClick: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val presenceDotColor = if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.2.dp, if (isOnline) MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("friend_row_$friendUid"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box {
+                PixelAvatarMedallion(
+                    avatarId = friendAvatarId,
+                    ringColor = presenceDotColor,
+                    size = 48.dp,
+                    isActive = isOnline,
+                )
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .align(Alignment.BottomEnd)
+                        .clip(CircleShape)
+                        .background(presenceDotColor)
+                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = friendName,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(presenceDotColor),
+                    )
+                    Text(
+                        text = statusSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Button(
+                onClick = onInviteClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (activeLobbyCode != null) ImperialJade else LacquerRed,
+                ),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("invite_friend_btn_$friendUid"),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (activeLobbyCode != null) {
+                        String.format(strings.inviteToActiveRoomButton, activeLobbyCode)
+                    } else {
+                        strings.inviteToRoomButton
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+
+            IconButton(
+                onClick = onRemoveClick,
+                modifier = Modifier.testTag("remove_friend_btn_$friendUid"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PersonRemove,
+                    contentDescription = strings.removeFriendLabel,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendsEmptyStateCard() {
+    val strings = LocalAppStrings.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.MailOutline,
+                contentDescription = null,
+                tint = BurnishedGold,
+                modifier = Modifier.size(40.dp),
+            )
+            Text(
+                text = strings.noFriendsYetTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = strings.noFriendsYetBody,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InviteFriendToGameDialog(
+    friendName: String,
+    onConfirm: (gameId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    var selectedGameId by remember { mutableStateOf(GameCatalog.defaultGame().gameId) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = String.format(strings.inviteDialogTitleFormat, friendName),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = strings.inviteDialogBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                GameCatalog.allGames.forEach { game ->
+                    val selected = game.gameId == selectedGameId
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(if (selected) 1.6.dp else 1.dp, if (selected) BurnishedGold else MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedGameId = game.gameId },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.2.dp, BurnishedGold, RoundedCornerShape(10.dp)),
+                            ) {
+                                Image(
+                                    painter = painterResource(game.iconRes),
+                                    contentDescription = game.title(strings.isPersian),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = game.title(strings.isPersian),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = game.category.title(strings.isPersian),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (selected) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selectedGameId) },
+                colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                modifier = Modifier.testTag("confirm_create_and_invite_btn"),
+            ) {
+                Text(strings.inviteCreateAndSendButton)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancelLabel, color = MaterialTheme.colorScheme.onSurface)
+            }
+        },
+    )
+}

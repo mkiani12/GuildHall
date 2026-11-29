@@ -22,6 +22,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.ServerTimestamp
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -31,6 +32,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 @Keep
@@ -47,6 +51,7 @@ data class OnlineRoomSummary(
     val revision: Int = 0,
     val roster: List<LobbySeat> = emptyList(),
     val gameState: GameState? = null,
+    val rawBoardState: Map<String, Any?> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
@@ -71,7 +76,32 @@ data class OnlineActionEnvelope(
     val senderUid: String,
     val processed: Boolean,
     val action: PlayerAction,
+    val rawPayload: Map<String, Any?> = emptyMap(),
 )
+
+@Keep
+@IgnoreExtraProperties
+data class RoomChatMessage(
+    @DocumentId val id: String = "",
+    val roomId: String = "",
+    val senderUid: String = "",
+    val senderName: String = "Guild Player",
+    val senderAvatarId: Int = 0,
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+) {
+    companion object {
+        const val MAX_MESSAGE_LENGTH = 400
+
+        fun sanitizeText(raw: String): String =
+            raw.trim().take(MAX_MESSAGE_LENGTH)
+
+        fun formatTime(timestamp: Timestamp?): String {
+            val date: Date = timestamp?.toDate() ?: return ""
+            return SimpleDateFormat("HH:mm", Locale.getDefault()).format(date)
+        }
+    }
+}
 
 /**
  * Firestore repository for Live Online Multiplayer rooms, actions, and per-user career history.
@@ -117,6 +147,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "isBot" to false,
                 "ready" to true,
             )
+            val initialPhase = if (resolvedGameId == GameCatalog.RISK_ID) "REINFORCE" else GamePhase.DEAL_LOTS.name
             val payload = mapOf(
                 "gameId" to resolvedGameId,
                 "roomCode" to code,
@@ -125,7 +156,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "roster" to listOf(seatMap),
                 "status" to "LOBBY",
                 "year" to 1,
-                "phase" to GamePhase.DEAL_LOTS.name,
+                "phase" to initialPhase,
                 "revision" to 0,
                 "boardState" to emptyMap<String, Any>(),
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -164,12 +195,13 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             if (room.status != "LOBBY") {
                 return Result.failure(IllegalStateException("Room $code has already started."))
             }
-            if (room.memberUids.size >= 5) {
-                return Result.failure(IllegalStateException("Room $code is full (5/5 players)."))
+            val maxSeats = GameCatalog.gameById(room.gameId)?.maxPlayers ?: 5
+            if (room.memberUids.size >= maxSeats) {
+                return Result.failure(IllegalStateException("Room $code is full ($maxSeats/$maxSeats players)."))
             }
 
             val usedColors = room.roster.map { it.colorIndex }.toSet()
-            val nextColor = (0..4).firstOrNull { it !in usedColors } ?: (room.roster.size % 5)
+            val nextColor = (0 until maxSeats).firstOrNull { it !in usedColors } ?: (room.roster.size % maxSeats)
             val newRoster = room.roster.map { seat ->
                 mapOf(
                     "uid" to seat.id,
@@ -265,6 +297,71 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun publishHostRawBoardState(
+        roomCode: String,
+        status: String,
+        turnNumber: Int,
+        phase: String,
+        revision: Int,
+        boardMap: Map<String, Any>,
+    ): Result<Unit> {
+        val path = "onlineRooms/$roomCode"
+        return try {
+            requireUserId()
+            db.collection("onlineRooms").document(roomCode).update(
+                mapOf(
+                    "status" to status,
+                    "year" to turnNumber.coerceIn(1, 500),
+                    "phase" to phase,
+                    "revision" to revision,
+                    "boardState" to boardMap,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitRawRoomAction(
+        room: OnlineRoomSummary,
+        actionType: String,
+        payloadMap: Map<String, Any>,
+        actionId: String = UUID.randomUUID().toString(),
+    ): Result<Unit> {
+        val path = "onlineRooms/${room.roomCode}/actions/$actionId"
+        return try {
+            val uid = requireUserId()
+            val docMap = mapOf(
+                "roomId" to room.roomCode,
+                "senderUid" to uid,
+                "hostUid" to room.hostUid,
+                "memberUids" to room.memberUids,
+                "actionType" to actionType,
+                "payload" to payloadMap,
+                "processed" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection("onlineRooms")
+                .document(room.roomCode)
+                .collection("actions")
+                .document(actionId)
+                .set(docMap)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
@@ -401,6 +498,102 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    /**
+     * Real-time bounded room chat listener matching firestore.rules (`request.query.limit <= 100`).
+     * Queries latest 80 messages descending and returns them in chronological ascending order.
+     */
+    fun observeRoomMessages(roomCode: String): Flow<List<RoomChatMessage>> = flow {
+        val uid = requireUserId()
+        val code = roomCode.trim().uppercase()
+        val path = "onlineRooms/$code/messages"
+        emitAll(
+            db.collection("onlineRooms")
+                .document(code)
+                .collection("messages")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(80)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents
+                        .mapNotNull { doc ->
+                            val data = doc.getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                                ?: return@mapNotNull null
+                            val text = (data["text"] as? String)?.takeIf { it.isNotBlank() }
+                                ?: return@mapNotNull null
+                            RoomChatMessage(
+                                id = doc.id,
+                                roomId = data["roomId"] as? String ?: code,
+                                senderUid = data["senderUid"] as? String ?: "",
+                                senderName = data["senderName"] as? String ?: "Guild Player",
+                                senderAvatarId = (data["senderAvatarId"] as? Number)?.toInt()?.coerceIn(0, 29) ?: 0,
+                                text = text,
+                                createdAt = data["createdAt"] as? Timestamp,
+                            )
+                        }
+                        .sortedWith(
+                            compareBy<RoomChatMessage>(
+                                { it.createdAt?.seconds ?: Long.MAX_VALUE },
+                                { it.createdAt?.nanoseconds ?: Int.MAX_VALUE },
+                                { it.id },
+                            )
+                        )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun sendRoomMessage(
+        roomCode: String,
+        senderName: String,
+        senderAvatarId: Int,
+        rawText: String,
+    ): Result<Unit> {
+        val code = roomCode.trim().uppercase()
+        if (!code.matches(Regex("^[A-Z0-9]{6}$"))) {
+            return Result.failure(IllegalArgumentException("Invalid room code."))
+        }
+        val cleanText = RoomChatMessage.sanitizeText(rawText)
+        if (cleanText.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Message cannot be empty."))
+        }
+        val messageId = "msg_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val path = "onlineRooms/$code/messages/$messageId"
+        return try {
+            val uid = requireUserId()
+            val cleanName = senderName.trim().ifBlank { "Guild Player" }.take(40)
+            val payload = mapOf(
+                "roomId" to code,
+                "senderUid" to uid,
+                "senderName" to cleanName,
+                "senderAvatarId" to senderAvatarId.coerceIn(0, 29),
+                "text" to cleanText,
+                "createdAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection("onlineRooms")
+                .document(code)
+                .collection("messages")
+                .document(messageId)
+                .set(payload)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun archiveMatchRecord(record: MatchRecord): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/matchHistory"
         return try {
@@ -418,9 +611,9 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "playerName" to record.playerName.trim().ifBlank { "Player" }.take(40),
                 "winnerName" to record.winnerName.trim().ifBlank { "Winner" }.take(40),
                 "finalCash" to record.finalCash.coerceIn(0, 50_000_000),
-                "rank" to record.rank.coerceIn(1, 5),
-                "playerCount" to record.playerCount.coerceIn(3, 5),
-                "completedBusinesses" to record.completedBusinesses.coerceIn(0, 30),
+                "rank" to record.rank.coerceIn(1, 6),
+                "playerCount" to record.playerCount.coerceIn(2, 6),
+                "completedBusinesses" to record.completedBusinesses.coerceIn(0, 42),
                 "createdAt" to FieldValue.serverTimestamp(),
             )
             docRef.set(payload).await()
@@ -491,7 +684,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         }
 
         val boardStateMap = data["boardState"] as? Map<String, Any?>
-        val parsedGameState = if (boardStateMap != null && boardStateMap.isNotEmpty()) {
+        val parsedGameState = if (gameId == GameCatalog.CHINATOWN_ID && boardStateMap != null && boardStateMap.isNotEmpty()) {
             decodeGameStateFromMap(roomCode, year, phase, revision, boardStateMap)
         } else null
 
@@ -507,6 +700,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             revision = revision,
             roster = roster,
             gameState = parsedGameState,
+            rawBoardState = boardStateMap ?: emptyMap(),
             createdAt = data["createdAt"] as? Timestamp,
             updatedAt = data["updatedAt"] as? Timestamp,
         )
@@ -544,7 +738,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 tradeOfferId = tradeOfferId,
                 acceptTrade = acceptTrade,
                 doneFlag = doneFlag,
-            )
+            ),
+            rawPayload = payload,
         )
     }
 

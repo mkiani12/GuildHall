@@ -21,6 +21,10 @@ enum class MissionObjectiveType {
     CLAIM_PLOTS,
     COLLECT_INCOME_ROUNDS,
     COMPLETE_TUTORIAL,
+    CONQUER_TERRITORIES,
+    WIN_BATTLES,
+    CLAIM_CONTINENT,
+    TRADE_WAR_CARDS,
 }
 
 data class DailyMissionTemplate(
@@ -74,6 +78,31 @@ data class DailyMissionsState(
 
     val canClaimDailyChest: Boolean
         get() = allMissionsClaimed && !dailyBonusClaimed
+
+    /**
+     * Returns the live consecutive-day streak count relative to [todayKey].
+     * A streak stays alive on [todayKey] if the player completed at least one mission
+     * today OR yesterday; if 1+ full calendar days were missed, the effective streak is 0.
+     */
+    fun effectiveStreakDays(todayKey: String = DailyMissionManager.todayKey()): Int {
+        if (streakDays <= 0 || lastCompletedDayKey.isBlank()) return 0
+        return if (
+            lastCompletedDayKey == todayKey ||
+            lastCompletedDayKey == DailyMissionManager.previousDayKey(todayKey)
+        ) {
+            streakDays
+        } else {
+            0
+        }
+    }
+
+    /** True when the player has already completed at least one mission on [todayKey]. */
+    fun isStreakActiveToday(todayKey: String = DailyMissionManager.todayKey()): Boolean =
+        streakDays > 0 && lastCompletedDayKey == todayKey
+
+    /** True when the player has an active streak from yesterday and needs 1 mission today to extend it. */
+    fun isStreakAtRiskToday(todayKey: String = DailyMissionManager.todayKey()): Boolean =
+        streakDays > 0 && lastCompletedDayKey == DailyMissionManager.previousDayKey(todayKey)
 }
 
 sealed interface MissionEvent {
@@ -109,6 +138,26 @@ sealed interface MissionEvent {
     data class TutorialCompleted(
         override val gameId: String = GameCatalog.CHINATOWN_ID,
     ) : MissionEvent
+
+    data class TerritoriesConquered(
+        override val gameId: String = GameCatalog.RISK_ID,
+        val count: Int = 1,
+    ) : MissionEvent
+
+    data class BattleWon(
+        override val gameId: String = GameCatalog.RISK_ID,
+        val count: Int = 1,
+    ) : MissionEvent
+
+    data class ContinentClaimed(
+        override val gameId: String = GameCatalog.RISK_ID,
+        val count: Int = 1,
+    ) : MissionEvent
+
+    data class WarCardsTraded(
+        override val gameId: String = GameCatalog.RISK_ID,
+        val count: Int = 1,
+    ) : MissionEvent
 }
 
 data class MissionProgressUpdate(
@@ -118,7 +167,47 @@ data class MissionProgressUpdate(
 
 object DailyMissionCatalog {
 
+    const val ANY_GAME_ID = "all_games"
+
     val all: List<DailyMissionTemplate> = listOf(
+        // CROSS-BUNDLE GUILDHALL CHALLENGES (track progress across ALL games in GuildHall)
+        DailyMissionTemplate(
+            id = "gh_play_any_game",
+            gameId = ANY_GAME_ID,
+            objectiveType = MissionObjectiveType.PLAY_MATCH,
+            difficulty = MissionDifficulty.EASY,
+            target = 1,
+            coinReward = 75,
+            titleEn = "GuildHall Warm-Up",
+            titleFa = "گرم‌کردن در تالار صنف",
+            descEn = "Complete 1 match in any GuildHall game.",
+            descFa = "۱ مسابقه در هر یک از بازی‌های تالار صنف به پایان برسانید.",
+        ),
+        DailyMissionTemplate(
+            id = "gh_play_2_any_games",
+            gameId = ANY_GAME_ID,
+            objectiveType = MissionObjectiveType.PLAY_MATCH,
+            difficulty = MissionDifficulty.MEDIUM,
+            target = 2,
+            coinReward = 120,
+            titleEn = "Bundle Explorer",
+            titleFa = "کاوشگر مجموعه",
+            descEn = "Finish 2 matches across any games in GuildHall.",
+            descFa = "۲ مسابقه در هر یک از بازی‌های تالار صنف کامل کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "gh_win_any_game",
+            gameId = ANY_GAME_ID,
+            objectiveType = MissionObjectiveType.WIN_MATCH,
+            difficulty = MissionDifficulty.EPIC,
+            target = 1,
+            coinReward = 175,
+            titleEn = "GuildHall Champion",
+            titleFa = "قهرمان تالار صنف",
+            descEn = "Win 1 match in any game across the GuildHall bundle.",
+            descFa = "در هر یک از بازی‌های مجموعه تالار صنف برنده شوید.",
+        ),
+
         // EASY tier (quick in-match goals)
         DailyMissionTemplate(
             id = "ct_claim_5_lots",
@@ -257,6 +346,80 @@ object DailyMissionCatalog {
             descEn = "Close 4 deals at the Trade Desk in Chinatown.",
             descFa = "۴ معامله روی میز معامله محله چینی‌ها نهایی کنید.",
         ),
+
+        // RISK: GLOBAL CONQUEST DAILY MISSIONS
+        DailyMissionTemplate(
+            id = "risk_conquer_5_territories",
+            gameId = GameCatalog.RISK_ID,
+            objectiveType = MissionObjectiveType.CONQUER_TERRITORIES,
+            difficulty = MissionDifficulty.EASY,
+            target = 5,
+            coinReward = 65,
+            titleEn = "Frontier Advance",
+            titleFa = "پیشروی مرزی",
+            descEn = "Conquer 5 enemy territories in Risk: Global Conquest.",
+            descFa = "۵ سرزمین دشمن را در بازی ریسک فتح کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "risk_win_3_battles",
+            gameId = GameCatalog.RISK_ID,
+            objectiveType = MissionObjectiveType.WIN_BATTLES,
+            difficulty = MissionDifficulty.EASY,
+            target = 3,
+            coinReward = 60,
+            titleEn = "Battlefield Tactician",
+            titleFa = "تاکتیک‌دان میدان نبرد",
+            descEn = "Win 3 combat engagements in Risk: Global Conquest.",
+            descFa = "در ۳ نبرد در بازی ریسک پیروز شوید.",
+        ),
+        DailyMissionTemplate(
+            id = "risk_trade_1_card_set",
+            gameId = GameCatalog.RISK_ID,
+            objectiveType = MissionObjectiveType.TRADE_WAR_CARDS,
+            difficulty = MissionDifficulty.MEDIUM,
+            target = 1,
+            coinReward = 95,
+            titleEn = "Supply Line Strategist",
+            titleFa = "استراتژیست تدارکات",
+            descEn = "Trade in 1 Territory Card set for bonus reinforcements in Risk.",
+            descFa = "۱ دست کارت سرزمین را برای نیروهای کمکی در ریسک مبادله کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "risk_claim_1_continent",
+            gameId = GameCatalog.RISK_ID,
+            objectiveType = MissionObjectiveType.CLAIM_CONTINENT,
+            difficulty = MissionDifficulty.MEDIUM,
+            target = 1,
+            coinReward = 115,
+            titleEn = "Continental Marshal",
+            titleFa = "مارشال قاره",
+            descEn = "Control an entire continent at the start of a turn in Risk.",
+            descFa = "در شروع یک نوبت در ریسک کنترل کامل یک قاره را در دست داشته باشید.",
+        ),
+        DailyMissionTemplate(
+            id = "risk_conquer_12_territories",
+            gameId = GameCatalog.RISK_ID,
+            objectiveType = MissionObjectiveType.CONQUER_TERRITORIES,
+            difficulty = MissionDifficulty.EPIC,
+            target = 12,
+            coinReward = 145,
+            titleEn = "Grand Campaigner",
+            titleFa = "فرمانده لشکرکشی بزرگ",
+            descEn = "Conquer 12 territories across your Risk campaigns.",
+            descFa = "۱۲ سرزمین را در نبردهای ریسک فتح کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "risk_win_1_match",
+            gameId = GameCatalog.RISK_ID,
+            objectiveType = MissionObjectiveType.WIN_MATCH,
+            difficulty = MissionDifficulty.EPIC,
+            target = 1,
+            coinReward = 170,
+            titleEn = "World Conqueror",
+            titleFa = "فاتح جهان",
+            descEn = "Win 1 match of Risk: Global Conquest (Domination or Secret Mission).",
+            descFa = "۱ مسابقه ریسک: فتح جهان (سلطه جهانی یا مأموریت مخفی) را ببرید.",
+        ),
     )
 
     private val byIdMap: Map<String, DailyMissionTemplate> = all.associateBy { it.id }
@@ -279,6 +442,55 @@ object DailyMissionManager {
     }
 
     /**
+     * Returns the calendar day immediately preceding [dayKey] ("YYYY-MM-DD"),
+     * correctly handling month, year, and leap-year boundaries.
+     */
+    fun previousDayKey(dayKey: String): String {
+        val parts = dayKey.split("-")
+        if (parts.size != 3) return ""
+        val y = parts[0].toIntOrNull() ?: return ""
+        val m = parts[1].toIntOrNull() ?: return ""
+        val d = parts[2].toIntOrNull() ?: return ""
+        val cal = Calendar.getInstance().apply {
+            clear()
+            set(y, (m - 1).coerceIn(0, 11), d.coerceIn(1, 31))
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH),
+        )
+    }
+
+    /**
+     * Credits today's Daily Streak when the user completes at least one mission on [dayKey].
+     * - Already credited on [dayKey]: keeps current streak unchanged (idempotent).
+     * - Last completed on yesterday ([previousDayKey]): increments consecutive streak by +1.
+     * - First completion or missed 1+ days: starts a fresh 1-day streak today.
+     */
+    fun recordDailyStreakActivity(
+        state: DailyMissionsState,
+        dayKey: String = todayKey(),
+    ): DailyMissionsState {
+        if (state.lastCompletedDayKey == dayKey) {
+            return if (state.streakDays >= 1) state else state.copy(streakDays = 1)
+        }
+        val yesterday = previousDayKey(dayKey)
+        val nextStreak = if (state.lastCompletedDayKey == yesterday && state.streakDays > 0) {
+            state.streakDays + 1
+        } else {
+            1
+        }
+        return state.copy(
+            streakDays = nextStreak,
+            lastCompletedDayKey = dayKey,
+        )
+    }
+
+    /**
      * Returns hours and minutes remaining until the next local midnight mission refresh.
      */
     fun timeUntilReset(nowEpochMs: Long = System.currentTimeMillis()): Pair<Int, Int> {
@@ -298,23 +510,32 @@ object DailyMissionManager {
     }
 
     /**
-     * Ensures [state] has 3 fresh randomized missions for [dayKey].
-     * Preserves guildCoins, streak, and totalMissionsCompleted across day rollovers.
+     * Ensures [state] has 3 fresh randomized missions for [dayKey] and expires any broken streak
+     * if more than 1 calendar day has elapsed since [DailyMissionsState.lastCompletedDayKey].
      */
     fun ensureDailyMissions(
         state: DailyMissionsState,
         dayKey: String = todayKey(),
         seed: Long = dayKey.hashCode().toLong() * 31L + System.nanoTime(),
     ): DailyMissionsState {
+        val normalizedStreak = state.effectiveStreakDays(dayKey)
         val validExisting = state.missions.filter { DailyMissionCatalog.byId(it.templateId) != null }
         if (state.dayKey == dayKey && validExisting.size == DAILY_MISSION_COUNT) {
-            return if (validExisting.size == state.missions.size) state else state.copy(missions = validExisting)
+            return if (validExisting.size == state.missions.size && normalizedStreak == state.streakDays) {
+                state
+            } else {
+                state.copy(
+                    missions = validExisting,
+                    streakDays = normalizedStreak,
+                )
+            }
         }
         val picked = pickBalancedRandomMissions(seed = seed, excludeTemplateIds = emptySet())
         return state.copy(
             dayKey = dayKey,
             rerollCount = 0,
             dailyBonusClaimed = false,
+            streakDays = normalizedStreak,
             missions = picked.map { DailyMissionProgress(templateId = it.id) },
         )
     }
@@ -383,7 +604,8 @@ object DailyMissionManager {
 
         val updatedMissions = current.missions.map { entry ->
             val tpl = DailyMissionCatalog.byId(entry.templateId) ?: return@map entry
-            if (tpl.gameId != event.gameId || entry.claimed || entry.progress >= tpl.target) {
+            val gameMatches = tpl.gameId == DailyMissionCatalog.ANY_GAME_ID || tpl.gameId == event.gameId
+            if (!gameMatches || entry.claimed || entry.progress >= tpl.target) {
                 return@map entry
             }
             val delta = deltaForEvent(tpl.objectiveType, event)
@@ -396,18 +618,27 @@ object DailyMissionManager {
             entry.copy(progress = nextProgress)
         }
 
+        val baseUpdated = current.copy(missions = updatedMissions)
+        val withStreak = if (newlyCompleted.isNotEmpty()) {
+            recordDailyStreakActivity(baseUpdated, dayKey = dayKey)
+        } else {
+            baseUpdated
+        }
+
         return MissionProgressUpdate(
-            updatedState = current.copy(missions = updatedMissions),
+            updatedState = withStreak,
             newlyCompletedTemplates = newlyCompleted,
         )
     }
 
     /**
-     * Claims a completed mission's Guild Coin reward. Returns null if not eligible.
+     * Claims a completed mission's Guild Coin reward and ensures today's Daily Streak is credited.
+     * Returns null if not eligible.
      */
     fun claimMission(
         state: DailyMissionsState,
         templateId: String,
+        dayKey: String = state.dayKey.ifBlank { todayKey() },
     ): Pair<DailyMissionsState, Int>? {
         val idx = state.missions.indexOfFirst { it.templateId == templateId }
         if (idx < 0) return null
@@ -418,11 +649,12 @@ object DailyMissionManager {
         val updatedMissions = state.missions.mapIndexed { i, m ->
             if (i == idx) m.copy(claimed = true) else m
         }
-        val nextState = state.copy(
+        val claimedState = state.copy(
             missions = updatedMissions,
             guildCoins = state.guildCoins + tpl.coinReward,
             totalMissionsCompleted = state.totalMissionsCompleted + 1,
         )
+        val nextState = recordDailyStreakActivity(claimedState, dayKey = dayKey)
         return nextState to tpl.coinReward
     }
 
@@ -434,18 +666,73 @@ object DailyMissionManager {
         dayKey: String = todayKey(),
     ): Pair<DailyMissionsState, Int>? {
         if (!state.canClaimDailyChest) return null
-        val nextStreak = if (state.lastCompletedDayKey == dayKey) {
-            state.streakDays.coerceAtLeast(1)
-        } else {
-            state.streakDays + 1
-        }
-        val nextState = state.copy(
+        val withChest = state.copy(
             guildCoins = state.guildCoins + DAILY_CHEST_BONUS_COINS,
             dailyBonusClaimed = true,
-            streakDays = nextStreak,
-            lastCompletedDayKey = dayKey,
         )
+        val nextState = recordDailyStreakActivity(withChest, dayKey = dayKey)
         return nextState to DAILY_CHEST_BONUS_COINS
+    }
+
+    /**
+     * Deterministically merges local (DataStore/offline) and remote (Firestore) Daily Missions
+     * states so players never lose coins, streaks, or mission progress across devices or offline play.
+     */
+    fun mergeStates(
+        local: DailyMissionsState,
+        remote: DailyMissionsState,
+        dayKey: String = todayKey(),
+    ): DailyMissionsState {
+        val mergedCoins = maxOf(local.guildCoins, remote.guildCoins)
+        val mergedCompleted = maxOf(local.totalMissionsCompleted, remote.totalMissionsCompleted)
+
+        val validDayRegex = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+        val localLast = local.lastCompletedDayKey.takeIf { validDayRegex.matches(it) }.orEmpty()
+        val remoteLast = remote.lastCompletedDayKey.takeIf { validDayRegex.matches(it) }.orEmpty()
+        val (mergedLastCompleted, mergedStreak) = when {
+            localLast.isEmpty() && remoteLast.isEmpty() -> "" to 0
+            localLast == remoteLast -> localLast to maxOf(local.streakDays, remote.streakDays)
+            localLast > remoteLast -> localLast to local.streakDays
+            else -> remoteLast to remote.streakDays
+        }
+
+        val baseState = when {
+            remote.dayKey == dayKey && local.dayKey == dayKey -> {
+                val localById = local.missions.associateBy { it.templateId }
+                val mergedMissions = if (remote.missions.isNotEmpty()) {
+                    remote.missions.map { r ->
+                        val l = localById[r.templateId]
+                        if (l != null) {
+                            r.copy(
+                                progress = maxOf(r.progress, l.progress),
+                                claimed = r.claimed || l.claimed,
+                            )
+                        } else {
+                            r
+                        }
+                    }
+                } else {
+                    local.missions
+                }
+                remote.copy(
+                    rerollCount = maxOf(local.rerollCount, remote.rerollCount).coerceAtMost(MAX_DAILY_REROLLS),
+                    dailyBonusClaimed = local.dailyBonusClaimed || remote.dailyBonusClaimed,
+                    missions = mergedMissions,
+                )
+            }
+            remote.dayKey == dayKey -> remote
+            local.dayKey == dayKey -> local
+            remote.dayKey >= local.dayKey -> remote
+            else -> local
+        }
+
+        val combined = baseState.copy(
+            guildCoins = mergedCoins,
+            totalMissionsCompleted = mergedCompleted,
+            streakDays = mergedStreak,
+            lastCompletedDayKey = mergedLastCompleted,
+        )
+        return ensureDailyMissions(combined, dayKey = dayKey)
     }
 
     private fun pickBalancedRandomMissions(
@@ -520,6 +807,22 @@ object DailyMissionManager {
         }
         MissionObjectiveType.COMPLETE_TUTORIAL -> when (event) {
             is MissionEvent.TutorialCompleted -> 1
+            else -> 0
+        }
+        MissionObjectiveType.CONQUER_TERRITORIES -> when (event) {
+            is MissionEvent.TerritoriesConquered -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.WIN_BATTLES -> when (event) {
+            is MissionEvent.BattleWon -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.CLAIM_CONTINENT -> when (event) {
+            is MissionEvent.ContinentClaimed -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.TRADE_WAR_CARDS -> when (event) {
+            is MissionEvent.WarCardsTraded -> event.count.coerceAtLeast(0)
             else -> 0
         }
     }

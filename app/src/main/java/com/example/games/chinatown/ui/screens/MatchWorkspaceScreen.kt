@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -41,6 +42,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,6 +112,7 @@ import com.example.games.chinatown.ui.components.PlayerTurnDashboard
 import com.example.games.chinatown.ui.components.RulesReferenceBottomSheet
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.example.games.chinatown.viewmodel.TradeDraft
+import com.example.hub.RoomChatModalSheet
 
 @Composable
 fun MatchWorkspaceScreen(
@@ -135,6 +140,9 @@ fun MatchWorkspaceScreen(
     onReplayEndGameAwards: () -> Unit,
     onClearBanner: () -> Unit,
     onRematchPassAndPlay: () -> Unit,
+    onSendRoomChat: (String) -> Unit = {},
+    onSetRoomChatOpen: (Boolean) -> Unit = {},
+    onClearRoomChatError: () -> Unit = {},
     onExitToHub: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -143,15 +151,26 @@ fun MatchWorkspaceScreen(
     val gameState = uiState.gameState ?: return
     val viewingPlayer = gameState.playerById(uiState.viewingPlayerId ?: "") ?: gameState.players.first()
     val phase = gameState.phaseEnum()
+    val hasOnlineRoomChat = gameState.modeEnum() == GameMode.ONLINE && !uiState.activeOnlineRoomCode.isNullOrBlank()
 
     var selectedConsoleTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Hand, 1 = Trade Desk, 2 = Ledger
     var isConsoleFullScreen by rememberSaveable { mutableStateOf(false) }
     var lastSeenLedgerSize by remember(gameState.sessionId) { mutableIntStateOf(gameState.ledger.size) }
     var showTradeDeskModal by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
+    var showRoomChat by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showVictoryOverlay by rememberSaveable(gameState.sessionId) { mutableStateOf(true) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(showRoomChat) {
+        if (hasOnlineRoomChat) onSetRoomChatOpen(showRoomChat)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (hasOnlineRoomChat) onSetRoomChatOpen(false)
+        }
+    }
 
     // Auto-switch to Trade Desk tab when entering Phase 3, close modal when leaving Trade,
     // and trigger celebratory pentatonic fanfare on Year-End Income or Final Standings.
@@ -227,7 +246,7 @@ fun MatchWorkspaceScreen(
     }
 
     Scaffold(
-        containerColor = RicePaperBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
@@ -246,7 +265,13 @@ fun MatchWorkspaceScreen(
                             viewingPlayer = viewingPlayer,
                             soundEnabled = soundEnabled,
                             canReplaceWithBot = false,
+                            showChatButton = hasOnlineRoomChat,
+                            unreadChatCount = uiState.roomChatState.unreadCount,
                             onToggleSound = onToggleSound,
+                            onOpenChat = {
+                                haptics.cardTap()
+                                showRoomChat = true
+                            },
                             onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                             onReplacePlayerWithBot = onReplacePlayerWithBot,
                             onShowRules = {
@@ -340,7 +365,13 @@ fun MatchWorkspaceScreen(
                             viewingPlayer = viewingPlayer,
                             soundEnabled = soundEnabled,
                             canReplaceWithBot = canReplaceWithBot,
+                            showChatButton = hasOnlineRoomChat,
+                            unreadChatCount = uiState.roomChatState.unreadCount,
                             onToggleSound = onToggleSound,
+                            onOpenChat = {
+                                haptics.cardTap()
+                                showRoomChat = true
+                            },
                             onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                             onReplacePlayerWithBot = onReplacePlayerWithBot,
                             onShowRules = {
@@ -555,6 +586,18 @@ fun MatchWorkspaceScreen(
         RulesReferenceBottomSheet(onDismiss = { showRules = false })
     }
 
+    if (showRoomChat && hasOnlineRoomChat) {
+        val roomCode = uiState.activeOnlineRoomCode ?: ""
+        RoomChatModalSheet(
+            roomCode = roomCode,
+            currentUid = viewingPlayer.id,
+            chatState = uiState.roomChatState,
+            onSendMessage = onSendRoomChat,
+            onClearError = onClearRoomChatError,
+            onDismiss = { showRoomChat = false },
+        )
+    }
+
     if (phase == GamePhase.GAME_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
         EndGameAchievementPopupDialog(
             awards = uiState.pendingEndGameAwards,
@@ -589,7 +632,10 @@ private fun MatchTopHud(
     viewingPlayer: PlayerState,
     soundEnabled: Boolean,
     canReplaceWithBot: Boolean,
+    showChatButton: Boolean,
+    unreadChatCount: Int,
     onToggleSound: () -> Unit,
+    onOpenChat: () -> Unit,
     onSwitchPassAndPlayPlayer: (String) -> Unit,
     onReplacePlayerWithBot: (String) -> Unit,
     onShowRules: () -> Unit,
@@ -644,6 +690,31 @@ private fun MatchTopHud(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
+                    if (showChatButton) {
+                        IconButton(
+                            onClick = onOpenChat,
+                            modifier = Modifier.testTag("match_room_chat_button"),
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (unreadChatCount > 0) {
+                                        Badge(
+                                            containerColor = LacquerRed,
+                                            contentColor = IvoryCardSurface,
+                                        ) {
+                                            Text(strings.digits(unreadChatCount))
+                                        }
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Chat,
+                                    contentDescription = strings.roomChatButtonLabel,
+                                    tint = BurnishedGoldBright,
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = onToggleSound, modifier = Modifier.testTag("match_sound_toggle_button")) {
                         Icon(
                             imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,

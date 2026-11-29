@@ -102,7 +102,7 @@ fun PassAndPlayLobbyScreen(
     var avatarPickerSeatIdx by remember { mutableStateOf<Int?>(null) }
 
     Scaffold(
-        containerColor = RicePaperBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
@@ -112,7 +112,11 @@ fun PassAndPlayLobbyScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = IvoryCardSurface),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
             )
         },
     ) { padding ->
@@ -139,8 +143,8 @@ fun PassAndPlayLobbyScreen(
 
                 seats.forEachIndexed { idx, seat ->
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
-                        border = BorderStroke(1.dp, HairlineSepia),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         Column(
@@ -221,10 +225,10 @@ fun PassAndPlayLobbyScreen(
                                             onToggleSeatBot(idx)
                                         },
                                         shape = RoundedCornerShape(999.dp),
-                                        color = if (seat.isBot) Color(0xFF1F3B4D) else ParchmentSurface,
+                                        color = if (seat.isBot) Color(0xFF1F3B4D) else MaterialTheme.colorScheme.surfaceVariant,
                                         border = BorderStroke(
                                             1.dp,
-                                            if (seat.isBot) BurnishedGold else HairlineSepia,
+                                            if (seat.isBot) BurnishedGold else MaterialTheme.colorScheme.outline,
                                         ),
                                         modifier = Modifier.testTag("seat_bot_toggle_$idx"),
                                     ) {
@@ -236,13 +240,13 @@ fun PassAndPlayLobbyScreen(
                                             Icon(
                                                 imageVector = if (seat.isBot) Icons.Default.SmartToy else Icons.Default.Person,
                                                 contentDescription = null,
-                                                tint = if (seat.isBot) BurnishedGold else MahoganyInk,
+                                                tint = if (seat.isBot) BurnishedGold else MaterialTheme.colorScheme.onSurface,
                                                 modifier = Modifier.size(14.dp),
                                             )
                                             Text(
                                                 text = if (seat.isBot) strings.botSeatLabel else strings.humanSeatLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = if (seat.isBot) IvoryCardSurface else MahoganyInk,
+                                                color = if (seat.isBot) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                                             )
                                         }
                                     }
@@ -262,9 +266,9 @@ fun PassAndPlayLobbyScreen(
                             .height(48.dp)
                             .testTag("add_player_button"),
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = LacquerRed)
+                        Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
-                        Text("${strings.addPlayerLabel} (${strings.digits(seats.size)}/5)", color = LacquerRed)
+                        Text("${strings.addPlayerLabel} (${strings.digits(seats.size)}/5)", color = MaterialTheme.colorScheme.primary)
                     }
                 }
 
@@ -356,7 +360,7 @@ fun NearbyLocalLobbyScreen(
     }
 
     Scaffold(
-        containerColor = RicePaperBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
@@ -366,7 +370,11 @@ fun NearbyLocalLobbyScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = IvoryCardSurface),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
             )
         },
     ) { padding ->
@@ -387,7 +395,7 @@ fun NearbyLocalLobbyScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = IvoryCardSurface,
+                    color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, BurnishedGold),
                 ) {
                     Column(
@@ -465,11 +473,11 @@ fun NearbyLocalLobbyScreen(
 
                 // Discovered tables list (for Guests)
                 if (nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId == null) {
-                    Text(strings.nearbyTablesFound, style = MaterialTheme.typography.labelMedium, color = LacquerRed)
+                    Text(strings.nearbyTablesFound, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     if (nearbyState.discoveredTables.isEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = ParchmentSurface,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
@@ -482,7 +490,7 @@ fun NearbyLocalLobbyScreen(
                     } else {
                         nearbyState.discoveredTables.forEach { table ->
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = BorderStroke(1.dp, ImperialJade),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
@@ -504,7 +512,7 @@ fun NearbyLocalLobbyScreen(
                                             color = ImperialJade,
                                         )
                                     }
-                                    Text(strings.joinCaps, style = MaterialTheme.typography.labelLarge, color = LacquerRed)
+                                    Text(strings.joinCaps, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -516,7 +524,7 @@ fun NearbyLocalLobbyScreen(
                     Text(
                         text = "${strings.seatedFamilies} (${strings.digits(roster.size)}/5)",
                         style = MaterialTheme.typography.labelMedium,
-                        color = LacquerRed,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                     roster.forEach { seat ->
                         SeatRowCard(seat = seat)
@@ -555,8 +563,8 @@ fun SeatRowCard(seat: LobbySeat) {
     val strings = LocalAppStrings.current
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = ParchmentSurface,
-        border = BorderStroke(1.dp, HairlineSepia),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(

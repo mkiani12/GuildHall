@@ -1,0 +1,1253 @@
+package com.example.games.risk.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.audio.BoardSfx
+import com.example.core.audio.GuildSoundManager
+import com.example.core.missions.MissionEvent
+import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
+import com.example.core.multiplayer.firebase.OnlineActionEnvelope
+import com.example.core.multiplayer.firebase.OnlineRoomSummary
+import com.example.core.multiplayer.nearby.NearbyConnectionUiState
+import com.example.core.multiplayer.nearby.NearbyConnectionsManager
+import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.registry.GameCatalog
+import com.example.games.chinatown.model.GameMode
+import com.example.games.chinatown.model.LobbySeat
+import com.example.games.risk.engine.RiskBotAi
+import com.example.games.risk.engine.RiskEngine
+import com.example.games.risk.engine.RiskStateCodec
+import com.example.games.risk.engine.RiskWorldAtlas
+import com.example.games.risk.model.RiskAction
+import com.example.games.risk.model.RiskActionOutcome
+import com.example.games.risk.model.RiskActionTypes
+import com.example.games.risk.model.RiskGameState
+import com.example.games.risk.model.RiskPhase
+import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskVictoryMode
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class RiskMatchCompletionSummary(
+    val sessionId: String,
+    val mode: String,
+    val localPlayerId: String,
+    val localPlayerName: String,
+    val winnerName: String,
+    val localRank: Int,
+    val playerCount: Int,
+    val territoriesHeld: Int,
+    val territoriesConquered: Int,
+    val battlesWon: Int,
+    val continentsHeldPeak: Int,
+    val cardSetsTraded: Int,
+    val wonMatch: Boolean,
+    val wonViaBlitz: Boolean,
+)
+
+data class RiskUiState(
+    val localPlayerId: String = "risk_${UUID.randomUUID().toString().take(8)}",
+    val localDisplayName: String = "Guild Commander",
+    val localAvatarId: Int = 0,
+    // Pass-and-Play Setup
+    val passAndPlaySeats: List<LobbySeat> = listOf(
+        LobbySeat("rp1", "Commander", 0, ready = true, host = true, avatarId = 0, isBot = false),
+        LobbySeat("rp2", "General Vance", 1, ready = true, host = false, avatarId = 5, isBot = true),
+        LobbySeat("rp3", "Marshal Aria", 2, ready = true, host = false, avatarId = 11, isBot = true),
+    ),
+    val selectedVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    val selectedSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    // Nearby Local Setup
+    val nearbyRoster: List<LobbySeat> = emptyList(),
+    // Active Match State
+    val gameState: RiskGameState? = null,
+    val viewingPlayerId: String? = null,
+    val privacyCurtainForPlayerId: String? = null,
+    val activeOnlineRoomCode: String? = null,
+    val activeOnlineHostUid: String? = null,
+    // Interactive Map & Command Dock State
+    val selectedOriginId: String? = null,
+    val selectedTargetId: String? = null,
+    val deployBatchSize: Int = 1, // 1, 5, or -1 (All)
+    val selectedAttackDice: Int = 3,
+    val selectedCardIds: Set<String> = emptySet(),
+    val showCardsSheet: Boolean = false,
+    val showMissionDialog: Boolean = false,
+    val showRulesDialog: Boolean = false,
+    val showBattleLogSheet: Boolean = false,
+    val lastConqueredTerritoryId: String? = null,
+    val isBotThinking: Boolean = false,
+    val bannerMessage: String? = null,
+)
+
+class RiskSessionViewModel(application: Application) : AndroidViewModel(application) {
+
+    val nearbyManager = NearbyConnectionsManager(application)
+    private var cachedFirestoreRepo: FirestoreOnlineRepository? = null
+    private var sharedSoundManager: GuildSoundManager? = null
+
+    private fun getFirestoreRepo(): FirestoreOnlineRepository? {
+        cachedFirestoreRepo?.let { return it }
+        return runCatching { FirestoreOnlineRepository(getApplication()) }
+            .getOrNull()
+            ?.also { cachedFirestoreRepo = it }
+    }
+
+    private fun currentOnlineUser() = runCatching { Firebase.auth.currentUser }.getOrNull()
+
+    private val _uiState = MutableStateFlow(RiskUiState())
+    val uiState: StateFlow<RiskUiState> = _uiState.asStateFlow()
+
+    val nearbyState: StateFlow<NearbyConnectionUiState> = nearbyManager.state
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), NearbyConnectionUiState())
+
+    private val _missionEvents = MutableSharedFlow<MissionEvent>(extraBufferCapacity = 32)
+    val missionEvents: SharedFlow<MissionEvent> = _missionEvents.asSharedFlow()
+
+    private val _matchCompletions = MutableSharedFlow<RiskMatchCompletionSummary>(extraBufferCapacity = 8)
+    val matchCompletions: SharedFlow<RiskMatchCompletionSummary> = _matchCompletions.asSharedFlow()
+
+    private var botTurnJob: Job? = null
+    private var onlineActionsJob: Job? = null
+    private var latestOnlineRoom: OnlineRoomSummary? = null
+    private val processedOnlineActionIds = mutableSetOf<String>()
+    private val recordedCompletedSessionIds = mutableSetOf<String>()
+
+    private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
+    private val nearbyRawSeats = mutableListOf<LobbySeat>()
+
+    init {
+        observeNearbyPackets()
+        observeNearbyDisconnects()
+    }
+
+    fun attachSoundManager(soundManager: GuildSoundManager) {
+        sharedSoundManager = soundManager
+    }
+
+    fun syncLocalProfile(displayName: String, avatarId: Int) {
+        _uiState.update { current ->
+            val updatedSeats = current.passAndPlaySeats.mapIndexed { idx, seat ->
+                if (idx == 0 && !seat.isBot) {
+                    seat.copy(
+                        name = displayName.ifBlank { seat.name },
+                        avatarId = avatarId,
+                    )
+                } else seat
+            }
+            current.copy(
+                localDisplayName = displayName.ifBlank { "Guild Commander" },
+                localAvatarId = avatarId,
+                passAndPlaySeats = updatedSeats,
+            )
+        }
+    }
+
+    private fun playSfx(sfx: BoardSfx) {
+        sharedSoundManager?.play(sfx)
+    }
+
+    // ==================== PASS-AND-PLAY LOBBY ====================
+
+    fun setVictoryMode(mode: RiskVictoryMode) {
+        _uiState.update { it.copy(selectedVictoryMode = mode) }
+    }
+
+    fun setSetupStyle(style: RiskSetupStyle) {
+        _uiState.update { it.copy(selectedSetupStyle = style) }
+    }
+
+    fun updatePassAndPlaySeatName(seatId: String, name: String) {
+        _uiState.update { cur ->
+            cur.copy(
+                passAndPlaySeats = cur.passAndPlaySeats.map {
+                    if (it.id == seatId) it.copy(name = name.take(24)) else it
+                }
+            )
+        }
+    }
+
+    fun cyclePassAndPlaySeatColor(seatId: String) {
+        _uiState.update { cur ->
+            val used = cur.passAndPlaySeats.filter { it.id != seatId }.map { it.colorIndex }.toSet()
+            cur.copy(
+                passAndPlaySeats = cur.passAndPlaySeats.map { seat ->
+                    if (seat.id != seatId) seat else {
+                        var nextColor = (seat.colorIndex + 1) % 6
+                        repeat(6) {
+                            if (nextColor !in used) return@repeat
+                            nextColor = (nextColor + 1) % 6
+                        }
+                        seat.copy(colorIndex = nextColor)
+                    }
+                }
+            )
+        }
+    }
+
+    fun updatePassAndPlaySeatAvatar(seatId: String, avatarId: Int) {
+        _uiState.update { cur ->
+            cur.copy(
+                passAndPlaySeats = cur.passAndPlaySeats.map {
+                    if (it.id == seatId) it.copy(avatarId = avatarId) else it
+                }
+            )
+        }
+    }
+
+    fun togglePassAndPlaySeatBot(seatId: String) {
+        _uiState.update { cur ->
+            val target = cur.passAndPlaySeats.firstOrNull { it.id == seatId } ?: return@update cur
+            // Keep at least 1 human player in Pass-and-Play
+            val humanCount = cur.passAndPlaySeats.count { !it.isBot }
+            if (!target.isBot && humanCount <= 1) {
+                return@update cur.copy(bannerMessage = "Keep at least one human commander seated.")
+            }
+            cur.copy(
+                passAndPlaySeats = cur.passAndPlaySeats.map {
+                    if (it.id == seatId) it.copy(isBot = !it.isBot) else it
+                }
+            )
+        }
+    }
+
+    fun addPassAndPlaySeat() {
+        _uiState.update { cur ->
+            if (cur.passAndPlaySeats.size >= 6) return@update cur
+            val usedColors = cur.passAndPlaySeats.map { it.colorIndex }.toSet()
+            val color = (0..5).firstOrNull { it !in usedColors } ?: (cur.passAndPlaySeats.size % 6)
+            val botDefaults = listOf("Field Marshal", "Admiral Kael", "Captain Darius", "General Nova", "Colonel Raine")
+            val nextIdx = cur.passAndPlaySeats.size
+            val seat = LobbySeat(
+                id = "rp_${UUID.randomUUID().toString().take(6)}",
+                name = botDefaults[nextIdx % botDefaults.size],
+                colorIndex = color,
+                ready = true,
+                host = false,
+                avatarId = (nextIdx * 4 + 3) % 24,
+                isBot = true,
+            )
+            cur.copy(passAndPlaySeats = cur.passAndPlaySeats + seat)
+        }
+    }
+
+    fun removePassAndPlaySeat(seatId: String) {
+        _uiState.update { cur ->
+            if (cur.passAndPlaySeats.size <= 2) return@update cur
+            val remaining = cur.passAndPlaySeats.filterNot { it.id == seatId }
+            if (remaining.none { !it.isBot }) {
+                return@update cur.copy(bannerMessage = "At least one human commander is required.")
+            }
+            cur.copy(passAndPlaySeats = remaining)
+        }
+    }
+
+    fun startPassAndPlayMatch() {
+        val cur = _uiState.value
+        val seats = cur.passAndPlaySeats.take(6)
+        if (seats.size < 2) return
+        val match = RiskEngine.createNewMatch(
+            seats = seats,
+            mode = GameMode.PASS_AND_PLAY,
+            victoryMode = cur.selectedVictoryMode,
+            setupStyle = cur.selectedSetupStyle,
+        )
+        val humanCount = match.players.count { !it.isBot }
+        val firstPlayer = match.activePlayer()
+        val showCurtain = humanCount > 1 && firstPlayer != null && !firstPlayer.isBot
+        playSfx(BoardSfx.MILESTONE_FANFARE)
+        _uiState.update {
+            it.copy(
+                gameState = match,
+                viewingPlayerId = firstPlayer?.id ?: seats.first().id,
+                privacyCurtainForPlayerId = if (showCurtain) firstPlayer?.id else null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
+                selectedOriginId = null,
+                selectedTargetId = null,
+                selectedCardIds = emptySet(),
+                lastConqueredTerritoryId = null,
+                bannerMessage = null,
+            )
+        }
+        maybeScheduleBotTurn()
+    }
+
+    // ==================== NEARBY LOCAL MULTIPLAYER ====================
+
+    fun startNearbyHost() {
+        val cur = _uiState.value
+        val hostSeat = LobbySeat(
+            id = cur.localPlayerId,
+            name = cur.localDisplayName,
+            colorIndex = 0,
+            ready = true,
+            host = true,
+            avatarId = cur.localAvatarId,
+        )
+        nearbyEndpointToPlayerId.clear()
+        nearbyRawSeats.clear()
+        nearbyRawSeats.add(hostSeat)
+        _uiState.update { it.copy(nearbyRoster = listOf(hostSeat), bannerMessage = null) }
+        nearbyManager.startHosting(
+            hostDisplayName = cur.localDisplayName,
+            playerId = cur.localPlayerId,
+            avatarId = cur.localAvatarId,
+            gameId = GameCatalog.RISK_ID,
+        )
+    }
+
+    fun startNearbyScan() {
+        val cur = _uiState.value
+        nearbyRawSeats.clear()
+        _uiState.update { it.copy(nearbyRoster = emptyList(), bannerMessage = null) }
+        nearbyManager.startScanning(
+            guestDisplayName = cur.localDisplayName,
+            playerId = cur.localPlayerId,
+            avatarId = cur.localAvatarId,
+            gameId = GameCatalog.RISK_ID,
+        )
+    }
+
+    fun connectToNearbyTable(endpointId: String, tableName: String) {
+        nearbyManager.connectToTable(endpointId, tableName)
+    }
+
+    fun startNearbyMatchAsHost() {
+        val cur = _uiState.value
+        if (nearbyState.value.role != NearbyRole.HOST) return
+        val seats = cur.nearbyRoster.ifEmpty { nearbyRawSeats.toList() }
+        if (seats.size !in 2..6) {
+            postBanner("Need 2 to 6 commanders connected to launch Risk.")
+            return
+        }
+        val state = RiskEngine.createNewMatch(
+            seats = seats,
+            mode = GameMode.NEARBY_LOCAL,
+            victoryMode = cur.selectedVictoryMode,
+            setupStyle = cur.selectedSetupStyle,
+        )
+        playSfx(BoardSfx.MILESTONE_FANFARE)
+        _uiState.update {
+            it.copy(
+                gameState = state,
+                viewingPlayerId = cur.localPlayerId,
+                privacyCurtainForPlayerId = null,
+                selectedOriginId = null,
+                selectedTargetId = null,
+                selectedCardIds = emptySet(),
+            )
+        }
+        nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(state))
+        maybeScheduleBotTurn()
+    }
+
+    fun stopNearbySession() {
+        nearbyManager.stopAll()
+        nearbyEndpointToPlayerId.clear()
+        nearbyRawSeats.clear()
+        _uiState.update { it.copy(nearbyRoster = emptyList()) }
+    }
+
+    private fun observeNearbyPackets() {
+        viewModelScope.launch {
+            nearbyManager.incomingPackets.collect { (endpointId, packet) ->
+                if (packet.gameId != GameCatalog.RISK_ID) return@collect
+                when (packet.type) {
+                    "HELLO" -> {
+                        if (nearbyState.value.role != NearbyRole.HOST) return@collect
+                        val pid = packet.senderPlayerId ?: endpointId
+                        val name = packet.senderName?.ifBlank { "Commander" } ?: "Commander"
+                        val avatar = packet.senderAvatarId ?: 0
+                        nearbyEndpointToPlayerId[endpointId] = pid
+                        if (nearbyRawSeats.none { it.id == pid } && nearbyRawSeats.size < 6) {
+                            val usedColors = nearbyRawSeats.map { it.colorIndex }.toSet()
+                            val color = (0..5).firstOrNull { it !in usedColors } ?: (nearbyRawSeats.size % 6)
+                            nearbyRawSeats.add(
+                                LobbySeat(
+                                    id = pid,
+                                    name = name,
+                                    colorIndex = color,
+                                    ready = true,
+                                    host = false,
+                                    avatarId = avatar,
+                                )
+                            )
+                        }
+                        val snapshot = nearbyRawSeats.toList()
+                        _uiState.update { it.copy(nearbyRoster = snapshot) }
+                        nearbyManager.broadcastRoster(snapshot)
+                    }
+                    "ROSTER_SYNC" -> {
+                        val roster = packet.roster ?: return@collect
+                        _uiState.update { it.copy(nearbyRoster = roster) }
+                    }
+                    "STATE_SYNC" -> {
+                        val json = packet.riskStateJson ?: return@collect
+                        val remoteState = RiskStateCodec.stateFromJson(json) ?: return@collect
+                        val cur = _uiState.value
+                        val prev = cur.gameState
+                        if (prev != null && remoteState.revision < prev.revision && remoteState.sessionId == prev.sessionId) {
+                            return@collect
+                        }
+                        applySyncedState(remoteState, viewingId = cur.localPlayerId)
+                    }
+                    "PLAYER_ACTION" -> {
+                        if (nearbyState.value.role != NearbyRole.HOST) return@collect
+                        val actionJson = packet.riskActionJson ?: return@collect
+                        val action = RiskStateCodec.actionFromJson(actionJson) ?: return@collect
+                        val currentState = _uiState.value.gameState ?: return@collect
+                        val outcome = RiskEngine.applyAction(currentState, action)
+                        if (outcome.accepted) {
+                            commitAuthoritativeOutcome(outcome, broadcastNearby = true, onlineRoomCode = null)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeNearbyDisconnects() {
+        viewModelScope.launch {
+            nearbyManager.disconnectedEndpoints.collect { endpointId ->
+                val disconnectedPlayerId = nearbyEndpointToPlayerId.remove(endpointId) ?: return@collect
+                if (nearbyState.value.role != NearbyRole.HOST) return@collect
+                val currentState = _uiState.value.gameState
+                if (currentState != null && currentState.phaseEnum() != RiskPhase.GAME_OVER) {
+                    val patched = currentState.copy(
+                        players = currentState.players.map {
+                            if (it.id == disconnectedPlayerId) it.copy(isBot = true) else it
+                        },
+                        revision = currentState.revision + 1,
+                    )
+                    _uiState.update { it.copy(gameState = patched) }
+                    nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(patched))
+                    maybeScheduleBotTurn()
+                }
+            }
+        }
+    }
+
+    // ==================== ONLINE FIRESTORE SYNC ====================
+
+    /**
+     * Called by MainActivity whenever [GameSessionViewModel]'s `activeOnlineRoom` updates.
+     * Binds Risk state & host action processing automatically whenever the room is a `risk_world` match.
+     */
+    fun syncOnlineRoom(room: OnlineRoomSummary?) {
+        val uid = currentOnlineUser()?.uid
+        if (room == null || room.gameId != GameCatalog.RISK_ID) {
+            if (_uiState.value.activeOnlineRoomCode != null) {
+                onlineActionsJob?.cancel()
+                onlineActionsJob = null
+                processedOnlineActionIds.clear()
+                _uiState.update {
+                    it.copy(
+                        activeOnlineRoomCode = null,
+                        activeOnlineHostUid = null,
+                        gameState = if (it.gameState?.modeEnum() == GameMode.ONLINE) null else it.gameState,
+                    )
+                }
+            }
+            latestOnlineRoom = null
+            return
+        }
+
+        latestOnlineRoom = room
+
+        if (room.status == "LOBBY") {
+            _uiState.update {
+                it.copy(
+                    activeOnlineRoomCode = room.roomCode,
+                    activeOnlineHostUid = room.hostUid,
+                )
+            }
+            return
+        }
+
+        val decoded = RiskStateCodec.decodeStateFromFirestoreMap(
+            sessionId = room.roomCode,
+            turnNumber = room.year.coerceAtLeast(1),
+            phase = room.phase,
+            revision = room.revision,
+            map = room.rawBoardState,
+        )
+        if (decoded != null) {
+            _uiState.update {
+                it.copy(
+                    activeOnlineRoomCode = room.roomCode,
+                    activeOnlineHostUid = room.hostUid,
+                )
+            }
+            applySyncedState(decoded, viewingId = uid ?: _uiState.value.localPlayerId)
+        }
+
+        if (uid != null && room.hostUid == uid && room.status == "IN_PROGRESS" && onlineActionsJob == null) {
+            startHostOnlineActionProcessor(room.roomCode)
+        }
+    }
+
+    fun startOnlineRiskMatchAsHost(
+        room: OnlineRoomSummary,
+        victoryMode: RiskVictoryMode = _uiState.value.selectedVictoryMode,
+    ) {
+        val repo = getFirestoreRepo() ?: return
+        val uid = currentOnlineUser()?.uid ?: return
+        if (room.hostUid != uid || room.gameId != GameCatalog.RISK_ID) return
+        if (room.roster.size !in 2..6) {
+            postBanner("Need 2 to 6 commanders in the online lobby to start Risk.")
+            return
+        }
+        val state = RiskEngine.createNewMatch(
+            seats = room.roster,
+            mode = GameMode.ONLINE,
+            victoryMode = victoryMode,
+            setupStyle = RiskSetupStyle.AUTO_DEAL,
+            sessionId = room.roomCode,
+        )
+        val rawMap = RiskStateCodec.encodeStateToFirestoreMap(state)
+        latestOnlineRoom = room
+        viewModelScope.launch {
+            repo.publishHostRawBoardState(
+                roomCode = room.roomCode,
+                status = "IN_PROGRESS",
+                turnNumber = state.turnNumber,
+                phase = state.phase,
+                revision = state.revision,
+                boardMap = rawMap,
+            ).onSuccess {
+                playSfx(BoardSfx.MILESTONE_FANFARE)
+                _uiState.update {
+                    it.copy(
+                        gameState = state,
+                        viewingPlayerId = uid,
+                        privacyCurtainForPlayerId = null,
+                        activeOnlineRoomCode = room.roomCode,
+                        activeOnlineHostUid = room.hostUid,
+                        selectedOriginId = null,
+                        selectedTargetId = null,
+                        selectedCardIds = emptySet(),
+                    )
+                }
+                startHostOnlineActionProcessor(room.roomCode)
+                maybeScheduleBotTurn()
+            }.onFailure { err ->
+                postBanner(err.message ?: "Failed to launch online Risk match.")
+            }
+        }
+    }
+
+    private fun startHostOnlineActionProcessor(roomCode: String) {
+        val repo = getFirestoreRepo() ?: return
+        onlineActionsJob?.cancel()
+        onlineActionsJob = viewModelScope.launch {
+            repo.observeRoomActions(roomCode)
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    postBanner((fsErr ?: error).message ?: "Error syncing Risk moves.")
+                }
+                .collect { envelopes ->
+                    processPendingOnlineRiskActions(roomCode, envelopes)
+                }
+        }
+    }
+
+    private suspend fun processPendingOnlineRiskActions(
+        roomCode: String,
+        envelopes: List<OnlineActionEnvelope>,
+    ) {
+        val repo = getFirestoreRepo() ?: return
+        val pending = envelopes.filter { !it.processed && it.actionId !in processedOnlineActionIds }
+        if (pending.isEmpty()) return
+        var latest = _uiState.value.gameState ?: return
+        var latestOutcome: RiskActionOutcome? = null
+
+        for (env in pending) {
+            processedOnlineActionIds.add(env.actionId)
+            val action = RiskStateCodec.decodeAction(
+                actionId = env.actionId,
+                senderUid = env.senderUid,
+                actionType = env.action.actionType,
+                payload = env.rawPayload,
+            )
+            val outcome = RiskEngine.applyAction(latest, action)
+            if (outcome.accepted) {
+                latest = outcome.state
+                latestOutcome = outcome
+            }
+            repo.markActionProcessed(roomCode, env.actionId)
+        }
+
+        if (latestOutcome != null) {
+            commitAuthoritativeOutcome(latestOutcome, broadcastNearby = false, onlineRoomCode = roomCode)
+        }
+    }
+
+    // ==================== INTERACTIVE MAP & COMMAND CONTROLS ====================
+
+    fun onTerritoryTapped(territoryId: String) {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val active = state.activePlayer() ?: return
+        if (!canLocalUserAct(cur, state)) {
+            postBanner("Waiting for ${active.name}...")
+            return
+        }
+
+        val tState = state.territories[territoryId] ?: return
+        when (state.phaseEnum()) {
+            RiskPhase.SETUP_CLAIM -> {
+                if (tState.ownerId == null) {
+                    dispatchAction(
+                        RiskAction(
+                            senderId = active.id,
+                            actionType = RiskActionTypes.CLAIM_TERRITORY,
+                            territoryId = territoryId,
+                        )
+                    )
+                } else {
+                    postBanner("Pick an unclaimed territory.")
+                }
+            }
+            RiskPhase.SETUP_REINFORCE -> {
+                if (tState.ownerId == active.id) {
+                    dispatchAction(
+                        RiskAction(
+                            senderId = active.id,
+                            actionType = RiskActionTypes.PLACE_TROOPS,
+                            territoryId = territoryId,
+                            count = 1,
+                        )
+                    )
+                } else {
+                    postBanner("Tap one of your own territories.")
+                }
+            }
+            RiskPhase.REINFORCE -> {
+                if (active.cards.size >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE) {
+                    _uiState.update { it.copy(showCardsSheet = true) }
+                    postBanner("5+ War Cards held — trade a set first!")
+                    return
+                }
+                if (tState.ownerId == active.id) {
+                    val count = when {
+                        cur.deployBatchSize <= 0 -> active.reinforcementsRemaining
+                        else -> cur.deployBatchSize.coerceAtMost(active.reinforcementsRemaining)
+                    }.coerceAtLeast(1)
+                    dispatchAction(
+                        RiskAction(
+                            senderId = active.id,
+                            actionType = RiskActionTypes.PLACE_TROOPS,
+                            territoryId = territoryId,
+                            count = count,
+                        )
+                    )
+                } else {
+                    postBanner("Tap your own territory to deploy reinforcements.")
+                }
+            }
+            RiskPhase.ATTACK -> {
+                if (active.cards.size >= 6) {
+                    _uiState.update { it.copy(showCardsSheet = true) }
+                    return
+                }
+                val origin = cur.selectedOriginId
+                if (tState.ownerId == active.id) {
+                    if (tState.armies >= 2) {
+                        playSfx(BoardSfx.BUTTON_CLICK)
+                        val maxDice = (tState.armies - 1).coerceIn(1, 3)
+                        _uiState.update {
+                            it.copy(
+                                selectedOriginId = territoryId,
+                                selectedTargetId = null,
+                                selectedAttackDice = maxDice,
+                            )
+                        }
+                    } else {
+                        postBanner("Need at least 2 armies to attack from here.")
+                    }
+                } else if (origin != null && territoryId in RiskEngine.validAttackTargets(state, active.id, origin)) {
+                    playSfx(BoardSfx.BUTTON_CLICK)
+                    _uiState.update { it.copy(selectedTargetId = territoryId) }
+                } else {
+                    postBanner("Select one of your territories (2+ armies), then an adjacent enemy.")
+                }
+            }
+            RiskPhase.FORTIFY -> {
+                val origin = cur.selectedOriginId
+                if (tState.ownerId != active.id) {
+                    postBanner("Fortify moves armies between your own connected territories.")
+                    return
+                }
+                if (origin == null) {
+                    if (tState.armies >= 2) {
+                        playSfx(BoardSfx.BUTTON_CLICK)
+                        _uiState.update { it.copy(selectedOriginId = territoryId, selectedTargetId = null) }
+                    } else {
+                        postBanner("Choose a territory with at least 2 armies to move from.")
+                    }
+                } else if (origin == territoryId) {
+                    _uiState.update { it.copy(selectedOriginId = null, selectedTargetId = null) }
+                } else {
+                    val reachable = RiskEngine.reachableFortifyTargets(state, active.id, origin)
+                    if (territoryId in reachable) {
+                        playSfx(BoardSfx.BUTTON_CLICK)
+                        _uiState.update { it.copy(selectedTargetId = territoryId) }
+                    } else if (tState.armies >= 2) {
+                        // Switch fortify origin seamlessly
+                        playSfx(BoardSfx.BUTTON_CLICK)
+                        _uiState.update { it.copy(selectedOriginId = territoryId, selectedTargetId = null) }
+                    } else {
+                        postBanner("Territories must be connected through your empire.")
+                    }
+                }
+            }
+            RiskPhase.OCCUPY, RiskPhase.GAME_OVER -> Unit
+        }
+    }
+
+    fun setDeployBatchSize(size: Int) {
+        _uiState.update { it.copy(deployBatchSize = size) }
+    }
+
+    fun setSelectedAttackDice(dice: Int) {
+        _uiState.update { it.copy(selectedAttackDice = dice.coerceIn(1, 3)) }
+    }
+
+    fun executeManualAttack() {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val active = state.activePlayer() ?: return
+        val fromId = cur.selectedOriginId ?: return
+        val toId = cur.selectedTargetId ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = fromId,
+                toId = toId,
+                attackDice = cur.selectedAttackDice,
+            )
+        )
+    }
+
+    fun executeAutoBlitz(stopAtArmies: Int = 1) {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val active = state.activePlayer() ?: return
+        val fromId = cur.selectedOriginId ?: return
+        val toId = cur.selectedTargetId ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.BLITZ,
+                fromId = fromId,
+                toId = toId,
+                attackDice = 3,
+                stopAtArmies = stopAtArmies,
+            )
+        )
+    }
+
+    fun confirmOccupyArmies(count: Int) {
+        val state = _uiState.value.gameState ?: return
+        val active = state.activePlayer() ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.OCCUPY,
+                count = count,
+            )
+        )
+    }
+
+    fun endAttackPhase() {
+        val state = _uiState.value.gameState ?: return
+        val active = state.activePlayer() ?: return
+        _uiState.update { it.copy(selectedOriginId = null, selectedTargetId = null) }
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.END_ATTACK,
+            )
+        )
+    }
+
+    fun confirmFortify(count: Int) {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val active = state.activePlayer() ?: return
+        val fromId = cur.selectedOriginId ?: return
+        val toId = cur.selectedTargetId ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.FORTIFY,
+                fromId = fromId,
+                toId = toId,
+                count = count,
+            )
+        )
+    }
+
+    fun skipFortifyAndEndTurn() {
+        val state = _uiState.value.gameState ?: return
+        val active = state.activePlayer() ?: return
+        _uiState.update { it.copy(selectedOriginId = null, selectedTargetId = null) }
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.SKIP_FORTIFY,
+            )
+        )
+    }
+
+    fun toggleCardSelection(cardId: String) {
+        _uiState.update { cur ->
+            val next = cur.selectedCardIds.toMutableSet()
+            if (cardId in next) {
+                next.remove(cardId)
+            } else if (next.size < 3) {
+                next.add(cardId)
+            }
+            cur.copy(selectedCardIds = next)
+        }
+    }
+
+    fun autoSelectBestCardSet() {
+        val state = _uiState.value.gameState ?: return
+        val player = state.playerById(_uiState.value.viewingPlayerId) ?: state.activePlayer() ?: return
+        val owned = state.territories.values.filter { it.ownerId == player.id }.map { it.territoryId }.toSet()
+        val best = RiskEngine.findBestTradeableSet(player.cards, owned)
+        if (best != null) {
+            playSfx(BoardSfx.BUTTON_CLICK)
+            _uiState.update { it.copy(selectedCardIds = best.map { c -> c.id }.toSet()) }
+        } else {
+            postBanner("No valid 3-card set available yet.")
+        }
+    }
+
+    fun confirmTradeSelectedCards() {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val active = state.activePlayer() ?: return
+        if (cur.selectedCardIds.size != 3) return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.TRADE_CARDS,
+                cardIds = cur.selectedCardIds.toList(),
+            )
+        )
+    }
+
+    fun setCardsSheetOpen(open: Boolean) {
+        _uiState.update { it.copy(showCardsSheet = open, selectedCardIds = if (!open) emptySet() else it.selectedCardIds) }
+    }
+
+    fun setMissionDialogOpen(open: Boolean) {
+        _uiState.update { it.copy(showMissionDialog = open) }
+    }
+
+    fun setRulesDialogOpen(open: Boolean) {
+        _uiState.update { it.copy(showRulesDialog = open) }
+    }
+
+    fun setBattleLogOpen(open: Boolean) {
+        _uiState.update { it.copy(showBattleLogSheet = open) }
+    }
+
+    fun revealPrivacyCurtain() {
+        playSfx(BoardSfx.BUTTON_CLICK)
+        _uiState.update { it.copy(privacyCurtainForPlayerId = null) }
+    }
+
+    fun clearBanner() {
+        _uiState.update { it.copy(bannerMessage = null) }
+    }
+
+    fun clearSelection() {
+        _uiState.update { it.copy(selectedOriginId = null, selectedTargetId = null) }
+    }
+
+    fun exitMatchToHub() {
+        botTurnJob?.cancel()
+        botTurnJob = null
+        onlineActionsJob?.cancel()
+        onlineActionsJob = null
+        if (_uiState.value.gameState?.modeEnum() == GameMode.NEARBY_LOCAL) {
+            stopNearbySession()
+        }
+        _uiState.update {
+            it.copy(
+                gameState = null,
+                viewingPlayerId = null,
+                privacyCurtainForPlayerId = null,
+                selectedOriginId = null,
+                selectedTargetId = null,
+                selectedCardIds = emptySet(),
+                showCardsSheet = false,
+                showMissionDialog = false,
+                showRulesDialog = false,
+                showBattleLogSheet = false,
+                bannerMessage = null,
+            )
+        }
+    }
+
+    // ==================== UNIFIED ACTION DISPATCH ====================
+
+    private fun canLocalUserAct(ui: RiskUiState, state: RiskGameState): Boolean {
+        val active = state.activePlayer() ?: return false
+        if (active.isBot) return false
+        if (ui.privacyCurtainForPlayerId != null) return false
+        return when (state.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> true
+            GameMode.NEARBY_LOCAL -> active.id == ui.localPlayerId
+            GameMode.ONLINE -> active.id == currentOnlineUser()?.uid
+        }
+    }
+
+    private fun dispatchAction(rawAction: RiskAction) {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val action = rawAction.copy(
+            actionId = rawAction.actionId.ifBlank { UUID.randomUUID().toString() },
+        )
+
+        when (state.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> {
+                val outcome = RiskEngine.applyAction(state, action)
+                if (outcome.accepted) {
+                    commitAuthoritativeOutcome(outcome, broadcastNearby = false, onlineRoomCode = null)
+                } else {
+                    postBanner(outcome.errorMessage ?: "Invalid move.")
+                }
+            }
+            GameMode.NEARBY_LOCAL -> {
+                if (nearbyState.value.role == NearbyRole.HOST) {
+                    val outcome = RiskEngine.applyAction(state, action)
+                    if (outcome.accepted) {
+                        commitAuthoritativeOutcome(outcome, broadcastNearby = true, onlineRoomCode = null)
+                    } else {
+                        postBanner(outcome.errorMessage ?: "Invalid move.")
+                    }
+                } else {
+                    nearbyManager.sendRiskActionToHost(RiskStateCodec.actionToJson(action))
+                }
+            }
+            GameMode.ONLINE -> {
+                val roomCode = cur.activeOnlineRoomCode ?: return
+                val uid = currentOnlineUser()?.uid ?: return
+                if (cur.activeOnlineHostUid == uid) {
+                    val outcome = RiskEngine.applyAction(state, action)
+                    if (outcome.accepted) {
+                        commitAuthoritativeOutcome(outcome, broadcastNearby = false, onlineRoomCode = roomCode)
+                    } else {
+                        postBanner(outcome.errorMessage ?: "Invalid move.")
+                    }
+                } else {
+                    val repo = getFirestoreRepo() ?: return
+                    val roomSummary = latestOnlineRoom ?: return
+                    viewModelScope.launch {
+                        repo.submitRawRoomAction(
+                            room = roomSummary,
+                            actionType = action.actionType,
+                            payloadMap = RiskStateCodec.encodeActionPayload(action),
+                        ).onFailure { err ->
+                            postBanner(err.message ?: "Failed to submit move.")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun commitAuthoritativeOutcome(
+        outcome: RiskActionOutcome,
+        broadcastNearby: Boolean,
+        onlineRoomCode: String?,
+    ) {
+        val prev = _uiState.value.gameState
+        val next = outcome.state
+
+        // Sound effects
+        when {
+            outcome.newlyFinished -> playSfx(BoardSfx.MILESTONE_FANFARE)
+            outcome.territoryConqueredId != null -> playSfx(BoardSfx.TRADE_ACCEPTED)
+            outcome.cardSetTraded -> playSfx(BoardSfx.DRAW_TILES)
+            outcome.battleReport != null -> playSfx(BoardSfx.TILE_PLACE)
+            else -> playSfx(BoardSfx.BUTTON_CLICK)
+        }
+
+        // Emit GuildHall Daily Mission events for human commander actions
+        emitMissionEventsForOutcome(prev, outcome)
+
+        val cur = _uiState.value
+        val activeAfter = next.activePlayer()
+        val prevActiveId = prev?.activePlayer()?.id
+        val turnChanged = prevActiveId != null && activeAfter != null && prevActiveId != activeAfter.id
+        val humanCount = next.players.count { !it.isBot && !it.isEliminated }
+
+        val nextViewingId = when (next.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> activeAfter?.id ?: cur.viewingPlayerId
+            GameMode.NEARBY_LOCAL -> cur.localPlayerId
+            GameMode.ONLINE -> currentOnlineUser()?.uid ?: cur.viewingPlayerId
+        }
+        val nextCurtain = if (
+            next.modeEnum() == GameMode.PASS_AND_PLAY &&
+            turnChanged &&
+            humanCount > 1 &&
+            activeAfter != null &&
+            !activeAfter.isBot &&
+            next.phaseEnum() != RiskPhase.GAME_OVER
+        ) {
+            activeAfter.id
+        } else null
+
+        // Keep origin/target highlighted during multi-volley manual attack if still valid
+        val stillAttackingSamePair = next.phaseEnum() == RiskPhase.ATTACK &&
+            !turnChanged &&
+            cur.selectedOriginId != null &&
+            cur.selectedTargetId != null &&
+            next.territories[cur.selectedOriginId]?.ownerId == activeAfter?.id &&
+            (next.territories[cur.selectedOriginId]?.armies ?: 0) >= 2 &&
+            next.territories[cur.selectedTargetId]?.ownerId != activeAfter?.id
+
+        val newOrigin = when {
+            stillAttackingSamePair -> cur.selectedOriginId
+            outcome.territoryConqueredId != null && next.phaseEnum() == RiskPhase.ATTACK &&
+                (next.territories[outcome.territoryConqueredId]?.armies ?: 0) >= 2 -> outcome.territoryConqueredId
+            else -> null
+        }
+
+        val maxDice = newOrigin?.let { ((next.territories[it]?.armies ?: 2) - 1).coerceIn(1, 3) } ?: 3
+
+        _uiState.update {
+            it.copy(
+                gameState = next,
+                viewingPlayerId = nextViewingId,
+                privacyCurtainForPlayerId = nextCurtain,
+                selectedOriginId = newOrigin,
+                selectedTargetId = if (stillAttackingSamePair) cur.selectedTargetId else null,
+                selectedAttackDice = cur.selectedAttackDice.coerceAtMost(maxDice),
+                selectedCardIds = if (outcome.cardSetTraded) emptySet() else it.selectedCardIds,
+                showCardsSheet = if (outcome.cardSetTraded && (activeAfter?.cards?.size ?: 0) < 5) false else it.showCardsSheet,
+                lastConqueredTerritoryId = outcome.territoryConqueredId,
+                bannerMessage = null,
+            )
+        }
+
+        if (broadcastNearby) {
+            nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(next))
+        }
+
+        if (onlineRoomCode != null) {
+            val repo = getFirestoreRepo()
+            val status = if (next.phaseEnum() == RiskPhase.GAME_OVER) "FINISHED" else "IN_PROGRESS"
+            val rawMap = RiskStateCodec.encodeStateToFirestoreMap(next)
+            viewModelScope.launch {
+                repo?.publishHostRawBoardState(
+                    roomCode = onlineRoomCode,
+                    status = status,
+                    turnNumber = next.turnNumber,
+                    phase = next.phase,
+                    revision = next.revision,
+                    boardMap = rawMap,
+                )?.onFailure { err ->
+                    postBanner(err.message ?: "Failed to sync Risk room state.")
+                }
+            }
+        }
+
+        if (next.phaseEnum() == RiskPhase.GAME_OVER) {
+            maybeEmitMatchCompletion(next)
+        } else {
+            maybeScheduleBotTurn()
+        }
+    }
+
+    private fun applySyncedState(remoteState: RiskGameState, viewingId: String) {
+        val prev = _uiState.value.gameState
+        if (prev != null && remoteState.revision <= prev.revision && remoteState.sessionId == prev.sessionId) {
+            return
+        }
+        val activeAfter = remoteState.activePlayer()
+        val prevConquered = prev?.lastBattleReport?.toTerritoryId
+        val newConquered = remoteState.lastBattleReport?.takeIf { it.conquered }?.toTerritoryId
+        if (newConquered != null && newConquered != prevConquered) {
+            playSfx(BoardSfx.TRADE_ACCEPTED)
+        }
+        _uiState.update {
+            it.copy(
+                gameState = remoteState,
+                viewingPlayerId = viewingId,
+                privacyCurtainForPlayerId = null,
+                lastConqueredTerritoryId = newConquered,
+                selectedOriginId = if (activeAfter?.id != viewingId) null else it.selectedOriginId,
+                selectedTargetId = if (activeAfter?.id != viewingId) null else it.selectedTargetId,
+            )
+        }
+        if (remoteState.phaseEnum() == RiskPhase.GAME_OVER) {
+            maybeEmitMatchCompletion(remoteState)
+        }
+    }
+
+    private fun emitMissionEventsForOutcome(prev: RiskGameState?, outcome: RiskActionOutcome) {
+        val actor = prev?.activePlayer() ?: outcome.state.activePlayer() ?: return
+        // Only credit missions for human players (and in online/nearby, only the local human!)
+        if (actor.isBot) return
+        val localId = when (outcome.state.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> actor.id
+            GameMode.NEARBY_LOCAL -> _uiState.value.localPlayerId
+            GameMode.ONLINE -> currentOnlineUser()?.uid ?: return
+        }
+        if (actor.id != localId) return
+
+        if (outcome.territoryConqueredId != null) {
+            _missionEvents.tryEmit(MissionEvent.TerritoriesConquered(count = 1))
+        }
+        val br = outcome.battleReport
+        if (br != null && (br.conquered || br.defenderLosses > br.attackerLosses)) {
+            _missionEvents.tryEmit(MissionEvent.BattleWon(count = 1))
+        }
+        if (outcome.cardSetTraded) {
+            _missionEvents.tryEmit(MissionEvent.WarCardsTraded(count = 1))
+        }
+        if (outcome.continentsBonusEarnedCount > 0) {
+            val nextActive = outcome.state.activePlayer()
+            if (nextActive != null && !nextActive.isBot && nextActive.id == localId) {
+                _missionEvents.tryEmit(MissionEvent.ContinentClaimed(count = outcome.continentsBonusEarnedCount))
+            }
+        }
+    }
+
+    private fun maybeEmitMatchCompletion(state: RiskGameState) {
+        if (state.phaseEnum() != RiskPhase.GAME_OVER) return
+        if (!recordedCompletedSessionIds.add(state.sessionId)) return
+
+        val localId = when (state.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> state.players.firstOrNull { !it.isBot }?.id ?: state.players.firstOrNull()?.id
+            GameMode.NEARBY_LOCAL -> _uiState.value.localPlayerId
+            GameMode.ONLINE -> currentOnlineUser()?.uid ?: _uiState.value.localPlayerId
+        } ?: return
+
+        val me = state.playerById(localId) ?: state.players.firstOrNull() ?: return
+        val winner = state.playerById(state.winnerId)
+        val sorted = state.players.sortedWith(
+            compareByDescending<com.example.games.risk.model.RiskPlayerState> { it.id == state.winnerId }
+                .thenByDescending { !it.isEliminated }
+                .thenByDescending { RiskEngine.territoryCountFor(state, it.id) }
+                .thenByDescending { RiskEngine.totalArmiesFor(state, it.id) }
+        )
+        val rank = (sorted.indexOfFirst { it.id == me.id } + 1).coerceIn(1, state.players.size)
+        val wonMatch = state.winnerId == me.id
+
+        _missionEvents.tryEmit(
+            MissionEvent.MatchFinished(
+                gameId = GameCatalog.RISK_ID,
+                won = wonMatch,
+                completedMonopolies = 0,
+            )
+        )
+        _matchCompletions.tryEmit(
+            RiskMatchCompletionSummary(
+                sessionId = state.sessionId,
+                mode = state.mode,
+                localPlayerId = me.id,
+                localPlayerName = me.name,
+                winnerName = winner?.name ?: sorted.firstOrNull()?.name ?: me.name,
+                localRank = rank,
+                playerCount = state.players.size,
+                territoriesHeld = RiskEngine.territoryCountFor(state, me.id),
+                territoriesConquered = me.territoriesConquered,
+                battlesWon = me.battlesWon,
+                continentsHeldPeak = me.continentsHeldPeak,
+                cardSetsTraded = me.cardSetsTraded,
+                wonMatch = wonMatch,
+                wonViaBlitz = wonMatch && state.lastBattleReport?.wasBlitz == true,
+            )
+        )
+    }
+
+    // ==================== TACTICAL BOT LOOP ====================
+
+    private fun maybeScheduleBotTurn() {
+        botTurnJob?.cancel()
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) return
+        val active = state.activePlayer() ?: return
+        if (!active.isBot) {
+            _uiState.update { it.copy(isBotThinking = false) }
+            return
+        }
+
+        // Only the authoritative machine runs bots
+        val isAuthoritative = when (state.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> true
+            GameMode.NEARBY_LOCAL -> nearbyState.value.role == NearbyRole.HOST
+            GameMode.ONLINE -> cur.activeOnlineHostUid == currentOnlineUser()?.uid
+        }
+        if (!isAuthoritative) return
+
+        botTurnJob = viewModelScope.launch {
+            _uiState.update { it.copy(isBotThinking = true) }
+            delay(520L)
+            val latest = _uiState.value.gameState ?: return@launch
+            if (latest.phaseEnum() == RiskPhase.GAME_OVER) {
+                _uiState.update { it.copy(isBotThinking = false) }
+                return@launch
+            }
+            val botPlayer = latest.activePlayer() ?: return@launch
+            if (!botPlayer.isBot) {
+                _uiState.update { it.copy(isBotThinking = false) }
+                return@launch
+            }
+            val decision = RiskBotAi.chooseNextAction(latest)
+            if (decision != null) {
+                val outcome = RiskEngine.applyAction(latest, decision)
+                if (outcome.accepted) {
+                    val broadcastNearby = latest.modeEnum() == GameMode.NEARBY_LOCAL
+                    val onlineCode = if (latest.modeEnum() == GameMode.ONLINE) _uiState.value.activeOnlineRoomCode else null
+                    commitAuthoritativeOutcome(outcome, broadcastNearby = broadcastNearby, onlineRoomCode = onlineCode)
+                } else {
+                    _uiState.update { it.copy(isBotThinking = false) }
+                }
+            } else {
+                _uiState.update { it.copy(isBotThinking = false) }
+            }
+        }
+    }
+
+    private fun postBanner(message: String) {
+        _uiState.update { it.copy(bannerMessage = message) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        botTurnJob?.cancel()
+        onlineActionsJob?.cancel()
+        nearbyManager.stopAll()
+    }
+}

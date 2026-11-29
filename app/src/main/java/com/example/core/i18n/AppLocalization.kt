@@ -360,6 +360,118 @@ interface AppStrings {
     val difficultyEpic: String
     val missionCompleteBannerFormat: String
     val coinsEarnedBannerFormat: String
+    val allGuildHallGamesLabel: String
+    val missionsCloudSyncedLabel: String
+    val missionsLocalOnlyLabel: String
+    val rewardHistoryButton: String
+    val rewardHistoryTitle: String
+    val rewardHistorySubtitle: String
+    val rewardHistoryEmpty: String
+    val rewardSignInHint: String
+    val navTabMissions: String
+    val missionsTodaySectionTitle: String
+    val missionsSyncBannerTitle: String
+    val missionsSyncBannerBody: String
+    val missionsRefreshingLabel: String
+    val missionsRefreshButton: String
+    val missionsCompletedCountFormat: String
+    val missionsReadyBadgeFormat: String
+    val quickDockTrophies: String
+    val quickDockOnline: String
+    val quickDockHistory: String
+    val soundShortOnLabel: String
+    val soundShortOffLabel: String
+    val missionCompletedRibbon: String
+    val dailyChestUnlockedRibbon: String
+    val rewardAddedToProfileLabel: String
+    val collectToProfileButtonFormat: String
+    val claimLaterButton: String
+    val celebrationAwesomeButton: String
+    val profilePurseLabel: String
+    val dailyStreakTitle: String
+    val streakBadgeShortFormat: String
+    val streakSecuredTodayLabel: String
+    val streakKeepAliveTodayLabel: String
+    val streakStartTodayLabel: String
+    val streakSecuredBody: String
+    val streakAtRiskBodyFormat: String
+    val streakStartBody: String
+    val streakWeekTrackLabel: String
+    val streakOpenMissionsButton: String
+
+    // Main Hub Navigation & Friends Tab
+    val navTabHub: String
+    val navTabFriends: String
+    val friendsHubTitle: String
+    val friendsHubSubtitle: String
+    val signInFriendsTitle: String
+    val signInFriendsBody: String
+    val yourGuildCodeLabel: String
+    val copyCodeButton: String
+    val codeCopiedNotice: String
+    val addFriendHeader: String
+    val friendCodePlaceholder: String
+    val addFriendButton: String
+    val incomingInvitesHeader: String
+    val invitedYouToRoomFormat: String
+    val joinRoomButton: String
+    val declineButton: String
+    val friendRequestsHeader: String
+    val sentRequestsHeader: String
+    val acceptFriendButton: String
+    val pendingBadgeLabel: String
+    val cancelRequestButton: String
+    val friendsListHeader: String
+    val statusOnlineLabel: String
+    val statusOfflineLabel: String
+    val inviteToRoomButton: String
+    val inviteDialogTitleFormat: String
+    val inviteDialogBody: String
+    val inviteCreateAndSendButton: String
+    val inviteSentToActiveRoomFormat: String
+    val inviteToActiveRoomButton: String
+    val inviteFriendsFromLobbyHeader: String
+    val noFriendsYetTitle: String
+    val noFriendsYetBody: String
+    val removeFriendLabel: String
+    val onlineCountFormat: String
+
+    // Real-Time Room Chat
+    val roomChatTitle: String
+    val roomChatSubtitleFormat: String
+    val roomChatPlaceholder: String
+    val roomChatSendLabel: String
+    val roomChatEmptyTitle: String
+    val roomChatEmptyBody: String
+    val roomChatButtonLabel: String
+    val roomChatQuickReady: String
+    val roomChatQuickDeal: String
+    val roomChatQuickStart: String
+    val roomChatQuickGoodGame: String
+    val activeRoomBannerFormat: String
+    val openRoomAndChatButton: String
+
+    // Theme Mode (Auto / Light / Dark) & Offline Local History (Room)
+    val themeAutoLabel: String
+    val themeLightLabel: String
+    val themeDarkLabel: String
+    val themeModeLabel: String
+    val themeToggleContentDescription: String
+    val recentMatchesButtonLabel: String
+    val recentMatchesTitle: String
+    val recentMatchesSubtitle: String
+    val offlineSavedBadge: String
+    val cachedCloudBadge: String
+    val localTableBadge: String
+    val noRecentMatchesTitle: String
+    val noRecentMatchesBody: String
+    val clearHistoryButton: String
+    val careerBestCashLabel: String
+    val matchHistoryCountFormat: String
+    val viewAllMatchesButton: String
+    val modeLabelPassAndPlay: String
+    val modeLabelNearbyLocal: String
+    val modeLabelOnline: String
 
     fun digits(raw: Any): String {
         val str = raw.toString()
@@ -818,6 +930,112 @@ object EnglishStrings : AppStrings {
     override val difficultyEpic = "Epic"
     override val missionCompleteBannerFormat = "Daily Mission Ready: %1\$s (+%2\$s Coins)"
     override val coinsEarnedBannerFormat = "+%1\$s Guild Coins added to your purse!"
+    override val allGuildHallGamesLabel = "All GuildHall Games"
+    override val missionsCloudSyncedLabel = "Cloud Synced"
+    override val missionsLocalOnlyLabel = "Local Mode"
+    override val rewardHistoryButton = "Rewards"
+    override val rewardHistoryTitle = "Cloud Reward Ledger"
+    override val rewardHistorySubtitle = "Recent Guild Coins earned across every game in GuildHall."
+    override val rewardHistoryEmpty = "Claim a daily mission or chest while signed in to record rewards in the cloud."
+    override val rewardSignInHint = "Sign in with Google on the Friends or Online tab to sync missions & coins across devices."
+    override val navTabMissions = "Missions"
+    override val missionsTodaySectionTitle = "TODAY'S OBJECTIVES"
+    override val missionsSyncBannerTitle = "Sync Missions with Cloud"
+    override val missionsSyncBannerBody = "Sign in with Google to fetch and sync your Daily Missions, Guild Coins, and reward ledger across devices."
+    override val missionsRefreshingLabel = "Syncing with Firestore…"
+    override val missionsRefreshButton = "Sync"
+    override val missionsCompletedCountFormat = "%1\$s/%2\$s Claimed"
+    override val missionsReadyBadgeFormat = "%1\$s Ready!"
+    override val quickDockTrophies = "Trophies"
+    override val quickDockOnline = "Online"
+    override val quickDockHistory = "History"
+    override val soundShortOnLabel = "SFX"
+    override val soundShortOffLabel = "Mute"
+    override val missionCompletedRibbon = "DAILY MISSION COMPLETE"
+    override val dailyChestUnlockedRibbon = "DAILY CHEST UNLOCKED"
+    override val rewardAddedToProfileLabel = "Added to Guild Profile"
+    override val collectToProfileButtonFormat = "Collect +%1\$s to Profile"
+    override val claimLaterButton = "Later"
+    override val celebrationAwesomeButton = "Awesome!"
+    override val profilePurseLabel = "GUILD PROFILE PURSE"
+    override val dailyStreakTitle = "Daily Streak"
+    override val streakBadgeShortFormat = "%1\$sd"
+    override val streakSecuredTodayLabel = "Active Today"
+    override val streakKeepAliveTodayLabel = "Keep Alive"
+    override val streakStartTodayLabel = "Start"
+    override val streakSecuredBody = "You completed a mission today — your consecutive streak is locked in!"
+    override val streakAtRiskBodyFormat = "Complete at least 1 mission before midnight to reach a %1\$s-day streak."
+    override val streakStartBody = "Complete at least 1 daily mission today to ignite your consecutive-day streak."
+    override val streakWeekTrackLabel = "7-DAY FLAME TRACK"
+    override val streakOpenMissionsButton = "Go to Daily Missions"
+    override val navTabHub = "GuildHall"
+    override val navTabFriends = "Friends"
+    override val friendsHubTitle = "Guild Friends"
+    override val friendsHubSubtitle = "See who is online right now and invite friends straight into a live table."
+    override val signInFriendsTitle = "Sign In to Connect with Friends"
+    override val signInFriendsBody = "Add friends by their 6-character Guild Code, see live online status, and send direct game room invites."
+    override val yourGuildCodeLabel = "YOUR GUILD CODE"
+    override val copyCodeButton = "Copy"
+    override val codeCopiedNotice = "Guild Code copied to clipboard!"
+    override val addFriendHeader = "ADD A FRIEND"
+    override val friendCodePlaceholder = "6-Char Guild Code"
+    override val addFriendButton = "Add"
+    override val incomingInvitesHeader = "GAME ROOM INVITES"
+    override val invitedYouToRoomFormat = "Invited you to %1\$s · Room %2\$s"
+    override val joinRoomButton = "Join Room"
+    override val declineButton = "Decline"
+    override val friendRequestsHeader = "FRIEND REQUESTS"
+    override val sentRequestsHeader = "SENT REQUESTS"
+    override val acceptFriendButton = "Accept"
+    override val pendingBadgeLabel = "Pending"
+    override val cancelRequestButton = "Cancel"
+    override val friendsListHeader = "YOUR FRIENDS"
+    override val statusOnlineLabel = "Online"
+    override val statusOfflineLabel = "Offline"
+    override val inviteToRoomButton = "Invite"
+    override val inviteDialogTitleFormat = "Invite %1\$s to Play"
+    override val inviteDialogBody = "Choose a game below to open a private room and send a direct invite."
+    override val inviteCreateAndSendButton = "Create Room & Invite"
+    override val inviteSentToActiveRoomFormat = "Room %1\$s invite sent to %2\$s!"
+    override val inviteToActiveRoomButton = "Invite to Room %1\$s"
+    override val inviteFriendsFromLobbyHeader = "INVITE FRIENDS TO THIS ROOM"
+    override val noFriendsYetTitle = "Your Guild Circle Awaits"
+    override val noFriendsYetBody = "Share your 6-character Guild Code above or enter a friend's code to track their online status and invite them in one tap."
+    override val removeFriendLabel = "Remove friend"
+    override val onlineCountFormat = "%1\$s online"
+    override val roomChatTitle = "Room Chat"
+    override val roomChatSubtitleFormat = "Room %1\$s · Live table chat"
+    override val roomChatPlaceholder = "Message the room..."
+    override val roomChatSendLabel = "Send message"
+    override val roomChatEmptyTitle = "Say Hello to the Table"
+    override val roomChatEmptyBody = "Coordinate with your friends before dealing Year 1 or negotiate deals live."
+    override val roomChatButtonLabel = "Room Chat"
+    override val roomChatQuickReady = "Ready!"
+    override val roomChatQuickDeal = "Let's deal!"
+    override val roomChatQuickStart = "Start when ready"
+    override val roomChatQuickGoodGame = "Good game!"
+    override val activeRoomBannerFormat = "Active Room %1\$s (%2\$s/5)"
+    override val openRoomAndChatButton = "Open Room & Chat"
+    override val themeAutoLabel = "Auto"
+    override val themeLightLabel = "Light"
+    override val themeDarkLabel = "Dark"
+    override val themeModeLabel = "Appearance"
+    override val themeToggleContentDescription = "Switch theme mode"
+    override val recentMatchesButtonLabel = "Match History"
+    override val recentMatchesTitle = "Recent Match History"
+    override val recentMatchesSubtitle = "Saved locally on this device — available anytime, even offline."
+    override val offlineSavedBadge = "Saved Offline"
+    override val cachedCloudBadge = "Cloud Cached"
+    override val localTableBadge = "Local Table"
+    override val noRecentMatchesTitle = "No Matches Recorded Yet"
+    override val noRecentMatchesBody = "Finish a Pass-and-Play, Nearby Local, or Online match to archive your standings here for offline viewing."
+    override val clearHistoryButton = "Clear"
+    override val careerBestCashLabel = "Best Fortune"
+    override val matchHistoryCountFormat = "%1\$s saved"
+    override val viewAllMatchesButton = "View All"
+    override val modeLabelPassAndPlay = "Pass & Play"
+    override val modeLabelNearbyLocal = "Nearby"
+    override val modeLabelOnline = "Online"
 }
 
 object PersianStrings : AppStrings {
@@ -1139,6 +1357,112 @@ object PersianStrings : AppStrings {
     override val difficultyEpic = "حماسی"
     override val missionCompleteBannerFormat = "مأموریت روزانه آماده دریافت: %1\$s (+%2\$s سکه)"
     override val coinsEarnedBannerFormat = "+%1\$s سکه صنف به کیف پول شما اضافه شد!"
+    override val allGuildHallGamesLabel = "همه بازی‌های تالار صنف"
+    override val missionsCloudSyncedLabel = "همگام با ابر"
+    override val missionsLocalOnlyLabel = "حالت محلی"
+    override val rewardHistoryButton = "جوایز"
+    override val rewardHistoryTitle = "دفترچه جوایز ابری"
+    override val rewardHistorySubtitle = "سکه‌های صنف دریافت‌شده در سراسر بازی‌های تالار صنف."
+    override val rewardHistoryEmpty = "برای ثبت جوایز در ابر، پس از ورود با حساب گوگل یک مأموریت روزانه یا صندوقچه را دریافت کنید."
+    override val rewardSignInHint = "برای همگام‌سازی مأموریت‌ها و سکه‌ها بین دستگاه‌ها، از بخش دوستان یا آنلاین با گوگل وارد شوید."
+    override val navTabMissions = "مأموریت‌ها"
+    override val missionsTodaySectionTitle = "اهداف امروز"
+    override val missionsSyncBannerTitle = "همگام‌سازی ابری مأموریت‌ها"
+    override val missionsSyncBannerBody = "با گوگل وارد شوید تا مأموریت‌های روزانه، سکه‌های صنف و تاریخچه جوایز بین دستگاه‌ها همگام شوند."
+    override val missionsRefreshingLabel = "در حال همگام‌سازی…"
+    override val missionsRefreshButton = "همگام"
+    override val missionsCompletedCountFormat = "%1\$s از %2\$s دریافت‌شده"
+    override val missionsReadyBadgeFormat = "%1\$s آماده!"
+    override val quickDockTrophies = "جام‌ها"
+    override val quickDockOnline = "آنلاین"
+    override val quickDockHistory = "تاریخچه"
+    override val soundShortOnLabel = "صدا"
+    override val soundShortOffLabel = "بی‌صدا"
+    override val missionCompletedRibbon = "مأموریت روزانه تکمیل شد"
+    override val dailyChestUnlockedRibbon = "صندوقچه روزانه باز شد"
+    override val rewardAddedToProfileLabel = "به پروفایل صنف اضافه شد"
+    override val collectToProfileButtonFormat = "افزودن +%1\$s به پروفایل"
+    override val claimLaterButton = "بعداً"
+    override val celebrationAwesomeButton = "عالیه!"
+    override val profilePurseLabel = "کیف پول پروفایل صنف"
+    override val dailyStreakTitle = "زنجیره روزانه"
+    override val streakBadgeShortFormat = "%1\$s روز"
+    override val streakSecuredTodayLabel = "امروز ثبت شد"
+    override val streakKeepAliveTodayLabel = "ادامه بده"
+    override val streakStartTodayLabel = "شروع"
+    override val streakSecuredBody = "امروز حداقل یک مأموریت کامل کردید — زنجیره متوالی شما حفظ شد!"
+    override val streakAtRiskBodyFormat = "پیش از نیمه‌شب حداقل ۱ مأموریت کامل کنید تا به زنجیره %1\$s روزه برسید."
+    override val streakStartBody = "امروز حداقل ۱ مأموریت روزانه کامل کنید تا زنجیره روزانه شما آغاز شود."
+    override val streakWeekTrackLabel = "مسیر شعله ۷ روزه"
+    override val streakOpenMissionsButton = "رفتن به مأموریت‌های روزانه"
+    override val navTabHub = "تالار صنف"
+    override val navTabFriends = "دوستان"
+    override val friendsHubTitle = "دوستان صنف"
+    override val friendsHubSubtitle = "وضعیت آنلاین دوستانتان را ببینید و آن‌ها را مستقیم به اتاق بازی دعوت کنید."
+    override val signInFriendsTitle = "ورود برای بخش دوستان"
+    override val signInFriendsBody = "با کد ۶ کاراکتری دوستانتان را اضافه کنید، وضعیت آنلاین آن‌ها را ببینید و مستقیم به اتاق بازی دعوتشان کنید."
+    override val yourGuildCodeLabel = "کد دوستی شما"
+    override val copyCodeButton = "کپی"
+    override val codeCopiedNotice = "کد دوستی کپی شد!"
+    override val addFriendHeader = "افزودن دوست"
+    override val friendCodePlaceholder = "کد ۶ حرفی دوست"
+    override val addFriendButton = "افزودن"
+    override val incomingInvitesHeader = "دعوت‌نامه‌های اتاق بازی"
+    override val invitedYouToRoomFormat = "دعوت به %1\$s · اتاق %2\$s"
+    override val joinRoomButton = "ورود به اتاق"
+    override val declineButton = "رد کردن"
+    override val friendRequestsHeader = "درخواست‌های دوستی"
+    override val sentRequestsHeader = "درخواست‌های ارسالی"
+    override val acceptFriendButton = "پذیرش"
+    override val pendingBadgeLabel = "در انتظار"
+    override val cancelRequestButton = "لغو"
+    override val friendsListHeader = "لیست دوستان شما"
+    override val statusOnlineLabel = "آنلاین"
+    override val statusOfflineLabel = "آفلاین"
+    override val inviteToRoomButton = "دعوت"
+    override val inviteDialogTitleFormat = "دعوت از %1\$s برای بازی"
+    override val inviteDialogBody = "بازی مورد نظر را انتخاب کنید تا اتاق خصوصی ساخته شده و دعوت‌نامه مستقیم ارسال شود."
+    override val inviteCreateAndSendButton = "ساخت اتاق و دعوت"
+    override val inviteSentToActiveRoomFormat = "دعوت‌نامه اتاق %1\$s برای %2\$s ارسال شد!"
+    override val inviteToActiveRoomButton = "دعوت به اتاق %1\$s"
+    override val inviteFriendsFromLobbyHeader = "دعوت از دوستان به این اتاق"
+    override val noFriendsYetTitle = "حلقه دوستان شما خالی است"
+    override val noFriendsYetBody = "کد ۶ حرفی بالا را برای دوستانتان بفرستید یا کد آن‌ها را وارد کنید تا وضعیت آنلاینشان را ببینید و مستقیم به بازی دعوتشان کنید."
+    override val removeFriendLabel = "حذف دوست"
+    override val onlineCountFormat = "%1\$s آنلاین"
+    override val roomChatTitle = "گفت‌وگوی اتاق"
+    override val roomChatSubtitleFormat = "اتاق %1\$s · گفت‌وگوی زنده میز"
+    override val roomChatPlaceholder = "پیامی برای اتاق بنویسید..."
+    override val roomChatSendLabel = "ارسال پیام"
+    override val roomChatEmptyTitle = "به میز سلام کنید"
+    override val roomChatEmptyBody = "قبل از شروع سال ۱ با دوستانتان هماهنگ کنید یا هنگام معامله گفت‌وگو کنید."
+    override val roomChatButtonLabel = "گفت‌وگو"
+    override val roomChatQuickReady = "آماده‌ام!"
+    override val roomChatQuickDeal = "معامله کنیم!"
+    override val roomChatQuickStart = "آماده شروع"
+    override val roomChatQuickGoodGame = "بازی عالی بود!"
+    override val activeRoomBannerFormat = "اتاق فعال %1\$s (%2\$s/۵)"
+    override val openRoomAndChatButton = "ورود به اتاق و چت"
+    override val themeAutoLabel = "خودکار"
+    override val themeLightLabel = "روشن"
+    override val themeDarkLabel = "تیره"
+    override val themeModeLabel = "ظاهر برنامه"
+    override val themeToggleContentDescription = "تغییر حالت پوسته"
+    override val recentMatchesButtonLabel = "تاریخچه بازی‌ها"
+    override val recentMatchesTitle = "تاریخچه بازی‌های اخیر"
+    override val recentMatchesSubtitle = "ذخیره‌شده روی این دستگاه — همیشه در دسترس حتی بدون اینترنت."
+    override val offlineSavedBadge = "ذخیره آفلاین"
+    override val cachedCloudBadge = "کش ابری"
+    override val localTableBadge = "میز محلی"
+    override val noRecentMatchesTitle = "هنوز بازی ثبت نشده است"
+    override val noRecentMatchesBody = "یک بازی نوبتی، محلی نزدیک یا آنلاین را به پایان برسانید تا نتایج آن برای مشاهده آفلاین اینجا ذخیره شود."
+    override val clearHistoryButton = "پاک کردن"
+    override val careerBestCashLabel = "بهترین ثروت"
+    override val matchHistoryCountFormat = "%1\$s ثبت‌شده"
+    override val viewAllMatchesButton = "مشاهده همه"
+    override val modeLabelPassAndPlay = "نوبتی"
+    override val modeLabelNearbyLocal = "محلی نزدیک"
+    override val modeLabelOnline = "آنلاین"
 }
 
 val LocalAppStrings = staticCompositionLocalOf<AppStrings> { EnglishStrings }

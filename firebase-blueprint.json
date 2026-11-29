@@ -7,7 +7,7 @@
       "properties": {
         "gameId": {
           "type": "string",
-          "enum": ["chinatown_1965"],
+          "enum": ["chinatown_1965", "risk_world"],
           "description": "Registered GuildHall GameCatalog identifier for the game played in this room."
         },
         "roomCode": {
@@ -20,11 +20,11 @@
         },
         "memberUids": {
           "type": "array",
-          "description": "Bounded list of 1 to 5 authenticated player UIDs currently seated in the room."
+          "description": "Bounded list of 1 to 6 authenticated player UIDs currently seated in the room."
         },
         "roster": {
           "type": "array",
-          "description": "Bounded list of 1 to 5 player seat maps containing uid, name, colorIndex, and ready flag."
+          "description": "Bounded list of 1 to 6 player seat maps containing uid, name, colorIndex, and ready flag."
         },
         "status": {
           "type": "string",
@@ -33,12 +33,15 @@
         },
         "year": {
           "type": "integer",
-          "description": "Current game year from 1 to 6."
+          "description": "Current game year or turn counter (1 to 500)."
         },
         "phase": {
           "type": "string",
-          "enum": ["DEAL_LOTS", "DRAW_SHOPS", "TRADE", "BUILD", "INCOME", "GAME_OVER"],
-          "description": "Current turn phase of the active year."
+          "enum": [
+            "DEAL_LOTS", "DRAW_SHOPS", "TRADE", "BUILD", "INCOME", "GAME_OVER",
+            "SETUP_CLAIM", "SETUP_REINFORCE", "REINFORCE", "ATTACK", "OCCUPY", "FORTIFY"
+          ],
+          "description": "Current turn phase of the active game."
         },
         "revision": {
           "type": "integer",
@@ -105,7 +108,17 @@
             "TOGGLE_DONE_TRADING",
             "PLACE_SHOP",
             "TOGGLE_DONE_BUILDING",
-            "ADVANCE_INCOME"
+            "ADVANCE_INCOME",
+            "RISK_CLAIM_TERRITORY",
+            "RISK_PLACE_TROOPS",
+            "RISK_TRADE_CARDS",
+            "RISK_ATTACK",
+            "RISK_BLITZ",
+            "RISK_OCCUPY",
+            "RISK_END_ATTACK",
+            "RISK_FORTIFY",
+            "RISK_SKIP_FORTIFY",
+            "RISK_END_TURN"
           ],
           "description": "Action kind requested by the player."
         },
@@ -147,7 +160,7 @@
       "properties": {
         "gameId": {
           "type": "string",
-          "enum": ["chinatown_1965"],
+          "enum": ["chinatown_1965", "risk_world"],
           "description": "Registered GuildHall GameCatalog identifier for the completed match."
         },
         "mode": {
@@ -165,19 +178,19 @@
         },
         "finalCash": {
           "type": "integer",
-          "description": "Final cash fortune earned by the player in USD."
+          "description": "Final cash fortune (Chinatown) or total army strength / conquest score (Risk)."
         },
         "rank": {
           "type": "integer",
-          "description": "Finishing placement from 1 to 5."
+          "description": "Finishing placement from 1 to 6."
         },
         "playerCount": {
           "type": "integer",
-          "description": "Total number of players in the match (3 to 5)."
+          "description": "Total number of players in the match (2 to 6)."
         },
         "completedBusinesses": {
           "type": "integer",
-          "description": "Number of completed businesses owned by the player at Year 6."
+          "description": "Completed businesses (Chinatown) or territories held (Risk, 0..42)."
         },
         "createdAt": {
           "type": "string",
@@ -196,6 +209,344 @@
         "completedBusinesses",
         "createdAt"
       ]
+    },
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public GuildHall player profile and live online presence entry keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated user UID matching the document ID."
+        },
+        "friendCode": {
+          "type": "string",
+          "description": "6-character uppercase Guild friend code used to add this player."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Global GuildHall display name."
+        },
+        "avatarId": {
+          "type": "integer",
+          "description": "Selected global pixel-art avatar ID (0..29)."
+        },
+        "online": {
+          "type": "boolean",
+          "description": "Whether the player currently has an active online session."
+        },
+        "statusText": {
+          "type": "string",
+          "description": "Short activity label such as In GuildHall or Playing Chinatown."
+        },
+        "activeGameId": {
+          "type": "string",
+          "description": "Empty string or active registered GameCatalog ID."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via presence heartbeat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "friendCode",
+        "displayName",
+        "avatarId",
+        "online",
+        "statusText",
+        "activeGameId",
+        "lastSeenAt",
+        "updatedAt"
+      ]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Bidirectional friend request or accepted friendship between two GuildHall players.",
+      "type": "object",
+      "properties": {
+        "memberUids": {
+          "type": "array",
+          "description": "Sorted 2-element list of the two user UIDs."
+        },
+        "requesterUid": {
+          "type": "string",
+          "description": "UID of the user who sent the friend request."
+        },
+        "recipientUid": {
+          "type": "string",
+          "description": "UID of the user receiving the friend request."
+        },
+        "requesterName": {
+          "type": "string",
+          "description": "Display name of the requester."
+        },
+        "requesterAvatarId": {
+          "type": "integer",
+          "description": "Avatar ID (0..29) of the requester."
+        },
+        "recipientName": {
+          "type": "string",
+          "description": "Display name of the recipient."
+        },
+        "recipientAvatarId": {
+          "type": "integer",
+          "description": "Avatar ID (0..29) of the recipient."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED"],
+          "description": "Friendship lifecycle status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when request was sent."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when status last changed."
+        }
+      },
+      "required": [
+        "memberUids",
+        "requesterUid",
+        "recipientUid",
+        "requesterName",
+        "requesterAvatarId",
+        "recipientName",
+        "recipientAvatarId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomInvite": {
+      "title": "RoomInvite",
+      "description": "Direct game room invitation sent from one GuildHall friend to another.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "UID of the inviting friend."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the inviting friend."
+        },
+        "senderAvatarId": {
+          "type": "integer",
+          "description": "Avatar ID (0..29) of the inviting friend."
+        },
+        "recipientUid": {
+          "type": "string",
+          "description": "UID of the invited friend."
+        },
+        "participantUids": {
+          "type": "array",
+          "description": "2-element list [senderUid, recipientUid] for flat member query checks."
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "6-character uppercase room code of the target online room."
+        },
+        "gameId": {
+          "type": "string",
+          "enum": ["chinatown_1965", "risk_world"],
+          "description": "Registered GameCatalog ID for the room."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED", "DECLINED"],
+          "description": "Invitation response status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when invite was sent."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when invite status changed."
+        }
+      },
+      "required": [
+        "senderUid",
+        "senderName",
+        "senderAvatarId",
+        "recipientUid",
+        "participantUids",
+        "roomCode",
+        "gameId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomChatMessage": {
+      "title": "RoomChatMessage",
+      "description": "Real-time chat message sent by a seated member inside a GuildHall online game room.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "6-character uppercase room code of the parent online room."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID of the message author."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the message author (1..40 chars)."
+        },
+        "senderAvatarId": {
+          "type": "integer",
+          "description": "Global pixel-art avatar ID (0..29) of the message author."
+        },
+        "text": {
+          "type": "string",
+          "description": "Chat message body (1..400 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when message was sent."
+        }
+      },
+      "required": [
+        "roomId",
+        "senderUid",
+        "senderName",
+        "senderAvatarId",
+        "text",
+        "createdAt"
+      ]
+    },
+    "DailyMissionProfile": {
+      "title": "DailyMissionProfile",
+      "description": "Per-user Firestore-synced Daily Missions board, Guild Coins purse, daily chest state, and completion streak across all games in GuildHall.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID owning this daily missions record."
+        },
+        "dayKey": {
+          "type": "string",
+          "description": "Current mission rotation date key formatted as YYYY-MM-DD."
+        },
+        "rerollCount": {
+          "type": "integer",
+          "description": "Number of mission shuffles used today (0..1)."
+        },
+        "missions": {
+          "type": "array",
+          "description": "Active daily mission objective entries with templateId, gameId, objectiveType, target, coinReward, progress, and claimed flag."
+        },
+        "guildCoins": {
+          "type": "integer",
+          "description": "Cumulative Guild Coins balance earned from missions and daily chests."
+        },
+        "totalMissionsCompleted": {
+          "type": "integer",
+          "description": "Lifetime count of claimed GuildHall daily missions."
+        },
+        "dailyBonusClaimed": {
+          "type": "boolean",
+          "description": "Whether today's +100 Guild Coins daily bonus chest has been claimed."
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Cumulative count of days on which all daily missions were completed."
+        },
+        "lastCompletedDayKey": {
+          "type": "string",
+          "description": "Empty string or YYYY-MM-DD date key of the most recent completed daily chest."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when first synced."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every mission progress or claim update."
+        }
+      },
+      "required": [
+        "userId",
+        "dayKey",
+        "rerollCount",
+        "missions",
+        "guildCoins",
+        "totalMissionsCompleted",
+        "dailyBonusClaimed",
+        "streakDays",
+        "lastCompletedDayKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MissionRewardClaim": {
+      "title": "MissionRewardClaim",
+      "description": "Immutable reward ledger entry recording Guild Coins claimed from a daily mission or daily bonus chest across any GuildHall game.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID of the player who claimed the reward."
+        },
+        "dayKey": {
+          "type": "string",
+          "description": "Mission rotation day key formatted as YYYY-MM-DD."
+        },
+        "rewardType": {
+          "type": "string",
+          "enum": ["MISSION_CLAIM", "DAILY_CHEST"],
+          "description": "Whether this reward came from an individual mission or the daily bonus chest."
+        },
+        "templateId": {
+          "type": "string",
+          "description": "Mission template identifier or daily_chest_bonus."
+        },
+        "gameId": {
+          "type": "string",
+          "description": "Target GameCatalog ID (e.g. chinatown_1965) or all_games for cross-bundle challenges."
+        },
+        "missionTitle": {
+          "type": "string",
+          "description": "Human-readable mission or bonus title displayed in the reward history."
+        },
+        "coinsAwarded": {
+          "type": "integer",
+          "description": "Guild Coins credited for this reward claim (1..1000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when the reward was claimed."
+        }
+      },
+      "required": [
+        "userId",
+        "dayKey",
+        "rewardType",
+        "templateId",
+        "gameId",
+        "missionTitle",
+        "coinsAwarded",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -203,7 +554,7 @@
       "schema": {
         "$ref": "#/entities/OnlineRoom"
       },
-      "description": "Top-level collection of live online multiplayer Chinatown 1965 rooms indexed by 6-character room code."
+      "description": "Top-level collection of live online multiplayer GuildHall rooms indexed by 6-character room code."
     },
     "/onlineRooms/{roomId}/actions/{actionId}": {
       "schema": {
@@ -211,11 +562,47 @@
       },
       "description": "Subcollection of player intent actions submitted within an online room for host validation."
     },
+    "/onlineRooms/{roomId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/RoomChatMessage"
+      },
+      "description": "Subcollection of real-time room chat messages exchanged between seated room members."
+    },
     "/users/{userId}/matchHistory/{matchId}": {
       "schema": {
         "$ref": "#/entities/MatchRecord"
       },
-      "description": "Per-user private archive of completed Chinatown 1965 matches."
+      "description": "Per-user private archive of completed GuildHall matches."
+    },
+    "/playerProfiles/{profileUid}": {
+      "schema": {
+        "$ref": "#/entities/PlayerProfile"
+      },
+      "description": "Public GuildHall player directory and live online presence records keyed by Firebase Auth UID."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": {
+        "$ref": "#/entities/Friendship"
+      },
+      "description": "Bidirectional friend requests and accepted friendships keyed by deterministic sorted pair ID."
+    },
+    "/roomInvites/{inviteId}": {
+      "schema": {
+        "$ref": "#/entities/RoomInvite"
+      },
+      "description": "Direct game room invitations sent between signed-in GuildHall friends."
+    },
+    "/users/{userId}/dailyMissions/{docId}": {
+      "schema": {
+        "$ref": "#/entities/DailyMissionProfile"
+      },
+      "description": "Per-user synced Daily Missions board and Guild Coins balance across all GuildHall games (canonical docId = current)."
+    },
+    "/users/{userId}/missionRewards/{rewardId}": {
+      "schema": {
+        "$ref": "#/entities/MissionRewardClaim"
+      },
+      "description": "Per-user immutable ledger of claimed daily mission and daily chest coin rewards across all GuildHall games."
     }
   }
 }

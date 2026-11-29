@@ -108,6 +108,7 @@ data class GameDescriptor(
 object GameCatalog {
 
     const val CHINATOWN_ID = "chinatown_1965"
+    const val RISK_ID = "risk_world"
 
     val allGames: List<GameDescriptor> = listOf(
         GameDescriptor(
@@ -124,6 +125,28 @@ object GameCatalog {
             minPlayers = 3,
             maxPlayers = 5,
             estimatedMinutes = 30,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = RISK_ID,
+            category = GameCategory.BOARD_GAMES,
+            titleEn = "Risk: Global Conquest",
+            titleFa = "ریسک: فتح جهان",
+            subtitleEn = "Command armies across 42 territories, trade war cards, and claim the globe.",
+            subtitleFa = "فرماندهی ارتش‌ها در ۴۲ سرزمین، مبادله کارت‌های جنگی و فتح جهان.",
+            badgeEn = "42 TERRITORIES · CLASSIC",
+            badgeFa = "۴۲ سرزمین · کلاسیک",
+            iconRes = R.drawable.img_risk_icon_1795960154098,
+            bannerRes = R.drawable.img_risk_hero_1795960153640,
+            minPlayers = 2,
+            maxPlayers = 6,
+            estimatedMinutes = 35,
             supportedModes = listOf(
                 GuildPlayMode.NEARBY_LOCAL,
                 GuildPlayMode.PASS_AND_PLAY,

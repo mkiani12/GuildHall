@@ -61,14 +61,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.theme.AppThemeMode
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
-import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
-import com.example.core.theme.MahoganyInk
-import com.example.core.theme.ParchmentSurface
+import com.example.hub.ThemeModeSelectorRow
 import kotlin.math.roundToInt
 
 /**
@@ -178,6 +177,8 @@ fun ProfileAvatarPickerDialog(
     currentAvatarId: Int,
     onSave: (name: String, avatarId: Int) -> Unit,
     onDismiss: () -> Unit,
+    themeMode: AppThemeMode? = null,
+    onSelectThemeMode: ((AppThemeMode) -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
@@ -191,12 +192,12 @@ fun ProfileAvatarPickerDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = IvoryCardSurface,
+            color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(2.dp, BurnishedGold),
             shadowElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .heightIn(max = 640.dp)
+                .heightIn(max = 680.dp)
                 .testTag("profile_avatar_picker_dialog"),
         ) {
             Column(
@@ -215,7 +216,7 @@ fun ProfileAvatarPickerDialog(
                         Text(
                             text = strings.profileStudioTitle,
                             style = MaterialTheme.typography.headlineMedium,
-                            color = MahoganyInk,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = strings.choosePixelAvatarHint,
@@ -224,15 +225,19 @@ fun ProfileAvatarPickerDialog(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = strings.cancelLabel, tint = MahoganyInk)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = strings.cancelLabel,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
 
                 // Live Preview + Editable Name
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = ParchmentSurface,
-                    border = BorderStroke(1.2.dp, HairlineSepia),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -248,14 +253,14 @@ fun ProfileAvatarPickerDialog(
                         ) {
                             PixelAvatarMedallion(
                                 avatarId = draftAvatarId,
-                                ringColor = LacquerRed,
+                                ringColor = MaterialTheme.colorScheme.primary,
                                 size = 76.dp,
                                 isActive = true,
                             )
                             Text(
                                 text = if (strings.isPersian) selectedSpec.titleFa else selectedSpec.titleEn,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = LacquerRed,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -274,11 +279,19 @@ fun ProfileAvatarPickerDialog(
                     }
                 }
 
+                // Optional Global Appearance Selector (Auto / Light / Dark)
+                if (themeMode != null && onSelectThemeMode != null) {
+                    ThemeModeSelectorRow(
+                        selectedMode = themeMode,
+                        onSelectMode = onSelectThemeMode,
+                    )
+                }
+
                 // 30 Funny 32x32 Pixel-Art Avatar Grid (spacious cards for clear viewing)
                 Text(
                     text = "${strings.pixelAvatarGalleryHeader} (${strings.digits(PixelAvatarCatalog.all.size)})",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MahoganyInk,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
 
                 LazyVerticalGrid(
@@ -298,12 +311,12 @@ fun ProfileAvatarPickerDialog(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (selected) BurnishedGoldBright.copy(alpha = 0.28f)
-                                    else ParchmentSurface.copy(alpha = 0.65f)
+                                    if (selected) MaterialTheme.colorScheme.tertiaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
                                 )
                                 .border(
                                     width = if (selected) 2.5.dp else 1.dp,
-                                    color = if (selected) LacquerRed else HairlineSepia,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                     shape = RoundedCornerShape(14.dp),
                                 )
                                 .clickable {
@@ -324,7 +337,7 @@ fun ProfileAvatarPickerDialog(
                             Text(
                                 text = if (strings.isPersian) spec.titleFa else spec.titleEn,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                                color = if (selected) LacquerRed else MahoganyInk,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -379,7 +392,7 @@ fun SeatAvatarPickerDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = IvoryCardSurface,
+            color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(2.dp, BurnishedGold),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
@@ -397,13 +410,17 @@ fun SeatAvatarPickerDialog(
                     Text(
                         text = "$seatName · ${strings.pixelAvatarGalleryHeader}",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MahoganyInk,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = strings.cancelLabel)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = strings.cancelLabel,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
                 LazyVerticalGrid(
@@ -420,10 +437,13 @@ fun SeatAvatarPickerDialog(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) BurnishedGoldBright.copy(alpha = 0.28f) else ParchmentSurface)
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.tertiaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
                                 .border(
                                     width = if (selected) 2.5.dp else 1.dp,
-                                    color = if (selected) LacquerRed else HairlineSepia,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                     shape = RoundedCornerShape(14.dp),
                                 )
                                 .clickable {
@@ -443,7 +463,7 @@ fun SeatAvatarPickerDialog(
                             Text(
                                 text = if (strings.isPersian) spec.titleFa else spec.titleEn,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                                color = if (selected) LacquerRed else MahoganyInk,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

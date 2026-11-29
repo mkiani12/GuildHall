@@ -114,7 +114,7 @@ object GoogleAuthHelper {
     fun signOut(
         credentialManager: CredentialManager,
         scope: CoroutineScope,
-        onBeforeSignOut: () -> Unit = {},
+        onBeforeSignOut: suspend () -> Unit = {},
         onSignOutComplete: () -> Unit = {},
     ) {
         scope.launch {

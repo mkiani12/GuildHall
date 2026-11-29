@@ -22,9 +22,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.PlayArrow
@@ -71,6 +75,7 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.firebase.GoogleAuthHelper
 import com.example.core.multiplayer.firebase.OnlineRoomSummary
+import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.registry.GameCatalog
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldContainer
@@ -82,7 +87,9 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.games.chinatown.ui.screens.SeatRowCard
+import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.example.games.chinatown.viewmodel.OnlineUiState
+import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -98,12 +105,16 @@ fun OnlineLoungeScreen(
     uiState: SessionUiState,
     initialGameId: String? = null,
     onSignedIn: () -> Unit,
-    onBeforeSignOut: () -> Unit,
+    onBeforeSignOut: suspend () -> Unit,
     onCreateRoom: (gameId: String) -> Unit,
     onJoinRoom: (String) -> Unit,
     onOpenRoom: (String) -> Unit,
     onStartOnlineMatch: () -> Unit,
     onLeaveLobby: () -> Unit,
+    onInviteFriendToActiveRoom: (friendUid: String, friendName: String) -> Unit = { _, _ -> },
+    onSendRoomChat: (String) -> Unit = {},
+    onSetRoomChatOpen: (Boolean) -> Unit = {},
+    onClearRoomChatError: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -141,7 +152,7 @@ fun OnlineLoungeScreen(
     }
 
     Scaffold(
-        containerColor = RicePaperBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
@@ -167,11 +178,11 @@ fun OnlineLoungeScreen(
                             },
                             modifier = Modifier.testTag("sign_out_button"),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign Out", tint = LacquerRed)
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign Out", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = IvoryCardSurface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
     ) { padding ->
@@ -183,7 +194,7 @@ fun OnlineLoungeScreen(
         ) {
             if (!authCheckDone) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = LacquerRed)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             } else if (currentUser == null) {
                 Column(
@@ -197,15 +208,15 @@ fun OnlineLoungeScreen(
                     Spacer(Modifier.height(24.dp))
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = IvoryCardSurface,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.5.dp, BurnishedGold),
                         modifier = Modifier.size(84.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Public, contentDescription = null, tint = LacquerRed, modifier = Modifier.size(44.dp))
+                            Icon(Icons.Default.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp))
                         }
                     }
-                    Text(strings.signInOnlineTitle, style = MaterialTheme.typography.headlineMedium)
+                    Text(strings.signInOnlineTitle, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
                     Text(
                         text = strings.onlineLoungeSubtitle,
                         style = MaterialTheme.typography.bodyMedium,
@@ -272,14 +283,14 @@ fun OnlineLoungeScreen(
                     if (uiState.bannerMessage != null) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = BurnishedGoldContainer,
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
                             border = BorderStroke(1.dp, BurnishedGold),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 text = uiState.bannerMessage,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MahoganyInk,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.padding(12.dp),
                             )
                         }
@@ -291,13 +302,19 @@ fun OnlineLoungeScreen(
                         OnlineWaitingRoomCard(
                             room = activeRoom,
                             currentUid = currentUser?.uid ?: "",
+                            friendsState = uiState.friendsState,
+                            roomChatState = uiState.roomChatState,
+                            onInviteFriend = onInviteFriendToActiveRoom,
+                            onSendRoomChat = onSendRoomChat,
+                            onSetRoomChatOpen = onSetRoomChatOpen,
+                            onClearRoomChatError = onClearRoomChatError,
                             onStartOnlineMatch = onStartOnlineMatch,
                             onLeaveLobby = onLeaveLobby,
                         )
                     } else {
                         // Create or Join Room Card
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, BurnishedGold),
                             shape = RoundedCornerShape(16.dp),
                         ) {
@@ -311,7 +328,7 @@ fun OnlineLoungeScreen(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.7.sp,
                                     ),
-                                    color = LacquerRed,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
 
                                 Row(
@@ -328,10 +345,10 @@ fun OnlineLoungeScreen(
                                                 selectedCreateGameId = game.gameId
                                             },
                                             shape = RoundedCornerShape(12.dp),
-                                            color = if (selected) LacquerRed else ParchmentSurface,
+                                            color = if (selected) LacquerRed else MaterialTheme.colorScheme.surfaceVariant,
                                             border = BorderStroke(
                                                 width = if (selected) 1.5.dp else 1.dp,
-                                                color = if (selected) BurnishedGold else HairlineSepia,
+                                                color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
                                             ),
                                             modifier = Modifier.testTag("online_game_pick_${game.gameId}"),
                                         ) {
@@ -351,7 +368,7 @@ fun OnlineLoungeScreen(
                                                 Text(
                                                     text = game.title(strings.isPersian),
                                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = if (selected) IvoryCardSurface else MahoganyInk,
+                                                    color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                                                 )
                                             }
                                         }
@@ -412,7 +429,7 @@ fun OnlineLoungeScreen(
                     // Tabs: My Rooms / Career Ledger
                     TabRow(
                         selectedTabIndex = selectedTab,
-                        containerColor = IvoryCardSurface,
+                        containerColor = MaterialTheme.colorScheme.surface,
                     ) {
                         Tab(
                             selected = selectedTab == 0,
@@ -434,7 +451,7 @@ fun OnlineLoungeScreen(
                                     .padding(24.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CircularProgressIndicator(color = LacquerRed)
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                             }
                             is OnlineUiState.Error -> Text(
                                 text = roomsState.message,
@@ -452,8 +469,8 @@ fun OnlineLoungeScreen(
                                     roomsState.data.forEach { room ->
                                         val gameDesc = GameCatalog.gameById(room.gameId) ?: GameCatalog.defaultGame()
                                         Card(
-                                            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
-                                            border = BorderStroke(1.dp, HairlineSepia),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                             shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -482,12 +499,12 @@ fun OnlineLoungeScreen(
                                                         Text(
                                                             text = room.roomCode,
                                                             style = MaterialTheme.typography.titleMedium,
-                                                            color = LacquerRed,
+                                                            color = MaterialTheme.colorScheme.primary,
                                                         )
                                                         GameTagPill(gameId = room.gameId)
                                                     }
                                                     Text(
-                                                        text = "${room.status} · ${strings.yearBadge(room.year)} · ${strings.digits(room.roster.size)}/5 ${strings.playersUnit}",
+                                                        text = "${room.status} · ${strings.yearBadge(room.year)} · ${strings.digits(room.roster.size)}/${strings.digits(gameDesc.maxPlayers)} ${strings.playersUnit}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
@@ -495,7 +512,7 @@ fun OnlineLoungeScreen(
                                                 Text(
                                                     text = strings.openCaps,
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    color = ImperialJade,
+                                                    color = MaterialTheme.colorScheme.secondary,
                                                 )
                                             }
                                         }
@@ -512,25 +529,42 @@ fun OnlineLoungeScreen(
                                     .padding(24.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CircularProgressIndicator(color = LacquerRed)
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                             }
-                            is OnlineUiState.Error -> Text(
-                                text = historyState.message,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                            is OnlineUiState.Error -> {
+                                if (uiState.localMatchHistory.isNotEmpty()) {
+                                    Text(
+                                        text = strings.offlineSavedBadge,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.secondary,
+                                    )
+                                    uiState.localMatchHistory.forEach { rec ->
+                                        LocalMatchHistoryRow(record = rec)
+                                    }
+                                } else {
+                                    Text(
+                                        text = historyState.message,
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
                             is OnlineUiState.Success -> {
-                                if (historyState.data.isEmpty()) {
+                                if (historyState.data.isEmpty() && uiState.localMatchHistory.isEmpty()) {
                                     Text(
                                         text = strings.noHistoryYet,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                } else if (historyState.data.isEmpty()) {
+                                    uiState.localMatchHistory.forEach { rec ->
+                                        LocalMatchHistoryRow(record = rec)
+                                    }
                                 } else {
                                     historyState.data.forEach { rec ->
                                         Card(
-                                            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
-                                            border = BorderStroke(1.dp, HairlineSepia),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                             shape = RoundedCornerShape(14.dp),
                                         ) {
                                             Row(
@@ -551,6 +585,7 @@ fun OnlineLoungeScreen(
                                                         Text(
                                                             text = "#${strings.digits(rec.rank)} of ${strings.digits(rec.playerCount)} · ${strings.winnerLabel}: ${rec.winnerName}",
                                                             style = MaterialTheme.typography.titleSmall,
+                                                            color = MaterialTheme.colorScheme.onSurface,
                                                         )
                                                     }
                                                     Row(
@@ -568,14 +603,20 @@ fun OnlineLoungeScreen(
                                                 Text(
                                                     text = strings.formatUsd(rec.finalCash),
                                                     style = MaterialTheme.typography.titleMedium,
-                                                    color = ImperialJade,
+                                                    color = MaterialTheme.colorScheme.secondary,
                                                 )
                                             }
                                         }
                                     }
                                 }
                             }
-                            OnlineUiState.Idle -> Unit
+                            OnlineUiState.Idle -> {
+                                if (uiState.localMatchHistory.isNotEmpty()) {
+                                    uiState.localMatchHistory.forEach { rec ->
+                                        LocalMatchHistoryRow(record = rec)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -588,15 +629,40 @@ fun OnlineLoungeScreen(
 private fun OnlineWaitingRoomCard(
     room: OnlineRoomSummary,
     currentUid: String,
+    friendsState: FriendsUiSnapshot,
+    roomChatState: RoomChatUiState,
+    onInviteFriend: (friendUid: String, friendName: String) -> Unit,
+    onSendRoomChat: (String) -> Unit,
+    onSetRoomChatOpen: (Boolean) -> Unit,
+    onClearRoomChatError: () -> Unit,
     onStartOnlineMatch: () -> Unit,
     onLeaveLobby: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val haptics = rememberBoardHaptics()
     val gameDesc = GameCatalog.gameById(room.gameId) ?: GameCatalog.defaultGame()
     val isHost = room.hostUid == currentUid
 
+    val invitableFriends = remember(friendsState, room.memberUids, currentUid) {
+        val accepted = (friendsState.friendshipsState as? OnlineUiState.Success)
+            ?.data
+            ?.filter { it.status == "ACCEPTED" }
+            .orEmpty()
+        accepted
+            .mapNotNull { friendship ->
+                val uid = friendship.otherUid(currentUid)
+                if (uid.isBlank() || uid in room.memberUids) return@mapNotNull null
+                val profile = friendsState.friendProfiles[uid]
+                val name = profile?.displayName?.ifBlank { null } ?: friendship.otherName(currentUid).ifBlank { "Guild Player" }
+                val avatar = profile?.avatarId ?: friendship.otherAvatarId(currentUid)
+                val online = profile?.isEffectivelyOnline() == true
+                Triple(uid, Pair(name, avatar), online)
+            }
+            .sortedByDescending { if (it.third) 1 else 0 }
+    }
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.5.dp, BurnishedGold),
         shape = RoundedCornerShape(18.dp),
     ) {
@@ -618,7 +684,7 @@ private fun OnlineWaitingRoomCard(
                     Text(
                         text = room.roomCode,
                         style = MaterialTheme.typography.displayLarge.copy(letterSpacing = 4.sp),
-                        color = LacquerRed,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 GameTagPill(gameId = room.gameId)
@@ -634,6 +700,98 @@ private fun OnlineWaitingRoomCard(
                 SeatRowCard(seat = seat)
             }
 
+            // Direct Friend Invite Strip inside Waiting Room
+            if (invitableFriends.isNotEmpty() && room.roster.size < gameDesc.maxPlayers) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = strings.inviteFriendsFromLobbyHeader,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            invitableFriends.forEach { (friendUid, nameAvatar, isOnline) ->
+                                val (friendName, friendAvatar) = nameAvatar
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onInviteFriend(friendUid, friendName)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isOnline) MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline,
+                                    ),
+                                    modifier = Modifier.testTag("lobby_invite_friend_$friendUid"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box {
+                                            PixelAvatarMedallion(
+                                                avatarId = friendAvatar,
+                                                ringColor = if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline,
+                                                size = 30.dp,
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(9.dp)
+                                                    .align(Alignment.BottomEnd)
+                                                    .clip(CircleShape)
+                                                    .background(if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline)
+                                                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                            )
+                                        }
+                                        Text(
+                                            text = friendName,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Send,
+                                            contentDescription = strings.inviteToRoomButton,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Real-Time Room Chat Panel inside Waiting Room
+            InlineRoomChatPanel(
+                roomCode = room.roomCode,
+                currentUid = currentUid,
+                chatState = roomChatState,
+                onSendMessage = onSendRoomChat,
+                onSetChatVisible = onSetRoomChatOpen,
+                onClearError = onClearRoomChatError,
+            )
+
             if (isHost) {
                 Button(
                     onClick = onStartOnlineMatch,
@@ -647,9 +805,14 @@ private fun OnlineWaitingRoomCard(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
+                    val startLabel = if (room.gameId == GameCatalog.RISK_ID) {
+                        if (strings.isPersian) "آغاز نبرد جهانی" else "Launch Global Conquest"
+                    } else {
+                        strings.dealYear1Label
+                    }
                     Text(
                         text = if (room.roster.size >= gameDesc.minPlayers) {
-                            "${strings.dealYear1Label} (${strings.digits(room.roster.size)} ${strings.playersUnit})"
+                            "$startLabel (${strings.digits(room.roster.size)} ${strings.playersUnit})"
                         } else {
                             "${strings.waitingMorePlayers} (${strings.digits(room.roster.size)}/${strings.digits(gameDesc.minPlayers)})"
                         }
@@ -659,7 +822,7 @@ private fun OnlineWaitingRoomCard(
                 Text(
                     text = strings.waitingHostStart,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = ImperialJade,
+                    color = MaterialTheme.colorScheme.secondary,
                 )
             }
 
@@ -679,8 +842,8 @@ private fun GameTagPill(gameId: String) {
     val game = GameCatalog.gameById(gameId) ?: GameCatalog.defaultGame()
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = ParchmentSurface,
-        border = BorderStroke(1.dp, HairlineSepia),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -698,7 +861,7 @@ private fun GameTagPill(gameId: String) {
             Text(
                 text = game.title(strings.isPersian),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MahoganyInk,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }

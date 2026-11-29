@@ -11,6 +11,7 @@ import com.example.core.achievements.LocalAchievementState
 import com.example.core.i18n.AppLanguage
 import com.example.core.missions.DailyMissionProgress
 import com.example.core.missions.DailyMissionsState
+import com.example.core.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -24,6 +25,7 @@ class UserPreferencesStore(private val context: Context) {
         private val KEY_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_TUTORIAL_COMPLETED = booleanPreferencesKey("tutorial_completed")
         private val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        private val KEY_THEME_MODE = stringPreferencesKey("app_theme_mode")
 
         // Local Achievement Tracker keys
         private val KEY_ACHIEVEMENTS_UNLOCKED = stringSetPreferencesKey("achievements_unlocked_ids")
@@ -63,6 +65,10 @@ class UserPreferencesStore(private val context: Context) {
 
     val soundEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_SOUND_ENABLED] ?: true
+    }
+
+    val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
+        AppThemeMode.fromKey(prefs[KEY_THEME_MODE])
     }
 
     val achievementState: Flow<LocalAchievementState> = context.dataStore.data.map { prefs ->
@@ -145,6 +151,12 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun saveSoundEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SOUND_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveThemeMode(mode: AppThemeMode) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_THEME_MODE] = mode.storageKey
         }
     }
 

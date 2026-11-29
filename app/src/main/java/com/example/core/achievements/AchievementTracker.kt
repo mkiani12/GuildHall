@@ -25,6 +25,11 @@ enum class AchievementId {
     FIRST_VICTORY,
     HIGH_ROLLER_YEAR,
     VETERAN_MERCHANT,
+    RISK_FIRST_CONQUEST,
+    RISK_CONTINENT_MARSHAL,
+    RISK_CARD_STRATEGIST,
+    RISK_BLITZ_COMMANDER,
+    RISK_GLOBAL_VICTOR,
 }
 
 data class AchievementSpec(
@@ -147,6 +152,51 @@ object AchievementCatalog {
             titleFa = "تاجر کهنه‌کار",
             descEn = "Complete 3 full 6-year matches on this device.",
             descFa = "۳ بازی کامل ۶ ساله را در این دستگاه به پایان برسانید.",
+        ),
+        AchievementSpec(
+            id = AchievementId.RISK_FIRST_CONQUEST,
+            tier = AchievementTier.BRONZE,
+            titleEn = "First Campaign",
+            titleFa = "نخستین لشکرکشی",
+            descEn = "Conquer 5 or more territories in a single Risk match.",
+            descFa = "در یک مسابقه ریسک حداقل ۵ سرزمین را فتح کنید.",
+            gameId = GameCatalog.RISK_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.RISK_CONTINENT_MARSHAL,
+            tier = AchievementTier.SILVER,
+            titleEn = "Continent Marshal",
+            titleFa = "مارشال قاره",
+            descEn = "Hold at least 1 full continent simultaneously in Risk.",
+            descFa = "کنترل کامل حداقل ۱ قاره را در بازی ریسک به دست آورید.",
+            gameId = GameCatalog.RISK_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.RISK_CARD_STRATEGIST,
+            tier = AchievementTier.SILVER,
+            titleEn = "Supply Line Strategist",
+            titleFa = "استراتژیست تدارکات",
+            descEn = "Trade in 2 or more War Card sets during a single Risk match.",
+            descFa = "در یک مسابقه ریسک حداقل ۲ دست کارت جنگی مبادله کنید.",
+            gameId = GameCatalog.RISK_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.RISK_BLITZ_COMMANDER,
+            tier = AchievementTier.GOLD,
+            titleEn = "Blitz Commander",
+            titleFa = "فرمانده حمله برق‌آسا",
+            descEn = "Win 10 or more battles in a single Risk campaign.",
+            descFa = "در یک مسابقه ریسک حداقل ۱۰ نبرد را پیروز شوید.",
+            gameId = GameCatalog.RISK_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.RISK_GLOBAL_VICTOR,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Supreme Commander",
+            titleFa = "فرمانده کل جهان",
+            descEn = "Win a match of Risk: Global Conquest via Domination or Secret Mission.",
+            descFa = "در یک مسابقه ریسک: فتح جهان از طریق سلطه جهانی یا مأموریت مخفی پیروز شوید.",
+            gameId = GameCatalog.RISK_ID,
         ),
     )
 
@@ -291,6 +341,62 @@ object AchievementEvaluator {
             totalMonopoliesBuilt = existingState.totalMonopoliesBuilt + matchMonopolies,
         )
 
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Risk achievements for the local/human commander summary.
+     */
+    fun evaluateRiskMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        territoriesConquered: Int,
+        battlesWon: Int,
+        continentsHeldPeak: Int,
+        cardSetsTraded: Int,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        if (territoriesConquered >= 5) earned.add(AchievementId.RISK_FIRST_CONQUEST)
+        if (continentsHeldPeak >= 1) earned.add(AchievementId.RISK_CONTINENT_MARSHAL)
+        if (cardSetsTraded >= 2) earned.add(AchievementId.RISK_CARD_STRATEGIST)
+        if (battlesWon >= 10) earned.add(AchievementId.RISK_BLITZ_COMMANDER)
+        if (won) earned.add(AchievementId.RISK_GLOBAL_VICTOR)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.RISK_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
         return MatchAchievementResult(
             newlyUnlocked = newlyUnlocked,
             matchMilestones = matchMilestones,

@@ -41,11 +41,13 @@ val ColumbusParkFoliage = Color(0xFF3A5E39)
 val ChathamPlazaStone = Color(0xFFC9B99B)
 
 // Dark-tabletop chrome tones
-val DarkLacquerBg = Color(0xFF181110)
-val DarkLacquerSurface = Color(0xFF241917)
-val DarkLacquerSurfaceVariant = Color(0xFF332421)
+val DarkLacquerBg = Color(0xFF160F0E)
+val DarkLacquerSurface = Color(0xFF221816)
+val DarkLacquerSurfaceVariant = Color(0xFF30221E)
+val DarkOutlineSepia = Color(0xFF5A483E)
+val DarkGoldContainer = Color(0xFF3D2D12)
 val WarmIvoryText = Color(0xFFF5EBDC)
-val WarmSepiaSubtext = Color(0xFFC8B6A0)
+val WarmSepiaSubtext = Color(0xFFCBBAA6)
 
 // 5 High-Contrast Clan Colors (Colorblind-considered)
 val ClanColors = listOf(

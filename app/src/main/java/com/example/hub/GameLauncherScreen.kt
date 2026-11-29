@@ -81,6 +81,8 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.games.chinatown.ui.components.RulesReferenceBottomSheet
+import com.example.games.risk.ui.RiskStringBundle
+import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
 
 /**
  * Standardized per-game launcher screen in GuildHall.
@@ -108,7 +110,7 @@ fun GameLauncherScreen(
     val unlockedForGame = gameBadges.count { achievementState.isUnlocked(it.id) }
 
     Scaffold(
-        containerColor = RicePaperBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { _ ->
         Box(
@@ -277,7 +279,7 @@ fun GameLauncherScreen(
                             showProfileDialog = true
                         },
                         shape = RoundedCornerShape(12.dp),
-                        color = IvoryCardSurface,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, BurnishedGold),
                         modifier = Modifier.weight(1f),
                     ) {
@@ -288,14 +290,14 @@ fun GameLauncherScreen(
                         ) {
                             PixelAvatarMedallion(
                                 avatarId = avatarId,
-                                ringColor = LacquerRed,
+                                ringColor = MaterialTheme.colorScheme.primary,
                                 size = 32.dp,
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = displayName.ifBlank { "Guild Player" },
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MahoganyInk,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -357,7 +359,7 @@ fun GameLauncherScreen(
                             letterSpacing = 1.sp,
                             fontWeight = FontWeight.ExtraBold,
                         ),
-                        color = LacquerRed,
+                        color = MaterialTheme.colorScheme.primary,
                     )
 
                     game.supportedModes.forEach { mode ->
@@ -367,7 +369,7 @@ fun GameLauncherScreen(
                                 title = strings.modeNearbyTitle,
                                 subtitle = strings.modeNearbySubtitle,
                                 icon = Icons.Default.BluetoothConnected,
-                                accent = ImperialJade,
+                                accent = MaterialTheme.colorScheme.secondary,
                                 onClick = {
                                     haptics.cardTap()
                                     onSelectPlayMode(GuildPlayMode.NEARBY_LOCAL)
@@ -379,7 +381,7 @@ fun GameLauncherScreen(
                                 title = strings.modePassTitle,
                                 subtitle = strings.modePassSubtitle,
                                 icon = Icons.Default.Smartphone,
-                                accent = BurnishedGold,
+                                accent = MaterialTheme.colorScheme.tertiary,
                                 onClick = {
                                     haptics.cardTap()
                                     onSelectPlayMode(GuildPlayMode.PASS_AND_PLAY)
@@ -391,7 +393,7 @@ fun GameLauncherScreen(
                                 title = strings.modeOnlineTitle,
                                 subtitle = strings.modeOnlineSubtitle,
                                 icon = Icons.Default.Public,
-                                accent = LacquerRed,
+                                accent = MaterialTheme.colorScheme.primary,
                                 onClick = {
                                     haptics.cardTap()
                                     onSelectPlayMode(GuildPlayMode.ONLINE)
@@ -409,7 +411,7 @@ fun GameLauncherScreen(
                             haptics.cardTap()
                             onOpenTutorial()
                         },
-                        colors = CardDefaults.cardColors(containerColor = ParchmentSurface),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         border = BorderStroke(1.3.dp, BurnishedGold),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -426,15 +428,15 @@ fun GameLauncherScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = LacquerRed.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, LacquerRed.copy(alpha = 0.4f)),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                                 modifier = Modifier.size(46.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.School,
                                         contentDescription = null,
-                                        tint = LacquerRed,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(24.dp),
                                     )
                                 }
@@ -446,12 +448,12 @@ fun GameLauncherScreen(
                                 Text(
                                     text = strings.tutorialCardBadge,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = LacquerRed,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                                 Text(
                                     text = strings.tutorialCardTitle,
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = MahoganyInk,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
                                     text = strings.tutorialCardSubtitle,
@@ -462,7 +464,7 @@ fun GameLauncherScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = null,
-                                tint = LacquerRed,
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -473,8 +475,14 @@ fun GameLauncherScreen(
         }
     }
 
-    if (showRulesSheet && game.gameId == GameCatalog.CHINATOWN_ID) {
-        RulesReferenceBottomSheet(onDismiss = { showRulesSheet = false })
+    if (showRulesSheet) {
+        when (game.gameId) {
+            GameCatalog.CHINATOWN_ID -> RulesReferenceBottomSheet(onDismiss = { showRulesSheet = false })
+            GameCatalog.RISK_ID -> RiskRulesAndContinentsDialog(
+                strings = remember(strings.isPersian) { RiskStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
+        }
     }
 
     if (showProfileDialog) {
@@ -508,8 +516,8 @@ private fun SmallToolChip(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = IvoryCardSurface,
-        border = BorderStroke(1.dp, HairlineSepia),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier,
     ) {
         Column(
@@ -520,13 +528,13 @@ private fun SmallToolChip(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = LacquerRed,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MahoganyInk,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -544,7 +552,7 @@ private fun PlayModeCard(
 ) {
     Card(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.5.dp, accent.copy(alpha = 0.72f)),
         shape = RoundedCornerShape(18.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
@@ -567,7 +575,7 @@ private fun PlayModeCard(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (accent == BurnishedGold) MahoganyInk else accent,
+                        tint = accent,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -583,12 +591,12 @@ private fun PlayModeCard(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.7.sp,
                     ),
-                    color = if (accent == BurnishedGold) LacquerRed else accent,
+                    color = accent,
                 )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MahoganyInk,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = subtitle,

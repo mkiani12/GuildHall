@@ -6,11 +6,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -20,16 +25,23 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.core.audio.LocalSoundManager
 import com.example.core.i18n.AppLanguage
+import com.example.core.missions.MissionRewardCelebrationOverlay
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.registry.GameCatalog
 import com.example.core.registry.GuildPlayMode
 import com.example.core.theme.GuildHallTheme
+import com.example.core.missions.MissionEvent
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.ui.screens.InteractiveTutorialScreen
 import com.example.games.chinatown.ui.screens.MatchWorkspaceScreen
 import com.example.games.chinatown.ui.screens.NearbyLocalLobbyScreen
 import com.example.games.chinatown.ui.screens.PassAndPlayLobbyScreen
 import com.example.games.chinatown.viewmodel.GameSessionViewModel
+import com.example.games.risk.ui.screens.RiskInteractiveTutorialScreen
+import com.example.games.risk.ui.screens.RiskMatchWorkspaceScreen
+import com.example.games.risk.ui.screens.RiskNearbyLobbyScreen
+import com.example.games.risk.ui.screens.RiskPassAndPlayLobbyScreen
+import com.example.games.risk.viewmodel.RiskSessionViewModel
 import com.example.hub.GameLauncherScreen
 import com.example.hub.GuildHallHomeScreen
 import com.example.hub.OnlineLoungeScreen
@@ -45,6 +57,10 @@ object GuildHallRoutes {
     const val CHINATOWN_PASS_AND_PLAY = "chinatown_pass_and_play"
     const val CHINATOWN_NEARBY = "chinatown_nearby"
     const val CHINATOWN_MATCH = "chinatown_match"
+    const val RISK_TUTORIAL = "risk_tutorial"
+    const val RISK_PASS_AND_PLAY = "risk_pass_and_play"
+    const val RISK_NEARBY = "risk_nearby"
+    const val RISK_MATCH = "risk_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
     fun onlineLounge(gameId: String? = null): String =
@@ -67,25 +83,83 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun GuildHallApp(
     viewModel: GameSessionViewModel = viewModel(),
+    riskViewModel: RiskSessionViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val nearbyState by viewModel.nearbyState.collectAsStateWithLifecycle()
+    val riskUiState by riskViewModel.uiState.collectAsStateWithLifecycle()
+    val riskNearbyState by riskViewModel.nearbyState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
+    val context = LocalContext.current
     val systemLang = configuration.locales[0]?.language ?: Locale.getDefault().language
     val isPersian = when (uiState.appLanguage) {
         AppLanguage.PERSIAN -> true
         AppLanguage.ENGLISH -> false
         AppLanguage.SYSTEM -> systemLang.equals("fa", ignoreCase = true)
     }
+    val systemIsDark = isSystemInDarkTheme()
+    val isDarkTheme = uiState.themeMode.isDark(systemIsDark)
 
-    // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts the game
+    // Sync Android status/navigation bar icon polarity with active light/dark theme
+    LaunchedEffect(isDarkTheme) {
+        val activity = context as? ComponentActivity ?: return@LaunchedEffect
+        val barStyle = if (isDarkTheme) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        activity.enableEdgeToEdge(
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle,
+        )
+    }
+
+    // Automatically resume online rooms, live presence & friend observers if already signed in
+    LaunchedEffect(Unit) {
+        val signedInUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+        if (signedInUid != null) {
+            viewModel.startOnlineObserversForSignedInUser(signedInUid)
+        }
+    }
+
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match history with RiskSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        riskViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        riskViewModel.syncLocalProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        riskViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(riskViewModel) {
+        riskViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(riskViewModel) {
+        riskViewModel.matchCompletions.collect { summary ->
+            viewModel.recordRiskMatchCompletion(summary)
+        }
+    }
+
+    // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts Chinatown or Risk
     LaunchedEffect(uiState.gameState?.sessionId) {
         if (uiState.gameState != null &&
             navController.currentDestination?.route != GuildHallRoutes.CHINATOWN_MATCH
         ) {
             navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
+    LaunchedEffect(riskUiState.gameState?.sessionId) {
+        if (riskUiState.gameState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.RISK_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.RISK_MATCH) {
                 launchSingleTop = true
             }
         }
@@ -102,26 +176,41 @@ fun GuildHallApp(
     }
 
     CompositionLocalProvider(LocalSoundManager provides viewModel.soundManager) {
-        GuildHallTheme(isPersian = isPersian) {
-            NavHost(
-                navController = navController,
-                startDestination = GuildHallRoutes.HOME_HUB,
-            ) {
+        GuildHallTheme(isPersian = isPersian, darkTheme = isDarkTheme) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                NavHost(
+                    navController = navController,
+                    startDestination = GuildHallRoutes.HOME_HUB,
+                ) {
                 composable(GuildHallRoutes.HOME_HUB) {
                     GuildHallHomeScreen(
                         displayName = uiState.localDisplayName,
                         avatarId = uiState.localAvatarId,
                         appLanguage = uiState.appLanguage,
+                        themeMode = uiState.themeMode,
                         soundEnabled = uiState.soundEnabled,
+                        localProfile = uiState.localProfile,
+                        localMatchHistory = uiState.localMatchHistory,
                         achievementState = uiState.achievementState,
                         dailyMissionsState = uiState.dailyMissionsState,
+                        missionsCloudSynced = uiState.missionsCloudSynced,
+                        isMissionsCloudLoading = uiState.isMissionsCloudLoading,
+                        missionsCloudError = uiState.missionsCloudError,
+                        missionRewardHistory = uiState.missionRewardHistory,
+                        friendsState = uiState.friendsState,
+                        activeOnlineRoom = uiState.activeOnlineRoom,
+                        roomChatUnreadCount = uiState.roomChatState.unreadCount,
                         onToggleSound = viewModel::toggleSoundEnabled,
                         onSelectLanguage = viewModel::setAppLanguage,
+                        onCycleThemeMode = viewModel::cycleThemeMode,
+                        onSelectThemeMode = viewModel::setThemeMode,
+                        onClearLocalMatchHistory = viewModel::clearLocalMatchHistory,
                         onSaveProfile = viewModel::updateProfile,
                         onClaimMission = viewModel::claimDailyMission,
                         onClaimDailyChest = viewModel::claimDailyChestBonus,
                         onShuffleMissions = viewModel::rerollDailyMissions,
                         onRefreshMissions = viewModel::refreshDailyMissionsIfNewDay,
+                        onRefreshMissionsFromCloud = viewModel::refreshMissionsFromCloud,
                         onOpenGame = { gameId ->
                             navController.navigate(GuildHallRoutes.gameLauncher(gameId)) {
                                 launchSingleTop = true
@@ -132,6 +221,35 @@ fun GuildHallApp(
                                 launchSingleTop = true
                             }
                         },
+                        onOpenActiveRoom = { targetGameId ->
+                            navController.navigate(GuildHallRoutes.onlineLounge(targetGameId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onFriendsSignedIn = { uid ->
+                            viewModel.startOnlineObserversForSignedInUser(uid)
+                        },
+                        onFriendsSignOutCleanup = viewModel::markOfflineAndStopSocialObservers,
+                        onSendFriendRequest = viewModel::sendFriendRequestByCode,
+                        onAcceptFriendRequest = viewModel::acceptFriendRequest,
+                        onRemoveOrDeclineFriendship = viewModel::removeOrDeclineFriendship,
+                        onInviteFriendToActiveRoom = viewModel::inviteFriendToActiveRoom,
+                        onCreateRoomAndInviteFriend = { friendUid, friendName, gameId ->
+                            viewModel.createRoomAndInviteFriend(friendUid, friendName, gameId) { targetGameId ->
+                                navController.navigate(GuildHallRoutes.onlineLounge(targetGameId)) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        onAcceptRoomInvite = { invite ->
+                            viewModel.acceptRoomInviteAndJoin(invite) { targetGameId ->
+                                navController.navigate(GuildHallRoutes.onlineLounge(targetGameId)) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        onDeclineRoomInvite = viewModel::declineRoomInvite,
+                        onClearFriendsStatusMessage = viewModel::clearFriendsStatusMessage,
                     )
                 }
 
@@ -154,12 +272,20 @@ fun GuildHallApp(
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.CHINATOWN_PASS_AND_PLAY)
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
+                                GameCatalog.RISK_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.RISK_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.RISK_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
                         },
                         onOpenTutorial = {
-                            if (game.gameId == GameCatalog.CHINATOWN_ID) {
-                                navController.navigate(GuildHallRoutes.CHINATOWN_TUTORIAL) {
+                            when (game.gameId) {
+                                GameCatalog.CHINATOWN_ID -> navController.navigate(GuildHallRoutes.CHINATOWN_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.RISK_ID -> navController.navigate(GuildHallRoutes.RISK_TUTORIAL) {
                                     launchSingleTop = true
                                 }
                             }
@@ -186,12 +312,23 @@ fun GuildHallApp(
                             val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
                             if (uid != null) viewModel.startOnlineObserversForSignedInUser(uid)
                         },
-                        onBeforeSignOut = viewModel::stopOnlineObservers,
+                        onBeforeSignOut = viewModel::markOfflineAndStopSocialObservers,
                         onCreateRoom = { chosenGameId -> viewModel.createOnlineRoom(gameId = chosenGameId) },
                         onJoinRoom = { code -> viewModel.joinOnlineRoom(code) },
                         onOpenRoom = viewModel::openOnlineRoom,
-                        onStartOnlineMatch = viewModel::startOnlineMatchAsHost,
+                        onStartOnlineMatch = {
+                            val activeRoom = uiState.activeOnlineRoom
+                            if (activeRoom != null && activeRoom.gameId == GameCatalog.RISK_ID) {
+                                riskViewModel.startOnlineRiskMatchAsHost(activeRoom)
+                            } else {
+                                viewModel.startOnlineMatchAsHost()
+                            }
+                        },
                         onLeaveLobby = viewModel::leaveActiveOnlineLobby,
+                        onInviteFriendToActiveRoom = viewModel::inviteFriendToActiveRoom,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onSetRoomChatOpen = viewModel::setRoomChatOpen,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -286,12 +423,119 @@ fun GuildHallApp(
                         onReplayEndGameAwards = viewModel::replayEndGameAwards,
                         onClearBanner = viewModel::clearBanner,
                         onRematchPassAndPlay = viewModel::startPassAndPlayMatch,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onSetRoomChatOpen = viewModel::setRoomChatOpen,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
                         onExitToHub = {
                             viewModel.exitMatchToHub()
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
                         },
                     )
                 }
+
+                composable(GuildHallRoutes.RISK_TUTORIAL) {
+                    RiskInteractiveTutorialScreen(
+                        onFinishTutorial = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.RISK_ID))
+                            navController.popBackStack()
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.RISK_PASS_AND_PLAY) {
+                    RiskPassAndPlayLobbyScreen(
+                        seats = riskUiState.passAndPlaySeats,
+                        victoryMode = riskUiState.selectedVictoryMode,
+                        setupStyle = riskUiState.selectedSetupStyle,
+                        bannerMessage = riskUiState.bannerMessage,
+                        onSelectVictoryMode = riskViewModel::setVictoryMode,
+                        onSelectSetupStyle = riskViewModel::setSetupStyle,
+                        onUpdateSeatName = riskViewModel::updatePassAndPlaySeatName,
+                        onCycleSeatColor = riskViewModel::cyclePassAndPlaySeatColor,
+                        onUpdateSeatAvatar = riskViewModel::updatePassAndPlaySeatAvatar,
+                        onToggleSeatBot = riskViewModel::togglePassAndPlaySeatBot,
+                        onAddSeat = riskViewModel::addPassAndPlaySeat,
+                        onRemoveSeat = riskViewModel::removePassAndPlaySeat,
+                        onStartMatch = {
+                            riskViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.RISK_MATCH) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.RISK_NEARBY) {
+                    RiskNearbyLobbyScreen(
+                        displayName = uiState.localDisplayName,
+                        nearbyState = riskNearbyState,
+                        roster = riskUiState.nearbyRoster,
+                        victoryMode = riskUiState.selectedVictoryMode,
+                        setupStyle = riskUiState.selectedSetupStyle,
+                        onSelectVictoryMode = riskViewModel::setVictoryMode,
+                        onSelectSetupStyle = riskViewModel::setSetupStyle,
+                        onStartHosting = riskViewModel::startNearbyHost,
+                        onStartScanning = riskViewModel::startNearbyScan,
+                        onConnectToTable = riskViewModel::connectToNearbyTable,
+                        onStartMatchAsHost = riskViewModel::startNearbyMatchAsHost,
+                        onStopAndBack = {
+                            riskViewModel.stopNearbySession()
+                            navController.popBackStack()
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.RISK_MATCH) {
+                    RiskMatchWorkspaceScreen(
+                        uiState = riskUiState,
+                        soundEnabled = uiState.soundEnabled,
+                        roomChatState = uiState.roomChatState,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        onTerritoryTapped = riskViewModel::onTerritoryTapped,
+                        onSetDeployBatch = riskViewModel::setDeployBatchSize,
+                        onSelectAttackDice = riskViewModel::setSelectedAttackDice,
+                        onRollAttack = riskViewModel::executeManualAttack,
+                        onAutoBlitz = { riskViewModel.executeAutoBlitz() },
+                        onConfirmOccupy = riskViewModel::confirmOccupyArmies,
+                        onEndAttack = riskViewModel::endAttackPhase,
+                        onConfirmFortify = riskViewModel::confirmFortify,
+                        onSkipFortify = riskViewModel::skipFortifyAndEndTurn,
+                        onToggleCardSelection = riskViewModel::toggleCardSelection,
+                        onAutoPickCardSet = riskViewModel::autoSelectBestCardSet,
+                        onConfirmTradeCards = riskViewModel::confirmTradeSelectedCards,
+                        onSetCardsSheetOpen = riskViewModel::setCardsSheetOpen,
+                        onSetMissionDialogOpen = riskViewModel::setMissionDialogOpen,
+                        onSetRulesDialogOpen = riskViewModel::setRulesDialogOpen,
+                        onSetBattleLogOpen = riskViewModel::setBattleLogOpen,
+                        onRevealPrivacyCurtain = riskViewModel::revealPrivacyCurtain,
+                        onClearSelection = riskViewModel::clearSelection,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onSetRoomChatOpen = viewModel::setRoomChatOpen,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
+                        onRematchPassAndPlay = riskViewModel::startPassAndPlayMatch,
+                        onExitToHub = {
+                            riskViewModel.exitMatchToHub()
+                            if (uiState.activeOnlineRoom?.gameId == GameCatalog.RISK_ID) {
+                                viewModel.leaveActiveOnlineLobby()
+                            }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                    )
+                }
+            }
+
+            // Global Daily Mission Completion & Profile Coin-Transfer Celebration Overlay
+            uiState.activeMissionCelebration?.let { celebration ->
+                MissionRewardCelebrationOverlay(
+                    event = celebration,
+                    playerName = uiState.localDisplayName,
+                    playerAvatarId = uiState.localAvatarId,
+                    onClaimNow = viewModel::claimDailyMission,
+                    onDismiss = viewModel::dismissMissionCelebration,
+                )
+            }
             }
         }
     }

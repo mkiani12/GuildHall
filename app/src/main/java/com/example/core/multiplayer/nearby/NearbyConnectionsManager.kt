@@ -40,6 +40,8 @@ data class NearbyWirePacket(
     val roster: List<LobbySeat>? = null,
     val gameState: GameState? = null,
     val action: PlayerAction? = null,
+    val riskStateJson: String? = null,
+    val riskActionJson: String? = null,
 )
 
 data class DiscoveredTable(
@@ -116,7 +118,8 @@ class NearbyConnectionsManager(context: Context) {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
             pendingEndpointNames[endpointId] = info.endpointName
             val currentCount = _state.value.connectedEndpoints.size
-            if (_state.value.role == NearbyRole.HOST && currentCount >= 4) {
+            val maxGuests = (GameCatalog.gameById(activeGameId)?.maxPlayers ?: 5) - 1
+            if (_state.value.role == NearbyRole.HOST && currentCount >= maxGuests) {
                 client.rejectConnection(endpointId)
                 return
             }
@@ -140,7 +143,8 @@ class NearbyConnectionsManager(context: Context) {
                         statusMessage = if (isGuest) {
                             "Connected to $endpointName's table!"
                         } else {
-                            "$endpointName joined the table (${updated.size + 1}/5)."
+                            val maxP = GameCatalog.gameById(activeGameId)?.maxPlayers ?: 5
+                            "$endpointName joined the table (${updated.size + 1}/$maxP)."
                         },
                         errorMessage = null,
                     )
@@ -275,18 +279,35 @@ class NearbyConnectionsManager(context: Context) {
     fun broadcastRoster(roster: List<LobbySeat>) {
         val endpoints = _state.value.connectedEndpoints.keys.toList()
         if (endpoints.isEmpty()) return
-        sendPacketToMany(endpoints, NearbyWirePacket(type = "ROSTER_SYNC", roster = roster))
+        sendPacketToMany(endpoints, NearbyWirePacket(type = "ROSTER_SYNC", gameId = activeGameId, roster = roster))
     }
 
     fun broadcastGameState(gameState: GameState) {
         val endpoints = _state.value.connectedEndpoints.keys.toList()
         if (endpoints.isEmpty()) return
-        sendPacketToMany(endpoints, NearbyWirePacket(type = "STATE_SYNC", gameState = gameState))
+        sendPacketToMany(endpoints, NearbyWirePacket(type = "STATE_SYNC", gameId = GameCatalog.CHINATOWN_ID, gameState = gameState))
     }
 
     fun sendActionToHost(action: PlayerAction) {
         val hostId = _state.value.hostEndpointId ?: return
-        sendPacket(hostId, NearbyWirePacket(type = "PLAYER_ACTION", action = action))
+        sendPacket(hostId, NearbyWirePacket(type = "PLAYER_ACTION", gameId = GameCatalog.CHINATOWN_ID, action = action))
+    }
+
+    fun broadcastRiskState(riskStateJson: String) {
+        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        sendPacketToMany(
+            endpoints,
+            NearbyWirePacket(type = "STATE_SYNC", gameId = GameCatalog.RISK_ID, riskStateJson = riskStateJson),
+        )
+    }
+
+    fun sendRiskActionToHost(riskActionJson: String) {
+        val hostId = _state.value.hostEndpointId ?: return
+        sendPacket(
+            hostId,
+            NearbyWirePacket(type = "PLAYER_ACTION", gameId = GameCatalog.RISK_ID, riskActionJson = riskActionJson),
+        )
     }
 
     private fun sendPacket(endpointId: String, packet: NearbyWirePacket) {
