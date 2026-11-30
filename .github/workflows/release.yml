@@ -1,4 +1,4 @@
-name: Release Chinatown 1965
+name: Release GuildHall
 
 on:
   push:
@@ -41,7 +41,7 @@ jobs:
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
               if ! git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
-                git tag -a "$TAG" -m "Release $TAG — Chinatown 1965"
+                git tag -a "$TAG" -m "Release $TAG — GuildHall"
               fi
               git push origin "refs/tags/${TAG}"
             fi
@@ -173,7 +173,7 @@ jobs:
                 -alias upload \
                 -keypass android \
                 -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Chinatown 1965,O=Chinatown1965,C=US"
+                -dname "CN=GuildHall,O=GuildHall,C=US"
             fi
             echo "signing_mode=consistent_fallback" >> "$GITHUB_OUTPUT"
             echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
@@ -213,8 +213,8 @@ jobs:
           mkdir -p release-dist
           TAG="${{ steps.meta.outputs.tag }}"
 
-          cp app/build/outputs/apk/release/app-release.apk "release-dist/Chinatown1965-${TAG}.apk"
-          cp app/build/outputs/bundle/release/app-release.aab "release-dist/Chinatown1965-${TAG}.aab"
+          cp app/build/outputs/apk/release/app-release.apk "release-dist/GuildHall-${TAG}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "release-dist/GuildHall-${TAG}.aab"
 
           (cd release-dist && sha256sum * > SHA256SUMS.txt)
           ls -lh release-dist
@@ -222,7 +222,7 @@ jobs:
       - name: Upload release binaries as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: chinatown-1965-release-${{ steps.meta.outputs.tag }}
+          name: guildhall-release-${{ steps.meta.outputs.tag }}
           path: release-dist/*
           retention-days: 90
 
@@ -230,29 +230,26 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: Chinatown 1965 ${{ steps.meta.outputs.tag }}
+          name: GuildHall ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
           draft: false
           prerelease: false
           files: |
-            release-dist/Chinatown1965-${{ steps.meta.outputs.tag }}.apk
-            release-dist/Chinatown1965-${{ steps.meta.outputs.tag }}.aab
+            release-dist/GuildHall-${{ steps.meta.outputs.tag }}.apk
+            release-dist/GuildHall-${{ steps.meta.outputs.tag }}.aab
             release-dist/SHA256SUMS.txt
           body: |
-            ## Chinatown 1965 — ${{ steps.meta.outputs.tag }}
+            ## GuildHall — ${{ steps.meta.outputs.tag }}
 
-            Classic 6-year, 3–5 player **Chinatown** tabletop adaptation for Android.
+            Classic tabletop board game collection for Android featuring **Chinatown 1965** and **Risk: Global Conquest**.
 
             ### Quick Install (Android)
-            1. Download **`Chinatown1965-${{ steps.meta.outputs.tag }}.apk`** from the **Assets** section below.
+            1. Download **`GuildHall-${{ steps.meta.outputs.tag }}.apk`** from the **Assets** section below.
             2. Open the APK on your Android phone (Android 7.0+ / API 24+) and tap **Install**.
             3. Optional: Verify file integrity using `SHA256SUMS.txt`.
 
             ### Highlights
-            - **Three Multiplayer Modes**: Pass-and-Play (with privacy hand-off curtains), Offline Local Wi-Fi & Bluetooth (`Nearby Connections`), and Live Online Cloud Rooms (Firebase Firestore + Google Sign-In)
-            - **Authentic 1960s Chinatown Tabletop Board**: 85-plot / 6-block hand-painted map with click-a-block animated zoom, ambient street steam vents, flickering paper lanterns, fountain ripples, and cruising yellow cabs
-            - **Parchment Trade Desk Modal**: Drag-and-drop banknotes, shop tiles, and deeds to propose, counter, accept, or decline deals
-            - **Player Turn Dashboard**: Circular clan avatars, live total cash, and active-turn spotlight
-            - **Interactive Onboarding Tutorial**: 4-step hands-on orientation for the Year track, shop chains, and trading
-            - **Bilingual English & Persian (RTL)**: Instant language toggle with `Vazirmatn` typography and Persian numerals
-            - **Tactile Haptics & 1960s Tabletop Sound Effects**: Synchronized haptics and procedural SoundPool audio with mute toggle
+            - **Risk: Global Conquest**: Classic vintage parchment 42-territory world board with pan & zoom, 3D tumbling dice overlay, on-map attack/defense animations, Secret Missions, collapsible War Chronicle, and landscape command dock
+            - **Chinatown 1965**: 85-plot / 6-block tabletop map, interactive Trade Desk, undoable unfinalized building placements, and 4-step tutorial
+            - **Three Multiplayer Modes**: Pass-and-Play (with privacy curtains & tactical bots), Offline Local Wi-Fi & Bluetooth (`Nearby Connections`), and Live Online Cloud Rooms
+            - **Centralized Settings & In-App Update Checker**: Background music tracks, SFX & haptics toggles, Dark/Light theme, bilingual English & Persian (RTL) with bundled `Lalezar` & `Vazirmatn` fonts, and GitHub Releases update checker

@@ -234,47 +234,37 @@ private fun Tumbling3DDiceCenterStage(
 
     val isLanded = tumbleProgress.value >= 0.98f && shuffleTick == 0
 
-    // Soft radial spotlight halo around the centered 3D dice tray (non-blocking feel; tap skips to battle)
-    Box(
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MahoganyInk.copy(alpha = 0.96f),
+        border = BorderStroke(
+            width = 2.dp,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    if (report.conquered && isLanded) ImperialJade else LacquerRed,
+                    BurnishedGoldBright,
+                    if (report.conquered && isLanded) ImperialJade else Color(0xFF1D4E89),
+                )
+            ),
+        ),
+        shadowElevation = 18.dp,
         modifier = Modifier
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = ::handleTapResolveNow,
-            ),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .widthIn(min = 264.dp, max = 356.dp)
+            .clickable(onClick = ::handleTapResolveNow)
+            .testTag("risk_battle_animation_overlay"),
     ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MahoganyInk.copy(alpha = 0.96f),
-            border = BorderStroke(
-                width = 2.dp,
-                brush = Brush.horizontalGradient(
-                    listOf(
-                        if (report.conquered && isLanded) ImperialJade else LacquerRed,
-                        BurnishedGoldBright,
-                        if (report.conquered && isLanded) ImperialJade else Color(0xFF1D4E89),
-                    )
-                ),
-            ),
-            shadowElevation = 18.dp,
-            modifier = Modifier
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-                .widthIn(min = 284.dp, max = 368.dp)
-                .clickable(onClick = ::handleTapResolveNow)
-                .testTag("risk_battle_animation_overlay"),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
                     // 1. Top Bar: Mode Pill + Rolling/Resolving Status + Accessible Dismiss Button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -434,8 +424,8 @@ private fun Tumbling3DDiceCenterStage(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             // 3D Tumbling Dice Arena Row: Attacker 3D Crimson Dice | VS | Defender 3D Cobalt Dice
@@ -446,8 +436,8 @@ private fun Tumbling3DDiceCenterStage(
                             ) {
                                 // Attacker 3D Dice Cluster (up to 3 dice)
                                 Row(
-                                    modifier = Modifier.weight(1.22f),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                    modifier = Modifier.weight(1.26f),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     report.attackerDice.forEachIndexed { idx, finalVal ->
@@ -462,7 +452,7 @@ private fun Tumbling3DDiceCenterStage(
 
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
                                             Risk3DTumblingDie(
                                                 value = displayedVal,
@@ -473,7 +463,7 @@ private fun Tumbling3DDiceCenterStage(
                                                 isWinner = isWinner,
                                                 isLoser = isLoser,
                                                 isManualDrop = event.isManualDice,
-                                                size = 44.dp,
+                                                size = 38.dp,
                                                 modifier = Modifier.testTag("risk_3d_atk_die_$idx"),
                                             )
                                             // Crisp rolled numeric face badge under each die once landed
@@ -490,14 +480,14 @@ private fun Tumbling3DDiceCenterStage(
 
                                 // Center Sword / Shield Divider
                                 Box(
-                                    modifier = Modifier.width(24.dp),
+                                    modifier = Modifier.width(22.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Surface(
                                         shape = CircleShape,
                                         color = MahoganyInk.copy(alpha = 0.85f),
                                         border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.size(20.dp),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
@@ -514,8 +504,8 @@ private fun Tumbling3DDiceCenterStage(
 
                                 // Defender 3D Dice Cluster (up to 2 dice)
                                 Row(
-                                    modifier = Modifier.weight(0.92f),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                    modifier = Modifier.weight(0.90f),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     report.defenderDice.forEachIndexed { idx, finalVal ->
@@ -530,7 +520,7 @@ private fun Tumbling3DDiceCenterStage(
 
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
                                             Risk3DTumblingDie(
                                                 value = displayedVal,
@@ -541,7 +531,7 @@ private fun Tumbling3DDiceCenterStage(
                                                 isWinner = defWon,
                                                 isLoser = defLost,
                                                 isManualDrop = event.isManualDice,
-                                                size = 44.dp,
+                                                size = 38.dp,
                                                 modifier = Modifier.testTag("risk_3d_def_die_$idx"),
                                             )
                                             DiceFaceValueChip(
@@ -616,6 +606,7 @@ private fun Tumbling3DDiceCenterStage(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {}
                             .graphicsLayer { alpha = 0.25f + 0.75f * resultReveal.value }
                             .testTag("risk_battle_overlay_outcome"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -691,7 +682,6 @@ private fun Tumbling3DDiceCenterStage(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -794,7 +784,7 @@ fun Risk3DTumblingDie(
 
     Box(
         modifier = modifier
-            .size(size + 10.dp)
+            .size(size + 6.dp)
             .semantics { contentDescription = desc },
         contentAlignment = Alignment.Center,
     ) {

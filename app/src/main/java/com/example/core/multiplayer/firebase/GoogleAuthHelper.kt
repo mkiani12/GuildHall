@@ -1,5 +1,6 @@
 package com.example.core.multiplayer.firebase
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -132,10 +133,15 @@ object GoogleAuthHelper {
         }
     }
 
+    @SuppressLint("DiscouragedApi")
     private fun resolveWebClientId(context: Context): String? {
-        return runCatching { context.getString(com.example.R.string.default_web_client_id) }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
+        return runCatching {
+            val resources = context.resources
+            val resId = resources.getIdentifier("default_web_client_id", "string", context.packageName)
+                .takeIf { it != 0 }
+                ?: resources.getIdentifier("default_web_client_id", "string", "com.example")
+            if (resId != 0) context.getString(resId) else null
+        }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
     private tailrec fun Context.findActivity(): Activity? = when (this) {
