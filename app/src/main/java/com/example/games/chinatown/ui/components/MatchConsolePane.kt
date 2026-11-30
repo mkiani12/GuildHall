@@ -435,7 +435,7 @@ private fun PhaseAndHandPanel(
         }
 
         GamePhase.BUILD -> {
-            val stagedBuilds = gameState.stagedBuildsFor(viewingPlayer.id)
+            val placementState = gameState.buildingPlacementStateFor(viewingPlayer.id)
             Text(
                 text = if (selectedShopToBuild != null) {
                     val biz = BusinessType.fromNameSafe(selectedShopToBuild)
@@ -448,10 +448,11 @@ private fun PhaseAndHandPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            if (!viewingPlayer.doneBuilding && stagedBuilds.isNotEmpty()) {
-                val lastBuild = stagedBuilds.last()
+            if (!viewingPlayer.doneBuilding && placementState.canUndo) {
+                val lastBuild = placementState.latestAction!!
                 val lastBiz = BusinessType.fromNameSafe(lastBuild.businessType)
                 val lastBizLabel = lastBiz?.let { strings.businessName(it) } ?: lastBuild.businessType
+                val maxHistory = com.example.games.chinatown.model.BuildingPlacementState.MAX_UNDO_HISTORY
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = BurnishedGoldContainer.copy(alpha = 0.45f),
@@ -466,9 +467,9 @@ private fun PhaseAndHandPanel(
                     ) {
                         Text(
                             text = if (strings.isPersian) {
-                                "چیدمان موقت این سال: ${strings.digits(stagedBuilds.size)} مغازه (آخرین: $lastBizLabel در قطعه #${strings.digits(lastBuild.lotId)}) — برای جابه‌جایی لمس کنید یا برگردانید."
+                                "چیدمان موقت (${strings.digits(placementState.undoCount)}/${strings.digits(maxHistory)}): آخرین $lastBizLabel در قطعه #${strings.digits(lastBuild.lotId)} — برای جابه‌جایی لمس کنید یا برگردانید."
                             } else {
-                                "Unfinalized builds this year: ${stagedBuilds.size} (last: $lastBizLabel on #${lastBuild.lotId}) — tap a newly built plot or Undo."
+                                "Unfinalized builds (${placementState.undoCount}/$maxHistory): last $lastBizLabel on #${lastBuild.lotId} — tap a newly built plot or Undo."
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MahoganyInk,
@@ -496,14 +497,18 @@ private fun PhaseAndHandPanel(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (strings.isPersian) "برگشت آخرین" else "Undo Last",
+                                    text = if (strings.isPersian) {
+                                        "برگشت (${strings.digits(placementState.undoCount)}/${strings.digits(maxHistory)})"
+                                    } else {
+                                        "Undo (${placementState.undoCount}/$maxHistory)"
+                                    },
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = MahoganyInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            if (stagedBuilds.size > 1) {
+                            if (placementState.undoCount > 1) {
                                 OutlinedButton(
                                     onClick = {
                                         haptics.cardTap()

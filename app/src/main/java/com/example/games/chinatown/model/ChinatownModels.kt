@@ -158,6 +158,9 @@ data class GameState(
 
     fun stagedBuildsFor(playerId: String): List<StagedBuildPlacement> =
         stagedBuilds.filter { it.playerId == playerId }
+
+    fun buildingPlacementStateFor(playerId: String): BuildingPlacementState =
+        BuildingPlacementState.fromStagedBuilds(stagedBuilds, playerId)
 }
 
 @JsonClass(generateAdapter = true)

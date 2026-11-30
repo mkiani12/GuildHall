@@ -212,6 +212,13 @@ fun ChinatownBoardCanvas(
         if (viewingPlayer != null && !viewingPlayer.lotSelectionDone) viewingPlayer.dealtLotIds.toSet()
         else emptySet()
     }
+    val stagedBuildLotIds = remember(gameState.stagedBuilds, viewingPlayerId, gameState.phase) {
+        if (gameState.phaseEnum() == GamePhase.BUILD && viewingPlayerId != null && viewingPlayer?.doneBuilding == false) {
+            gameState.buildingPlacementStateFor(viewingPlayerId).recentActions.map { it.lotId }.toSet()
+        } else {
+            emptySet()
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -841,6 +848,19 @@ fun ChinatownBoardCanvas(
                                 size = rect.size,
                                 cornerRadius = tileCorner,
                                 style = Stroke(width = cellSize * 0.055f),
+                            )
+                        }
+                        // Unfinalized staged build indicator (dashed gold halo so players can tap to undo)
+                        if (spec.lotId in stagedBuildLotIds) {
+                            drawRoundRect(
+                                color = BurnishedGoldBright.copy(alpha = 0.72f + 0.25f * pulseAlpha),
+                                topLeft = Offset(rect.left - 1.5f, rect.top - 1.5f),
+                                size = Size(rect.width + 3f, rect.height + 3f),
+                                cornerRadius = tileCorner,
+                                style = Stroke(
+                                    width = (cellSize * 0.065f).coerceAtLeast(2.2f),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)),
+                                ),
                             )
                         }
                     } else {

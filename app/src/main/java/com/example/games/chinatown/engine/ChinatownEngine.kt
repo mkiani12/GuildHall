@@ -2,6 +2,7 @@ package com.example.games.chinatown.engine
 
 import com.example.core.profile.PlayerNameUtils
 import com.example.games.chinatown.model.ActionTypes
+import com.example.games.chinatown.model.BuildingPlacementState
 import com.example.games.chinatown.model.BusinessChainSummary
 import com.example.games.chinatown.model.BusinessType
 import com.example.games.chinatown.model.GameMode
@@ -610,16 +611,22 @@ object ChinatownEngine {
             category = "BUILD",
         )
 
+        val otherStaged = state.stagedBuilds.filterNot { it.playerId == playerId }
+        val updatedPlacementState = state.buildingPlacementStateFor(playerId)
+            .recordPlacement(
+                StagedBuildPlacement(
+                    playerId = playerId,
+                    lotId = lotId,
+                    businessType = shopType.name,
+                )
+            )
+
         return Result.success(
             state.copy(
                 players = updatedPlayers,
                 boardLots = updatedBoard,
                 ledger = (state.ledger + event).takeLast(60),
-                stagedBuilds = state.stagedBuilds + StagedBuildPlacement(
-                    playerId = playerId,
-                    lotId = lotId,
-                    businessType = shopType.name,
-                ),
+                stagedBuilds = otherStaged + updatedPlacementState.recentActions,
             )
         )
     }
@@ -639,38 +646,38 @@ object ChinatownEngine {
             return Result.failure(IllegalStateException("Building is already finalized — resume building to undo."))
         }
 
-        val myStaged = state.stagedBuilds.filter { it.playerId == playerId }
-        if (myStaged.isEmpty()) {
+        val placementState = state.buildingPlacementStateFor(playerId)
+        if (!placementState.canUndo) {
             return Result.failure(IllegalStateException("No unfinalized shop placements to undo."))
         }
 
-        val toRevert: List<StagedBuildPlacement> = when {
-            undoAll -> myStaged.reversed()
+        val otherStaged = state.stagedBuilds.filterNot { it.playerId == playerId }
+        val (toRevert, nextPlacementState) = when {
+            undoAll -> placementState.recentActions.reversed() to placementState.clear()
             targetLotId != null -> {
-                val match = myStaged.lastOrNull { it.lotId == targetLotId }
-                    ?: return Result.failure(IllegalArgumentException("Plot #$targetLotId was not built this round."))
-                listOf(match)
+                val (removed, updated) = placementState.removeForLot(targetLotId)
+                if (removed == null) {
+                    return Result.failure(IllegalArgumentException("Plot #$targetLotId is not among your last ${BuildingPlacementState.MAX_UNDO_HISTORY} unfinalized builds."))
+                }
+                listOf(removed) to updated
             }
-            else -> listOf(myStaged.last())
+            else -> {
+                val (popped, updated) = placementState.popLast()
+                if (popped == null) {
+                    return Result.failure(IllegalStateException("No unfinalized shop placements to undo."))
+                }
+                listOf(popped) to updated
+            }
         }
 
         val updatedBoard = state.boardLots.toMutableMap()
         val returnedShops = mutableListOf<String>()
-        val remainingStaged = state.stagedBuilds.toMutableList()
 
         for (placement in toRevert) {
             val lot = updatedBoard[placement.lotId.toString()] ?: continue
             if (lot.ownerId == playerId && lot.businessType == placement.businessType) {
                 updatedBoard[placement.lotId.toString()] = lot.copy(businessType = null)
                 returnedShops.add(placement.businessType)
-            }
-            val idx = remainingStaged.indexOfLast {
-                it.playerId == placement.playerId &&
-                    it.lotId == placement.lotId &&
-                    it.businessType == placement.businessType
-            }
-            if (idx >= 0) {
-                remainingStaged.removeAt(idx)
             }
         }
 
@@ -703,7 +710,7 @@ object ChinatownEngine {
             state.copy(
                 players = updatedPlayers,
                 boardLots = updatedBoard,
-                stagedBuilds = remainingStaged,
+                stagedBuilds = otherStaged + nextPlacementState.recentActions,
                 ledger = (state.ledger + event).takeLast(60),
             )
         )

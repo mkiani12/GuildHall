@@ -35,7 +35,7 @@ import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.registry.GameCatalog
 import com.example.core.registry.GuildPlayMode
 import com.example.core.theme.GuildHallTheme
-import com.example.core.update.GitHubReleaseUpdater
+import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
 import com.example.core.missions.MissionEvent
 import com.example.games.chinatown.model.GameMode
@@ -50,10 +50,10 @@ import com.example.games.risk.ui.screens.RiskNearbyLobbyScreen
 import com.example.games.risk.ui.screens.RiskPassAndPlayLobbyScreen
 import com.example.games.risk.viewmodel.RiskSessionViewModel
 import com.example.hub.GameLauncherScreen
-import com.example.hub.GitHubUpdateAvailableDialog
 import com.example.hub.GuildHallHomeScreen
-import com.example.hub.GuildHallSettingsScreen
 import com.example.hub.OnlineLoungeScreen
+import com.example.hub.SettingsScreen
+import com.example.hub.UpdateAvailableDialog
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import java.util.Locale
@@ -286,7 +286,7 @@ fun GuildHallApp(
                 }
 
                 composable(GuildHallRoutes.SETTINGS) {
-                    GuildHallSettingsScreen(
+                    SettingsScreen(
                         appLanguage = uiState.appLanguage,
                         themeMode = uiState.themeMode,
                         soundEnabled = uiState.soundEnabled,
@@ -302,7 +302,7 @@ fun GuildHallApp(
                         onSelectMusicTrack = viewModel::setMusicTrack,
                         onChangeMusicVolume = viewModel::setMusicVolume,
                         onCheckForUpdates = { viewModel.checkForAppUpdates(manual = true) },
-                        onOpenUpdateDownload = { release ->
+                        onOpenUpdateDownload = { _ ->
                             viewModel.openUpdateDialogIfAvailable()
                         },
                         onBack = { navController.popBackStack() },
@@ -603,12 +603,12 @@ fun GuildHallApp(
             // Global GitHub Release Update Notification Dialog (user explicitly decides whether to update)
             val availableUpdate = (uiState.updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
             if (uiState.showUpdateDialog && availableUpdate != null) {
-                GitHubUpdateAvailableDialog(
+                UpdateAvailableDialog(
                     currentVersion = uiState.currentAppVersion,
                     release = availableUpdate,
                     onConfirmUpdate = { release ->
                         viewModel.dismissUpdateDialog()
-                        GitHubReleaseUpdater.openReleaseInBrowser(context, release)
+                        GitHubUpdateManager.openReleaseInBrowser(context, release)
                     },
                     onLater = viewModel::dismissUpdateDialog,
                     onSkipVersion = viewModel::skipUpdateVersion,

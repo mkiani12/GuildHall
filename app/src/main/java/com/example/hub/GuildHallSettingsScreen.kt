@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,12 +50,17 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -66,6 +72,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,21 +94,25 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.theme.AppThemeMode
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
-import com.example.core.theme.JadeEmerald
 import com.example.core.theme.LacquerRed
 import com.example.core.update.GitHubReleaseInfo
-import com.example.core.update.GitHubReleaseUpdater
+import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
 import kotlin.math.roundToInt
 
 /**
- * Centralized GuildHall Settings menu consolidating Background Music, Sound Effects, Haptics,
- * Theme, Locale/Language, and GitHub Release Updates (mkiani12/GuildHall).
+ * Centralized GuildHall [SettingsScreen] consolidating:
+ * - Audio Manager for Background Music Track selection & volume + Sound Effects (SFX) switch
+ * - Haptics toggle switch
+ * - Theme toggle switch (Dark / Light mode) + System Default preset
+ * - Locale Selection Dropdown (System / English / Persian)
+ * - GitHub Release Updates (mkiani12/GuildHall) with 'Check for Updates' button
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GuildHallSettingsScreen(
+fun SettingsScreen(
     appLanguage: AppLanguage,
     themeMode: AppThemeMode,
     soundEnabled: Boolean,
@@ -120,6 +134,15 @@ fun GuildHallSettingsScreen(
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
     val fa = strings.isPersian
+    val systemIsDark = isSystemInDarkTheme()
+    val isDarkActive = themeMode.isDark(systemIsDark)
+    var localeDropdownExpanded by remember { mutableStateOf(false) }
+
+    val localeDisplayName = when (appLanguage) {
+        AppLanguage.SYSTEM -> if (fa) "زبان سیستم (خودکار)" else "System Default"
+        AppLanguage.ENGLISH -> "English"
+        AppLanguage.PERSIAN -> "فارسی (Persian)"
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -181,10 +204,10 @@ fun GuildHallSettingsScreen(
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // 1. AUDIO & MUSIC SECTION
+                // 1. AUDIO MANAGER & HAPTICS SECTION
                 SettingsSectionCard(
-                    title = if (fa) "موسیقی و صدا" else "Audio & Soundtrack",
-                    subtitle = if (fa) "موسیقی پس‌زمینه، جلوه‌های صوتی و لرزش لمسی" else "Tabletop soundtrack, dice & wood SFX, and haptic cues",
+                    title = if (fa) "مدیریت صدا و موسیقی" else "Audio Manager & Haptics",
+                    subtitle = if (fa) "انتخاب موسیقی پس‌زمینه، جلوه‌های صوتی و لرزش لمسی" else "Background music track selector, tabletop SFX, and haptics",
                     icon = Icons.Default.MusicNote,
                 ) {
                     Text(
@@ -269,7 +292,7 @@ fun GuildHallSettingsScreen(
                                         Icon(
                                             imageVector = Icons.Default.CheckCircle,
                                             contentDescription = null,
-                                            tint = JadeEmerald,
+                                            tint = ImperialJade,
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
@@ -340,18 +363,31 @@ fun GuildHallSettingsScreen(
                     )
                 }
 
-                // 2. APPEARANCE & LANGUAGE SECTION
+                // 2. THEME & LOCALE SECTION
                 SettingsSectionCard(
                     title = if (fa) "ظاهر و زبان" else "Appearance & Locale",
-                    subtitle = if (fa) "پوسته رنگی و زبان برنامه را انتخاب کنید" else "Customize board theme and interface language",
+                    subtitle = if (fa) "حالت تاریک/روشن و زبان برنامه را مدیریت کنید" else "Switch Dark/Light mode and select interface locale",
                     icon = Icons.Default.Palette,
                 ) {
-                    Text(
-                        text = if (fa) "پوسته برنامه" else "Theme Mode",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                    // Direct Dark/Light Mode Switch
+                    SettingsToggleRow(
+                        icon = if (isDarkActive) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        title = if (fa) "حالت تاریک (Dark Mode)" else "Dark Mode",
+                        subtitle = when (themeMode) {
+                            AppThemeMode.SYSTEM -> if (fa) "هماهنگ با سیستم" else "Following system appearance"
+                            AppThemeMode.DARK -> if (fa) "پوسته شبانه چوب و طلا فعال است" else "Obsidian & brass dark theme active"
+                            AppThemeMode.LIGHT -> if (fa) "پوسته روشن کاغذی فعال است" else "Warm parchment light theme active"
+                        },
+                        checked = isDarkActive,
+                        onCheckedChange = { wantDark ->
+                            haptics.cardTap()
+                            onSelectThemeMode(if (wantDark) AppThemeMode.DARK else AppThemeMode.LIGHT)
+                        },
+                        switchTestTag = "settings_dark_mode_switch",
                     )
-                    Spacer(Modifier.height(8.dp))
+
+                    Spacer(Modifier.height(10.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -394,61 +430,83 @@ fun GuildHallSettingsScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    Spacer(Modifier.height(12.dp))
 
+                    // Locale Selection Dropdown
                     Text(
-                        text = if (fa) "زبان برنامه" else "Language / Locale",
+                        text = if (fa) "زبان برنامه (Locale)" else "Language / Locale",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(
+
+                    ExposedDropdownMenuBox(
+                        expanded = localeDropdownExpanded,
+                        onExpandedChange = { localeDropdownExpanded = !localeDropdownExpanded },
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SettingsChoiceChip(
-                            label = if (fa) "سیستم" else "System",
-                            icon = Icons.Default.Translate,
-                            selected = appLanguage == AppLanguage.SYSTEM,
-                            onClick = {
-                                haptics.cardTap()
-                                onSelectLanguage(AppLanguage.SYSTEM)
+                        OutlinedTextField(
+                            value = localeDisplayName,
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Translate,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
                             },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_locale_system"),
-                        )
-                        SettingsChoiceChip(
-                            label = "English",
-                            icon = Icons.Default.Translate,
-                            selected = appLanguage == AppLanguage.ENGLISH,
-                            onClick = {
-                                haptics.cardTap()
-                                onSelectLanguage(AppLanguage.ENGLISH)
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = localeDropdownExpanded)
                             },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_locale_english"),
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                                .testTag("settings_locale_dropdown"),
                         )
-                        SettingsChoiceChip(
-                            label = "فارسی",
-                            icon = Icons.Default.Translate,
-                            selected = appLanguage == AppLanguage.PERSIAN,
-                            onClick = {
-                                haptics.cardTap()
-                                onSelectLanguage(AppLanguage.PERSIAN)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_locale_persian"),
-                        )
+                        ExposedDropdownMenu(
+                            expanded = localeDropdownExpanded,
+                            onDismissRequest = { localeDropdownExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(if (fa) "زبان سیستم (خودکار)" else "System Default") },
+                                onClick = {
+                                    haptics.cardTap()
+                                    onSelectLanguage(AppLanguage.SYSTEM)
+                                    localeDropdownExpanded = false
+                                },
+                                modifier = Modifier.testTag("settings_locale_option_system"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text("English") },
+                                onClick = {
+                                    haptics.cardTap()
+                                    onSelectLanguage(AppLanguage.ENGLISH)
+                                    localeDropdownExpanded = false
+                                },
+                                modifier = Modifier.testTag("settings_locale_option_english"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text("فارسی (Persian)") },
+                                onClick = {
+                                    haptics.cardTap()
+                                    onSelectLanguage(AppLanguage.PERSIAN)
+                                    localeDropdownExpanded = false
+                                },
+                                modifier = Modifier.testTag("settings_locale_option_persian"),
+                            )
+                        }
                     }
                 }
 
                 // 3. GITHUB RELEASE UPDATES SECTION
                 SettingsSectionCard(
                     title = if (fa) "به‌روزرسانی برنامه" else "App Updates",
-                    subtitle = if (fa) "بررسی خودکار آخرین نسخه از مخزن گیت‌هاب گیلدهال" else "Checks latest GitHub releases from mkiani12/GuildHall",
+                    subtitle = if (fa) "بررسی آخرین نسخه از مخزن گیت‌هاب mkiani12/GuildHall" else "Checks latest GitHub API v3 releases from mkiani12/GuildHall",
                     icon = Icons.Default.SystemUpdate,
                 ) {
                     Row(
@@ -475,7 +533,7 @@ fun GuildHallSettingsScreen(
                             border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
                         ) {
                             Text(
-                                text = "${GitHubReleaseUpdater.REPO_OWNER}/${GitHubReleaseUpdater.REPO_NAME}",
+                                text = "${GitHubUpdateManager.REPO_OWNER}/${GitHubUpdateManager.REPO_NAME}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -485,7 +543,6 @@ fun GuildHallSettingsScreen(
 
                     Spacer(Modifier.height(12.dp))
 
-                    // Live Update Status Banner
                     UpdateStatusCard(
                         state = updateCheckState,
                         isPersian = fa,
@@ -542,6 +599,46 @@ fun GuildHallSettingsScreen(
     }
 }
 
+/** Alias preserving compatibility with existing navigation call sites. */
+@Composable
+fun GuildHallSettingsScreen(
+    appLanguage: AppLanguage,
+    themeMode: AppThemeMode,
+    soundEnabled: Boolean,
+    hapticsEnabled: Boolean,
+    musicTrack: GuildMusicTrack,
+    musicVolume: Float,
+    currentVersion: String,
+    updateCheckState: UpdateCheckState,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSetSoundEnabled: (Boolean) -> Unit,
+    onSetHapticsEnabled: (Boolean) -> Unit,
+    onSelectMusicTrack: (GuildMusicTrack) -> Unit,
+    onChangeMusicVolume: (Float) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateDownload: (GitHubReleaseInfo) -> Unit,
+    onBack: () -> Unit,
+) = SettingsScreen(
+    appLanguage = appLanguage,
+    themeMode = themeMode,
+    soundEnabled = soundEnabled,
+    hapticsEnabled = hapticsEnabled,
+    musicTrack = musicTrack,
+    musicVolume = musicVolume,
+    currentVersion = currentVersion,
+    updateCheckState = updateCheckState,
+    onSelectLanguage = onSelectLanguage,
+    onSelectThemeMode = onSelectThemeMode,
+    onSetSoundEnabled = onSetSoundEnabled,
+    onSetHapticsEnabled = onSetHapticsEnabled,
+    onSelectMusicTrack = onSelectMusicTrack,
+    onChangeMusicVolume = onChangeMusicVolume,
+    onCheckForUpdates = onCheckForUpdates,
+    onOpenUpdateDownload = onOpenUpdateDownload,
+    onBack = onBack,
+)
+
 @Composable
 private fun UpdateStatusCard(
     state: UpdateCheckState,
@@ -592,8 +689,8 @@ private fun UpdateStatusCard(
         is UpdateCheckState.UpToDate -> {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = JadeEmerald.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, JadeEmerald.copy(alpha = 0.55f)),
+                color = ImperialJade.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, ImperialJade.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("settings_update_status_uptodate"),
@@ -606,7 +703,7 @@ private fun UpdateStatusCard(
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = JadeEmerald,
+                        tint = ImperialJade,
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
@@ -688,7 +785,7 @@ private fun UpdateStatusCard(
                     Button(
                         onClick = { onOpenUpdateDownload(state.release) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = JadeEmerald,
+                            containerColor = ImperialJade,
                             contentColor = IvoryCardSurface,
                         ),
                         shape = RoundedCornerShape(12.dp),
@@ -743,11 +840,11 @@ private fun UpdateStatusCard(
 }
 
 /**
- * Play-safe user-decision Update Notification Dialog shown automatically on launch when a newer
- * GitHub release is detected (unless skipped) or when tapped in Settings.
+ * Play-safe user-decision [UpdateAvailableDialog] shown automatically on startup when a newer
+ * GitHub release is detected (unless skipped) or when opened from Settings.
  */
 @Composable
-fun GitHubUpdateAvailableDialog(
+fun UpdateAvailableDialog(
     currentVersion: String,
     release: GitHubReleaseInfo,
     onConfirmUpdate: (GitHubReleaseInfo) -> Unit,
@@ -797,7 +894,7 @@ fun GitHubUpdateAvailableDialog(
                     text = "v$currentVersion  →  ${release.tagName}",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.Bold,
-                        color = JadeEmerald,
+                        color = ImperialJade,
                     ),
                 )
             }
@@ -810,9 +907,9 @@ fun GitHubUpdateAvailableDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (release.title.isNotBlank() && release.title != release.tagName) {
+                if (release.releaseName.isNotBlank() && release.releaseName != release.tagName) {
                     Text(
-                        text = release.title,
+                        text = release.releaseName,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -871,11 +968,11 @@ fun GitHubUpdateAvailableDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    haptics.confirmDeal()
+                    haptics.milestoneConfirm()
                     onConfirmUpdate(release)
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = JadeEmerald,
+                    containerColor = ImperialJade,
                     contentColor = IvoryCardSurface,
                 ),
                 shape = RoundedCornerShape(12.dp),
@@ -928,6 +1025,22 @@ fun GitHubUpdateAvailableDialog(
         modifier = Modifier.testTag("github_update_dialog"),
     )
 }
+
+/** Alias preserving compatibility with existing call sites. */
+@Composable
+fun GitHubUpdateAvailableDialog(
+    currentVersion: String,
+    release: GitHubReleaseInfo,
+    onConfirmUpdate: (GitHubReleaseInfo) -> Unit,
+    onLater: () -> Unit,
+    onSkipVersion: (String) -> Unit,
+) = UpdateAvailableDialog(
+    currentVersion = currentVersion,
+    release = release,
+    onConfirmUpdate = onConfirmUpdate,
+    onLater = onLater,
+    onSkipVersion = onSkipVersion,
+)
 
 @Composable
 private fun SettingsSectionCard(

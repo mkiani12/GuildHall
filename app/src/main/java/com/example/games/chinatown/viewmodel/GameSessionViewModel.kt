@@ -12,7 +12,7 @@ import com.example.core.audio.GuildMusicTrack
 import com.example.core.audio.GuildSoundManager
 import com.example.core.i18n.AppLanguage
 import com.example.core.update.GitHubReleaseInfo
-import com.example.core.update.GitHubReleaseUpdater
+import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
 import com.example.core.multiplayer.firebase.FirestoreFriendsRepository
 import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
@@ -174,6 +174,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private val localStorageRepo = LocalProfileHistoryRepository(GuildHallDatabase.getInstance(application))
     val soundManager = GuildSoundManager(application)
     val nearbyManager = NearbyConnectionsManager(application)
+    val updateManager = GitHubUpdateManager()
     private var cachedFirestoreRepo: FirestoreOnlineRepository? = null
     private var cachedFriendsRepo: FirestoreFriendsRepository? = null
     private var cachedMissionsRepo: FirestoreDailyMissionsRepository? = null
@@ -865,7 +866,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             _uiState.update { it.copy(updateCheckState = UpdateCheckState.Checking) }
         }
         viewModelScope.launch {
-            val result = GitHubReleaseUpdater.checkLatestRelease(currentVersion)
+            val result = updateManager.checkForUpdates(currentVersion)
             _uiState.update { cur ->
                 val shouldPrompt = result is UpdateCheckState.UpdateAvailable &&
                     (manual || cur.skippedUpdateTag != result.release.tagName)
