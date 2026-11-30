@@ -2,6 +2,8 @@ package com.example.games.risk.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -9,17 +11,19 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,21 +47,32 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
@@ -70,6 +85,10 @@ import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.riskFactionColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Immutable
 data class RiskBattleAnimationEvent(
@@ -83,9 +102,19 @@ data class RiskBattleAnimationEvent(
 )
 
 /**
- * Compact, non-blocking Tumbling Dice Duel Card anchored cleanly over the Risk map so players
- * watch the on-map cannonball salvo & defender shield flash while reading exact tumbling dice
- * comparisons and casualties.
+ * Center-of-board 3D-styled Tumbling Dice Overlay triggered upon every Risk attack.
+ *
+ * Stage 1 (Dice Tumble & Value Display):
+ *  - Launches 3D beveled crimson (Attacker) and cobalt (Defender) dice cubes across a tabletop
+ *    baize-felt dice tray with real 3D perspective (`rotationX/Y/Z`), extruded cube side facets,
+ *    dynamic projected floor shadows, and multi-bounce physics.
+ *  - Locks onto the exact rolled dice values with numeric chips, pairwise `>` / `≤` shield duels,
+ *    and casualty totals so players read every die value clearly.
+ *
+ * Stage 2 (Battle Resolution Handoff):
+ *  - Invokes [onDiceResolved] once the dice values are displayed (or immediately if tapped),
+ *    triggering the on-map cannonball salvo, defender shield flash, and floating casualties on
+ *    [RiskWorldMapCanvas], then smoothly dismisses the center tray so the map battle plays clearly.
  */
 @Composable
 fun RiskBattleAnimationOverlay(
@@ -94,21 +123,23 @@ fun RiskBattleAnimationOverlay(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     autoDismissEnabled: Boolean = true,
+    onDiceResolved: (RiskBattleAnimationEvent) -> Unit = {},
 ) {
     AnimatedVisibility(
         visible = event != null,
-        enter = fadeIn(tween(160)) + slideInVertically(initialOffsetY = { it / 3 }) + scaleIn(
-            initialScale = 0.90f,
-            animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium),
+        enter = fadeIn(tween(150)) + scaleIn(
+            initialScale = 0.86f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         ),
-        exit = fadeOut(tween(160)) + slideOutVertically(targetOffsetY = { it / 3 }) + scaleOut(targetScale = 0.94f),
+        exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.90f),
         modifier = modifier,
     ) {
         if (event != null) {
-            TumblingDiceDuelCard(
+            Tumbling3DDiceCenterStage(
                 event = event,
                 strings = strings,
                 onDismiss = onDismiss,
+                onDiceResolved = onDiceResolved,
                 autoDismissEnabled = autoDismissEnabled,
             )
         }
@@ -116,385 +147,896 @@ fun RiskBattleAnimationOverlay(
 }
 
 @Composable
-private fun TumblingDiceDuelCard(
+private fun Tumbling3DDiceCenterStage(
     event: RiskBattleAnimationEvent,
     strings: RiskStringBundle,
     onDismiss: () -> Unit,
-    autoDismissEnabled: Boolean = true,
+    onDiceResolved: (RiskBattleAnimationEvent) -> Unit,
+    autoDismissEnabled: Boolean,
 ) {
     val report = event.report
+    val haptics = rememberBoardHaptics()
     val fromName = RiskWorldAtlas.byId[report.fromTerritoryId]?.name(strings.isPersian) ?: report.fromTerritoryId
     val toName = RiskWorldAtlas.byId[report.toTerritoryId]?.name(strings.isPersian) ?: report.toTerritoryId
     val atkFactionColor = riskFactionColor(event.attackerColorIndex)
     val defFactionColor = riskFactionColor(event.defenderColorIndex)
 
-    val atkSlide = remember(event.eventId) { Animatable(-34f) }
-    val defSlide = remember(event.eventId) { Animatable(34f) }
-    val dieSpin = remember(event.eventId) { Animatable(-28f) }
+    // 0f -> 1f drives the full 3D throw, multi-axis tumble, and 3-bounce landing physics
+    val tumbleProgress = remember(event.eventId) { Animatable(0f) }
+    // 0f -> 1f reveals landed numeric values, pairwise comparators, and casualty summary
     val resultReveal = remember(event.eventId) { Animatable(0f) }
+    // 0f -> 1f drives the subtle brass countdown bar before firing the on-map battle FX
+    val handoffProgress = remember(event.eventId) { Animatable(0f) }
+    // Rapid face shuffle ticks during airborne tumble (0 = locked onto true rolled faces)
+    var shuffleTick by remember(event.eventId) { mutableIntStateOf(if (event.isManualDice) 0 else 8) }
+    var hasTriggeredBattleFx by remember(event.eventId) { mutableStateOf(false) }
 
-    // Rapid tumbling pip-shuffle ticks before locking onto final dice faces
-    var tumbleTick by remember(event.eventId) { mutableIntStateOf(if (event.isManualDice) 0 else 4) }
+    fun triggerBattleResolutionOnce() {
+        if (!hasTriggeredBattleFx) {
+            hasTriggeredBattleFx = true
+            onDiceResolved(event)
+        }
+    }
+
+    fun handleTapResolveNow() {
+        triggerBattleResolutionOnce()
+        onDismiss()
+    }
 
     LaunchedEffect(event.eventId) {
-        launch {
-            atkSlide.animateTo(
-                0f,
-                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        haptics.diceRoll()
+        val tumbleDurationMs = if (event.isManualDice) 340 else 680
+
+        val tumbleJob = launch {
+            tumbleProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = tumbleDurationMs, easing = LinearEasing),
             )
         }
-        launch {
-            defSlide.animateTo(
-                0f,
-                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-            )
-        }
-        launch {
-            dieSpin.animateTo(
-                0f,
-                spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessMediumLow),
-            )
-        }
+
         if (!event.isManualDice) {
-            for (step in 4 downTo 1) {
-                tumbleTick = step
-                delay(65L)
+            val steps = 8
+            val stepDelay = (tumbleDurationMs * 0.86f / steps).toLong().coerceAtLeast(45L)
+            for (tick in steps downTo 1) {
+                shuffleTick = tick
+                delay(stepDelay)
             }
-            tumbleTick = 0
-        } else {
-            delay(140L)
+            shuffleTick = 0
         }
-        resultReveal.animateTo(1f, tween(220))
+
+        tumbleJob.join()
+        shuffleTick = 0
+        haptics.tilePlace()
+
+        // Reveal crisp rolled values, pairwise Sword/Shield verdicts, and casualties
+        resultReveal.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+
+        // Hold landed dice values clearly in center of board BEFORE resolving on-map battle animation
+        val displayHoldMs = when {
+            report.conquered -> 1150
+            report.wasBlitz -> 1050
+            else -> 900
+        }
+        handoffProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = displayHoldMs, easing = LinearEasing),
+        )
+
+        // Stage 2: Trigger the on-map cannon & shield battle resolution animation
+        triggerBattleResolutionOnce()
+
         if (autoDismissEnabled) {
-            val holdMs = if (report.conquered || report.wasBlitz) 3000L else 2200L
-            delay(holdMs)
+            // Brief handoff beat so the player sees the transition into map cannon fire
+            delay(160L)
             onDismiss()
         }
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MahoganyInk.copy(alpha = 0.94f),
-        border = BorderStroke(
-            width = 1.8.dp,
-            brush = Brush.horizontalGradient(
-                listOf(
-                    if (report.conquered) ImperialJade else LacquerRed,
-                    BurnishedGoldBright,
-                    if (report.conquered) ImperialJade else Color(0xFF1D4E89),
-                )
-            ),
-        ),
-        shadowElevation = 12.dp,
+    val isLanded = tumbleProgress.value >= 0.98f && shuffleTick == 0
+
+    // Soft radial spotlight halo around the centered 3D dice tray (non-blocking feel; tap skips to battle)
+    Box(
         modifier = Modifier
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .widthIn(min = 240.dp, max = 330.dp)
-            .clickable(onClick = onDismiss)
-            .testTag("risk_battle_animation_overlay"),
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = ::handleTapResolveNow,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // Top Row: Mode Badge + Compact Dismiss Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                val (badgeIcon, badgeLabel, badgeBg, badgeFg) = when {
-                    report.wasBlitz -> Quadruple(
-                        Icons.Default.Bolt,
-                        "${strings.battleBlitzBadge} · ${strings.digits(report.roundsFought)}",
-                        BurnishedGold,
-                        MahoganyInk,
-                    )
-                    event.isManualDice -> Quadruple(
-                        Icons.Default.Edit,
-                        strings.battleManualBadge,
-                        Color(0xFF3A2A22),
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MahoganyInk.copy(alpha = 0.96f),
+            border = BorderStroke(
+                width = 2.dp,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        if (report.conquered && isLanded) ImperialJade else LacquerRed,
                         BurnishedGoldBright,
+                        if (report.conquered && isLanded) ImperialJade else Color(0xFF1D4E89),
                     )
-                    else -> Quadruple(
-                        Icons.Default.Casino,
-                        strings.battleVolleyBadge,
-                        LacquerRed,
-                        IvoryCardSurface,
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = badgeBg,
-                    border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .semantics(mergeDescendants = true) {}
-                        .testTag("risk_battle_overlay_mode_badge"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(badgeIcon, contentDescription = null, tint = badgeFg, modifier = Modifier.size(12.dp))
-                        Text(
-                            text = badgeLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.sp,
-                            ),
-                            color = badgeFg,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .testTag("risk_battle_overlay_dismiss"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = strings.tapToDismissLabel,
-                        tint = BurnishedGold.copy(alpha = 0.85f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-
-            // Territory Matchup Header (weight(1f, fill = false) guarantees zero text overlap or clipping)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(atkFactionColor),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = fromName,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = IvoryCardSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Text(
-                    text = "  ⚔  ",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = BurnishedGoldBright,
-                )
-                Text(
-                    text = toName,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = IvoryCardSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.width(5.dp))
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(defFactionColor),
-                )
-            }
-
-            // Pairwise Tumbling Dice Duel Strip
-            val maxRows = maxOf(report.attackerDice.size, report.defenderDice.size)
+                ),
+            ),
+            shadowElevation = 18.dp,
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .widthIn(min = 284.dp, max = 368.dp)
+                .clickable(onClick = ::handleTapResolveNow)
+                .testTag("risk_battle_animation_overlay"),
+        ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF140D0B))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                for (idx in 0 until maxRows) {
-                    val atkDie = report.attackerDice.getOrNull(idx)
-                    val defDie = report.defenderDice.getOrNull(idx)
-                    val isPair = atkDie != null && defDie != null
-                    val atkWonPair = atkDie != null && defDie != null && atkDie > defDie
-
-                    val shownAtk = atkDie?.let {
-                        if (tumbleTick > 0) ((it + tumbleTick * 2 + idx) % 6) + 1 else it
-                    }
-                    val shownDef = defDie?.let {
-                        if (tumbleTick > 0) ((it + tumbleTick * 3 + idx + 1) % 6) + 1 else it
-                    }
-
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    // 1. Top Bar: Mode Pill + Rolling/Resolving Status + Accessible Dismiss Button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // Attacker Die
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        val (badgeIcon, badgeLabel, badgeBg, badgeFg) = when {
+                            report.wasBlitz -> Quadruple(
+                                Icons.Default.Bolt,
+                                "${strings.battleBlitzBadge} · ${strings.digits(report.roundsFought)}",
+                                BurnishedGold,
+                                MahoganyInk,
+                            )
+                            event.isManualDice -> Quadruple(
+                                Icons.Default.Edit,
+                                strings.battleManualBadge,
+                                Color(0xFF3A2A22),
+                                BurnishedGoldBright,
+                            )
+                            else -> Quadruple(
+                                Icons.Default.Casino,
+                                strings.battleVolleyBadge,
+                                LacquerRed,
+                                IvoryCardSurface,
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = badgeBg,
+                            border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.72f)),
                             modifier = Modifier
-                                .weight(1f)
-                                .graphicsLayer {
-                                    translationX = atkSlide.value
-                                    rotationZ = dieSpin.value + if (tumbleTick > 0) (tumbleTick * 11f) else 0f
-                                },
+                                .semantics(mergeDescendants = true) {}
+                                .testTag("risk_battle_overlay_mode_badge"),
                         ) {
-                            if (shownAtk != null) {
-                                RiskTactileDie(
-                                    value = shownAtk,
-                                    isAttacker = true,
-                                    selected = tumbleTick == 0 && isPair && atkWonPair,
-                                    size = 30.dp,
-                                    contentDesc = "Attacker die $shownAtk",
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(badgeIcon, contentDescription = null, tint = badgeFg, modifier = Modifier.size(12.dp))
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = badgeFg,
+                                    maxLines = 1,
                                 )
-                                if (isPair && !atkWonPair) {
-                                    Text(
-                                        text = "-${strings.digits(1)}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color(0xFFFF6B6B),
-                                        modifier = Modifier.graphicsLayer { alpha = resultReveal.value },
-                                    )
-                                }
                             }
                         }
 
-                        // Center Duel Comparator (Sword vs Shield)
-                        Box(
-                            modifier = Modifier
-                                .width(46.dp)
-                                .graphicsLayer { alpha = resultReveal.value },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isPair) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = if (atkWonPair) ImperialJade.copy(alpha = 0.25f) else Color(0xFF1D4E89).copy(alpha = 0.42f),
-                                    border = BorderStroke(1.dp, if (atkWonPair) ImperialJade else Color(0xFF64B5F6)),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        if (!atkWonPair) {
-                                            Icon(
-                                                imageVector = Icons.Default.Shield,
-                                                contentDescription = null,
-                                                tint = Color(0xFF90CAF9),
-                                                modifier = Modifier.size(10.dp),
-                                            )
-                                        }
-                                        Text(
-                                            text = if (atkWonPair) ">" else "≤",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (atkWonPair) BurnishedGoldBright else IvoryCardSurface,
-                                        )
-                                    }
-                                }
-                            } else {
-                                Text(text = "·", color = BurnishedGold.copy(alpha = 0.4f))
-                            }
-                        }
+                        Text(
+                            text = if (!isLanded) strings.diceRollingStatus else strings.diceResolvingBattleStatus,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = BurnishedGoldBright.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
 
-                        // Defender Die
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
-                            modifier = Modifier
-                                .weight(1f)
-                                .graphicsLayer {
-                                    translationX = defSlide.value
-                                    rotationZ = -dieSpin.value - if (tumbleTick > 0) (tumbleTick * 11f) else 0f
-                                },
+                        IconButton(
+                            onClick = ::handleTapResolveNow,
+                            modifier = Modifier.testTag("risk_battle_overlay_dismiss"),
                         ) {
-                            if (shownDef != null) {
-                                if (isPair && atkWonPair) {
-                                    Text(
-                                        text = "-${strings.digits(1)}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color(0xFFFF6B6B),
-                                        modifier = Modifier.graphicsLayer { alpha = resultReveal.value },
-                                    )
-                                }
-                                RiskTactileDie(
-                                    value = shownDef,
-                                    isAttacker = false,
-                                    selected = tumbleTick == 0 && isPair && !atkWonPair,
-                                    size = 30.dp,
-                                    contentDesc = "Defender die $shownDef",
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = strings.tapToDismissLabel,
+                                tint = BurnishedGold.copy(alpha = 0.90f),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
-                }
-            }
 
-            // Casualty & Conquest Outcome Strip (safe weight split so names never collide)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("risk_battle_overlay_outcome"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "${event.attackerName}: -${strings.digits(report.attackerLosses)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (report.attackerLosses > 0) Color(0xFFFF8A80) else IvoryCardSurface.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "${event.defenderName}: -${strings.digits(report.defenderLosses)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (report.defenderLosses > 0) Color(0xFF7BE8B7) else IvoryCardSurface.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            if (report.conquered) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = ImperialJade,
-                    border = BorderStroke(1.dp, BurnishedGoldBright),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                    // 2. Territory Matchup Banner
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        Icon(Icons.Default.Flag, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(atkFactionColor),
+                        )
                         Spacer(Modifier.width(5.dp))
                         Text(
-                            text = "${strings.conqueredBanner} $toName",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            text = fromName,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = IvoryCardSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            text = "  ⚔  ",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = BurnishedGoldBright,
+                        )
+                        Text(
+                            text = toName,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = IvoryCardSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(defFactionColor),
                         )
                     }
+
+                    // 3. Center 3D Tabletop Felt Dice Tray
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFF1F382D), // Deep vintage war-room baize center
+                                        Color(0xFF13221B),
+                                        Color(0xFF0E1612),
+                                    )
+                                )
+                            )
+                            .testTag("risk_3d_dice_stage"),
+                    ) {
+                        // Subtle inlaid brass inner frame & corner rivets on the felt tray
+                        Canvas(modifier = Modifier.matchParentSize()) {
+                            val inset = 3.dp.toPx()
+                            drawRoundRect(
+                                color = BurnishedGold.copy(alpha = 0.34f),
+                                topLeft = Offset(inset, inset),
+                                size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                                cornerRadius = CornerRadius(11.dp.toPx(), 11.dp.toPx()),
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                            // Vertical subtle center felt seam
+                            drawLine(
+                                color = BurnishedGold.copy(alpha = 0.16f),
+                                start = Offset(size.width * 0.54f, inset * 3f),
+                                end = Offset(size.width * 0.54f, size.height - inset * 3f),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            // 3D Tumbling Dice Arena Row: Attacker 3D Crimson Dice | VS | Defender 3D Cobalt Dice
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                // Attacker 3D Dice Cluster (up to 3 dice)
+                                Row(
+                                    modifier = Modifier.weight(1.22f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    report.attackerDice.forEachIndexed { idx, finalVal ->
+                                        val defPaired = report.defenderDice.getOrNull(idx)
+                                        val isWinner = defPaired != null && finalVal > defPaired
+                                        val isLoser = defPaired != null && finalVal <= defPaired
+                                        val displayedVal = if (shuffleTick > 0) {
+                                            ((finalVal + shuffleTick * 2 + idx * 3) % 6) + 1
+                                        } else {
+                                            finalVal
+                                        }
+
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Risk3DTumblingDie(
+                                                value = displayedVal,
+                                                isAttacker = true,
+                                                dieIndex = idx,
+                                                tumbleProgress = tumbleProgress.value,
+                                                isLanded = isLanded,
+                                                isWinner = isWinner,
+                                                isLoser = isLoser,
+                                                isManualDrop = event.isManualDice,
+                                                size = 44.dp,
+                                                modifier = Modifier.testTag("risk_3d_atk_die_$idx"),
+                                            )
+                                            // Crisp rolled numeric face badge under each die once landed
+                                            DiceFaceValueChip(
+                                                label = strings.digits(finalVal),
+                                                isWinner = isWinner,
+                                                isLoser = isLoser,
+                                                isAttacker = true,
+                                                revealAlpha = resultReveal.value,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Center Sword / Shield Divider
+                                Box(
+                                    modifier = Modifier.width(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MahoganyInk.copy(alpha = 0.85f),
+                                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                                        modifier = Modifier.size(22.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "VS",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 8.sp,
+                                                    fontWeight = FontWeight.Black,
+                                                ),
+                                                color = BurnishedGoldBright,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Defender 3D Dice Cluster (up to 2 dice)
+                                Row(
+                                    modifier = Modifier.weight(0.92f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    report.defenderDice.forEachIndexed { idx, finalVal ->
+                                        val atkPaired = report.attackerDice.getOrNull(idx)
+                                        val defWon = atkPaired != null && finalVal >= atkPaired
+                                        val defLost = atkPaired != null && finalVal < atkPaired
+                                        val displayedVal = if (shuffleTick > 0) {
+                                            ((finalVal + shuffleTick * 3 + idx * 2 + 1) % 6) + 1
+                                        } else {
+                                            finalVal
+                                        }
+
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Risk3DTumblingDie(
+                                                value = displayedVal,
+                                                isAttacker = false,
+                                                dieIndex = idx,
+                                                tumbleProgress = tumbleProgress.value,
+                                                isLanded = isLanded,
+                                                isWinner = defWon,
+                                                isLoser = defLost,
+                                                isManualDrop = event.isManualDice,
+                                                size = 44.dp,
+                                                modifier = Modifier.testTag("risk_3d_def_die_$idx"),
+                                            )
+                                            DiceFaceValueChip(
+                                                label = strings.digits(finalVal),
+                                                isWinner = defWon,
+                                                isLoser = defLost,
+                                                isAttacker = false,
+                                                revealAlpha = resultReveal.value,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Pairwise Highest-vs-Highest Verdict Pills (revealed cleanly once dice settle)
+                            val pairCount = minOf(report.attackerDice.size, report.defenderDice.size)
+                            if (pairCount > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer { alpha = resultReveal.value },
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    for (pairIdx in 0 until pairCount) {
+                                        val atkVal = report.attackerDice[pairIdx]
+                                        val defVal = report.defenderDice[pairIdx]
+                                        val atkWon = atkVal > defVal
+
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (atkWon) {
+                                                ImperialJade.copy(alpha = 0.28f)
+                                            } else {
+                                                Color(0xFF1D4E89).copy(alpha = 0.44f)
+                                            },
+                                            border = BorderStroke(
+                                                width = 1.dp,
+                                                color = if (atkWon) ImperialJade else Color(0xFF64B5F6),
+                                            ),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(
+                                                    text = "${strings.digits(atkVal)} ${if (atkWon) ">" else "≤"} ${strings.digits(defVal)}",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 11.sp,
+                                                    ),
+                                                    color = if (atkWon) BurnishedGoldBright else IvoryCardSurface,
+                                                )
+                                                if (!atkWon) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Shield,
+                                                        contentDescription = null,
+                                                        tint = Color(0xFF90CAF9),
+                                                        modifier = Modifier.size(11.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Casualty Outcome Strip (visible immediately in layout; animates opacity cleanly)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = 0.25f + 0.75f * resultReveal.value }
+                            .testTag("risk_battle_overlay_outcome"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "${event.attackerName}: -${strings.digits(report.attackerLosses)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (report.attackerLosses > 0) Color(0xFFFF8A80) else IvoryCardSurface.copy(alpha = 0.80f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${event.defenderName}: -${strings.digits(report.defenderLosses)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (report.defenderLosses > 0) Color(0xFF7BE8B7) else IvoryCardSurface.copy(alpha = 0.80f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    if (report.conquered) {
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = ImperialJade,
+                            border = BorderStroke(1.dp, BurnishedGoldBright),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { alpha = 0.25f + 0.75f * resultReveal.value },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Default.Flag, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "${strings.conqueredBanner} $toName",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = IvoryCardSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 5. Slim Brass Resolution Countdown Bar (signals handoff into on-map cannon animation)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color(0xFF2B1C16)),
+                ) {
+                    val fillFraction = if (isLanded) handoffProgress.value else (tumbleProgress.value * 0.25f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fillFraction.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(LacquerRed, BurnishedGoldBright, ImperialJade)
+                                )
+                            ),
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiceFaceValueChip(
+    label: String,
+    isWinner: Boolean,
+    isLoser: Boolean,
+    isAttacker: Boolean,
+    revealAlpha: Float,
+) {
+    val bg = when {
+        isWinner -> if (isAttacker) BurnishedGold else Color(0xFF2866AE)
+        isLoser -> Color(0xFF2A1D19)
+        else -> Color(0xFF1F2B24)
+    }
+    val fg = when {
+        isWinner && isAttacker -> MahoganyInk
+        isWinner -> IvoryCardSurface
+        isLoser -> IvoryCardSurface.copy(alpha = 0.58f)
+        else -> BurnishedGoldBright
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = bg,
+        border = BorderStroke(
+            width = if (isWinner) 1.dp else 0.7.dp,
+            color = if (isWinner) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.35f),
+        ),
+        modifier = Modifier.graphicsLayer { alpha = revealAlpha },
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Black,
+                fontSize = 10.sp,
+            ),
+            color = fg,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+        )
+    }
+}
+
+/**
+ * Custom 3D-styled tabletop Risk die cube rendered with:
+ * - Real 3D camera perspective (`rotationX`, `rotationY`, `rotationZ`, `cameraDistance`)
+ * - 3-bounce damped parabolic jump arc with height-reactive ground shadow
+ * - Extruded 3D side & bottom beveled cube facets that shift dynamically with tilt angle
+ * - Enameled crimson (Attacker) or cobalt (Defender) sheen, recessed concave face dish,
+ *   carved 3D pips, and landing impact shock ring
+ */
+@Composable
+fun Risk3DTumblingDie(
+    value: Int,
+    isAttacker: Boolean,
+    dieIndex: Int,
+    tumbleProgress: Float,
+    isLanded: Boolean,
+    isWinner: Boolean,
+    isLoser: Boolean,
+    isManualDrop: Boolean,
+    size: Dp = 44.dp,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current.density
+
+    // Stagger each die slightly so the throw looks organic rather than robotic
+    val stagger = (dieIndex * 0.08f).coerceAtMost(0.20f)
+    val localT = ((tumbleProgress - stagger) / (1f - stagger)).coerceIn(0f, 1f)
+    val remaining = (1f - localT)
+
+    // 3 damped tabletop bounces: big initial arc -> medium bounce -> quick micro-settle
+    val bounceHeightDp = if (localT >= 0.995f) {
+        0f
+    } else {
+        val maxLift = if (isManualDrop) 16f else 26f
+        val env = remaining * remaining
+        val wave = abs(sin(localT * PI.toFloat() * (if (isManualDrop) 1.5f else 2.5f)))
+        maxLift * env * wave
+    }
+
+    // Horizontal toss sweep: Attacker dice enter from left, Defender dice from right
+    val throwSign = if (isAttacker) -1f else 1f
+    val slideOffsetDp = throwSign * (if (isManualDrop) 14f else 26f) * remaining * remaining
+
+    // Multi-axis 3D rotations decaying cleanly into a crisp resting tabletop angle (0, 0, slight organic yaw)
+    val restYaw = if (isAttacker) (dieIndex - 1) * 2.2f else (1 - dieIndex) * 2.2f
+    val spinCycles = if (isManualDrop) 180f else (360f + dieIndex * 90f)
+    val rotX = if (localT >= 0.995f) 0f else (spinCycles * remaining * remaining) * (if (dieIndex % 2 == 0) 1f else -1f)
+    val rotY = if (localT >= 0.995f) 0f else ((spinCycles * 0.85f) * remaining * remaining) * throwSign
+    val rotZ = if (localT >= 0.995f) restYaw else restYaw + (140f * remaining * remaining * throwSign)
+
+    // Impact ring flashes right as the die hits its final settle (localT in 0.82..1.0)
+    val impactPulse = ((localT - 0.82f) / 0.18f).coerceIn(0f, 1f)
+
+    // Dim losing dice subtly after landing so winners immediately pop
+    val dieAlpha = if (isLanded && isLoser) 0.74f else 1f
+    val liftScale = 1f + (bounceHeightDp / 95f)
+
+    val desc = if (isAttacker) "Attacker 3D die $value" else "Defender 3D die $value"
+
+    Box(
+        modifier = modifier
+            .size(size + 10.dp)
+            .semantics { contentDescription = desc },
+        contentAlignment = Alignment.Center,
+    ) {
+        // Layer 1: Dynamic Ground Shadow & Landing Impact Ring on the Felt Tray
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cubePx = size.toPx()
+            val centerX = this.size.width * 0.5f + slideOffsetDp.dp.toPx()
+            val baseBottomY = this.size.height * 0.5f + cubePx * 0.36f
+            val liftPx = bounceHeightDp.dp.toPx()
+
+            // Shadow spreads, shifts slightly away, and softens as the die leaps upward
+            val shadowRadiusX = cubePx * (0.46f + (bounceHeightDp / 85f))
+            val shadowRadiusY = cubePx * (0.18f + (bounceHeightDp / 140f))
+            val shadowAlpha = (0.56f - (bounceHeightDp / 55f)).coerceIn(0.14f, 0.56f)
+            val shadowCenter = Offset(
+                x = centerX + liftPx * 0.22f,
+                y = baseBottomY + liftPx * 0.18f,
+            )
+
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = shadowAlpha),
+                        Color.Black.copy(alpha = shadowAlpha * 0.45f),
+                        Color.Transparent,
+                    ),
+                    center = shadowCenter,
+                    radius = shadowRadiusX.coerceAtLeast(1f),
+                ),
+                topLeft = Offset(shadowCenter.x - shadowRadiusX, shadowCenter.y - shadowRadiusY),
+                size = Size(shadowRadiusX * 2f, shadowRadiusY * 2f),
+            )
+
+            // Subtle brass tabletop impact shockwave on final touch-down
+            if (impactPulse > 0f && impactPulse < 1f) {
+                val ringRadius = cubePx * (0.45f + impactPulse * 0.36f)
+                val ringAlpha = (1f - impactPulse) * 0.55f
+                drawCircle(
+                    color = BurnishedGoldBright.copy(alpha = ringAlpha),
+                    radius = ringRadius,
+                    center = Offset(centerX, this.size.height * 0.5f + 2.dp.toPx()),
+                    style = Stroke(width = 1.4.dp.toPx()),
+                )
+            }
+        }
+
+        // Layer 2: 3D Extruded Perspective Cube
+        Canvas(
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer {
+                    cameraDistance = 12f * density
+                    translationX = slideOffsetDp * density
+                    translationY = -bounceHeightDp * density
+                    rotationX = rotX
+                    rotationY = rotY
+                    rotationZ = rotZ
+                    scaleX = liftScale
+                    scaleY = liftScale
+                    alpha = dieAlpha
+                },
+        ) {
+            draw3DCubeFace(
+                value = value,
+                isAttacker = isAttacker,
+                rotXDeg = rotX,
+                rotYDeg = rotY,
+                isWinningHalo = isLanded && isWinner,
+            )
+        }
+    }
+}
+
+private fun DrawScope.draw3DCubeFace(
+    value: Int,
+    isAttacker: Boolean,
+    rotXDeg: Float,
+    rotYDeg: Float,
+    isWinningHalo: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+
+    // Resting 3D tabletop bevel depth + tilt-reactive dynamic extrusion
+    val tiltXRad = (rotXDeg % 360f) * (PI.toFloat() / 180f)
+    val tiltYRad = (rotYDeg % 360f) * (PI.toFloat() / 180f)
+    val extrudeX = (w * 0.11f + sin(tiltYRad) * w * 0.08f).coerceIn(-w * 0.18f, w * 0.18f)
+    val extrudeY = (h * 0.13f + sin(tiltXRad) * h * 0.07f).coerceIn(h * 0.05f, h * 0.20f)
+
+    // Front face rect shifted slightly up-left so extruded 3D right & bottom faces stay cleanly inside bounds
+    val faceW = w - abs(extrudeX) - 2.dp.toPx()
+    val faceH = h - extrudeY - 2.dp.toPx()
+    val faceLeft = if (extrudeX >= 0f) 1.dp.toPx() else (1.dp.toPx() - extrudeX)
+    val faceTop = 1.dp.toPx()
+    val faceRight = faceLeft + faceW
+    val faceBottom = faceTop + faceH
+    val corner = faceW * 0.20f
+
+    // Rich tabletop enamel palettes
+    val lightFace = if (isAttacker) Color(0xFFD63232) else Color(0xFF3373BC)
+    val midFace = if (isAttacker) Color(0xFFA61A1A) else Color(0xFF1D4E89)
+    val darkFace = if (isAttacker) Color(0xFF6B0E0E) else Color(0xFF103159)
+    val sideFacetColor = if (isAttacker) Color(0xFF5A0A0A) else Color(0xFF0D284A)
+    val bottomFacetColor = if (isAttacker) Color(0xFF3E0606) else Color(0xFF081A33)
+
+    // 1. Extruded 3D Side Facet (right or left depending on tilt)
+    val sidePath = Path().apply {
+        if (extrudeX >= 0f) {
+            moveTo(faceRight - corner * 0.35f, faceTop + corner * 0.35f)
+            lineTo(faceRight + extrudeX, faceTop + extrudeY + corner * 0.35f)
+            lineTo(faceRight + extrudeX, faceBottom + extrudeY - corner * 0.45f)
+            lineTo(faceRight - corner * 0.35f, faceBottom - corner * 0.25f)
+            close()
+        } else {
+            moveTo(faceLeft + corner * 0.35f, faceTop + corner * 0.35f)
+            lineTo(faceLeft + extrudeX, faceTop + extrudeY + corner * 0.35f)
+            lineTo(faceLeft + extrudeX, faceBottom + extrudeY - corner * 0.45f)
+            lineTo(faceLeft + corner * 0.35f, faceBottom - corner * 0.25f)
+            close()
+        }
+    }
+    drawPath(path = sidePath, color = sideFacetColor)
+
+    // 2. Extruded 3D Bottom Facet (gives unmistakable physical block thickness)
+    val bottomPath = Path().apply {
+        moveTo(faceLeft + corner * 0.45f, faceBottom - corner * 0.15f)
+        lineTo(faceRight - corner * 0.35f, faceBottom - corner * 0.15f)
+        lineTo(faceRight + extrudeX - corner * 0.30f, faceBottom + extrudeY)
+        lineTo(faceLeft + extrudeX + corner * 0.45f, faceBottom + extrudeY)
+        close()
+    }
+    drawPath(path = bottomPath, color = bottomFacetColor)
+
+    // Extruded back-corner rounded cap so corners join smoothly
+    drawRoundRect(
+        color = bottomFacetColor,
+        topLeft = Offset(faceLeft + extrudeX, faceTop + extrudeY),
+        size = Size(faceW, faceH),
+        cornerRadius = CornerRadius(corner, corner),
+    )
+
+    // 3. Victory Gold Outer Aura (only after landing on winning dice)
+    if (isWinningHalo) {
+        drawRoundRect(
+            color = BurnishedGoldBright.copy(alpha = 0.42f),
+            topLeft = Offset(faceLeft - 2.dp.toPx(), faceTop - 2.dp.toPx()),
+            size = Size(faceW + 4.dp.toPx(), faceH + 4.dp.toPx()),
+            cornerRadius = CornerRadius(corner + 2.dp.toPx(), corner + 2.dp.toPx()),
+            style = Stroke(width = 2.2.dp.toPx()),
+        )
+    }
+
+    // 4. Front 3D Beveled Enamel Face with Tilt-Shifting Specular Gradient
+    val glossShift = (cos(tiltXRad + tiltYRad) * faceW * 0.14f)
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(lightFace, midFace, darkFace),
+            start = Offset(faceLeft + glossShift, faceTop),
+            end = Offset(faceRight, faceBottom),
+        ),
+        topLeft = Offset(faceLeft, faceTop),
+        size = Size(faceW, faceH),
+        cornerRadius = CornerRadius(corner, corner),
+    )
+
+    // Classic milled circular face concavity (authentic tabletop resin die look)
+    val faceCenter = Offset(faceLeft + faceW * 0.5f, faceTop + faceH * 0.5f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.Black.copy(alpha = 0.14f),
+                Color.Transparent,
+                Color.White.copy(alpha = 0.10f),
+            ),
+            center = faceCenter,
+            radius = faceW * 0.44f,
+        ),
+        radius = faceW * 0.44f,
+        center = faceCenter,
+    )
+
+    // Diagonal glass/lacquer specular glint across top-left rim
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.42f),
+                Color.White.copy(alpha = 0.08f),
+                Color.Transparent,
+            ),
+            start = Offset(faceLeft, faceTop),
+            end = Offset(faceLeft + faceW * 0.65f, faceTop + faceH * 0.65f),
+        ),
+        topLeft = Offset(faceLeft + 1.dp.toPx(), faceTop + 1.dp.toPx()),
+        size = Size(faceW - 2.dp.toPx(), faceH - 2.dp.toPx()),
+        cornerRadius = CornerRadius(corner * 0.88f, corner * 0.88f),
+    )
+
+    // Crisp beveled rim border
+    drawRoundRect(
+        color = if (isWinningHalo) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.48f),
+        topLeft = Offset(faceLeft, faceTop),
+        size = Size(faceW, faceH),
+        cornerRadius = CornerRadius(corner, corner),
+        style = Stroke(width = if (isWinningHalo) 1.6.dp.toPx() else 1.dp.toPx()),
+    )
+
+    // 5. Recessed 3D Carved Pips (socket shadow + warm ivory dot + inner gleam)
+    val pipRadius = faceW * 0.095f
+    val c1 = 0.27f
+    val c2 = 0.50f
+    val c3 = 0.73f
+    val coords = when (value.coerceIn(1, 6)) {
+        1 -> listOf(c2 to c2)
+        2 -> listOf(c1 to c1, c3 to c3)
+        3 -> listOf(c1 to c1, c2 to c2, c3 to c3)
+        4 -> listOf(c1 to c1, c3 to c1, c1 to c3, c3 to c3)
+        5 -> listOf(c1 to c1, c3 to c1, c2 to c2, c1 to c3, c3 to c3)
+        else -> listOf(c1 to c1, c3 to c1, c1 to c2, c3 to c2, c1 to c3, c3 to c3)
+    }
+
+    val pipFill = if (isAttacker) Color(0xFFFFF8E7) else Color(0xFFF3F8FF)
+    coords.forEach { (nx, ny) ->
+        val px = faceLeft + faceW * nx
+        val py = faceTop + faceH * ny
+        // Carved socket shadow (top-left)
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.42f),
+            radius = pipRadius * 1.08f,
+            center = Offset(px - 0.6.dp.toPx(), py - 0.6.dp.toPx()),
+        )
+        // Main recessed ivory pip
+        drawCircle(
+            color = pipFill,
+            radius = pipRadius,
+            center = Offset(px, py),
+        )
+        // Subtle inner rim highlight (bottom-right)
+        drawCircle(
+            color = Color.White.copy(alpha = 0.65f),
+            radius = pipRadius * 0.36f,
+            center = Offset(px + pipRadius * 0.25f, py + pipRadius * 0.25f),
+        )
     }
 }
 

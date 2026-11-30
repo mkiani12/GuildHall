@@ -60,6 +60,7 @@ import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.ui.RiskStringBundle
+import com.example.games.risk.ui.components.RiskBattleAnimationEvent
 import com.example.games.risk.ui.components.RiskBattleAnimationOverlay
 import com.example.games.risk.ui.components.RiskCollapsibleHistoryLog
 import com.example.games.risk.ui.components.RiskPrivacyCurtainOverlay
@@ -172,6 +173,9 @@ fun RiskMatchWorkspaceScreen(
         }
 
     var isCommandDockExpanded by rememberSaveable { mutableStateOf(true) }
+    // Two-stage combat choreography: 3D dice tumble & show values in center FIRST,
+    // then hand off to resolvedMapBattleEvent to launch on-map cannon & shield FX cleanly.
+    var resolvedMapBattleEvent by remember(state.sessionId) { mutableStateOf<RiskBattleAnimationEvent?>(null) }
 
     // Auto-expand the side command dock whenever tactical input is immediately needed
     LaunchedEffect(phase, uiState.selectedTargetId, activePlayer?.cards?.size) {
@@ -223,7 +227,7 @@ fun RiskMatchWorkspaceScreen(
                         selectedOriginId = uiState.selectedOriginId,
                         selectedTargetId = uiState.selectedTargetId,
                         lastConqueredTerritoryId = uiState.lastConqueredTerritoryId,
-                        activeBattleAnimation = uiState.activeBattleAnimation,
+                        activeBattleAnimation = resolvedMapBattleEvent,
                         onTerritoryTapped = onTerritoryTapped,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -246,14 +250,14 @@ fun RiskMatchWorkspaceScreen(
                         }
                     }
 
-                    // Compact Non-Blocking Tumbling Dice Duel Card (leaves center map battle FX visible!)
+                    // Center-of-Board 3D Tumbling Dice Overlay: tumbles & reveals rolled dice values FIRST,
+                    // then hands off to RiskWorldMapCanvas to animate cannons, shields, and casualties.
                     RiskBattleAnimationOverlay(
                         event = uiState.activeBattleAnimation,
                         strings = strings,
+                        onDiceResolved = { resolved -> resolvedMapBattleEvent = resolved },
                         onDismiss = onDismissBattleAnimation,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp),
+                        modifier = Modifier.align(Alignment.Center),
                     )
 
                     // Gilded Edge Pull-Tab to re-open the Right Command Dock when collapsed

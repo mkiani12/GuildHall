@@ -212,6 +212,9 @@ data class RiskStringBundle(
     val battleBlitzBadge: String get() = if (isPersian) "حمله سریع" else "QUICK-BLITZ"
     val roundsLabel: String get() = if (isPersian) "دور" else "rounds"
     val tapToDismissLabel: String get() = if (isPersian) "برای بستن لمس کنید" else "Tap to continue"
+    val diceRollingStatus: String get() = if (isPersian) "در حال پرتاب تاس‌ها..." else "Rolling dice..."
+    val diceResolvingBattleStatus: String get() = if (isPersian) "اجرای نبرد روی نقشه..." else "Resolving battle..."
+    val diceTapToResolveHint: String get() = if (isPersian) "لمس برای اجرای فوری" else "Tap to resolve now"
 
     // Tutorial
     val tutorialTitle: String get() = if (isPersian) "آموزش تعاملی ریسک" else "Risk Field Training"

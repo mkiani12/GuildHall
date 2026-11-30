@@ -1316,7 +1316,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         botTurnJob = viewModelScope.launch {
             _uiState.update { it.copy(isBotThinking = true) }
-            delay(520L)
+            val pacingDelayMs = if (_uiState.value.activeBattleAnimation != null) 1850L else 520L
+            delay(pacingDelayMs)
             val latest = _uiState.value.gameState ?: return@launch
             if (latest.phaseEnum() == RiskPhase.GAME_OVER) {
                 _uiState.update { it.copy(isBotThinking = false) }
