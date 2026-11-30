@@ -66,6 +66,12 @@ object RiskBotAi {
                 )
             }
         }
+        if (bot.reinforcementsRemaining <= 0) {
+            return RiskAction(
+                senderId = botId,
+                actionType = RiskActionTypes.CONFIRM_REINFORCE,
+            )
+        }
         return pickReinforceAction(state, botId, singleArmy = false)
     }
 

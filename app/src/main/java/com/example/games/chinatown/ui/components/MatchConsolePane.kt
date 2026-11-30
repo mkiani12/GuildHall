@@ -30,6 +30,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +39,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -102,6 +105,8 @@ fun MatchConsolePane(
     onOpenTradeDeskModal: () -> Unit,
     onToggleDoneTrading: (Boolean) -> Unit,
     onToggleDoneBuilding: (Boolean) -> Unit,
+    onUndoLastBuild: () -> Unit = {},
+    onUndoAllBuilds: () -> Unit = {},
     onSwitchPassAndPlayPlayer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -289,6 +294,8 @@ fun MatchConsolePane(
                             onDrawShops = onDrawShops,
                             onSelectShopToBuild = onSelectShopToBuild,
                             onToggleDoneBuilding = onToggleDoneBuilding,
+                            onUndoLastBuild = onUndoLastBuild,
+                            onUndoAllBuilds = onUndoAllBuilds,
                         )
                         1 -> TradeDeskPanel(
                             gameState = gameState,
@@ -322,6 +329,8 @@ private fun PhaseAndHandPanel(
     onDrawShops: () -> Unit,
     onSelectShopToBuild: (String?) -> Unit,
     onToggleDoneBuilding: (Boolean) -> Unit,
+    onUndoLastBuild: () -> Unit,
+    onUndoAllBuilds: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
@@ -426,6 +435,7 @@ private fun PhaseAndHandPanel(
         }
 
         GamePhase.BUILD -> {
+            val stagedBuilds = gameState.stagedBuildsFor(viewingPlayer.id)
             Text(
                 text = if (selectedShopToBuild != null) {
                     val biz = BusinessType.fromNameSafe(selectedShopToBuild)
@@ -437,6 +447,94 @@ private fun PhaseAndHandPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            if (!viewingPlayer.doneBuilding && stagedBuilds.isNotEmpty()) {
+                val lastBuild = stagedBuilds.last()
+                val lastBiz = BusinessType.fromNameSafe(lastBuild.businessType)
+                val lastBizLabel = lastBiz?.let { strings.businessName(it) } ?: lastBuild.businessType
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = BurnishedGoldContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, BurnishedGold),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chinatown_staged_builds_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) {
+                                "چیدمان موقت این سال: ${strings.digits(stagedBuilds.size)} مغازه (آخرین: $lastBizLabel در قطعه #${strings.digits(lastBuild.lotId)}) — برای جابه‌جایی لمس کنید یا برگردانید."
+                            } else {
+                                "Unfinalized builds this year: ${stagedBuilds.size} (last: $lastBizLabel on #${lastBuild.lotId}) — tap a newly built plot or Undo."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MahoganyInk,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onUndoLastBuild()
+                                },
+                                border = BorderStroke(1.2.dp, BurnishedGold),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("chinatown_undo_build_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                                    contentDescription = null,
+                                    tint = MahoganyInk,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (strings.isPersian) "برگشت آخرین" else "Undo Last",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MahoganyInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (stagedBuilds.size > 1) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onUndoAllBuilds()
+                                    },
+                                    border = BorderStroke(1.2.dp, LacquerRed.copy(alpha = 0.7f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("chinatown_reset_builds_btn"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.RestartAlt,
+                                        contentDescription = null,
+                                        tint = LacquerRed,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (strings.isPersian) "برگشت همه" else "Reset All",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = LacquerRed,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Button(
                 onClick = {

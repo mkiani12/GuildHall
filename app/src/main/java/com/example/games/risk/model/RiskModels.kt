@@ -165,7 +165,14 @@ data class RiskLogEntry(
     val id: String,
     val turn: Int,
     val summary: String,
-    val category: String = "INFO", // INFO, BATTLE, CONQUEST, CARD, VICTORY
+    val category: String = "INFO", // INFO, REINFORCE, BATTLE, CONQUEST, MOVE, CARD, VICTORY
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class RiskReinforcementPlacement(
+    val territoryId: String,
+    val count: Int,
 )
 
 @Immutable
@@ -192,6 +199,7 @@ data class RiskGameState(
     val winReasonEn: String? = null,
     val winReasonFa: String? = null,
     val battleLog: List<RiskLogEntry> = emptyList(),
+    val turnReinforcements: List<RiskReinforcementPlacement> = emptyList(),
 ) {
     fun phaseEnum(): RiskPhase =
         RiskPhase.entries.firstOrNull { it.name == phase } ?: RiskPhase.REINFORCE
@@ -213,6 +221,8 @@ data class RiskGameState(
 object RiskActionTypes {
     const val CLAIM_TERRITORY = "RISK_CLAIM_TERRITORY"
     const val PLACE_TROOPS = "RISK_PLACE_TROOPS"
+    const val UNDO_REINFORCE = "RISK_UNDO_REINFORCE"
+    const val CONFIRM_REINFORCE = "RISK_CONFIRM_REINFORCE"
     const val TRADE_CARDS = "RISK_TRADE_CARDS"
     const val ATTACK = "RISK_ATTACK"
     const val BLITZ = "RISK_BLITZ"
@@ -236,6 +246,9 @@ data class RiskAction(
     val attackDice: Int = 3,
     val stopAtArmies: Int = 1,
     val cardIds: List<String> = emptyList(),
+    val manualAttackerDice: List<Int> = emptyList(),
+    val manualDefenderDice: List<Int> = emptyList(),
+    val autoFinalize: Boolean = true,
 )
 
 /**

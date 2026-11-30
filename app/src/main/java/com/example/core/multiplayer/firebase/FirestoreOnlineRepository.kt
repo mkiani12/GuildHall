@@ -11,6 +11,7 @@ import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.LotState
 import com.example.games.chinatown.model.PlayerAction
 import com.example.games.chinatown.model.PlayerState
+import com.example.games.chinatown.model.StagedBuildPlacement
 import com.example.games.chinatown.model.TradeOffer
 import com.example.games.chinatown.model.TradeStatus
 import com.google.firebase.Firebase
@@ -720,6 +721,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         val tradeOfferId = payload["tradeOfferId"] as? String
         val acceptTrade = payload["acceptTrade"] as? Boolean ?: false
         val doneFlag = payload["doneFlag"] as? Boolean ?: true
+        val undoAll = payload["undoAll"] as? Boolean ?: false
         val offerMap = payload["tradeOffer"] as? Map<String, Any?>
         val offer = offerMap?.let { decodeTradeOffer(it) }
 
@@ -738,6 +740,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 tradeOfferId = tradeOfferId,
                 acceptTrade = acceptTrade,
                 doneFlag = doneFlag,
+                undoAll = undoAll,
             ),
             rawPayload = payload,
         )
@@ -751,6 +754,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             "tradeOfferId" to action.tradeOfferId,
             "acceptTrade" to action.acceptTrade,
             "doneFlag" to action.doneFlag,
+            "undoAll" to action.undoAll,
             "tradeOffer" to action.tradeOffer?.let { encodeTradeOffer(it) },
         )
         return raw.filterValues { it != null }.mapValues { it.value!! }
@@ -793,6 +797,13 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "category" to e.category,
             )
         }
+        val stagedBuildsList = state.stagedBuilds.map { sb ->
+            mapOf(
+                "playerId" to sb.playerId,
+                "lotId" to sb.lotId,
+                "businessType" to sb.businessType,
+            )
+        }
         return mapOf(
             "mode" to state.mode,
             "players" to playersList,
@@ -803,6 +814,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             "tradeOffers" to offersList,
             "ledger" to ledgerList,
             "activeTurnPlayerIndex" to state.activeTurnPlayerIndex,
+            "stagedBuilds" to stagedBuildsList,
         )
     }
 
@@ -864,6 +876,14 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             )
         } ?: emptyList()
 
+        val stagedBuilds = (map["stagedBuilds"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val pid = m["playerId"] as? String ?: return@mapNotNull null
+            val lid = (m["lotId"] as? Number)?.toInt() ?: return@mapNotNull null
+            val biz = m["businessType"] as? String ?: return@mapNotNull null
+            StagedBuildPlacement(playerId = pid, lotId = lid, businessType = biz)
+        } ?: emptyList()
+
         return GameState(
             sessionId = sessionId,
             mode = mode,
@@ -878,6 +898,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             tradeOffers = tradeOffers,
             ledger = ledger,
             activeTurnPlayerIndex = (map["activeTurnPlayerIndex"] as? Number)?.toInt() ?: 0,
+            stagedBuilds = stagedBuilds,
         )
     }
 

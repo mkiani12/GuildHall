@@ -123,6 +123,13 @@ data class BusinessChainSummary(
 )
 
 @JsonClass(generateAdapter = true)
+data class StagedBuildPlacement(
+    val playerId: String,
+    val lotId: Int,
+    val businessType: String,
+)
+
+@JsonClass(generateAdapter = true)
 data class GameState(
     val sessionId: String,
     val mode: String = GameMode.PASS_AND_PLAY.name,
@@ -137,6 +144,7 @@ data class GameState(
     val tradeOffers: List<TradeOffer> = emptyList(),
     val ledger: List<LedgerEvent> = emptyList(),
     val activeTurnPlayerIndex: Int = 0,
+    val stagedBuilds: List<StagedBuildPlacement> = emptyList(),
 ) {
     fun phaseEnum(): GamePhase =
         GamePhase.entries.firstOrNull { it.name == phase } ?: GamePhase.DEAL_LOTS
@@ -147,6 +155,9 @@ data class GameState(
     fun lot(lotId: Int): LotState = boardLots[lotId.toString()] ?: LotState(lotId)
 
     fun playerById(id: String): PlayerState? = players.firstOrNull { it.id == id }
+
+    fun stagedBuildsFor(playerId: String): List<StagedBuildPlacement> =
+        stagedBuilds.filter { it.playerId == playerId }
 }
 
 @JsonClass(generateAdapter = true)
@@ -172,6 +183,7 @@ data class PlayerAction(
     val tradeOfferId: String? = null,
     val acceptTrade: Boolean = false,
     val doneFlag: Boolean = true,
+    val undoAll: Boolean = false,
 )
 
 object ActionTypes {
@@ -181,6 +193,7 @@ object ActionTypes {
     const val RESPOND_TRADE = "RESPOND_TRADE"
     const val TOGGLE_DONE_TRADING = "TOGGLE_DONE_TRADING"
     const val PLACE_SHOP = "PLACE_SHOP"
+    const val UNDO_BUILD = "UNDO_BUILD"
     const val TOGGLE_DONE_BUILDING = "TOGGLE_DONE_BUILDING"
     const val ADVANCE_INCOME = "ADVANCE_INCOME"
 }

@@ -43,8 +43,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Smartphone
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
@@ -140,9 +140,7 @@ fun GuildHallHomeScreen(
     friendsState: FriendsUiSnapshot,
     activeOnlineRoom: OnlineRoomSummary?,
     roomChatUnreadCount: Int = 0,
-    onToggleSound: () -> Unit,
-    onSelectLanguage: (AppLanguage) -> Unit,
-    onCycleThemeMode: () -> Unit = {},
+    hasUpdateAvailable: Boolean = false,
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
     onClearLocalMatchHistory: () -> Unit = {},
     onSaveProfile: (name: String, avatarId: Int) -> Unit,
@@ -151,6 +149,7 @@ fun GuildHallHomeScreen(
     onShuffleMissions: () -> Unit,
     onRefreshMissions: () -> Unit,
     onRefreshMissionsFromCloud: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onOpenGame: (String) -> Unit,
     onOpenOnlineLounge: () -> Unit,
     onOpenActiveRoom: (gameId: String) -> Unit = {},
@@ -376,12 +375,10 @@ fun GuildHallHomeScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        // 1. Compact Gilded Hero Header with Uniform Top Utility Buttons & Daily Streak Badge
+                        // 1. Compact Gilded Hero Header with Settings Button & Daily Streak Badge
                         GuildHallHeroBanner(
                             dailyMissionsState = dailyMissionsState,
-                            appLanguage = appLanguage,
-                            themeMode = themeMode,
-                            soundEnabled = soundEnabled,
+                            hasUpdateAvailable = hasUpdateAvailable,
                             onCoinsClick = {
                                 haptics.cardTap()
                                 selectedTab = 1
@@ -390,17 +387,9 @@ fun GuildHallHomeScreen(
                                 haptics.cardTap()
                                 showStreakDialog = true
                             },
-                            onToggleSound = {
+                            onOpenSettings = {
                                 haptics.cardTap()
-                                onToggleSound()
-                            },
-                            onCycleThemeMode = {
-                                haptics.cardTap()
-                                onCycleThemeMode()
-                            },
-                            onSelectLanguage = { lang ->
-                                haptics.cardTap()
-                                onSelectLanguage(lang)
+                                onOpenSettings()
                             },
                         )
 
@@ -627,24 +616,13 @@ fun GuildHallHomeScreen(
 @Composable
 private fun GuildHallHeroBanner(
     dailyMissionsState: DailyMissionsState,
-    appLanguage: AppLanguage,
-    themeMode: AppThemeMode,
-    soundEnabled: Boolean,
+    hasUpdateAvailable: Boolean,
     onCoinsClick: () -> Unit,
     onStreakClick: () -> Unit,
-    onToggleSound: () -> Unit,
-    onCycleThemeMode: () -> Unit,
-    onSelectLanguage: (AppLanguage) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    val (themeIcon, themeLabel) = when (themeMode) {
-        AppThemeMode.SYSTEM -> Icons.Default.BrightnessAuto to strings.themeAutoLabel
-        AppThemeMode.LIGHT -> Icons.Default.LightMode to strings.themeLightLabel
-        AppThemeMode.DARK -> Icons.Default.DarkMode to strings.themeDarkLabel
-    }
-    val nextLanguage = if (strings.isPersian) AppLanguage.ENGLISH else AppLanguage.PERSIAN
-    val languageShortLabel = if (strings.isPersian) "فا" else "EN"
-    val soundShortLabel = if (soundEnabled) strings.soundShortOnLabel else strings.soundShortOffLabel
+    val settingsLabel = if (strings.isPersian) "تنظیمات" else "Settings"
 
     Box(
         modifier = Modifier
@@ -682,7 +660,7 @@ private fun GuildHallHeroBanner(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Uniform Top Utility Row: 44dp Wallet Pill + Three identical 56x44dp obsidian-brass squircle buttons
+            // Top Utility Row: Wallet Pill + Unified Gilded Settings Pill (Theme, Locale, Music/SFX, Updates)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -693,36 +671,54 @@ private fun GuildHallHeroBanner(
                     onClick = onCoinsClick,
                 )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                BadgedBox(
+                    badge = {
+                        if (hasUpdateAvailable) {
+                            Badge(
+                                containerColor = LacquerRed,
+                                contentColor = IvoryCardSurface,
+                                modifier = Modifier.testTag("guildhall_settings_update_badge"),
+                            )
+                        }
+                    },
                 ) {
-                    HeroUtilityButton(
-                        icon = themeIcon,
-                        label = themeLabel,
-                        contentDescription = "${strings.themeToggleContentDescription}: $themeLabel",
-                        isActive = themeMode != AppThemeMode.SYSTEM,
-                        onClick = onCycleThemeMode,
-                        modifier = Modifier.testTag("guildhall_theme_toggle"),
-                    )
-
-                    HeroUtilityButton(
-                        icon = Icons.Default.Translate,
-                        label = languageShortLabel,
-                        contentDescription = "${strings.languageLabel}: $languageShortLabel",
-                        isActive = appLanguage != AppLanguage.SYSTEM,
-                        onClick = { onSelectLanguage(nextLanguage) },
-                        modifier = Modifier.testTag("language_toggle_pill"),
-                    )
-
-                    HeroUtilityButton(
-                        icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        label = soundShortLabel,
-                        contentDescription = if (soundEnabled) strings.soundOnLabel else strings.soundOffLabel,
-                        isActive = soundEnabled,
-                        onClick = onToggleSound,
-                        modifier = Modifier.testTag("guildhall_sound_toggle"),
-                    )
+                    Surface(
+                        onClick = onOpenSettings,
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.72f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("guildhall_settings_btn"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color(0xFF2D1E1B), Color(0xFF1A110F))
+                                    )
+                                )
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = settingsLabel,
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            Text(
+                                text = settingsLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.3.sp,
+                                ),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
 

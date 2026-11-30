@@ -3,12 +3,17 @@ package com.example.games.chinatown.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.core.achievements.AchievementEvaluator
 import com.example.core.achievements.LocalAchievementState
 import com.example.core.achievements.UnlockedBadgeAward
 import com.example.core.audio.BoardSfx
+import com.example.core.audio.GuildMusicTrack
 import com.example.core.audio.GuildSoundManager
 import com.example.core.i18n.AppLanguage
+import com.example.core.update.GitHubReleaseInfo
+import com.example.core.update.GitHubReleaseUpdater
+import com.example.core.update.UpdateCheckState
 import com.example.core.multiplayer.firebase.FirestoreFriendsRepository
 import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
 import com.example.core.multiplayer.firebase.FriendshipRecord
@@ -107,6 +112,13 @@ data class SessionUiState(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val tutorialCompleted: Boolean? = null,
     val soundEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val musicTrack: GuildMusicTrack = GuildMusicTrack.OFF,
+    val musicVolume: Float = 0.55f,
+    val currentAppVersion: String = BuildConfig.VERSION_NAME,
+    val skippedUpdateTag: String? = null,
+    val updateCheckState: UpdateCheckState = UpdateCheckState.Idle,
+    val showUpdateDialog: Boolean = false,
     val localDisplayName: String = "Guild Player",
     val localAvatarId: Int = 0,
     val localProfile: LocalProfileEntity? = null,
@@ -272,6 +284,28 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         viewModelScope.launch {
+            prefs.hapticsEnabled.collect { enabled ->
+                _uiState.update { it.copy(hapticsEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            prefs.musicTrack.collect { track ->
+                soundManager.setMusicTrack(track)
+                _uiState.update { it.copy(musicTrack = track) }
+            }
+        }
+        viewModelScope.launch {
+            prefs.musicVolume.collect { volume ->
+                soundManager.setMusicVolume(volume)
+                _uiState.update { it.copy(musicVolume = volume) }
+            }
+        }
+        viewModelScope.launch {
+            prefs.skippedUpdateTag.collect { skipped ->
+                _uiState.update { it.copy(skippedUpdateTag = skipped) }
+            }
+        }
+        viewModelScope.launch {
             prefs.achievementState.collect { savedAchievements ->
                 _uiState.update { it.copy(achievementState = savedAchievements) }
             }
@@ -292,6 +326,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         observeGameplayTransitionsForMissions()
         currentOnlineUser()?.uid?.takeIf { it.isNotBlank() }?.let { signedInUid ->
             startMissionsObserversForSignedInUser(signedInUid)
+        }
+        // Automatically check GitHub latest release in the background on startup
+        viewModelScope.launch {
+            delay(1_200L)
+            checkForAppUpdates(manual = false)
         }
     }
 
@@ -790,13 +829,73 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun toggleSoundEnabled() {
-        val next = !_uiState.value.soundEnabled
-        soundManager.setMuted(!next)
-        _uiState.update { it.copy(soundEnabled = next) }
-        if (next) {
+        setSoundEnabled(!_uiState.value.soundEnabled)
+    }
+
+    fun setSoundEnabled(enabled: Boolean) {
+        soundManager.setMuted(!enabled)
+        _uiState.update { it.copy(soundEnabled = enabled) }
+        if (enabled) {
             soundManager.play(BoardSfx.BUTTON_CLICK)
         }
-        viewModelScope.launch { prefs.saveSoundEnabled(next) }
+        viewModelScope.launch { prefs.saveSoundEnabled(enabled) }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(hapticsEnabled = enabled) }
+        viewModelScope.launch { prefs.saveHapticsEnabled(enabled) }
+    }
+
+    fun setMusicTrack(track: GuildMusicTrack) {
+        soundManager.setMusicTrack(track)
+        _uiState.update { it.copy(musicTrack = track) }
+        viewModelScope.launch { prefs.saveMusicTrack(track) }
+    }
+
+    fun setMusicVolume(volume: Float) {
+        val clamped = volume.coerceIn(0.05f, 1f)
+        soundManager.setMusicVolume(clamped)
+        _uiState.update { it.copy(musicVolume = clamped) }
+        viewModelScope.launch { prefs.saveMusicVolume(clamped) }
+    }
+
+    fun checkForAppUpdates(manual: Boolean = true) {
+        val currentVersion = _uiState.value.currentAppVersion
+        if (manual) {
+            _uiState.update { it.copy(updateCheckState = UpdateCheckState.Checking) }
+        }
+        viewModelScope.launch {
+            val result = GitHubReleaseUpdater.checkLatestRelease(currentVersion)
+            _uiState.update { cur ->
+                val shouldPrompt = result is UpdateCheckState.UpdateAvailable &&
+                    (manual || cur.skippedUpdateTag != result.release.tagName)
+                cur.copy(
+                    updateCheckState = result,
+                    showUpdateDialog = if (shouldPrompt) true else cur.showUpdateDialog,
+                )
+            }
+        }
+    }
+
+    fun openUpdateDialogIfAvailable() {
+        val state = _uiState.value.updateCheckState
+        if (state is UpdateCheckState.UpdateAvailable) {
+            _uiState.update { it.copy(showUpdateDialog = true) }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun skipUpdateVersion(tagName: String) {
+        _uiState.update {
+            it.copy(
+                skippedUpdateTag = tagName,
+                showUpdateDialog = false,
+            )
+        }
+        viewModelScope.launch { prefs.saveSkippedUpdateTag(tagName) }
     }
 
     fun markTutorialCompleted() {
@@ -2185,6 +2284,9 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             GamePhase.BUILD -> {
                 val chosenShop = ui.selectedShopToBuild
                 val lot = state.lot(lotId)
+                val player = state.playerById(activeId)
+                val isStagedByMe = player != null && !player.doneBuilding &&
+                    state.stagedBuilds.any { it.playerId == activeId && it.lotId == lotId }
                 if (chosenShop != null && lot.ownerId == activeId && lot.businessType == null) {
                     dispatchAction(
                         PlayerAction(
@@ -2195,6 +2297,17 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             shopType = chosenShop,
                         )
                     )
+                } else if (chosenShop == null && isStagedByMe) {
+                    soundManager.play(BoardSfx.BUTTON_CLICK)
+                    dispatchAction(
+                        PlayerAction(
+                            actionId = UUID.randomUUID().toString(),
+                            senderId = activeId,
+                            actionType = ActionTypes.UNDO_BUILD,
+                            targetLotId = lotId,
+                            undoAll = false,
+                        )
+                    )
                 } else {
                     _uiState.update { it.copy(inspectedLotId = lotId) }
                 }
@@ -2203,6 +2316,32 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 _uiState.update { it.copy(inspectedLotId = lotId) }
             }
         }
+    }
+
+    fun undoLastBuild() {
+        val activeId = _uiState.value.viewingPlayerId ?: return
+        soundManager.play(BoardSfx.BUTTON_CLICK)
+        dispatchAction(
+            PlayerAction(
+                actionId = UUID.randomUUID().toString(),
+                senderId = activeId,
+                actionType = ActionTypes.UNDO_BUILD,
+                undoAll = false,
+            )
+        )
+    }
+
+    fun undoAllBuilds() {
+        val activeId = _uiState.value.viewingPlayerId ?: return
+        soundManager.play(BoardSfx.BUTTON_CLICK)
+        dispatchAction(
+            PlayerAction(
+                actionId = UUID.randomUUID().toString(),
+                senderId = activeId,
+                actionType = ActionTypes.UNDO_BUILD,
+                undoAll = true,
+            )
+        )
     }
 
     fun updateTradeDraft(transform: (TradeDraft) -> TradeDraft) {

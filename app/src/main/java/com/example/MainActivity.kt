@@ -11,11 +11,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -23,6 +27,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.core.audio.LocalHapticsEnabled
 import com.example.core.audio.LocalSoundManager
 import com.example.core.i18n.AppLanguage
 import com.example.core.missions.MissionRewardCelebrationOverlay
@@ -30,6 +35,8 @@ import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.registry.GameCatalog
 import com.example.core.registry.GuildPlayMode
 import com.example.core.theme.GuildHallTheme
+import com.example.core.update.GitHubReleaseUpdater
+import com.example.core.update.UpdateCheckState
 import com.example.core.missions.MissionEvent
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.ui.screens.InteractiveTutorialScreen
@@ -43,7 +50,9 @@ import com.example.games.risk.ui.screens.RiskNearbyLobbyScreen
 import com.example.games.risk.ui.screens.RiskPassAndPlayLobbyScreen
 import com.example.games.risk.viewmodel.RiskSessionViewModel
 import com.example.hub.GameLauncherScreen
+import com.example.hub.GitHubUpdateAvailableDialog
 import com.example.hub.GuildHallHomeScreen
+import com.example.hub.GuildHallSettingsScreen
 import com.example.hub.OnlineLoungeScreen
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -51,6 +60,7 @@ import java.util.Locale
 
 object GuildHallRoutes {
     const val HOME_HUB = "guildhall_home"
+    const val SETTINGS = "guildhall_settings"
     const val GAME_LAUNCHER_PATTERN = "game_launcher/{gameId}"
     const val ONLINE_LOUNGE_PATTERN = "online_lounge?gameId={gameId}"
     const val CHINATOWN_TUTORIAL = "chinatown_tutorial"
@@ -175,7 +185,26 @@ fun GuildHallApp(
         null -> false
     }
 
-    CompositionLocalProvider(LocalSoundManager provides viewModel.soundManager) {
+    // Pause background soundtrack when app goes to background and resume on foreground
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel.soundManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> viewModel.soundManager.pauseMusic()
+                Lifecycle.Event.ON_RESUME -> viewModel.soundManager.resumeMusic()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalSoundManager provides viewModel.soundManager,
+        LocalHapticsEnabled provides uiState.hapticsEnabled,
+    ) {
         GuildHallTheme(isPersian = isPersian, darkTheme = isDarkTheme) {
             Box(modifier = Modifier.fillMaxSize()) {
                 NavHost(
@@ -200,9 +229,7 @@ fun GuildHallApp(
                         friendsState = uiState.friendsState,
                         activeOnlineRoom = uiState.activeOnlineRoom,
                         roomChatUnreadCount = uiState.roomChatState.unreadCount,
-                        onToggleSound = viewModel::toggleSoundEnabled,
-                        onSelectLanguage = viewModel::setAppLanguage,
-                        onCycleThemeMode = viewModel::cycleThemeMode,
+                        hasUpdateAvailable = uiState.updateCheckState is UpdateCheckState.UpdateAvailable,
                         onSelectThemeMode = viewModel::setThemeMode,
                         onClearLocalMatchHistory = viewModel::clearLocalMatchHistory,
                         onSaveProfile = viewModel::updateProfile,
@@ -211,6 +238,11 @@ fun GuildHallApp(
                         onShuffleMissions = viewModel::rerollDailyMissions,
                         onRefreshMissions = viewModel::refreshDailyMissionsIfNewDay,
                         onRefreshMissionsFromCloud = viewModel::refreshMissionsFromCloud,
+                        onOpenSettings = {
+                            navController.navigate(GuildHallRoutes.SETTINGS) {
+                                launchSingleTop = true
+                            }
+                        },
                         onOpenGame = { gameId ->
                             navController.navigate(GuildHallRoutes.gameLauncher(gameId)) {
                                 launchSingleTop = true
@@ -250,6 +282,30 @@ fun GuildHallApp(
                         },
                         onDeclineRoomInvite = viewModel::declineRoomInvite,
                         onClearFriendsStatusMessage = viewModel::clearFriendsStatusMessage,
+                    )
+                }
+
+                composable(GuildHallRoutes.SETTINGS) {
+                    GuildHallSettingsScreen(
+                        appLanguage = uiState.appLanguage,
+                        themeMode = uiState.themeMode,
+                        soundEnabled = uiState.soundEnabled,
+                        hapticsEnabled = uiState.hapticsEnabled,
+                        musicTrack = uiState.musicTrack,
+                        musicVolume = uiState.musicVolume,
+                        currentVersion = uiState.currentAppVersion,
+                        updateCheckState = uiState.updateCheckState,
+                        onSelectLanguage = viewModel::setAppLanguage,
+                        onSelectThemeMode = viewModel::setThemeMode,
+                        onSetSoundEnabled = viewModel::setSoundEnabled,
+                        onSetHapticsEnabled = viewModel::setHapticsEnabled,
+                        onSelectMusicTrack = viewModel::setMusicTrack,
+                        onChangeMusicVolume = viewModel::setMusicVolume,
+                        onCheckForUpdates = { viewModel.checkForAppUpdates(manual = true) },
+                        onOpenUpdateDownload = { release ->
+                            viewModel.openUpdateDialogIfAvailable()
+                        },
+                        onBack = { navController.popBackStack() },
                     )
                 }
 
@@ -415,6 +471,8 @@ fun GuildHallApp(
                         onCounterTradeOffer = viewModel::prepareCounterOffer,
                         onToggleDoneTrading = viewModel::toggleDoneTrading,
                         onToggleDoneBuilding = viewModel::toggleDoneBuilding,
+                        onUndoLastBuild = viewModel::undoLastBuild,
+                        onUndoAllBuilds = viewModel::undoAllBuilds,
                         onAdvanceIncome = viewModel::advanceFromIncome,
                         onRevealPrivacyCurtain = viewModel::revealPrivacyCurtain,
                         onSwitchPassAndPlayPlayer = { pid -> viewModel.switchPassAndPlayViewingPlayer(pid) },
@@ -495,9 +553,14 @@ fun GuildHallApp(
                         onToggleSound = viewModel::toggleSoundEnabled,
                         onTerritoryTapped = riskViewModel::onTerritoryTapped,
                         onSetDeployBatch = riskViewModel::setDeployBatchSize,
+                        onUndoLastReinforce = riskViewModel::undoLastReinforcement,
+                        onUndoAllReinforce = riskViewModel::undoAllReinforcements,
+                        onConfirmReinforce = riskViewModel::confirmReinforcements,
+                        onDismissBattleAnimation = riskViewModel::dismissBattleAnimation,
                         onSelectAttackDice = riskViewModel::setSelectedAttackDice,
                         onRollAttack = riskViewModel::executeManualAttack,
-                        onAutoBlitz = { riskViewModel.executeAutoBlitz() },
+                        onRollManualDice = riskViewModel::executeManualDiceAttack,
+                        onAutoBlitz = riskViewModel::executeAutoBlitz,
                         onConfirmOccupy = riskViewModel::confirmOccupyArmies,
                         onEndAttack = riskViewModel::endAttackPhase,
                         onConfirmFortify = riskViewModel::confirmFortify,
@@ -508,7 +571,7 @@ fun GuildHallApp(
                         onSetCardsSheetOpen = riskViewModel::setCardsSheetOpen,
                         onSetMissionDialogOpen = riskViewModel::setMissionDialogOpen,
                         onSetRulesDialogOpen = riskViewModel::setRulesDialogOpen,
-                        onSetBattleLogOpen = riskViewModel::setBattleLogOpen,
+                        onToggleBattleLog = riskViewModel::toggleBattleLogExpanded,
                         onRevealPrivacyCurtain = riskViewModel::revealPrivacyCurtain,
                         onClearSelection = riskViewModel::clearSelection,
                         onSendRoomChat = viewModel::sendRoomChatMessage,
@@ -534,6 +597,21 @@ fun GuildHallApp(
                     playerAvatarId = uiState.localAvatarId,
                     onClaimNow = viewModel::claimDailyMission,
                     onDismiss = viewModel::dismissMissionCelebration,
+                )
+            }
+
+            // Global GitHub Release Update Notification Dialog (user explicitly decides whether to update)
+            val availableUpdate = (uiState.updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
+            if (uiState.showUpdateDialog && availableUpdate != null) {
+                GitHubUpdateAvailableDialog(
+                    currentVersion = uiState.currentAppVersion,
+                    release = availableUpdate,
+                    onConfirmUpdate = { release ->
+                        viewModel.dismissUpdateDialog()
+                        GitHubReleaseUpdater.openReleaseInBrowser(context, release)
+                    },
+                    onLater = viewModel::dismissUpdateDialog,
+                    onSkipVersion = viewModel::skipUpdateVersion,
                 )
             }
             }

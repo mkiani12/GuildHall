@@ -15,6 +15,7 @@ import com.example.games.risk.model.RiskMissionKind
 import com.example.games.risk.model.RiskPendingOccupy
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskPlayerState
+import com.example.games.risk.model.RiskReinforcementPlacement
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskTerritoryState
 import com.example.games.risk.model.RiskVictoryMode
@@ -294,10 +295,32 @@ object RiskEngine {
 
         return when (action.actionType) {
             RiskActionTypes.CLAIM_TERRITORY -> handleClaimTerritory(state, active, action.territoryId)
-            RiskActionTypes.PLACE_TROOPS -> handlePlaceTroops(state, active, action.territoryId, action.count)
+            RiskActionTypes.PLACE_TROOPS -> handlePlaceTroops(state, active, action.territoryId, action.count, action.autoFinalize)
+            RiskActionTypes.UNDO_REINFORCE -> handleUndoReinforce(state, active, undoAll = action.count < 0)
+            RiskActionTypes.CONFIRM_REINFORCE -> handleConfirmReinforce(state, active)
             RiskActionTypes.TRADE_CARDS -> handleTradeCards(state, active, action.cardIds)
-            RiskActionTypes.ATTACK -> handleAttack(state, active, action.fromId, action.toId, action.attackDice, blitz = false, stopAt = 1, random = random)
-            RiskActionTypes.BLITZ -> handleAttack(state, active, action.fromId, action.toId, action.attackDice, blitz = true, stopAt = action.stopAtArmies, random = random)
+            RiskActionTypes.ATTACK -> handleAttack(
+                state = state,
+                active = active,
+                fromId = action.fromId,
+                toId = action.toId,
+                requestedDice = action.attackDice,
+                blitz = false,
+                stopAt = 1,
+                random = random,
+                manualAttackerDice = action.manualAttackerDice,
+                manualDefenderDice = action.manualDefenderDice,
+            )
+            RiskActionTypes.BLITZ -> handleAttack(
+                state = state,
+                active = active,
+                fromId = action.fromId,
+                toId = action.toId,
+                requestedDice = action.attackDice,
+                blitz = true,
+                stopAt = action.stopAtArmies,
+                random = random,
+            )
             RiskActionTypes.OCCUPY -> handleOccupy(state, active, action.count)
             RiskActionTypes.END_ATTACK -> handleEndAttack(state, active)
             RiskActionTypes.FORTIFY -> handleFortify(state, active, action.fromId, action.toId, action.count)
@@ -352,8 +375,8 @@ object RiskEngine {
             battleLog = appendLog(
                 state.battleLog,
                 state.turnNumber,
-                "${active.name} claimed ${RiskWorldAtlas.byId[tId]?.nameEn ?: tId}.",
-                "INFO",
+                "${active.name} claimed ${RiskWorldAtlas.byId[tId]?.nameEn ?: tId} (+1 army).",
+                "REINFORCE",
             ),
         )
         return RiskActionOutcome(nextState)
@@ -364,6 +387,7 @@ object RiskEngine {
         active: RiskPlayerState,
         territoryId: String?,
         requestedCount: Int,
+        autoFinalize: Boolean = true,
     ): RiskActionOutcome {
         val phase = state.phaseEnum()
         if (phase != RiskPhase.REINFORCE && phase != RiskPhase.SETUP_REINFORCE) {
@@ -398,6 +422,12 @@ object RiskEngine {
         }
 
         if (phase == RiskPhase.SETUP_REINFORCE) {
+            val setupLog = appendLog(
+                state.battleLog,
+                state.turnNumber,
+                "${active.name} reinforced ${RiskWorldAtlas.byId[tId]?.nameEn ?: tId} (+1 setup army).",
+                "REINFORCE",
+            )
             val anyLeft = updatedPlayers.any { it.reinforcementsRemaining > 0 }
             if (!anyLeft) {
                 val firstBonus = calculateTurnReinforcements(updatedTerritories, updatedPlayers.first().id).total
@@ -411,6 +441,13 @@ object RiskEngine {
                         activePlayerIndex = 0,
                         phase = RiskPhase.REINFORCE.name,
                         revision = state.revision + 1,
+                        turnReinforcements = emptyList(),
+                        battleLog = appendLog(
+                            setupLog,
+                            state.turnNumber,
+                            "Setup complete — ${readyPlayers.first().name} receives +$firstBonus Turn 1 reinforcements.",
+                            "INFO",
+                        ),
                     )
                 )
             }
@@ -426,25 +463,117 @@ object RiskEngine {
                     players = updatedPlayers,
                     activePlayerIndex = idx,
                     revision = state.revision + 1,
+                    battleLog = setupLog,
                 )
             )
         }
 
         // Standard REINFORCE phase
-        val nextPhase = if (remaining == 0) RiskPhase.ATTACK else RiskPhase.REINFORCE
+        val shouldAdvance = remaining == 0 && autoFinalize
+        val nextPhase = if (shouldAdvance) RiskPhase.ATTACK else RiskPhase.REINFORCE
+        val updatedHistory = if (shouldAdvance) {
+            emptyList()
+        } else {
+            state.turnReinforcements + RiskReinforcementPlacement(territoryId = tId, count = countToPlace)
+        }
         val nextState = state.copy(
             territories = updatedTerritories,
             players = updatedPlayers,
             phase = nextPhase.name,
             revision = state.revision + 1,
+            turnReinforcements = updatedHistory,
             battleLog = appendLog(
                 state.battleLog,
                 state.turnNumber,
-                "${active.name} deployed +$countToPlace to ${RiskWorldAtlas.byId[tId]?.nameEn ?: tId}.",
-                "INFO",
+                "${active.name} deployed +$countToPlace to ${RiskWorldAtlas.byId[tId]?.nameEn ?: tId} (${tState.armies + countToPlace} total).",
+                "REINFORCE",
             ),
         )
         return RiskActionOutcome(nextState)
+    }
+
+    private fun handleUndoReinforce(
+        state: RiskGameState,
+        active: RiskPlayerState,
+        undoAll: Boolean,
+    ): RiskActionOutcome {
+        if (state.phaseEnum() != RiskPhase.REINFORCE) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Undo is only available during Reinforce phase.")
+        }
+        if (state.turnReinforcements.isEmpty()) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "No reinforcement placements to undo.")
+        }
+
+        val toRevert = if (undoAll) state.turnReinforcements else listOf(state.turnReinforcements.last())
+        val remainingHistory = if (undoAll) emptyList() else state.turnReinforcements.dropLast(1)
+
+        val mutableTerritories = state.territories.toMutableMap()
+        var totalRestored = 0
+        for (placement in toRevert.asReversed()) {
+            val cur = mutableTerritories[placement.territoryId]
+                ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Cannot revert unknown territory.")
+            if (cur.ownerId != active.id || cur.armies - placement.count < 1) {
+                return RiskActionOutcome(state, accepted = false, errorMessage = "Cannot undo troop placement below 1 army.")
+            }
+            mutableTerritories[placement.territoryId] = cur.copy(armies = cur.armies - placement.count)
+            totalRestored += placement.count
+        }
+
+        val updatedPlayers = state.players.map { p ->
+            if (p.id == active.id) p.copy(reinforcementsRemaining = p.reinforcementsRemaining + totalRestored) else p
+        }
+        val logText = if (undoAll) {
+            "${active.name} reverted all $totalRestored reinforcement armies for this turn."
+        } else {
+            val last = toRevert.first()
+            val tName = RiskWorldAtlas.byId[last.territoryId]?.nameEn ?: last.territoryId
+            "${active.name} undid +${last.count} reinforcement on $tName."
+        }
+        return RiskActionOutcome(
+            state.copy(
+                territories = mutableTerritories,
+                players = updatedPlayers,
+                turnReinforcements = remainingHistory,
+                revision = state.revision + 1,
+                battleLog = appendLog(state.battleLog, state.turnNumber, logText, "REINFORCE"),
+            )
+        )
+    }
+
+    private fun handleConfirmReinforce(
+        state: RiskGameState,
+        active: RiskPlayerState,
+    ): RiskActionOutcome {
+        if (state.phaseEnum() != RiskPhase.REINFORCE) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Reinforce phase.")
+        }
+        if (active.cards.size >= MAX_HAND_BEFORE_FORCED_TRADE) {
+            return RiskActionOutcome(
+                state,
+                accepted = false,
+                errorMessage = "You hold ${active.cards.size} War Cards — trade a set before attacking!",
+            )
+        }
+        if (active.reinforcementsRemaining > 0) {
+            return RiskActionOutcome(
+                state,
+                accepted = false,
+                errorMessage = "Deploy all ${active.reinforcementsRemaining} remaining armies before attacking.",
+            )
+        }
+        return RiskActionOutcome(
+            state.copy(
+                phase = RiskPhase.ATTACK.name,
+                turnReinforcements = emptyList(),
+                revision = state.revision + 1,
+                battleLog = appendLog(
+                    state.battleLog,
+                    state.turnNumber,
+                    "${active.name} finalized reinforcements and opened Attack phase.",
+                    "INFO",
+                ),
+            )
+        )
     }
 
     private fun handleTradeCards(
@@ -525,6 +654,8 @@ object RiskEngine {
         blitz: Boolean,
         stopAt: Int,
         random: Random,
+        manualAttackerDice: List<Int> = emptyList(),
+        manualDefenderDice: List<Int> = emptyList(),
     ): RiskActionOutcome {
         if (state.phaseEnum() != RiskPhase.ATTACK) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Attacks are only allowed in Attack phase.")
@@ -548,6 +679,26 @@ object RiskEngine {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Target must be an enemy territory.")
         }
 
+        val usingManualDice = !blitz && (manualAttackerDice.isNotEmpty() || manualDefenderDice.isNotEmpty())
+        if (usingManualDice) {
+            val maxAtkDice = (fromState.armies - 1).coerceIn(1, 3)
+            val expectedDefDice = toState.armies.coerceIn(1, 2)
+            if (manualAttackerDice.size !in 1..maxAtkDice || manualAttackerDice.any { it !in 1..6 }) {
+                return RiskActionOutcome(
+                    state,
+                    accepted = false,
+                    errorMessage = "Enter 1–$maxAtkDice attacker dice with values 1–6.",
+                )
+            }
+            if (manualDefenderDice.size != expectedDefDice || manualDefenderDice.any { it !in 1..6 }) {
+                return RiskActionOutcome(
+                    state,
+                    accepted = false,
+                    errorMessage = "Enter $expectedDefDice defender dice with values 1–6.",
+                )
+            }
+        }
+
         var atkArmies = fromState.armies
         var defArmies = toState.armies
         var totalAtkLosses = 0
@@ -558,14 +709,21 @@ object RiskEngine {
         val minKeep = stopAt.coerceIn(1, atkArmies - 1)
 
         do {
-            val atkDiceCount = if (blitz) {
-                (atkArmies - minKeep).coerceIn(1, 3)
+            val atkRoll: List<Int>
+            val defRoll: List<Int>
+            if (usingManualDice) {
+                atkRoll = manualAttackerDice.sortedDescending()
+                defRoll = manualDefenderDice.sortedDescending()
             } else {
-                requestedDice.coerceIn(1, (atkArmies - 1).coerceAtMost(3))
+                val atkDiceCount = if (blitz) {
+                    (atkArmies - minKeep).coerceIn(1, 3)
+                } else {
+                    requestedDice.coerceIn(1, (atkArmies - 1).coerceAtMost(3))
+                }
+                val defDiceCount = defArmies.coerceIn(1, 2)
+                atkRoll = List(atkDiceCount) { random.nextInt(1, 7) }.sortedDescending()
+                defRoll = List(defDiceCount) { random.nextInt(1, 7) }.sortedDescending()
             }
-            val defDiceCount = defArmies.coerceIn(1, 2)
-            val atkRoll = List(atkDiceCount) { random.nextInt(1, 7) }.sortedDescending()
-            val defRoll = List(defDiceCount) { random.nextInt(1, 7) }.sortedDescending()
             lastAtkDice = atkRoll
             lastDefDice = defRoll
             rounds++
@@ -599,16 +757,17 @@ object RiskEngine {
 
         val fromName = RiskWorldAtlas.byId[fId]?.nameEn ?: fId
         val toName = RiskWorldAtlas.byId[tId]?.nameEn ?: tId
+        val diceSummary = "[${lastAtkDice.joinToString(",")}] vs [${lastDefDice.joinToString(",")}]"
 
         if (!conquered) {
             val updatedTerritories = state.territories + mapOf(
                 fId to fromState.copy(armies = atkArmies),
                 tId to toState.copy(armies = defArmies),
             )
-            val summary = if (blitz) {
-                "${active.name} blitzed $toName ($rounds rounds): -$totalAtkLosses atk, -$totalDefLosses def."
-            } else {
-                "${active.name} attacked $toName from $fromName: -$totalAtkLosses atk, -$totalDefLosses def."
+            val summary = when {
+                blitz -> "${active.name} Quick-Blitzed $toName from $fromName ($rounds rounds, last $diceSummary): -$totalAtkLosses atk, -$totalDefLosses def."
+                usingManualDice -> "${active.name} attacked $toName from $fromName (Manual $diceSummary): -$totalAtkLosses atk, -$totalDefLosses def."
+                else -> "${active.name} attacked $toName from $fromName ($diceSummary): -$totalAtkLosses atk, -$totalDefLosses def."
             }
             val nextState = state.copy(
                 territories = updatedTerritories,
@@ -655,8 +814,8 @@ object RiskEngine {
 
         val logMsg = buildString {
             append("${active.name} conquered $toName from $fromName")
-            if (blitz && rounds > 1) append(" in a $rounds-round Blitz")
-            append("!")
+            if (blitz && rounds > 1) append(" in a $rounds-round Quick-Blitz")
+            append(" ($diceSummary, -$totalAtkLosses atk, -$totalDefLosses def)!")
             if (!defenderStillAlive && defenderState != null) {
                 append(" ${defenderState.name} eliminated")
                 if (spoilsCards.isNotEmpty()) append(" (+${spoilsCards.size} War Cards)")
@@ -738,11 +897,19 @@ object RiskEngine {
             pending.fromTerritoryId to fromState.copy(armies = fromState.armies - moveCount),
             pending.toTerritoryId to toState.copy(ownerId = active.id, armies = moveCount),
         )
+        val fromName = RiskWorldAtlas.byId[pending.fromTerritoryId]?.nameEn ?: pending.fromTerritoryId
+        val toName = RiskWorldAtlas.byId[pending.toTerritoryId]?.nameEn ?: pending.toTerritoryId
         val nextState = state.copy(
             territories = updatedTerritories,
             pendingOccupy = null,
             phase = RiskPhase.ATTACK.name,
             revision = state.revision + 1,
+            battleLog = appendLog(
+                state.battleLog,
+                state.turnNumber,
+                "${active.name} advanced $moveCount armies from $fromName into $toName.",
+                "MOVE",
+            ),
         )
         // Re-check victory (e.g., "18 territories with 2+ armies each" Secret Mission can trigger on occupy!)
         val victory = checkVictory(nextState, active.id)
@@ -802,6 +969,8 @@ object RiskEngine {
             fId to fromState.copy(armies = fromState.armies - moveCount),
             tId to toState.copy(armies = toState.armies + moveCount),
         )
+        val fromName = RiskWorldAtlas.byId[fId]?.nameEn ?: fId
+        val toName = RiskWorldAtlas.byId[tId]?.nameEn ?: tId
         val fortifiedState = state.copy(
             territories = updatedTerritories,
             fortifiedThisTurn = true,
@@ -809,8 +978,8 @@ object RiskEngine {
             battleLog = appendLog(
                 state.battleLog,
                 state.turnNumber,
-                "${active.name} fortified ${RiskWorldAtlas.byId[tId]?.nameEn ?: tId} with +$moveCount armies.",
-                "INFO",
+                "${active.name} fortified $toName from $fromName (+$moveCount armies).",
+                "MOVE",
             ),
         )
         // Check Secret Mission victory (e.g. 18 territories with >= 2 armies)
@@ -876,6 +1045,7 @@ object RiskEngine {
             } else p
         }
 
+        val cardNote = if (earnedCard != null) " (${active.name} earned 1 War Card)" else ""
         val nextState = state.copy(
             turnNumber = nextTurn,
             activePlayerIndex = nextIdx,
@@ -886,11 +1056,12 @@ object RiskEngine {
             conqueredTerritoryThisTurn = false,
             fortifiedThisTurn = false,
             pendingOccupy = null,
+            turnReinforcements = emptyList(),
             revision = state.revision + 1,
             battleLog = appendLog(
                 state.battleLog,
                 nextTurn,
-                "${nextPlayer.name}'s turn (+${breakdown.total} reinforcements).",
+                "${nextPlayer.name}'s turn (+${breakdown.total} reinforcements)$cardNote.",
                 "INFO",
             ),
         )
@@ -996,5 +1167,5 @@ object RiskEngine {
         turn = turn,
         summary = summary,
         category = category,
-    )).takeLast(45)
+    )).takeLast(120)
 }

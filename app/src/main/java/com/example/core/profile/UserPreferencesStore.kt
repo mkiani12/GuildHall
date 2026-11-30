@@ -3,11 +3,13 @@ package com.example.core.profile
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.achievements.LocalAchievementState
+import com.example.core.audio.GuildMusicTrack
 import com.example.core.i18n.AppLanguage
 import com.example.core.missions.DailyMissionProgress
 import com.example.core.missions.DailyMissionsState
@@ -25,6 +27,10 @@ class UserPreferencesStore(private val context: Context) {
         private val KEY_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_TUTORIAL_COMPLETED = booleanPreferencesKey("tutorial_completed")
         private val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        private val KEY_MUSIC_TRACK = stringPreferencesKey("music_track")
+        private val KEY_MUSIC_VOLUME = floatPreferencesKey("music_volume")
+        private val KEY_SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
         private val KEY_THEME_MODE = stringPreferencesKey("app_theme_mode")
 
         // Local Achievement Tracker keys
@@ -65,6 +71,22 @@ class UserPreferencesStore(private val context: Context) {
 
     val soundEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_SOUND_ENABLED] ?: true
+    }
+
+    val hapticsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_HAPTICS_ENABLED] ?: true
+    }
+
+    val musicTrack: Flow<GuildMusicTrack> = context.dataStore.data.map { prefs ->
+        GuildMusicTrack.fromKey(prefs[KEY_MUSIC_TRACK])
+    }
+
+    val musicVolume: Flow<Float> = context.dataStore.data.map { prefs ->
+        (prefs[KEY_MUSIC_VOLUME] ?: 0.55f).coerceIn(0f, 1f)
+    }
+
+    val skippedUpdateTag: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_SKIPPED_UPDATE_TAG].orEmpty()
     }
 
     val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
@@ -151,6 +173,30 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun saveSoundEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SOUND_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveHapticsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_HAPTICS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveMusicTrack(track: GuildMusicTrack) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_MUSIC_TRACK] = track.storageKey
+        }
+    }
+
+    suspend fun saveMusicVolume(volume: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_MUSIC_VOLUME] = volume.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun saveSkippedUpdateTag(tag: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SKIPPED_UPDATE_TAG] = tag.trim()
         }
     }
 

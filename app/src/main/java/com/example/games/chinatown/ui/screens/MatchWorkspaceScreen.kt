@@ -132,6 +132,8 @@ fun MatchWorkspaceScreen(
     onCounterTradeOffer: (TradeOffer) -> Unit,
     onToggleDoneTrading: (Boolean) -> Unit,
     onToggleDoneBuilding: (Boolean) -> Unit,
+    onUndoLastBuild: () -> Unit = {},
+    onUndoAllBuilds: () -> Unit = {},
     onAdvanceIncome: () -> Unit,
     onRevealPrivacyCurtain: () -> Unit,
     onSwitchPassAndPlayPlayer: (String) -> Unit,
@@ -519,6 +521,8 @@ fun MatchWorkspaceScreen(
                                     onOpenTradeDeskModal = { showTradeDeskModal = true },
                                     onToggleDoneTrading = onToggleDoneTrading,
                                     onToggleDoneBuilding = onToggleDoneBuilding,
+                                    onUndoLastBuild = onUndoLastBuild,
+                                    onUndoAllBuilds = onUndoAllBuilds,
                                     onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                                     modifier = if (isWide) {
                                         Modifier

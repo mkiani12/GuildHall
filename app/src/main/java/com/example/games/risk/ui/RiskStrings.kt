@@ -175,6 +175,44 @@ data class RiskStringBundle(
     val exitToHubBtn: String get() = if (isPersian) "بازگشت به تالار" else "Return to GuildHall"
     val eliminatedTag: String get() = if (isPersian) "حذف‌شده" else "Eliminated"
 
+    // Collapsible History Log
+    val historyLogTitle: String get() = if (isPersian) "تاریخچه نبرد" else "War Chronicle"
+    val expandHistoryLabel: String get() = if (isPersian) "باز کردن تاریخچه" else "Expand History"
+    val collapseHistoryLabel: String get() = if (isPersian) "بستن تاریخچه" else "Collapse History"
+    val filterAllLabel: String get() = if (isPersian) "همه" else "All"
+    val filterBattlesLabel: String get() = if (isPersian) "نبردها" else "Battles"
+    val filterReinforceLabel: String get() = if (isPersian) "تقویت" else "Reinforce"
+    val filterMovesLabel: String get() = if (isPersian) "جابه‌جایی" else "Moves"
+    val emptyHistoryLabel: String get() = if (isPersian) "هنوز رویدادی در این دسته ثبت نشده است." else "No events recorded in this category yet."
+
+    // Custom Dice Roller (Manual Input + Quick-Blitz)
+    val diceRollerTitle: String get() = if (isPersian) "تاس‌انداز تاکتیکی" else "Tactical Dice Tray"
+    val digitalRollMode: String get() = if (isPersian) "پرتاب دیجیتال" else "Digital Roll"
+    val manualInputMode: String get() = if (isPersian) "ورود دستی تاس" else "Manual Input"
+    val tapDieToCycleHint: String get() = if (isPersian) "برای تغییر عدد هر تاس (۱ تا ۶) رویش بزنید" else "Tap any die to cycle 1–6 or pick face below"
+    val resolveManualRollBtn: String get() = if (isPersian) "ثبت و حل نبرد" else "Resolve Dice"
+    val quickBlitzBtn: String get() = if (isPersian) "حمله سریع (Quick-Blitz)" else "Quick-Blitz"
+    val keepArmiesLabel: String get() = if (isPersian) "حفظ نیرو" else "Keep"
+    val defenderDiceLabel: String get() = if (isPersian) "تاس مدافع" else "Defender Dice"
+    val onlineFairRngNote: String get() = if (isPersian) "تاس دیجیتال منصفانه در بازی آنلاین" else "Fair digital dice active online"
+
+    // Reinforcement Undo & Confirm
+    val undoReinforceBtn: String get() = if (isPersian) "واگرد" else "Undo"
+    val resetReinforceBtn: String get() = if (isPersian) "بازنشانی" else "Reset"
+    val finalizeReinforceBtn: String get() = if (isPersian) "تأیید استقرار ← حمله" else "Confirm & Attack"
+    val readyToFinalizePrompt: String get() = if (isPersian) "همه نیروها مستقر شدند — بازبینی، واگرد یا آغاز حمله!" else "All armies deployed — review, Undo, or confirm to Attack!"
+
+    // Map Visual Data Layer
+    val dataLayerFlagsLabel: String get() = if (isPersian) "پرچم‌ها" else "Flags"
+    val dataLayerCompactLabel: String get() = if (isPersian) "ساده" else "Clean"
+
+    // Battle Animation Overlay
+    val battleManualBadge: String get() = if (isPersian) "تاس دستی" else "MANUAL DICE"
+    val battleVolleyBadge: String get() = if (isPersian) "نبرد تاکتیکی" else "VOLLEY CLASH"
+    val battleBlitzBadge: String get() = if (isPersian) "حمله سریع" else "QUICK-BLITZ"
+    val roundsLabel: String get() = if (isPersian) "دور" else "rounds"
+    val tapToDismissLabel: String get() = if (isPersian) "برای بستن لمس کنید" else "Tap to continue"
+
     // Tutorial
     val tutorialTitle: String get() = if (isPersian) "آموزش تعاملی ریسک" else "Risk Field Training"
     val tutorialNext: String get() = if (isPersian) "گام بعدی" else "Next Briefing"

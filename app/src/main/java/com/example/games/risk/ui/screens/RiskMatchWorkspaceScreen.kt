@@ -18,8 +18,9 @@ import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.ui.RiskStringBundle
-import com.example.games.risk.ui.components.RiskBattleLogSheet
+import com.example.games.risk.ui.components.RiskBattleAnimationOverlay
 import com.example.games.risk.ui.components.RiskBottomCommandDock
+import com.example.games.risk.ui.components.RiskCollapsibleHistoryLog
 import com.example.games.risk.ui.components.RiskPrivacyCurtainOverlay
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
 import com.example.games.risk.ui.components.RiskSecretMissionDialog
@@ -46,9 +47,14 @@ fun RiskMatchWorkspaceScreen(
     onToggleSound: () -> Unit,
     onTerritoryTapped: (String) -> Unit,
     onSetDeployBatch: (Int) -> Unit,
+    onUndoLastReinforce: () -> Unit,
+    onUndoAllReinforce: () -> Unit,
+    onConfirmReinforce: () -> Unit,
+    onDismissBattleAnimation: () -> Unit,
     onSelectAttackDice: (Int) -> Unit,
     onRollAttack: () -> Unit,
-    onAutoBlitz: () -> Unit,
+    onRollManualDice: (List<Int>, List<Int>) -> Unit,
+    onAutoBlitz: (Int) -> Unit,
     onConfirmOccupy: (Int) -> Unit,
     onEndAttack: () -> Unit,
     onConfirmFortify: (Int) -> Unit,
@@ -59,7 +65,7 @@ fun RiskMatchWorkspaceScreen(
     onSetCardsSheetOpen: (Boolean) -> Unit,
     onSetMissionDialogOpen: (Boolean) -> Unit,
     onSetRulesDialogOpen: (Boolean) -> Unit,
-    onSetBattleLogOpen: (Boolean) -> Unit,
+    onToggleBattleLog: () -> Unit,
     onRevealPrivacyCurtain: () -> Unit,
     onClearSelection: () -> Unit,
     onSendRoomChat: (String) -> Unit,
@@ -117,9 +123,16 @@ fun RiskMatchWorkspaceScreen(
                 onOpenCards = { onSetCardsSheetOpen(true) },
                 onOpenMission = { onSetMissionDialogOpen(true) },
                 onOpenRules = { onSetRulesDialogOpen(true) },
-                onOpenBattleLog = { onSetBattleLogOpen(true) },
+                onOpenBattleLog = onToggleBattleLog,
                 onOpenRoomChat = { onSetRoomChatOpen(true) },
                 onExitMatch = onExitToHub,
+            )
+
+            RiskCollapsibleHistoryLog(
+                entries = state.battleLog,
+                expanded = uiState.showBattleLogSheet,
+                strings = strings,
+                onToggleExpanded = onToggleBattleLog,
             )
 
             Box(
@@ -136,6 +149,13 @@ fun RiskMatchWorkspaceScreen(
                     onTerritoryTapped = onTerritoryTapped,
                     modifier = Modifier.fillMaxSize(),
                 )
+
+                RiskBattleAnimationOverlay(
+                    event = uiState.activeBattleAnimation,
+                    strings = strings,
+                    onDismiss = onDismissBattleAnimation,
+                    modifier = Modifier.align(Alignment.Center),
+                )
             }
 
             if (state.phaseEnum() != RiskPhase.GAME_OVER) {
@@ -144,10 +164,15 @@ fun RiskMatchWorkspaceScreen(
                     state = state,
                     strings = strings,
                     canLocalAct = canLocalAct,
+                    allowManualDiceInput = !isOnlineMatch,
                     onSetDeployBatch = onSetDeployBatch,
+                    onUndoLastReinforce = onUndoLastReinforce,
+                    onUndoAllReinforce = onUndoAllReinforce,
+                    onConfirmReinforce = onConfirmReinforce,
                     onOpenCards = { onSetCardsSheetOpen(true) },
                     onSelectAttackDice = onSelectAttackDice,
                     onRollAttack = onRollAttack,
+                    onRollManualDice = onRollManualDice,
                     onAutoBlitz = onAutoBlitz,
                     onConfirmOccupy = onConfirmOccupy,
                     onEndAttack = onEndAttack,
@@ -215,19 +240,11 @@ fun RiskMatchWorkspaceScreen(
         )
     }
 
-    // War Log Bottom Sheet
-    if (uiState.showBattleLogSheet) {
-        RiskBattleLogSheet(
-            state = state,
-            strings = strings,
-            onDismiss = { onSetBattleLogOpen(false) },
-        )
-    }
-
     // Online Room Chat Modal Sheet (reused from GuildHall hub!)
-    if (isOnlineMatch && roomChatState.isChatOpen && uiState.activeOnlineRoomCode != null) {
+    val onlineCode = uiState.activeOnlineRoomCode
+    if (state.modeEnum() == GameMode.ONLINE && roomChatState.isChatOpen && onlineCode != null) {
         RoomChatModalSheet(
-            roomCode = uiState.activeOnlineRoomCode,
+            roomCode = onlineCode,
             currentUid = currentOnlineUid ?: "",
             chatState = roomChatState,
             onSendMessage = onSendRoomChat,

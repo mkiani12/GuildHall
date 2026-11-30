@@ -26,6 +26,7 @@ import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskVictoryMode
+import com.example.games.risk.ui.components.RiskBattleAnimationEvent
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -93,6 +94,7 @@ data class RiskUiState(
     val showRulesDialog: Boolean = false,
     val showBattleLogSheet: Boolean = false,
     val lastConqueredTerritoryId: String? = null,
+    val activeBattleAnimation: RiskBattleAnimationEvent? = null,
     val isBotThinking: Boolean = false,
     val bannerMessage: String? = null,
 )
@@ -277,13 +279,14 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             it.copy(
                 gameState = match,
                 viewingPlayerId = firstPlayer?.id ?: seats.first().id,
-                privacyCurtainForPlayerId = if (showCurtain) firstPlayer?.id else null,
+                privacyCurtainForPlayerId = if (showCurtain) firstPlayer.id else null,
                 activeOnlineRoomCode = null,
                 activeOnlineHostUid = null,
                 selectedOriginId = null,
                 selectedTargetId = null,
                 selectedCardIds = emptySet(),
                 lastConqueredTerritoryId = null,
+                activeBattleAnimation = null,
                 bannerMessage = null,
             )
         }
@@ -650,6 +653,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     return
                 }
                 if (tState.ownerId == active.id) {
+                    if (active.reinforcementsRemaining <= 0) {
+                        postBanner("All armies placed — tap Confirm & Attack or Undo to adjust.")
+                        return
+                    }
                     val count = when {
                         cur.deployBatchSize <= 0 -> active.reinforcementsRemaining
                         else -> cur.deployBatchSize.coerceAtMost(active.reinforcementsRemaining)
@@ -660,6 +667,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                             actionType = RiskActionTypes.PLACE_TROOPS,
                             territoryId = territoryId,
                             count = count,
+                            autoFinalize = false,
                         )
                     )
                 } else {
@@ -730,6 +738,45 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(deployBatchSize = size) }
     }
 
+    fun undoLastReinforcement() {
+        val state = _uiState.value.gameState ?: return
+        val active = state.activePlayer() ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.UNDO_REINFORCE,
+                count = 1,
+            )
+        )
+    }
+
+    fun undoAllReinforcements() {
+        val state = _uiState.value.gameState ?: return
+        val active = state.activePlayer() ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.UNDO_REINFORCE,
+                count = -1,
+            )
+        )
+    }
+
+    fun confirmReinforcements() {
+        val state = _uiState.value.gameState ?: return
+        val active = state.activePlayer() ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.CONFIRM_REINFORCE,
+            )
+        )
+    }
+
+    fun dismissBattleAnimation() {
+        _uiState.update { it.copy(activeBattleAnimation = null) }
+    }
+
     fun setSelectedAttackDice(dice: Int) {
         _uiState.update { it.copy(selectedAttackDice = dice.coerceIn(1, 3)) }
     }
@@ -747,6 +794,25 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 fromId = fromId,
                 toId = toId,
                 attackDice = cur.selectedAttackDice,
+            )
+        )
+    }
+
+    fun executeManualDiceAttack(attackerDice: List<Int>, defenderDice: List<Int>) {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val active = state.activePlayer() ?: return
+        val fromId = cur.selectedOriginId ?: return
+        val toId = cur.selectedTargetId ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = fromId,
+                toId = toId,
+                attackDice = attackerDice.size.coerceIn(1, 3),
+                manualAttackerDice = attackerDice,
+                manualDefenderDice = defenderDice,
             )
         )
     }
@@ -877,6 +943,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(showBattleLogSheet = open) }
     }
 
+    fun toggleBattleLogExpanded() {
+        _uiState.update { it.copy(showBattleLogSheet = !it.showBattleLogSheet) }
+    }
+
     fun revealPrivacyCurtain() {
         playSfx(BoardSfx.BUTTON_CLICK)
         _uiState.update { it.copy(privacyCurtainForPlayerId = null) }
@@ -910,6 +980,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 showMissionDialog = false,
                 showRulesDialog = false,
                 showBattleLogSheet = false,
+                activeBattleAnimation = null,
                 bannerMessage = null,
             )
         }
@@ -1018,7 +1089,6 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             next.modeEnum() == GameMode.PASS_AND_PLAY &&
             turnChanged &&
             humanCount > 1 &&
-            activeAfter != null &&
             !activeAfter.isBot &&
             next.phaseEnum() != RiskPhase.GAME_OVER
         ) {
@@ -1043,6 +1113,21 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         val maxDice = newOrigin?.let { ((next.territories[it]?.armies ?: 2) - 1).coerceIn(1, 3) } ?: 3
 
+        val nextBattleAnim = outcome.battleReport?.let { report ->
+            val atkPlayer = next.playerById(report.attackerId)
+            val defPlayer = next.playerById(report.defenderId)
+            val isManual = next.battleLog.lastOrNull()?.summary?.contains("(Manual ") == true
+            RiskBattleAnimationEvent(
+                eventId = "anim_${next.revision}_${UUID.randomUUID().toString().take(6)}",
+                report = report,
+                attackerName = atkPlayer?.name ?: "Attacker",
+                attackerColorIndex = atkPlayer?.colorIndex ?: 0,
+                defenderName = defPlayer?.name ?: "Defender",
+                defenderColorIndex = defPlayer?.colorIndex ?: 2,
+                isManualDice = isManual,
+            )
+        }
+
         _uiState.update {
             it.copy(
                 gameState = next,
@@ -1054,6 +1139,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 selectedCardIds = if (outcome.cardSetTraded) emptySet() else it.selectedCardIds,
                 showCardsSheet = if (outcome.cardSetTraded && (activeAfter?.cards?.size ?: 0) < 5) false else it.showCardsSheet,
                 lastConqueredTerritoryId = outcome.territoryConqueredId,
+                activeBattleAnimation = nextBattleAnim ?: if (turnChanged) null else it.activeBattleAnimation,
                 bannerMessage = null,
             )
         }
@@ -1098,12 +1184,29 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (newConquered != null && newConquered != prevConquered) {
             playSfx(BoardSfx.TRADE_ACCEPTED)
         }
+        val syncedBattleAnim = remoteState.lastBattleReport
+            ?.takeIf { it != prev?.lastBattleReport }
+            ?.let { report ->
+                val atkPlayer = remoteState.playerById(report.attackerId)
+                val defPlayer = remoteState.playerById(report.defenderId)
+                val isManual = remoteState.battleLog.lastOrNull()?.summary?.contains("(Manual ") == true
+                RiskBattleAnimationEvent(
+                    eventId = "sync_anim_${remoteState.revision}",
+                    report = report,
+                    attackerName = atkPlayer?.name ?: "Attacker",
+                    attackerColorIndex = atkPlayer?.colorIndex ?: 0,
+                    defenderName = defPlayer?.name ?: "Defender",
+                    defenderColorIndex = defPlayer?.colorIndex ?: 2,
+                    isManualDice = isManual,
+                )
+            }
         _uiState.update {
             it.copy(
                 gameState = remoteState,
                 viewingPlayerId = viewingId,
                 privacyCurtainForPlayerId = null,
                 lastConqueredTerritoryId = newConquered,
+                activeBattleAnimation = syncedBattleAnim ?: it.activeBattleAnimation,
                 selectedOriginId = if (activeAfter?.id != viewingId) null else it.selectedOriginId,
                 selectedTargetId = if (activeAfter?.id != viewingId) null else it.selectedTargetId,
             )

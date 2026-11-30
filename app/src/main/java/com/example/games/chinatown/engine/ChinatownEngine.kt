@@ -12,6 +12,7 @@ import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.LotState
 import com.example.games.chinatown.model.PlayerAction
 import com.example.games.chinatown.model.PlayerState
+import com.example.games.chinatown.model.StagedBuildPlacement
 import com.example.games.chinatown.model.TradeOffer
 import com.example.games.chinatown.model.TradeStatus
 import java.util.UUID
@@ -234,6 +235,7 @@ object ChinatownEngine {
                     ?: return Result.failure(IllegalArgumentException("Invalid shop type."))
                 handlePlaceShop(state, action.senderId, lotId, shopType)
             }
+            ActionTypes.UNDO_BUILD -> handleUndoBuild(state, action.senderId, action.targetLotId, action.undoAll)
             ActionTypes.TOGGLE_DONE_BUILDING -> handleToggleDoneBuilding(state, action.senderId, action.doneFlag)
             ActionTypes.ADVANCE_INCOME -> handleAdvanceAfterIncome(state)
             else -> Result.failure(IllegalArgumentException("Unknown action type: ${action.actionType}"))
@@ -532,6 +534,7 @@ object ChinatownEngine {
                 }
             } else state.tradeOffers,
             activeTurnPlayerIndex = if (allDone) 0 else nextIndex,
+            stagedBuilds = if (allDone) emptyList() else state.stagedBuilds,
         )
         return Result.success(nextState)
     }
@@ -612,6 +615,96 @@ object ChinatownEngine {
                 players = updatedPlayers,
                 boardLots = updatedBoard,
                 ledger = (state.ledger + event).takeLast(60),
+                stagedBuilds = state.stagedBuilds + StagedBuildPlacement(
+                    playerId = playerId,
+                    lotId = lotId,
+                    businessType = shopType.name,
+                ),
+            )
+        )
+    }
+
+    private fun handleUndoBuild(
+        state: GameState,
+        playerId: String,
+        targetLotId: Int?,
+        undoAll: Boolean,
+    ): Result<GameState> {
+        if (state.phaseEnum() != GamePhase.BUILD) {
+            return Result.failure(IllegalStateException("Undo is only available during the Build phase."))
+        }
+        val player = state.playerById(playerId)
+            ?: return Result.failure(IllegalArgumentException("Unknown player."))
+        if (player.doneBuilding) {
+            return Result.failure(IllegalStateException("Building is already finalized — resume building to undo."))
+        }
+
+        val myStaged = state.stagedBuilds.filter { it.playerId == playerId }
+        if (myStaged.isEmpty()) {
+            return Result.failure(IllegalStateException("No unfinalized shop placements to undo."))
+        }
+
+        val toRevert: List<StagedBuildPlacement> = when {
+            undoAll -> myStaged.reversed()
+            targetLotId != null -> {
+                val match = myStaged.lastOrNull { it.lotId == targetLotId }
+                    ?: return Result.failure(IllegalArgumentException("Plot #$targetLotId was not built this round."))
+                listOf(match)
+            }
+            else -> listOf(myStaged.last())
+        }
+
+        val updatedBoard = state.boardLots.toMutableMap()
+        val returnedShops = mutableListOf<String>()
+        val remainingStaged = state.stagedBuilds.toMutableList()
+
+        for (placement in toRevert) {
+            val lot = updatedBoard[placement.lotId.toString()] ?: continue
+            if (lot.ownerId == playerId && lot.businessType == placement.businessType) {
+                updatedBoard[placement.lotId.toString()] = lot.copy(businessType = null)
+                returnedShops.add(placement.businessType)
+            }
+            val idx = remainingStaged.indexOfLast {
+                it.playerId == placement.playerId &&
+                    it.lotId == placement.lotId &&
+                    it.businessType == placement.businessType
+            }
+            if (idx >= 0) {
+                remainingStaged.removeAt(idx)
+            }
+        }
+
+        if (returnedShops.isEmpty()) {
+            return Result.failure(IllegalStateException("Nothing left to undo."))
+        }
+
+        val updatedPlayers = state.players.map { p ->
+            if (p.id == playerId) {
+                p.copy(shopHand = p.shopHand + returnedShops)
+            } else p
+        }
+
+        val summary = if (toRevert.size == 1) {
+            val single = toRevert.first()
+            val bizName = BusinessType.fromNameSafe(single.businessType)?.displayName ?: single.businessType
+            "${player.name} lifted $bizName from plot #${single.lotId} back to hand."
+        } else {
+            "${player.name} reset ${toRevert.size} staged shop placements back to hand."
+        }
+
+        val event = LedgerEvent(
+            id = UUID.randomUUID().toString(),
+            year = state.year,
+            summary = summary,
+            category = "BUILD",
+        )
+
+        return Result.success(
+            state.copy(
+                players = updatedPlayers,
+                boardLots = updatedBoard,
+                stagedBuilds = remainingStaged,
+                ledger = (state.ledger + event).takeLast(60),
             )
         )
     }
@@ -665,6 +758,7 @@ object ChinatownEngine {
                 players = creditedPlayers,
                 ledger = (state.ledger + event).takeLast(60),
                 activeTurnPlayerIndex = 0,
+                stagedBuilds = emptyList(),
             )
         )
     }

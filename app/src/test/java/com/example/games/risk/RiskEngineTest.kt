@@ -254,29 +254,387 @@ class RiskEngineTest {
         assertTrue("Expected bot match to advance revision", state.revision > 20)
 
         // Verify Risk Daily Mission events increment Risk mission targets accurately
-        val seed = DailyMissionsState(
+        // DailyMissionManager enforces DAILY_MISSION_COUNT == 3 missions per daily slate
+        val seedA = DailyMissionsState(
             dayKey = DailyMissionManager.todayKey(),
             missions = listOf(
                 DailyMissionProgress("risk_conquer_5_territories", 0, false),
                 DailyMissionProgress("risk_win_3_battles", 0, false),
                 DailyMissionProgress("risk_trade_1_card_set", 0, false),
-                DailyMissionProgress("risk_claim_1_continent", 0, false),
-                DailyMissionProgress("risk_win_1_match", 0, false),
             ),
         )
-        val s1 = DailyMissionManager.applyEvent(seed, MissionEvent.TerritoriesConquered(count = 5)).updatedState
-        val s2 = DailyMissionManager.applyEvent(s1, MissionEvent.BattleWon(count = 3)).updatedState
-        val s3 = DailyMissionManager.applyEvent(s2, MissionEvent.WarCardsTraded(count = 1)).updatedState
-        val s4 = DailyMissionManager.applyEvent(s3, MissionEvent.ContinentClaimed(count = 1)).updatedState
-        val s5 = DailyMissionManager.applyEvent(
-            s4,
+        val a1 = DailyMissionManager.applyEvent(seedA, MissionEvent.TerritoriesConquered(count = 5)).updatedState
+        val a2 = DailyMissionManager.applyEvent(a1, MissionEvent.BattleWon(count = 3)).updatedState
+        val a3 = DailyMissionManager.applyEvent(a2, MissionEvent.WarCardsTraded(count = 1)).updatedState
+
+        assertEquals(5, a3.missions.first { it.templateId == "risk_conquer_5_territories" }.progress)
+        assertEquals(3, a3.missions.first { it.templateId == "risk_win_3_battles" }.progress)
+        assertEquals(1, a3.missions.first { it.templateId == "risk_trade_1_card_set" }.progress)
+
+        val seedB = DailyMissionsState(
+            dayKey = DailyMissionManager.todayKey(),
+            missions = listOf(
+                DailyMissionProgress("risk_claim_1_continent", 0, false),
+                DailyMissionProgress("risk_win_1_match", 0, false),
+                DailyMissionProgress("risk_conquer_5_territories", 0, false),
+            ),
+        )
+        val b1 = DailyMissionManager.applyEvent(seedB, MissionEvent.ContinentClaimed(count = 1)).updatedState
+        val b2 = DailyMissionManager.applyEvent(
+            b1,
             MissionEvent.MatchFinished(gameId = GameCatalog.RISK_ID, won = true, completedMonopolies = 0),
         ).updatedState
 
-        assertEquals(5, s5.missions.first { it.templateId == "risk_conquer_5_territories" }.progress)
-        assertEquals(3, s5.missions.first { it.templateId == "risk_win_3_battles" }.progress)
-        assertEquals(1, s5.missions.first { it.templateId == "risk_trade_1_card_set" }.progress)
-        assertEquals(1, s5.missions.first { it.templateId == "risk_claim_1_continent" }.progress)
-        assertEquals(1, s5.missions.first { it.templateId == "risk_win_1_match" }.progress)
+        assertEquals(1, b2.missions.first { it.templateId == "risk_claim_1_continent" }.progress)
+        assertEquals(1, b2.missions.first { it.templateId == "risk_win_1_match" }.progress)
+    }
+
+    @Test
+    fun mapViewportMathProjectsZoomsPansAndHitTestsAll42Territories() {
+        val w = 1080f
+        val h = 720f
+
+        // 1. Every one of the 42 territory centroids resolves accurately to itself
+        for (def in RiskWorldAtlas.territories) {
+            val screen = com.example.games.risk.ui.components.RiskMapViewportMath.mapToScreen(
+                pt = def.center,
+                scale = 1.8f,
+                panOffset = androidx.compose.ui.geometry.Offset(45f, -30f),
+                viewportWidth = w,
+                viewportHeight = h,
+            )
+            val roundTrip = com.example.games.risk.ui.components.RiskMapViewportMath.screenToMap(
+                screenPt = screen,
+                scale = 1.8f,
+                panOffset = androidx.compose.ui.geometry.Offset(45f, -30f),
+                viewportWidth = w,
+                viewportHeight = h,
+            )
+            assertNotNull(roundTrip)
+            assertEquals(def.center.x, roundTrip!!.x, 0.5f)
+            assertEquals(def.center.y, roundTrip.y, 0.5f)
+            assertEquals(
+                "Hit-test failed for ${def.id}",
+                def.id,
+                com.example.games.risk.ui.components.RiskMapViewportMath.hitTestTerritory(roundTrip),
+            )
+        }
+
+        // 2. Focal-point pinch zoom clamps cleanly within [1.0x, 3.5x]
+        val (zoomedScale, zoomedPan) = com.example.games.risk.ui.components.RiskMapViewportMath.applyFocalZoomAndPan(
+            currentScale = 1.0f,
+            currentPan = androidx.compose.ui.geometry.Offset.Zero,
+            zoomFactor = 2.0f,
+            panDelta = androidx.compose.ui.geometry.Offset(25f, -15f),
+            centroid = androidx.compose.ui.geometry.Offset(700f, 300f),
+            viewportWidth = w,
+            viewportHeight = h,
+        )
+        assertEquals(2.0f, zoomedScale, 0.01f)
+        assertTrue(zoomedPan.x.isFinite() && zoomedPan.y.isFinite())
+
+        val (clampedMax, _) = com.example.games.risk.ui.components.RiskMapViewportMath.applyFocalZoomAndPan(
+            currentScale = 3.0f,
+            currentPan = zoomedPan,
+            zoomFactor = 5.0f,
+            panDelta = androidx.compose.ui.geometry.Offset.Zero,
+            centroid = androidx.compose.ui.geometry.Offset(540f, 360f),
+            viewportWidth = w,
+            viewportHeight = h,
+        )
+        assertEquals(com.example.games.risk.ui.components.RiskMapViewportMath.MAX_SCALE, clampedMax, 0.001f)
+    }
+
+    @Test
+    fun manualDiceInputValidatesBoundsAndResolvesPairwiseCasualtiesAndConquest() {
+        val base = RiskEngine.createNewMatch(
+            seats = sampleSeats(2),
+            mode = GameMode.PASS_AND_PLAY,
+            random = Random(31),
+        )
+        val p1 = base.players[0]
+        val p2 = base.players[1]
+
+        val customTerritories = RiskWorldAtlas.territories.associate { def ->
+            when (def.id) {
+                "alaska" -> def.id to RiskTerritoryState(def.id, p1.id, 6)
+                "kamchatka" -> def.id to RiskTerritoryState(def.id, p2.id, 3)
+                else -> def.id to RiskTerritoryState(def.id, p2.id, 2)
+            }
+        }
+        val attackState = base.copy(
+            phase = RiskPhase.ATTACK.name,
+            territories = customTerritories,
+            players = base.players.map { it.copy(reinforcementsRemaining = 0) },
+        )
+
+        // Invalid die value (7) must be rejected cleanly
+        val badRange = RiskEngine.applyAction(
+            attackState,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = "alaska",
+                toId = "kamchatka",
+                manualAttackerDice = listOf(7, 4, 2),
+                manualDefenderDice = listOf(5, 4),
+            ),
+        )
+        assertFalse(badRange.accepted)
+
+        // Wrong defender dice count (1 instead of 2 when defender has 3 armies) must be rejected
+        val badCount = RiskEngine.applyAction(
+            attackState,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = "alaska",
+                toId = "kamchatka",
+                manualAttackerDice = listOf(6, 4),
+                manualDefenderDice = listOf(5),
+            ),
+        )
+        assertFalse(badCount.accepted)
+
+        // Valid manual dice [2, 6, 4] (unsorted input) vs [4, 5]:
+        // Sorted -> [6, 4, 2] vs [5, 4] => 6 > 5 (def -1), 4 == 4 (tie goes to def -> atk -1)
+        val clash = RiskEngine.applyAction(
+            attackState,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = "alaska",
+                toId = "kamchatka",
+                manualAttackerDice = listOf(2, 6, 4),
+                manualDefenderDice = listOf(4, 5),
+            ),
+        )
+        assertTrue(clash.accepted)
+        assertEquals(listOf(6, 4, 2), clash.battleReport?.attackerDice)
+        assertEquals(listOf(5, 4), clash.battleReport?.defenderDice)
+        assertEquals(1, clash.battleReport?.attackerLosses)
+        assertEquals(1, clash.battleReport?.defenderLosses)
+        assertEquals(5, clash.state.territories["alaska"]?.armies)
+        assertEquals(2, clash.state.territories["kamchatka"]?.armies)
+        assertTrue(clash.state.battleLog.last().category == "BATTLE")
+        assertTrue(clash.state.battleLog.last().summary.contains("Manual"))
+
+        // Second manual volley [6, 6, 5] vs [3, 2] conquers Kamchatka (-2 def) and opens OCCUPY
+        val conquest = RiskEngine.applyAction(
+            clash.state,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = "alaska",
+                toId = "kamchatka",
+                manualAttackerDice = listOf(6, 6, 5),
+                manualDefenderDice = listOf(3, 2),
+            ),
+        )
+        assertTrue(conquest.accepted)
+        assertEquals("kamchatka", conquest.territoryConqueredId)
+        assertEquals(RiskPhase.OCCUPY, conquest.state.phaseEnum())
+        assertEquals("CONQUEST", conquest.state.battleLog.last().category)
+    }
+
+    @Test
+    fun historyLogRecordsReinforcementsBattlesConquestsOccupationsAndFortifications() {
+        val base = RiskEngine.createNewMatch(
+            seats = sampleSeats(2),
+            mode = GameMode.PASS_AND_PLAY,
+            random = Random(55),
+        )
+        val p1 = base.players[0]
+        val p2 = base.players[1]
+
+        val customTerritories = RiskWorldAtlas.territories.associate { def ->
+            when (def.id) {
+                "alaska" -> def.id to RiskTerritoryState(def.id, p1.id, 5)
+                "northwest_territory" -> def.id to RiskTerritoryState(def.id, p1.id, 2)
+                "kamchatka" -> def.id to RiskTerritoryState(def.id, p2.id, 1)
+                else -> def.id to RiskTerritoryState(def.id, p2.id, 2)
+            }
+        }
+        val reinforceState = base.copy(
+            phase = RiskPhase.REINFORCE.name,
+            territories = customTerritories,
+            players = base.players.map {
+                if (it.id == p1.id) it.copy(reinforcementsRemaining = 3) else it.copy(reinforcementsRemaining = 0)
+            },
+        )
+
+        // 1. Troop reinforcement
+        val s1 = RiskEngine.applyAction(
+            reinforceState,
+            RiskAction(senderId = p1.id, actionType = RiskActionTypes.PLACE_TROOPS, territoryId = "alaska", count = 3),
+        ).state
+        assertTrue(s1.battleLog.any { it.category == "REINFORCE" && it.summary.contains("Alaska") })
+
+        // 2. Conquest battle
+        val s2 = RiskEngine.applyAction(
+            s1,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = "alaska",
+                toId = "kamchatka",
+                manualAttackerDice = listOf(6, 5, 4),
+                manualDefenderDice = listOf(1),
+            ),
+        ).state
+        assertTrue(s2.battleLog.any { it.category == "CONQUEST" && it.summary.contains("Kamchatka") })
+
+        // 3. Occupy advance
+        val s3 = RiskEngine.applyAction(
+            s2,
+            RiskAction(senderId = p1.id, actionType = RiskActionTypes.OCCUPY, count = 4),
+        ).state
+        assertTrue(s3.battleLog.any { it.category == "MOVE" && it.summary.contains("advanced 4 armies") })
+
+        // 4. End attack -> Fortify move
+        val s4 = RiskEngine.applyAction(
+            s3,
+            RiskAction(senderId = p1.id, actionType = RiskActionTypes.END_ATTACK),
+        ).state
+        val s5 = RiskEngine.applyAction(
+            s4,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.FORTIFY,
+                fromId = "alaska",
+                toId = "northwest_territory",
+                count = 2,
+            ),
+        ).state
+        assertTrue(s5.battleLog.any { it.category == "MOVE" && it.summary.contains("fortified NW Territory") })
+    }
+
+    @Test
+    fun reinforcementUndoSingleResetAllAndConfirmPhaseWorkCleanly() {
+        val base = RiskEngine.createNewMatch(
+            seats = sampleSeats(2),
+            mode = GameMode.PASS_AND_PLAY,
+            random = Random(64),
+        )
+        val p1 = base.players[0]
+        val ownedTerritories = base.territories.values.filter { it.ownerId == p1.id }.take(2)
+        val t1 = ownedTerritories[0].territoryId
+        val t2 = ownedTerritories[1].territoryId
+        val startArmiesT1 = base.territories[t1]!!.armies
+        val startArmiesT2 = base.territories[t2]!!.armies
+
+        val stateWithFive = base.copy(
+            phase = RiskPhase.REINFORCE.name,
+            players = base.players.map {
+                if (it.id == p1.id) it.copy(reinforcementsRemaining = 5) else it
+            },
+            turnReinforcements = emptyList(),
+        )
+
+        // 1. Place 2 armies on t1 and 3 armies on t2 with autoFinalize = false
+        val afterFirst = RiskEngine.applyAction(
+            stateWithFive,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.PLACE_TROOPS,
+                territoryId = t1,
+                count = 2,
+                autoFinalize = false,
+            ),
+        )
+        assertTrue(afterFirst.accepted)
+        assertEquals(3, afterFirst.state.activePlayer()!!.reinforcementsRemaining)
+        assertEquals(1, afterFirst.state.turnReinforcements.size)
+
+        val afterSecond = RiskEngine.applyAction(
+            afterFirst.state,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.PLACE_TROOPS,
+                territoryId = t2,
+                count = 3,
+                autoFinalize = false,
+            ),
+        )
+        assertTrue(afterSecond.accepted)
+        // Stays in REINFORCE so player can review or undo before confirming
+        assertEquals(RiskPhase.REINFORCE, afterSecond.state.phaseEnum())
+        assertEquals(0, afterSecond.state.activePlayer()!!.reinforcementsRemaining)
+        assertEquals(2, afterSecond.state.turnReinforcements.size)
+        assertEquals(startArmiesT1 + 2, afterSecond.state.territories[t1]!!.armies)
+        assertEquals(startArmiesT2 + 3, afterSecond.state.territories[t2]!!.armies)
+
+        // Verify Firestore codec round-trips staged turnReinforcements accurately
+        val encoded = RiskStateCodec.encodeStateToFirestoreMap(afterSecond.state)
+        val decoded = RiskStateCodec.decodeStateFromFirestoreMap(
+            sessionId = afterSecond.state.sessionId,
+            turnNumber = afterSecond.state.turnNumber,
+            phase = afterSecond.state.phase,
+            revision = afterSecond.state.revision,
+            map = encoded,
+        )
+        assertNotNull(decoded)
+        assertEquals(2, decoded!!.turnReinforcements.size)
+        assertEquals(t2, decoded.turnReinforcements.last().territoryId)
+        assertEquals(3, decoded.turnReinforcements.last().count)
+
+        // 2. Single Undo reverts only the last placement (+3 on t2)
+        val afterSingleUndo = RiskEngine.applyAction(
+            afterSecond.state,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.UNDO_REINFORCE,
+                count = 1,
+            ),
+        )
+        assertTrue(afterSingleUndo.accepted)
+        assertEquals(3, afterSingleUndo.state.activePlayer()!!.reinforcementsRemaining)
+        assertEquals(startArmiesT2, afterSingleUndo.state.territories[t2]!!.armies)
+        assertEquals(startArmiesT1 + 2, afterSingleUndo.state.territories[t1]!!.armies)
+        assertEquals(1, afterSingleUndo.state.turnReinforcements.size)
+
+        // Confirming while reinforcements remain must be rejected
+        val prematureConfirm = RiskEngine.applyAction(
+            afterSingleUndo.state,
+            RiskAction(senderId = p1.id, actionType = RiskActionTypes.CONFIRM_REINFORCE),
+        )
+        assertFalse(prematureConfirm.accepted)
+
+        // 3. Reset All (count = -1) reverts remaining staged placement (+2 on t1)
+        val afterResetAll = RiskEngine.applyAction(
+            afterSingleUndo.state,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.UNDO_REINFORCE,
+                count = -1,
+            ),
+        )
+        assertTrue(afterResetAll.accepted)
+        assertEquals(5, afterResetAll.state.activePlayer()!!.reinforcementsRemaining)
+        assertEquals(startArmiesT1, afterResetAll.state.territories[t1]!!.armies)
+        assertTrue(afterResetAll.state.turnReinforcements.isEmpty())
+
+        // 4. Re-deploy all 5 on t1 (autoFinalize = false) and confirm phase -> ATTACK
+        val redeployed = RiskEngine.applyAction(
+            afterResetAll.state,
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.PLACE_TROOPS,
+                territoryId = t1,
+                count = 5,
+                autoFinalize = false,
+            ),
+        )
+        assertTrue(redeployed.accepted)
+        assertEquals(RiskPhase.REINFORCE, redeployed.state.phaseEnum())
+
+        val confirmed = RiskEngine.applyAction(
+            redeployed.state,
+            RiskAction(senderId = p1.id, actionType = RiskActionTypes.CONFIRM_REINFORCE),
+        )
+        assertTrue(confirmed.accepted)
+        assertEquals(RiskPhase.ATTACK, confirmed.state.phaseEnum())
+        assertTrue(confirmed.state.turnReinforcements.isEmpty())
     }
 }
+

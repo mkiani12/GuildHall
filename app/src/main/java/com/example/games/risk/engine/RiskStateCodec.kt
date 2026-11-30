@@ -8,6 +8,7 @@ import com.example.games.risk.model.RiskLogEntry
 import com.example.games.risk.model.RiskPendingOccupy
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskPlayerState
+import com.example.games.risk.model.RiskReinforcementPlacement
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskTerritoryState
 import com.example.games.risk.model.RiskVictoryMode
@@ -42,6 +43,9 @@ object RiskStateCodec {
             "attackDice" to action.attackDice,
             "stopAtArmies" to action.stopAtArmies,
             "cardIds" to action.cardIds,
+            "manualAttackerDice" to action.manualAttackerDice.takeIf { it.isNotEmpty() },
+            "manualDefenderDice" to action.manualDefenderDice.takeIf { it.isNotEmpty() },
+            "autoFinalize" to action.autoFinalize,
         )
         return map.filterValues { it != null }.mapValues { it.value!! }
     }
@@ -58,6 +62,9 @@ object RiskStateCodec {
             attackDice = (payload["attackDice"] as? Number)?.toInt() ?: 3,
             stopAtArmies = (payload["stopAtArmies"] as? Number)?.toInt() ?: 1,
             cardIds = (payload["cardIds"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            manualAttackerDice = (payload["manualAttackerDice"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
+            manualDefenderDice = (payload["manualDefenderDice"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
+            autoFinalize = payload["autoFinalize"] as? Boolean ?: true,
         )
     }
 
@@ -126,8 +133,11 @@ object RiskStateCodec {
             "winnerId" to state.winnerId,
             "winReasonEn" to state.winReasonEn,
             "winReasonFa" to state.winReasonFa,
-            "battleLog" to state.battleLog.takeLast(35).map {
+            "battleLog" to state.battleLog.takeLast(60).map {
                 mapOf("id" to it.id, "turn" to it.turn, "summary" to it.summary, "category" to it.category)
+            },
+            "turnReinforcements" to state.turnReinforcements.map {
+                mapOf("territoryId" to it.territoryId, "count" to it.count)
             },
         )
         return raw.filterValues { it != null }.mapValues { it.value!! }
@@ -210,6 +220,13 @@ object RiskStateCodec {
             )
         } ?: emptyList()
 
+        val turnReinforcements = (map["turnReinforcements"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val tid = m["territoryId"] as? String ?: return@mapNotNull null
+            val cnt = (m["count"] as? Number)?.toInt() ?: return@mapNotNull null
+            RiskReinforcementPlacement(territoryId = tid, count = cnt)
+        } ?: emptyList()
+
         return RiskGameState(
             sessionId = sessionId,
             mode = map["mode"] as? String ?: "ONLINE",
@@ -232,6 +249,7 @@ object RiskStateCodec {
             winReasonEn = map["winReasonEn"] as? String,
             winReasonFa = map["winReasonFa"] as? String,
             battleLog = log,
+            turnReinforcements = turnReinforcements,
         )
     }
 
