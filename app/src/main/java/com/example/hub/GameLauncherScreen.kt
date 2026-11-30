@@ -8,12 +8,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -73,13 +76,8 @@ import com.example.core.registry.GameDescriptor
 import com.example.core.registry.GuildPlayMode
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
-import com.example.core.theme.HairlineSepia
-import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
-import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
-import com.example.core.theme.ParchmentSurface
-import com.example.core.theme.RicePaperBackground
 import com.example.games.chinatown.ui.components.RulesReferenceBottomSheet
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
@@ -89,6 +87,7 @@ import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
  * Every game in [GameCatalog] renders its banner, game icon, category emblem, global profile badge,
  * optional Rules/Tutorial aids, and the 3 universal play modes (Nearby Local, Pass-and-Play, Live Online).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GameLauncherScreen(
     game: GameDescriptor,
@@ -127,222 +126,285 @@ fun GameLauncherScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Hero Poster Banner
+                // Hero Poster Banner — vertical Column over matchParentSize art guarantees zero overlap
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(230.dp),
+                        .heightIn(min = 236.dp),
                 ) {
                     Image(
                         painter = painterResource(game.bannerRes),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.matchParentSize(),
                     )
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .matchParentSize()
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x991D1412),
-                                        Color(0x551D1412),
-                                        Color(0xF01D1412),
+                                        Color(0xA61D1412),
+                                        Color(0x661D1412),
+                                        Color(0xF21D1412),
                                     )
                                 )
                             )
                     )
 
-                    // Top Navigation Row (status-bar safe!)
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MahoganyInk.copy(alpha = 0.82f),
-                            border = BorderStroke(1.dp, BurnishedGold),
-                            modifier = Modifier.size(44.dp),
+                        // Top Navigation Row (status-bar safe!)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(
-                                onClick = {
-                                    haptics.cardTap()
-                                    onBack()
-                                },
-                                modifier = Modifier.testTag("game_launcher_back_btn"),
+                            Surface(
+                                shape = CircleShape,
+                                color = MahoganyInk.copy(alpha = 0.84f),
+                                border = BorderStroke(1.dp, BurnishedGold),
+                                modifier = Modifier.size(48.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = strings.backLabel,
-                                    tint = IvoryCardSurface,
-                                )
+                                IconButton(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onBack()
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("game_launcher_back_btn"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = strings.backLabel,
+                                        tint = IvoryCardSurface,
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.weight(1f))
+
+                            // Category Pill with Category Icon
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MahoganyInk.copy(alpha = 0.86f),
+                                border = BorderStroke(1.dp, BurnishedGold),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Image(
+                                        painter = painterResource(game.category.iconRes),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                    )
+                                    Text(
+                                        text = game.category.title(strings.isPersian),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = BurnishedGoldBright,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
 
-                        // Category Pill with Category Icon
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MahoganyInk.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, BurnishedGold),
+                        Spacer(Modifier.height(26.dp))
+
+                        // Bottom Poster Title + Square Game Icon
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Box(
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(2.dp, BurnishedGoldBright, RoundedCornerShape(16.dp)),
                             ) {
                                 Image(
-                                    painter = painterResource(game.category.iconRes),
-                                    contentDescription = null,
+                                    painter = painterResource(game.iconRes),
+                                    contentDescription = game.title(strings.isPersian),
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(RoundedCornerShape(4.dp)),
-                                )
-                                Text(
-                                    text = game.category.title(strings.isPersian),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = BurnishedGoldBright,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
-                        }
-                    }
 
-                    // Bottom Poster Title + Square Game Icon
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(2.dp, BurnishedGoldBright, RoundedCornerShape(16.dp)),
-                        ) {
-                            Image(
-                                painter = painterResource(game.iconRes),
-                                contentDescription = game.title(strings.isPersian),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = game.badge(strings.isPersian),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    letterSpacing = 0.8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = BurnishedGoldBright,
-                            )
-                            Text(
-                                text = game.title(strings.isPersian),
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = IvoryCardSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = game.subtitle(strings.isPersian),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = IvoryCardSurface.copy(alpha = 0.86f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = game.badge(strings.isPersian),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = BurnishedGoldBright,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = game.title(strings.isPersian),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = IvoryCardSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = game.subtitle(strings.isPersian),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = IvoryCardSurface.copy(alpha = 0.88f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
 
-                // Player Count, Duration & Quick Tools Strip
-                Row(
+                // Player Profile, Game Specs & Quick Tools Strip (stacked cleanly so zero text ever clips)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // Compact Global Profile Chip (editable from anywhere!)
+                    // Full-width Global Profile & Match Specs Card
                     Surface(
                         onClick = {
                             haptics.cardTap()
                             showProfileDialog = true
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, BurnishedGold),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 58.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             PixelAvatarMedallion(
                                 avatarId = avatarId,
                                 ringColor = MaterialTheme.colorScheme.primary,
-                                size = 32.dp,
+                                size = 38.dp,
                             )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
                                 Text(
                                     text = displayName.ifBlank { "Guild Player" },
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = String.format(
-                                            strings.playersRangeFormat,
-                                            strings.digits(game.minPlayers),
-                                            strings.digits(game.maxPlayers),
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = "· ${String.format(strings.durationMinutesFormat, strings.digits(game.estimatedMinutes))}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Groups,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = String.format(
+                                                strings.playersRangeFormat,
+                                                strings.digits(game.minPlayers),
+                                                strings.digits(game.maxPlayers),
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Schedule,
+                                            contentDescription = null,
+                                            tint = BurnishedGold,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = String.format(
+                                                strings.durationMinutesFormat,
+                                                strings.digits(game.estimatedMinutes),
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    if (game.hasRulesAid) {
-                        SmallToolChip(
-                            icon = Icons.AutoMirrored.Filled.MenuBook,
-                            label = strings.rulesButton,
-                            onClick = {
-                                haptics.cardTap()
-                                showRulesSheet = true
-                            },
-                            modifier = Modifier.testTag("launcher_rules_btn"),
-                        )
-                    }
+                    // Equal-width Rules & Trophies Action Row (minimum 48.dp touch target)
+                    if (game.hasRulesAid || gameBadges.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (game.hasRulesAid) {
+                                SmallToolChip(
+                                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                                    label = strings.rulesButton,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        showRulesSheet = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("launcher_rules_btn"),
+                                )
+                            }
 
-                    if (gameBadges.isNotEmpty()) {
-                        SmallToolChip(
-                            icon = Icons.Default.EmojiEvents,
-                            label = "${strings.digits(unlockedForGame)}/${strings.digits(gameBadges.size)}",
-                            onClick = {
-                                haptics.cardTap()
-                                showTrophyDialog = true
-                            },
-                            modifier = Modifier.testTag("launcher_trophies_btn"),
-                        )
+                            if (gameBadges.isNotEmpty()) {
+                                SmallToolChip(
+                                    icon = Icons.Default.EmojiEvents,
+                                    label = "${strings.achievementsButtonLabel} · ${strings.digits(unlockedForGame)}/${strings.digits(gameBadges.size)}",
+                                    onClick = {
+                                        haptics.cardTap()
+                                        showTrophyDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("launcher_trophies_btn"),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -356,7 +418,7 @@ fun GameLauncherScreen(
                     Text(
                         text = strings.choosePlayModeHeader,
                         style = MaterialTheme.typography.labelLarge.copy(
-                            letterSpacing = 1.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 1.sp,
                             fontWeight = FontWeight.ExtraBold,
                         ),
                         color = MaterialTheme.colorScheme.primary,
@@ -370,6 +432,7 @@ fun GameLauncherScreen(
                                 subtitle = strings.modeNearbySubtitle,
                                 icon = Icons.Default.BluetoothConnected,
                                 accent = MaterialTheme.colorScheme.secondary,
+                                isPersian = strings.isPersian,
                                 onClick = {
                                     haptics.cardTap()
                                     onSelectPlayMode(GuildPlayMode.NEARBY_LOCAL)
@@ -382,6 +445,7 @@ fun GameLauncherScreen(
                                 subtitle = strings.modePassSubtitle,
                                 icon = Icons.Default.Smartphone,
                                 accent = MaterialTheme.colorScheme.tertiary,
+                                isPersian = strings.isPersian,
                                 onClick = {
                                     haptics.cardTap()
                                     onSelectPlayMode(GuildPlayMode.PASS_AND_PLAY)
@@ -394,6 +458,7 @@ fun GameLauncherScreen(
                                 subtitle = strings.modeOnlineSubtitle,
                                 icon = Icons.Default.Public,
                                 accent = MaterialTheme.colorScheme.primary,
+                                isPersian = strings.isPersian,
                                 onClick = {
                                     haptics.cardTap()
                                     onSelectPlayMode(GuildPlayMode.ONLINE)
@@ -449,16 +514,22 @@ fun GameLauncherScreen(
                                     text = strings.tutorialCardBadge,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = strings.tutorialCardTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = strings.tutorialCardSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Icon(
@@ -518,12 +589,14 @@ private fun SmallToolChip(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
             Icon(
                 imageVector = icon,
@@ -533,8 +606,10 @@ private fun SmallToolChip(
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -547,6 +622,7 @@ private fun PlayModeCard(
     subtitle: String,
     icon: ImageVector,
     accent: Color,
+    isPersian: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -589,19 +665,25 @@ private fun PlayModeCard(
                     text = badge,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.7.sp,
+                        letterSpacing = if (isPersian) 0.sp else 0.7.sp,
                     ),
                     color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 

@@ -712,7 +712,7 @@ private fun GuildHallHeroBanner(
                                 text = settingsLabel,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.3.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.3.sp,
                                 ),
                                 color = IvoryCardSurface,
                                 maxLines = 1,
@@ -814,13 +814,14 @@ private fun HeroUtilityButton(
                     tint = if (isActive) BurnishedGoldBright else BurnishedGoldBright.copy(alpha = 0.78f),
                     modifier = Modifier.size(17.dp),
                 )
+                val isPersian = LocalAppStrings.current.isPersian
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 9.5.sp,
                         lineHeight = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.3.sp,
+                        letterSpacing = if (isPersian) 0.sp else 0.3.sp,
                     ),
                     color = IvoryCardSurface.copy(alpha = 0.92f),
                     maxLines = 1,

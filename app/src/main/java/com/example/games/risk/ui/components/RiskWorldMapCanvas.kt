@@ -1,8 +1,8 @@
 package com.example.games.risk.ui.components
 
 import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -67,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,8 +80,10 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
+import com.example.core.theme.LacquerRed
 import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
+import com.example.core.theme.rememberGuildCanvasTypefaces
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.MapPoint
@@ -86,6 +93,7 @@ import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.riskFactionColor
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -228,7 +236,7 @@ object RiskMapViewportMath {
             }
         }
         var closestId: String? = null
-        var bestDist = 44f
+        var bestDist = 42f
         for (def in RiskWorldAtlas.territories) {
             val d = hypot(pt.x - def.center.x, pt.y - def.center.y)
             if (d < bestDist) {
@@ -263,19 +271,19 @@ private val ContinentFocusCenters = mapOf(
     RiskContinent.EUROPE to MapPoint(485f, 165f),
     RiskContinent.AFRICA to MapPoint(530f, 365f),
     RiskContinent.ASIA to MapPoint(755f, 195f),
-    RiskContinent.AUSTRALIA to MapPoint(865f, 435f),
+    RiskContinent.AUSTRALIA to MapPoint(865f, 445f),
 )
 
 /**
- * Scrollable & Zoomable Classic 42-Territory Risk World Map Component in Jetpack Compose.
+ * Classic Vintage Risk Parchment Tabletop World Map in Jetpack Compose.
  * Features:
- * - Focal-point pinch-to-zoom (1.0x–3.5x) & smooth 2D scroll/pan gestures
- * - Double-tap to smoothly zoom into a theater (or reset to full globe)
- * - Quick Continent Focus ribbon (NA, SA, EU, AF, AS, AU) for effortless navigation
- * - Live Mini-Map viewport radar when zoomed in
- * - Accessible 48.dp Zoom In / Zoom Out / Reset Fit controls with zoom badge
- * - All 42 territories with continent tints, sea-lanes (including Alaska <-> Kamchatka wrap-around),
- *   phase-aware borders, animated attack vectors, fortify supply paths, and army medallions.
+ * - Authentic multi-vertex real-world 42-territory coastlines with shallow-water bathymetry,
+ *   aged parchment sea-chart aesthetics, 16-point compass rose, rhumb lines, and tabletop brass frame
+ * - Focal-point pinch-to-zoom (1.0x–3.5x), smooth pan, double-tap focus, and Continent Quick-Jump bar
+ * - Live On-Map Attack & Defense Animations (curved cannonball salvo arcs, muzzle flash, defender
+ *   cobalt shield deflection ripple, impact shockwave, rising -N casualty markers, conquest starburst)
+ * - Native bundled Persian (Lalezar/Vazirmatn) and English typography on Canvas
+ * - Zero-overlap top & bottom corner overlays with 48.dp accessible controls.
  */
 @Composable
 fun RiskWorldMapCanvas(
@@ -286,15 +294,32 @@ fun RiskWorldMapCanvas(
     lastConqueredTerritoryId: String?,
     onTerritoryTapped: (String) -> Unit,
     modifier: Modifier = Modifier,
+    activeBattleAnimation: RiskBattleAnimationEvent? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
     val haptics = rememberBoardHaptics()
     val scope = rememberCoroutineScope()
+    val canvasTypefaces = rememberGuildCanvasTypefaces(strings.isPersian)
 
     val scaleAnim = remember { Animatable(1f) }
     val panXAnim = remember { Animatable(0f) }
     val panYAnim = remember { Animatable(0f) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Choreographed on-map combat FX progress (0f -> 1f over 1250ms whenever a battle fires)
+    val battleFxProgress = remember { Animatable(1f) }
+    var renderedBattleEvent by remember { mutableStateOf<RiskBattleAnimationEvent?>(null) }
+
+    LaunchedEffect(activeBattleAnimation?.eventId) {
+        if (activeBattleAnimation != null) {
+            renderedBattleEvent = activeBattleAnimation
+            battleFxProgress.snapTo(0f)
+            battleFxProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1280, easing = LinearEasing),
+            )
+        }
+    }
 
     val scale = scaleAnim.value
     val panOffset = Offset(panXAnim.value, panYAnim.value)
@@ -337,7 +362,7 @@ fun RiskWorldMapCanvas(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "pulse_alpha",
@@ -346,23 +371,29 @@ fun RiskWorldMapCanvas(
         remember { mutableFloatStateOf(0.5f) }
     }
 
-    val armyCountPaint = remember {
+    val armyCountPaint = remember(canvasTypefaces) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = canvasTypefaces.monoBold
             color = android.graphics.Color.WHITE
         }
     }
-    val territoryLabelPaint = remember {
+    val territoryLabelPaint = remember(canvasTypefaces) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = canvasTypefaces.bodyBold
         }
     }
-    val continentWatermarkPaint = remember {
+    val continentBannerPaint = remember(canvasTypefaces) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            typeface = canvasTypefaces.display
+        }
+    }
+    val fxBadgePaint = remember(canvasTypefaces) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = canvasTypefaces.monoBold
         }
     }
 
@@ -386,18 +417,29 @@ fun RiskWorldMapCanvas(
         animateCameraTo(clampedScale, targetPan)
     }
 
-    val oceanTop = if (isDark) Color(0xFF0E1D27) else Color(0xFF1E3E4F)
-    val oceanBottom = if (isDark) Color(0xFF08121A) else Color(0xFF142B39)
-    val graticuleColor = if (isDark) Color(0x20D9B45A) else Color(0x26E7D6B0)
-    val seaLaneColor = if (isDark) Color(0x88E7B842) else Color(0x99F3D58A)
-    val neutralLandFill = if (isDark) Color(0xFF3E352B) else Color(0xFFD8C9AE)
-    val borderInk = if (isDark) Color(0xFF15100D) else Color(0xFF281D16)
+    // Classic Vintage Risk Parchment Tabletop Palette (Light antique vellum & Dark candlelit atlas)
+    val oceanInner = if (isDark) Color(0xFF282019) else Color(0xFFEEE2C8)
+    val oceanMid = if (isDark) Color(0xFF1D1712) else Color(0xFFE0CCA8)
+    val oceanOuter = if (isDark) Color(0xFF120D0A) else Color(0xFFCBB184)
+    val graticuleColor = if (isDark) Color(0x28D4AF6A) else Color(0x366B4F32)
+    val rhumbLineColor = if (isDark) Color(0x1AC89B3C) else Color(0x227B5E3B)
+    val bathymetryOuter = if (isDark) Color(0x224E727C) else Color(0x368FB0B4)
+    val bathymetryInner = if (isDark) Color(0x32658C96) else Color(0x527DA2A8)
+    val seaLaneColor = if (isDark) Color(0xB8E0B454) else Color(0xCC7B4A21)
+    val neutralLandFill = if (isDark) Color(0xFF473C30) else Color(0xFFE9DBBF)
+    val borderInk = if (isDark) Color(0xFF1A120D) else Color(0xFF3A281A)
+    val coastShadow = if (isDark) Color(0x66000000) else Color(0x3D46301B)
+    val frameGold = if (isDark) Color(0xB0C89B3C) else Color(0xCC6D4C26)
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .background(Brush.verticalGradient(listOf(oceanTop, oceanBottom)))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(oceanInner, oceanMid, oceanOuter),
+                )
+            )
             .onSizeChanged { canvasSize = it }
             .testTag("risk_world_map_canvas")
             .pointerInput(Unit) {
@@ -470,64 +512,103 @@ fun RiskWorldMapCanvas(
             fun toScreen(pt: MapPoint): Offset =
                 RiskMapViewportMath.mapToScreen(pt, scale, panOffset, w, h)
 
-            // 1. Cartographic Graticule Grid (latitude & longitude hairlines)
+            // 1. Vintage Risk Tabletop Double-Ruled Cartographic Frame & Degree Ticks
+            val boardTL = toScreen(MapPoint(4f, 6f))
+            val boardBR = toScreen(MapPoint(RiskWorldAtlas.MAP_WIDTH - 4f, RiskWorldAtlas.MAP_HEIGHT - 6f))
+            val boardSize = Size(
+                width = (boardBR.x - boardTL.x).coerceAtLeast(1f),
+                height = (boardBR.y - boardTL.y).coerceAtLeast(1f),
+            )
+            drawRect(
+                color = frameGold.copy(alpha = 0.72f),
+                topLeft = boardTL,
+                size = boardSize,
+                style = Stroke(width = (2.4f * scale.coerceAtMost(1.6f))),
+            )
+            val inset = 5f * effectiveScale
+            if (boardSize.width > inset * 4f && boardSize.height > inset * 4f) {
+                drawRect(
+                    color = frameGold.copy(alpha = 0.42f),
+                    topLeft = boardTL + Offset(inset, inset),
+                    size = Size(boardSize.width - inset * 2f, boardSize.height - inset * 2f),
+                    style = Stroke(width = 1.1f),
+                )
+            }
+
+            // 2. Cartographic Latitude / Longitude Graticule & Equator Dash
+            val equatorDash = PathEffect.dashPathEffect(floatArrayOf(12f, 6f), 0f)
             for (gx in 1..9) {
                 val xMap = gx * 100f
                 drawLine(
-                    graticuleColor,
-                    toScreen(MapPoint(xMap, 0f)),
-                    toScreen(MapPoint(xMap, RiskWorldAtlas.MAP_HEIGHT)),
+                    color = graticuleColor,
+                    start = toScreen(MapPoint(xMap, 6f)),
+                    end = toScreen(MapPoint(xMap, RiskWorldAtlas.MAP_HEIGHT - 6f)),
                     strokeWidth = 1f,
                 )
             }
-            for (gy in 1..4) {
-                val yMap = gy * 108f
+            for (gy in 1..5) {
+                val yMap = gy * 90f
+                val isEquator = gy == 4 // ~360f aligns with Amazon/Congo/Indonesia
                 drawLine(
-                    graticuleColor,
-                    toScreen(MapPoint(0f, yMap)),
-                    toScreen(MapPoint(RiskWorldAtlas.MAP_WIDTH, yMap)),
-                    strokeWidth = 1f,
+                    color = if (isEquator) graticuleColor.copy(alpha = 0.55f) else graticuleColor,
+                    start = toScreen(MapPoint(4f, yMap)),
+                    end = toScreen(MapPoint(RiskWorldAtlas.MAP_WIDTH - 4f, yMap)),
+                    strokeWidth = if (isEquator) 1.5f else 1f,
+                    pathEffect = if (isEquator) equatorDash else null,
                 )
             }
 
-            // 2. Vintage Compass Rose Watermark in South Atlantic
-            drawCompassWatermark(
-                center = toScreen(MapPoint(365f, 445f)),
-                radius = 30f * effectiveScale,
-                color = BurnishedGoldBright.copy(alpha = 0.24f),
+            // 3. Radiating Rhumb Lines & 16-Point Antique Compass Rose in South Atlantic
+            val compassCenter = toScreen(MapPoint(362f, 452f))
+            val compassRadius = 34f * effectiveScale
+            for (i in 0 until 16) {
+                val rad = i * (PI / 8.0)
+                val farLen = 280f * effectiveScale
+                drawLine(
+                    color = rhumbLineColor,
+                    start = compassCenter,
+                    end = Offset(
+                        compassCenter.x + (cos(rad) * farLen).toFloat(),
+                        compassCenter.y + (sin(rad) * farLen).toFloat(),
+                    ),
+                    strokeWidth = 0.8f,
+                )
+            }
+            drawVintageCompassRose(
+                center = compassCenter,
+                radius = compassRadius,
+                primaryColor = if (isDark) BurnishedGoldBright.copy(alpha = 0.42f) else Color(0x996B4922),
+                accentColor = if (isDark) LacquerRed.copy(alpha = 0.55f) else Color(0x999C2A24),
             )
 
-            // 3. Sea-Lane Dashed Routes (including Alaska <-> Kamchatka Pacific wrap-around)
-            val seaDash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+            // 4. Sea-Lane Dashed Maritime Routes (including Alaska <-> Kamchatka Pacific wrap-around)
+            val seaDash = PathEffect.dashPathEffect(floatArrayOf(7f, 5f), 0f)
             for (lane in RiskWorldAtlas.seaLanes) {
                 val fromDef = RiskWorldAtlas.byId[lane.fromId] ?: continue
                 val toDef = RiskWorldAtlas.byId[lane.toId] ?: continue
                 if (lane.isWrapAround) {
                     val leftFrom = toScreen(fromDef.center)
-                    val leftEdge = toScreen(MapPoint(6f, fromDef.center.y))
-                    drawLine(seaLaneColor, leftFrom, leftEdge, strokeWidth = 2.2f, pathEffect = seaDash)
+                    val leftEdge = toScreen(MapPoint(8f, fromDef.center.y))
+                    drawLine(seaLaneColor, leftFrom, leftEdge, strokeWidth = 2.4f, pathEffect = seaDash)
+                    drawArrowChevron(leftEdge, Offset(-1f, 0f), 6.5f * effectiveScale, seaLaneColor)
 
                     val rightTo = toScreen(toDef.center)
-                    val rightEdge = toScreen(MapPoint(RiskWorldAtlas.MAP_WIDTH - 6f, toDef.center.y))
-                    drawLine(seaLaneColor, rightTo, rightEdge, strokeWidth = 2.2f, pathEffect = seaDash)
+                    val rightEdge = toScreen(MapPoint(RiskWorldAtlas.MAP_WIDTH - 8f, toDef.center.y))
+                    drawLine(seaLaneColor, rightTo, rightEdge, strokeWidth = 2.4f, pathEffect = seaDash)
+                    drawArrowChevron(rightEdge, Offset(1f, 0f), 6.5f * effectiveScale, seaLaneColor)
                 } else {
-                    drawLine(seaLaneColor, toScreen(fromDef.center), toScreen(toDef.center), strokeWidth = 2f, pathEffect = seaDash)
+                    drawLine(
+                        color = seaLaneColor,
+                        start = toScreen(fromDef.center),
+                        end = toScreen(toDef.center),
+                        strokeWidth = 2f,
+                        pathEffect = seaDash,
+                    )
                 }
             }
 
-            // 4. Draw all 42 Classic Territory Polygons (with subtle coastal shadow + faction fill)
-            for (def in RiskWorldAtlas.territories) {
-                val tState = state.territories[def.id]
-                val ownerColor = tState?.ownerId?.let { playerColorMap[it] }
-                val continentTint = Color(def.continent.tintHex)
-
-                val fillColor = when {
-                    ownerColor != null -> lerpColor(ownerColor, continentTint, 0.16f).copy(
-                        alpha = if (def.id == selectedOriginId || def.id == selectedTargetId) 0.96f else 0.85f
-                    )
-                    else -> lerpColor(neutralLandFill, continentTint, 0.22f)
-                }
-
+            // Build all 42 territory screen paths once per frame for crisp multi-pass parchment rendering
+            val territoryPaths = RiskWorldAtlas.territories.map { def ->
                 val path = Path().apply {
                     def.polygon.forEachIndexed { idx, pt ->
                         val s = toScreen(pt)
@@ -535,8 +616,82 @@ fun RiskWorldMapCanvas(
                     }
                     close()
                 }
+                def to path
+            }
+
+            // 5A. Pass 1 — Coastal Shallow-Water Bathymetry Ripples (outer & inner halo around continents)
+            val outerRippleW = (11f * effectiveScale).coerceIn(5f, 18f)
+            val innerRippleW = (5.2f * effectiveScale).coerceIn(2.5f, 9f)
+            for ((_, path) in territoryPaths) {
+                drawPath(
+                    path = path,
+                    color = bathymetryOuter,
+                    style = Stroke(width = outerRippleW, join = StrokeJoin.Round, cap = StrokeCap.Round),
+                )
+            }
+            for ((_, path) in territoryPaths) {
+                drawPath(
+                    path = path,
+                    color = bathymetryInner,
+                    style = Stroke(width = innerRippleW, join = StrokeJoin.Round, cap = StrokeCap.Round),
+                )
+            }
+
+            // 5B. Pass 2 — Subtle Vintage Relief Drop Shadow under landmasses
+            val shadowOffset = (2.8f * effectiveScale).coerceIn(1.5f, 5f)
+            for ((def, _) in territoryPaths) {
+                val shadowPath = Path().apply {
+                    def.polygon.forEachIndexed { idx, pt ->
+                        val s = toScreen(pt) + Offset(shadowOffset * 0.7f, shadowOffset)
+                        if (idx == 0) moveTo(s.x, s.y) else lineTo(s.x, s.y)
+                    }
+                    close()
+                }
+                drawPath(path = shadowPath, color = coastShadow)
+            }
+
+            // 5C. Pass 3 — Classic Risk Territory Fills (Continent Parchment Wash + Faction Enamel Tint)
+            val activeFx = renderedBattleEvent?.takeIf { battleFxProgress.value < 0.99f }
+            val fxProgress = battleFxProgress.value
+
+            for ((def, path) in territoryPaths) {
+                val tState = state.territories[def.id]
+                val ownerColor = tState?.ownerId?.let { playerColorMap[it] }
+                val continentTint = Color(def.continent.tintHex)
+
+                val basePaperTone = lerpColor(neutralLandFill, continentTint, if (isDark) 0.28f else 0.34f)
+                val fillColor = when {
+                    ownerColor != null -> {
+                        // Blend player faction color with vintage parchment & continent wash so classic board
+                        // continents remain recognizable while player control is immediately obvious
+                        val parchmentBlended = lerpColor(ownerColor, continentTint, 0.20f)
+                        val lightAdjusted = if (isDark) parchmentBlended else lerpColor(parchmentBlended, Color(0xFFF6ECD7), 0.14f)
+                        lightAdjusted.copy(
+                            alpha = if (def.id == selectedOriginId || def.id == selectedTargetId) 0.98f else 0.90f
+                        )
+                    }
+                    else -> basePaperTone
+                }
 
                 drawPath(path = path, color = fillColor)
+
+                // Subtle continent color rim inside each territory for clear 6-continent grouping
+                drawPath(
+                    path = path,
+                    color = continentTint.copy(alpha = if (isDark) 0.42f else 0.55f),
+                    style = Stroke(width = (3.4f * effectiveScale).coerceIn(1.8f, 5.2f), join = StrokeJoin.Round),
+                )
+
+                // Live defender hit / conquest territory flash right on the landmass
+                if (activeFx != null && def.id == activeFx.report.toTerritoryId && fxProgress in 0.36f..0.88f) {
+                    val flashT = sin(((fxProgress - 0.36f) / 0.52f).coerceIn(0f, 1f) * PI).toFloat()
+                    val flashColor = when {
+                        activeFx.report.conquered -> BurnishedGoldBright.copy(alpha = 0.48f * flashT)
+                        activeFx.report.defenderLosses > 0 -> Color(0xFFFF5252).copy(alpha = 0.42f * flashT)
+                        else -> Color(0xFF448AFF).copy(alpha = 0.38f * flashT)
+                    }
+                    drawPath(path = path, color = flashColor)
+                }
 
                 val isOrigin = def.id == selectedOriginId
                 val isTarget = def.id == selectedTargetId
@@ -550,20 +705,21 @@ fun RiskWorldMapCanvas(
                 val pulseVal = if (isAttackable || isFortifiable || isJustConquered || isClaimable) {
                     pulseState.value
                 } else 0.5f
+
                 val strokeColor = when {
                     isOrigin -> BurnishedGoldBright
-                    isTarget -> Color(0xFFFF4F4F)
-                    isAttackable -> Color(0xFFFF6B57).copy(alpha = 0.65f + 0.35f * pulseVal)
-                    isFortifiable -> Color(0xFF4BE0AE).copy(alpha = 0.65f + 0.35f * pulseVal)
-                    isJustConquered -> BurnishedGoldBright.copy(alpha = 0.7f + 0.3f * pulseVal)
-                    isClaimable -> BurnishedGoldBright.copy(alpha = 0.5f + 0.35f * pulseVal)
+                    isTarget -> Color(0xFFE53935)
+                    isAttackable -> Color(0xFFE53935).copy(alpha = 0.65f + 0.35f * pulseVal)
+                    isFortifiable -> Color(0xFF1E9B72).copy(alpha = 0.70f + 0.30f * pulseVal)
+                    isJustConquered -> BurnishedGoldBright.copy(alpha = 0.75f + 0.25f * pulseVal)
+                    isClaimable -> BurnishedGold.copy(alpha = 0.55f + 0.35f * pulseVal)
                     isReinforceable -> BurnishedGold.copy(alpha = 0.55f)
                     else -> borderInk
                 }
                 val strokeWidth = when {
                     isOrigin || isTarget -> 3.6f * scale.coerceAtMost(1.8f)
                     isAttackable || isFortifiable || isJustConquered -> 2.8f
-                    else -> 1.35f
+                    else -> 1.45f
                 }
 
                 drawPath(
@@ -573,7 +729,7 @@ fun RiskWorldMapCanvas(
                 )
             }
 
-            // 5. Attack & Fortify Tactical Vectors
+            // 6. Tactical Aiming Vectors (Selected Attack & Fortify Arrows)
             if (selectedOriginId != null) {
                 val originDef = RiskWorldAtlas.byId[selectedOriginId]
                 if (originDef != null) {
@@ -587,101 +743,111 @@ fun RiskWorldMapCanvas(
                             if (!isWrap) {
                                 val pTo = toScreen(tDef.center)
                                 val isChosen = tId == selectedTargetId
-                                drawLine(
-                                    color = if (isChosen) Color(0xFFFF4D4D) else Color(0xCCFF6B57),
+                                drawCurvedTacticalArrow(
                                     start = pFrom,
                                     end = pTo,
-                                    strokeWidth = if (isChosen) 4.5f else 2.5f,
-                                    cap = StrokeCap.Round,
-                                    pathEffect = if (isChosen) null else PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f),
+                                    color = if (isChosen) Color(0xFFD32F2F) else Color(0xBBE53935),
+                                    strokeWidth = if (isChosen) 4.2f else 2.4f,
+                                    dashed = !isChosen,
+                                    arrowSize = (if (isChosen) 10f else 7f) * effectiveScale.coerceIn(0.75f, 1.5f),
                                 )
                             }
                         }
                     } else if (phase == RiskPhase.FORTIFY && selectedTargetId != null) {
                         val tDef = RiskWorldAtlas.byId[selectedTargetId]
                         if (tDef != null) {
-                            drawLine(
-                                color = Color(0xFF4BE0AE),
+                            drawCurvedTacticalArrow(
                                 start = pFrom,
                                 end = toScreen(tDef.center),
-                                strokeWidth = 4f,
-                                cap = StrokeCap.Round,
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 6f), 0f),
+                                color = Color(0xFF1E9B72),
+                                strokeWidth = 3.8f,
+                                dashed = true,
+                                arrowSize = 9f * effectiveScale.coerceIn(0.75f, 1.5f),
                             )
                         }
                     }
                 }
             }
 
-            // 6. Continent Bonus Watermarks
-            continentWatermarkPaint.textSize = (11.5f * effectiveScale).coerceIn(10f, 22f)
-            continentWatermarkPaint.color = BurnishedGoldBright.copy(alpha = 0.65f).toArgb()
+            // 7. Antique Continent Cartouche Banners (Lalezar in Persian, Playfair Display in English)
+            continentBannerPaint.textSize = (11.5f * effectiveScale).coerceIn(10f, 22f)
             val continentAnchors = listOf(
-                Triple(MapPoint(195f, 56f), "NA +5", "آمریکای شمالی +۵"),
-                Triple(MapPoint(275f, 495f), "SA +2", "آمریکای جنوبی +۲"),
-                Triple(MapPoint(475f, 68f), "EU +5", "اروپا +۵"),
-                Triple(MapPoint(525f, 470f), "AF +3", "آفریقا +۳"),
-                Triple(MapPoint(745f, 52f), "AS +7", "آسیا +۷"),
-                Triple(MapPoint(855f, 498f), "AU +2", "استرالیا +۲"),
+                Triple(MapPoint(195f, 44f), "NORTH AMERICA +5", "آمریکای شمالی +۵"),
+                Triple(MapPoint(272f, 526f), "SOUTH AMERICA +2", "آمریکای جنوبی +۲"),
+                Triple(MapPoint(480f, 48f), "EUROPE +5", "اروپا +۵"),
+                Triple(MapPoint(528f, 528f), "AFRICA +3", "آفریقا +۳"),
+                Triple(MapPoint(768f, 40f), "ASIA +7", "آسیا +۷"),
+                Triple(MapPoint(878f, 532f), "AUSTRALIA +2", "استرالیا +۲"),
             )
+            val bannerInk = if (isDark) BurnishedGoldBright.copy(alpha = 0.85f) else Color(0xCC4A3018)
+            val bannerHalo = if (isDark) Color(0xAA120C08) else Color(0xB3F5EBD4)
+            continentBannerPaint.color = bannerInk.toArgb()
+            continentBannerPaint.setShadowLayer(2.5f, 0f, 1f, bannerHalo.toArgb())
             for ((pt, en, fa) in continentAnchors) {
                 val sp = toScreen(pt)
                 drawContext.canvas.nativeCanvas.drawText(
                     if (strings.isPersian) fa else en,
                     sp.x,
                     sp.y,
-                    continentWatermarkPaint,
+                    continentBannerPaint,
                 )
             }
 
-            // 7. Visual Data Layer: Owner Flag Pennants + Troop Count Medallions + Staged +N Badges + Labels
-            val badgeRadius = (11.5f * effectiveScale).coerceIn(10.5f, 22f)
-            armyCountPaint.textSize = (badgeRadius * 1.18f).coerceIn(11f, 24f)
-            territoryLabelPaint.textSize = (8.8f * effectiveScale).coerceIn(9.5f, 16.5f)
-            territoryLabelPaint.color = IvoryCardSurface.toArgb()
+            // 8. Visual Data Layer: Embossed Brass Army Medallions, Owner Pennants, Staged +N, Labels
+            val badgeRadius = (11.2f * effectiveScale).coerceIn(10f, 21f)
+            armyCountPaint.textSize = (badgeRadius * 1.15f).coerceIn(10.5f, 23f)
+            territoryLabelPaint.textSize = (8.8f * effectiveScale).coerceIn(9.5f, 16f)
+            territoryLabelPaint.color = if (isDark) IvoryCardSurface.toArgb() else Color(0xFF1F140C).toArgb()
+            val labelHaloArgb = if (isDark) android.graphics.Color.BLACK else Color(0xE6F6ECD4).toArgb()
 
             for (def in RiskWorldAtlas.territories) {
                 val tState = state.territories[def.id]
                 val armies = tState?.armies ?: 0
                 val owner = tState?.ownerId?.let { playerByIdMap[it] }
-                val ownerColor = owner?.let { playerColorMap[it.id] } ?: Color(0xFF5D5348)
+                val ownerColor = owner?.let { playerColorMap[it.id] } ?: Color(0xFF6B5D4D)
                 val center = toScreen(def.center)
 
                 val isSelected = def.id == selectedOriginId || def.id == selectedTargetId
                 val stagedAdded = stagedReinforceTotals[def.id] ?: 0
                 val r = if (isSelected) badgeRadius * 1.18f else badgeRadius
 
-                // Owner Flag Pennant anchored at top-right of the troop medallion
+                // Owner Flag Pennant anchored neatly at top-right of the troop medallion
                 if (showOwnerFlagsLayer && owner != null) {
                     drawOwnerFlagPennant(
-                        anchor = center + Offset(r * 0.72f, -r * 0.12f),
-                        scale = (effectiveScale * 0.92f).coerceIn(0.68f, 1.55f),
+                        anchor = center + Offset(r * 0.72f, -r * 0.10f),
+                        scale = (effectiveScale * 0.90f).coerceIn(0.66f, 1.50f),
                         factionColor = ownerColor,
                         colorIndex = owner.colorIndex,
                         highlighted = isSelected || stagedAdded > 0,
                     )
                 }
 
-                // Medallion drop shadow & core disc
+                // Embossed Medallion Drop Shadow & Rim
                 drawCircle(
-                    color = Color.Black.copy(alpha = 0.45f),
-                    radius = r + 1.6f,
-                    center = center + Offset(0f, 1.8f),
+                    color = Color.Black.copy(alpha = 0.42f),
+                    radius = r + 1.8f,
+                    center = center + Offset(0f, 2.0f),
                 )
                 drawCircle(
                     color = ownerColor,
                     radius = r,
                     center = center,
                 )
+                // Inner brass sheen ring
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.16f),
+                    radius = r * 0.78f,
+                    center = center - Offset(r * 0.1f, r * 0.12f),
+                )
                 drawCircle(
                     color = when {
                         isSelected -> BurnishedGoldBright
                         stagedAdded > 0 -> Color(0xFF58F0B6)
-                        else -> IvoryCardSurface.copy(alpha = 0.92f)
+                        else -> Color(0xFFF7EEDB)
                     },
                     radius = r,
                     center = center,
-                    style = Stroke(width = if (isSelected || stagedAdded > 0) 2.6f else 1.5f),
+                    style = Stroke(width = if (isSelected || stagedAdded > 0) 2.6f else 1.6f),
                 )
 
                 val countText = if (armies > 0) strings.digits(armies) else "·"
@@ -690,80 +856,151 @@ fun RiskWorldMapCanvas(
 
                 // Staged reinforcement delta badge (+N) in Imperial Jade during Reinforce phase
                 if (stagedAdded > 0) {
-                    val deltaCenter = center + Offset(-r * 0.92f, -r * 0.88f)
+                    val deltaCenter = center + Offset(-r * 0.92f, -r * 0.86f)
                     val deltaR = (r * 0.62f).coerceIn(7.5f, 13f)
                     drawCircle(color = ImperialJade, radius = deltaR, center = deltaCenter)
                     drawCircle(color = BurnishedGoldBright, radius = deltaR, center = deltaCenter, style = Stroke(width = 1.2f))
-                    territoryLabelPaint.textSize = (deltaR * 1.1f).coerceIn(8f, 13f)
-                    territoryLabelPaint.color = IvoryCardSurface.toArgb()
-                    val deltaY = deltaCenter.y - (territoryLabelPaint.descent() + territoryLabelPaint.ascent()) / 2f
-                    drawContext.canvas.nativeCanvas.drawText("+${strings.digits(stagedAdded)}", deltaCenter.x, deltaY, territoryLabelPaint)
-                    territoryLabelPaint.textSize = (8.8f * effectiveScale).coerceIn(9.5f, 16.5f)
+                    fxBadgePaint.textSize = (deltaR * 1.12f).coerceIn(8f, 13f)
+                    fxBadgePaint.color = IvoryCardSurface.toArgb()
+                    val deltaY = deltaCenter.y - (fxBadgePaint.descent() + fxBadgePaint.ascent()) / 2f
+                    drawContext.canvas.nativeCanvas.drawText("+${strings.digits(stagedAdded)}", deltaCenter.x, deltaY, fxBadgePaint)
                 }
 
                 if (scale >= 1.32f || isSelected) {
                     val label = def.name(strings.isPersian)
-                    val labelY = center.y + r + territoryLabelPaint.textSize * 0.95f
-                    territoryLabelPaint.setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
+                    val labelY = center.y + r + territoryLabelPaint.textSize * 1.05f
+                    territoryLabelPaint.setShadowLayer(3.5f, 0f, 1f, labelHaloArgb)
                     drawContext.canvas.nativeCanvas.drawText(label, center.x, labelY, territoryLabelPaint)
+                }
+            }
+
+            // 9. LIVE ON-MAP ATTACK & DEFENSE ANIMATIONS (Cannonball Arcs, Defender Shield Flash,
+            //    Shockwave Ripples, Rising Casualty Badges, & Conquest Gold Starburst)
+            if (activeFx != null) {
+                val fromDef = RiskWorldAtlas.byId[activeFx.report.fromTerritoryId]
+                val toDef = RiskWorldAtlas.byId[activeFx.report.toTerritoryId]
+                if (fromDef != null && toDef != null) {
+                    drawOnMapCombatAnimation(
+                        fromScreen = toScreen(fromDef.center),
+                        toScreen = toScreen(toDef.center),
+                        isWrapAround = (fromDef.id == "alaska" && toDef.id == "kamchatka") ||
+                            (fromDef.id == "kamchatka" && toDef.id == "alaska"),
+                        leftEdgeX = toScreen(MapPoint(6f, fromDef.center.y)).x,
+                        rightEdgeX = toScreen(MapPoint(RiskWorldAtlas.MAP_WIDTH - 6f, toDef.center.y)).x,
+                        event = activeFx,
+                        progress = fxProgress,
+                        effectiveScale = effectiveScale,
+                        strings = strings,
+                        badgePaint = fxBadgePaint,
+                    )
                 }
             }
         }
 
-        // Top-Start: Inspected Territory Pill OR Quick Continent Focus Ribbon
+        // TOP UNIFIED OVERLAY ROW (Mathematically zero-overlap between Continent Chips and Flags Toggle!)
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            // Quick Continent Jump Chips for effortless scroll & zoom navigation on phones
             Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .testTag("risk_continent_jump_bar"),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                RiskContinent.entries.forEach { continent ->
-                    val shortCode = when (continent) {
-                        RiskContinent.NORTH_AMERICA -> if (strings.isPersian) "ش.آمریکا" else "NA"
-                        RiskContinent.SOUTH_AMERICA -> if (strings.isPersian) "ج.آمریکا" else "SA"
-                        RiskContinent.EUROPE -> if (strings.isPersian) "اروپا" else "EU"
-                        RiskContinent.AFRICA -> if (strings.isPersian) "آفریقا" else "AF"
-                        RiskContinent.ASIA -> if (strings.isPersian) "آسیا" else "AS"
-                        RiskContinent.AUSTRALIA -> if (strings.isPersian) "استرالیا" else "AU"
-                    }
-                    Surface(
-                        onClick = {
-                            haptics.cardTap()
-                            ContinentFocusCenters[continent]?.let { focusOnMapPoint(it, targetScale = 2.15f) }
-                        },
-                        shape = RoundedCornerShape(999.dp),
-                        color = MahoganyInk.copy(alpha = 0.80f),
-                        border = BorderStroke(1.dp, Color(continent.tintHex).copy(alpha = 0.85f)),
-                        modifier = Modifier.testTag("risk_jump_${continent.id}"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(Color(continent.tintHex), CircleShape),
-                            )
-                            Text(
-                                text = "$shortCode +${strings.digits(continent.bonusArmies)}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                color = IvoryCardSurface,
-                            )
+                // Horizontally scrollable Continent Quick-Jump Chips
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("risk_continent_jump_bar"),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RiskContinent.entries.forEach { continent ->
+                        val shortCode = when (continent) {
+                            RiskContinent.NORTH_AMERICA -> if (strings.isPersian) "ش.آمریکا" else "NA"
+                            RiskContinent.SOUTH_AMERICA -> if (strings.isPersian) "ج.آمریکا" else "SA"
+                            RiskContinent.EUROPE -> if (strings.isPersian) "اروپا" else "EU"
+                            RiskContinent.AFRICA -> if (strings.isPersian) "آفریقا" else "AF"
+                            RiskContinent.ASIA -> if (strings.isPersian) "آسیا" else "AS"
+                            RiskContinent.AUSTRALIA -> if (strings.isPersian) "استرالیا" else "AU"
                         }
+                        Surface(
+                            onClick = {
+                                haptics.cardTap()
+                                ContinentFocusCenters[continent]?.let { focusOnMapPoint(it, targetScale = 2.1f) }
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MahoganyInk.copy(alpha = 0.84f),
+                            border = BorderStroke(1.dp, Color(continent.tintHex).copy(alpha = 0.9f)),
+                            modifier = Modifier.testTag("risk_jump_${continent.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(Color(continent.tintHex), CircleShape),
+                                )
+                                Text(
+                                    text = "$shortCode +${strings.digits(continent.bonusArmies)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = IvoryCardSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Visual Data Layer Toggle Chip anchored safely at end of the same Row
+                Surface(
+                    onClick = {
+                        haptics.cardTap()
+                        showOwnerFlagsLayer = !showOwnerFlagsLayer
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (showOwnerFlagsLayer) MahoganyInk.copy(alpha = 0.90f) else MahoganyInk.copy(alpha = 0.66f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (showOwnerFlagsLayer) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.45f),
+                    ),
+                    modifier = Modifier.testTag("risk_map_data_layer_toggle"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Flag,
+                            contentDescription = strings.dataLayerFlagsLabel,
+                            tint = if (showOwnerFlagsLayer) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.72f),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = if (showOwnerFlagsLayer) strings.dataLayerFlagsLabel else strings.dataLayerCompactLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = IvoryCardSurface,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
 
-            // Inspected / Focused Territory Pill
+            // Inspected / Focused Territory Pill (placed safely below the unified top bar)
             val focusId = selectedTargetId ?: selectedOriginId ?: lastConqueredTerritoryId
             if (focusId != null) {
                 val def = RiskWorldAtlas.byId[focusId]
@@ -771,18 +1008,19 @@ fun RiskWorldMapCanvas(
                 val owner = state.playerById(tState?.ownerId)
                 if (def != null) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MahoganyInk.copy(alpha = 0.88f),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MahoganyInk.copy(alpha = 0.90f),
                         border = BorderStroke(1.dp, BurnishedGold),
+                        modifier = Modifier.widthIn(max = 260.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(10.dp)
+                                    .size(9.dp)
                                     .background(
                                         color = owner?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold,
                                         shape = CircleShape,
@@ -793,11 +1031,15 @@ fun RiskWorldMapCanvas(
                                     text = def.name(strings.isPersian),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = IvoryCardSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = "${def.continent.title(strings.isPersian)} (+${strings.digits(def.continent.bonusArmies)}) · ${strings.digits(tState?.armies ?: 0)} ${strings.armiesLabel}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = BurnishedGoldBright,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -806,44 +1048,7 @@ fun RiskWorldMapCanvas(
             }
         }
 
-        // Top-End: Visual Data Layer Toggle Chip (Owner Flags + Troop Counts)
-        Surface(
-            onClick = {
-                haptics.cardTap()
-                showOwnerFlagsLayer = !showOwnerFlagsLayer
-            },
-            shape = RoundedCornerShape(999.dp),
-            color = if (showOwnerFlagsLayer) MahoganyInk.copy(alpha = 0.88f) else MahoganyInk.copy(alpha = 0.62f),
-            border = BorderStroke(
-                1.dp,
-                if (showOwnerFlagsLayer) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.45f),
-            ),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 42.dp, end = 10.dp)
-                .testTag("risk_map_data_layer_toggle"),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Flag,
-                    contentDescription = strings.dataLayerFlagsLabel,
-                    tint = if (showOwnerFlagsLayer) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.7f),
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = if (showOwnerFlagsLayer) strings.dataLayerFlagsLabel else strings.dataLayerCompactLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                    color = IvoryCardSurface,
-                )
-            }
-        }
-
-        // Bottom-Start: Interactive Live Mini-Map Viewport Radar when zoomed in (> 1.15x)
-        // OR Glanceable Faction Force Legend when at overview zoom (<= 1.15x)
+        // Bottom-Start: Live Interactive Mini-Map Radar when zoomed (> 1.15x) OR Faction Force Legend
         if (scale > 1.15f && canvasSize.width > 0 && canvasSize.height > 0) {
             RiskMiniMapIndicator(
                 state = state,
@@ -867,7 +1072,7 @@ fun RiskWorldMapCanvas(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(10.dp)
+                    .padding(8.dp)
                     .testTag("risk_minimap_indicator"),
             )
         } else if (showOwnerFlagsLayer) {
@@ -876,7 +1081,7 @@ fun RiskWorldMapCanvas(
                 strings = strings,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 8.dp, bottom = 8.dp, end = 66.dp)
+                    .padding(start = 8.dp, bottom = 8.dp, end = 64.dp)
                     .testTag("risk_map_faction_legend"),
             )
         }
@@ -885,21 +1090,21 @@ fun RiskWorldMapCanvas(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(10.dp),
+                .padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = MahoganyInk.copy(alpha = 0.84f),
-                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
+                color = MahoganyInk.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.75f)),
             ) {
                 val pct = (scale * 100f).roundToInt()
                 Text(
                     text = "${strings.digits(pct)}%",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                     color = BurnishedGoldBright,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
             MapZoomButton(
@@ -937,6 +1142,405 @@ fun RiskWorldMapCanvas(
     }
 }
 
+/**
+ * Renders the choreographed 3-stage on-map Attack & Defense animation:
+ * 1) 0.00..0.46: Fiery attacker muzzle burst + parabolic cannonball salvo arc with glowing embers
+ * 2) 0.36..0.84: Defender Admiral Cobalt shield flash & deflection crest + concentric shockwave rings
+ * 3) 0.48..1.00: Rising -N casualty pills over attacker/defender + golden conquest starburst
+ */
+private fun DrawScope.drawOnMapCombatAnimation(
+    fromScreen: Offset,
+    toScreen: Offset,
+    isWrapAround: Boolean,
+    leftEdgeX: Float,
+    rightEdgeX: Float,
+    event: RiskBattleAnimationEvent,
+    progress: Float,
+    effectiveScale: Float,
+    strings: RiskStringBundle,
+    badgePaint: Paint,
+) {
+    val report = event.report
+    val s = effectiveScale.coerceIn(0.7f, 1.8f)
+
+    // Stage 1: Attacker Muzzle Flash & Parabolic Cannonball Salvo Arc (0.00 -> 0.46)
+    val arcT = (progress / 0.46f).coerceIn(0f, 1f)
+    if (progress <= 0.58f) {
+        val fadeArc = if (progress <= 0.46f) 1f else (1f - (progress - 0.46f) / 0.12f).coerceIn(0f, 1f)
+
+        // Muzzle flash burst at attacker origin
+        if (progress <= 0.30f) {
+            val muzzleT = (progress / 0.30f).coerceIn(0f, 1f)
+            val muzzleR = (10f + 22f * muzzleT) * s
+            drawCircle(
+                color = Color(0xFFFFB300).copy(alpha = (1f - muzzleT) * 0.72f),
+                radius = muzzleR,
+                center = fromScreen,
+            )
+            drawCircle(
+                color = Color(0xFFFF3D00).copy(alpha = (1f - muzzleT) * 0.85f),
+                radius = muzzleR * 0.65f,
+                center = fromScreen,
+                style = Stroke(width = 3f * s),
+            )
+        }
+
+        if (!isWrapAround) {
+            val mid = Offset((fromScreen.x + toScreen.x) / 2f, (fromScreen.y + toScreen.y) / 2f)
+            val dist = hypot(toScreen.x - fromScreen.x, toScreen.y - fromScreen.y)
+            val arcLift = (dist * 0.28f).coerceIn(24f * s, 90f * s)
+            val control = Offset(mid.x, mid.y - arcLift)
+
+            fun quadPt(t: Float): Offset {
+                val u = 1f - t
+                return Offset(
+                    x = u * u * fromScreen.x + 2f * u * t * control.x + t * t * toScreen.x,
+                    y = u * u * fromScreen.y + 2f * u * t * control.y + t * t * toScreen.y,
+                )
+            }
+
+            // Glowing dashed arc trail up to current projectile position
+            val trailPath = Path()
+            val steps = 20
+            val maxStep = (steps * arcT).roundToInt().coerceAtLeast(1)
+            for (i in 0..maxStep) {
+                val pt = quadPt(i.toFloat() / steps)
+                if (i == 0) trailPath.moveTo(pt.x, pt.y) else trailPath.lineTo(pt.x, pt.y)
+            }
+            drawPath(
+                path = trailPath,
+                color = Color(0xFFFF6D00).copy(alpha = 0.55f * fadeArc),
+                style = Stroke(width = 5.5f * s, cap = StrokeCap.Round),
+            )
+            drawPath(
+                path = trailPath,
+                color = Color(0xFFFFD54F).copy(alpha = 0.92f * fadeArc),
+                style = Stroke(width = 2.4f * s, cap = StrokeCap.Round),
+            )
+
+            // Flying cannonball comet + trailing embers
+            if (progress <= 0.48f) {
+                val head = quadPt(arcT)
+                // Trailing sparks
+                for (k in 1..3) {
+                    val sparkT = (arcT - k * 0.055f).coerceAtLeast(0f)
+                    val sp = quadPt(sparkT)
+                    drawCircle(
+                        color = Color(0xFFFFAB00).copy(alpha = (0.75f - k * 0.2f)),
+                        radius = (5.2f - k * 1.1f) * s,
+                        center = sp,
+                    )
+                }
+                // Core fiery projectile
+                drawCircle(
+                    color = Color(0xFFFF3D00).copy(alpha = 0.6f),
+                    radius = 10.5f * s,
+                    center = head,
+                )
+                drawCircle(
+                    color = Color(0xFFFFF176),
+                    radius = 5.2f * s,
+                    center = head,
+                )
+                drawCircle(
+                    color = MahoganyInk,
+                    radius = 2.8f * s,
+                    center = head,
+                )
+            }
+        } else {
+            // Pacific wrap-around salvo: fire off nearest edge in first half, arrive from opposite edge
+            val goingWest = fromScreen.x < toScreen.x
+            if (arcT < 0.5f) {
+                val subT = arcT * 2f
+                val edgeTarget = Offset(if (goingWest) leftEdgeX else rightEdgeX, fromScreen.y)
+                val head = Offset(
+                    fromScreen.x + (edgeTarget.x - fromScreen.x) * subT,
+                    fromScreen.y - sin(subT * PI).toFloat() * 16f * s,
+                )
+                drawLine(Color(0xFFFFAB00).copy(alpha = 0.85f * fadeArc), fromScreen, head, strokeWidth = 3.2f * s, cap = StrokeCap.Round)
+                drawCircle(Color(0xFFFF3D00), radius = 8f * s, center = head)
+                drawCircle(Color(0xFFFFF176), radius = 4f * s, center = head)
+            } else {
+                val subT = (arcT - 0.5f) * 2f
+                val edgeStart = Offset(if (goingWest) rightEdgeX else leftEdgeX, toScreen.y)
+                val head = Offset(
+                    edgeStart.x + (toScreen.x - edgeStart.x) * subT,
+                    toScreen.y - sin(subT * PI).toFloat() * 16f * s,
+                )
+                drawLine(Color(0xFFFFAB00).copy(alpha = 0.85f * fadeArc), edgeStart, head, strokeWidth = 3.2f * s, cap = StrokeCap.Round)
+                drawCircle(Color(0xFFFF3D00), radius = 8f * s, center = head)
+                drawCircle(Color(0xFFFFF176), radius = 4f * s, center = head)
+            }
+        }
+    }
+
+    // Stage 2: Defender Shield Flash & Concentric Shockwave Impact (0.36 -> 0.86)
+    if (progress in 0.36f..0.88f) {
+        val impactT = ((progress - 0.36f) / 0.52f).coerceIn(0f, 1f)
+        val fadeImpact = (1f - impactT).coerceIn(0f, 1f)
+
+        // Concentric shockwave ring around defender
+        val ringR1 = (14f + 36f * impactT) * s
+        val ringR2 = (8f + 24f * impactT) * s
+        val ringColor = if (report.conquered) BurnishedGoldBright else Color(0xFFFF5252)
+        drawCircle(
+            color = ringColor.copy(alpha = fadeImpact * 0.85f),
+            radius = ringR1,
+            center = toScreen,
+            style = Stroke(width = (3.4f * fadeImpact + 1f) * s),
+        )
+        drawCircle(
+            color = Color(0xFFFFD54F).copy(alpha = fadeImpact * 0.72f),
+            radius = ringR2,
+            center = toScreen,
+            style = Stroke(width = 2.2f * s),
+        )
+
+        // Defender Heraldic Cobalt Shield Pulse (brightest when defending/holding ground!)
+        val shieldAlpha = sin(impactT * PI).toFloat() * if (report.conquered) 0.55f else 0.94f
+        val shieldRadius = (19f + 4f * sin(impactT * PI).toFloat()) * s
+        drawDefenderShieldCrest(
+            center = toScreen,
+            radius = shieldRadius,
+            alpha = shieldAlpha,
+            breached = report.conquered,
+        )
+
+        // Counter-hit recoil ring on Attacker if Attacker suffered losses
+        if (report.attackerLosses > 0) {
+            val recoilR = (12f + 24f * impactT) * s
+            drawCircle(
+                color = Color(0xFF42A5F5).copy(alpha = fadeImpact * 0.82f),
+                radius = recoilR,
+                center = fromScreen,
+                style = Stroke(width = 2.8f * s),
+            )
+        }
+    }
+
+    // Stage 3: Conquest Golden Starburst (0.50 -> 1.00)
+    if (report.conquered && progress >= 0.48f) {
+        val burstT = ((progress - 0.48f) / 0.52f).coerceIn(0f, 1f)
+        val burstAlpha = (1f - burstT).coerceIn(0f, 1f)
+        val rayLen = (14f + 34f * burstT) * s
+        for (i in 0 until 8) {
+            val angle = i * (PI / 4.0) + burstT * 0.35
+            val startPt = Offset(
+                toScreen.x + (cos(angle) * rayLen * 0.38f).toFloat(),
+                toScreen.y + (sin(angle) * rayLen * 0.38f).toFloat(),
+            )
+            val endPt = Offset(
+                toScreen.x + (cos(angle) * rayLen).toFloat(),
+                toScreen.y + (sin(angle) * rayLen).toFloat(),
+            )
+            drawLine(
+                color = BurnishedGoldBright.copy(alpha = burstAlpha),
+                start = startPt,
+                end = endPt,
+                strokeWidth = 3f * s,
+                cap = StrokeCap.Round,
+            )
+        }
+        drawCircle(
+            color = ImperialJade.copy(alpha = burstAlpha * 0.65f),
+            radius = (16f + 26f * burstT) * s,
+            center = toScreen,
+            style = Stroke(width = 3.2f * s),
+        )
+    }
+
+    // Stage 3B: Rising Floating Casualty Pills (-N) over Defender & Attacker (0.44 -> 1.00)
+    if (progress >= 0.44f) {
+        val riseT = ((progress - 0.44f) / 0.56f).coerceIn(0f, 1f)
+        val alpha = if (riseT < 0.72f) 1f else ((1f - riseT) / 0.28f).coerceIn(0f, 1f)
+        val riseY = (14f + 28f * riseT) * s
+
+        if (report.defenderLosses > 0) {
+            drawFloatingCasualtyPill(
+                center = Offset(toScreen.x, toScreen.y - riseY),
+                label = "-${strings.digits(report.defenderLosses)}",
+                bgColor = Color(0xFFD32F2F).copy(alpha = alpha * 0.95f),
+                borderColor = BurnishedGoldBright.copy(alpha = alpha),
+                textColor = IvoryCardSurface.copy(alpha = alpha),
+                scale = s,
+                paint = badgePaint,
+            )
+        } else if (!report.conquered) {
+            drawFloatingCasualtyPill(
+                center = Offset(toScreen.x, toScreen.y - riseY),
+                label = if (strings.isPersian) "دفاع موفق" else "HELD!",
+                bgColor = Color(0xFF1D4E89).copy(alpha = alpha * 0.95f),
+                borderColor = Color(0xFF90CAF9).copy(alpha = alpha),
+                textColor = IvoryCardSurface.copy(alpha = alpha),
+                scale = s,
+                paint = badgePaint,
+            )
+        }
+
+        if (report.attackerLosses > 0) {
+            drawFloatingCasualtyPill(
+                center = Offset(fromScreen.x, fromScreen.y - riseY),
+                label = "-${strings.digits(report.attackerLosses)}",
+                bgColor = Color(0xFF8E1B1B).copy(alpha = alpha * 0.95f),
+                borderColor = Color(0xFFFFAB91).copy(alpha = alpha),
+                textColor = IvoryCardSurface.copy(alpha = alpha),
+                scale = s,
+                paint = badgePaint,
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawDefenderShieldCrest(
+    center: Offset,
+    radius: Float,
+    alpha: Float,
+    breached: Boolean,
+) {
+    val shieldPath = Path().apply {
+        moveTo(center.x, center.y - radius)
+        lineTo(center.x + radius * 0.82f, center.y - radius * 0.55f)
+        lineTo(center.x + radius * 0.74f, center.y + radius * 0.25f)
+        quadraticTo(center.x + radius * 0.45f, center.y + radius * 0.78f, center.x, center.y + radius)
+        quadraticTo(center.x - radius * 0.45f, center.y + radius * 0.78f, center.x - radius * 0.74f, center.y + radius * 0.25f)
+        lineTo(center.x - radius * 0.82f, center.y - radius * 0.55f)
+        close()
+    }
+    val fill = if (breached) Color(0xFF1E88E5).copy(alpha = alpha * 0.26f) else Color(0xFF1976D2).copy(alpha = alpha * 0.40f)
+    val rim = if (breached) Color(0xFFFFB74D).copy(alpha = alpha) else Color(0xFF82B1FF).copy(alpha = alpha)
+    drawPath(path = shieldPath, color = fill)
+    drawPath(path = shieldPath, color = rim, style = Stroke(width = (radius * 0.14f).coerceIn(2f, 4.5f), join = StrokeJoin.Round))
+}
+
+private fun DrawScope.drawFloatingCasualtyPill(
+    center: Offset,
+    label: String,
+    bgColor: Color,
+    borderColor: Color,
+    textColor: Color,
+    scale: Float,
+    paint: Paint,
+) {
+    paint.textSize = (11.5f * scale).coerceIn(11f, 18f)
+    paint.color = textColor.toArgb()
+    val textW = paint.measureText(label)
+    val pillW = textW + 14f * scale
+    val pillH = 19f * scale
+    val topLeft = Offset(center.x - pillW / 2f, center.y - pillH / 2f)
+    val corner = CornerRadius(pillH / 2f, pillH / 2f)
+    drawRoundRect(color = bgColor, topLeft = topLeft, size = Size(pillW, pillH), cornerRadius = corner)
+    drawRoundRect(color = borderColor, topLeft = topLeft, size = Size(pillW, pillH), cornerRadius = corner, style = Stroke(width = 1.4f))
+    val textY = center.y - (paint.descent() + paint.ascent()) / 2f
+    drawContext.canvas.nativeCanvas.drawText(label, center.x, textY, paint)
+}
+
+private fun DrawScope.drawCurvedTacticalArrow(
+    start: Offset,
+    end: Offset,
+    color: Color,
+    strokeWidth: Float,
+    dashed: Boolean,
+    arrowSize: Float,
+) {
+    val dx = end.x - start.x
+    val dy = end.y - start.y
+    val dist = hypot(dx, dy).coerceAtLeast(1f)
+    val mid = Offset((start.x + end.x) / 2f, (start.y + end.y) / 2f)
+    val lift = (dist * 0.14f).coerceIn(8f, 32f)
+    val ctrl = Offset(mid.x - (dy / dist) * lift * 0.35f, mid.y - lift)
+
+    val path = Path().apply {
+        moveTo(start.x, start.y)
+        quadraticTo(ctrl.x, ctrl.y, end.x, end.y)
+    }
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(
+            width = strokeWidth,
+            cap = StrokeCap.Round,
+            pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f) else null,
+        ),
+    )
+    // Tangent near end for crisp arrowhead
+    val tx = end.x - ctrl.x
+    val ty = end.y - ctrl.y
+    val tLen = hypot(tx, ty).coerceAtLeast(1f)
+    val dir = Offset(tx / tLen, ty / tLen)
+    drawArrowChevron(end - dir * (arrowSize * 0.9f), dir, arrowSize, color)
+}
+
+private fun DrawScope.drawArrowChevron(
+    tip: Offset,
+    dir: Offset,
+    size: Float,
+    color: Color,
+) {
+    val perp = Offset(-dir.y, dir.x)
+    val back = tip - dir * size
+    val p1 = back + perp * (size * 0.55f)
+    val p2 = back - perp * (size * 0.55f)
+    val arrowPath = Path().apply {
+        moveTo(tip.x, tip.y)
+        lineTo(p1.x, p1.y)
+        lineTo(p2.x, p2.y)
+        close()
+    }
+    drawPath(path = arrowPath, color = color)
+}
+
+private fun DrawScope.drawVintageCompassRose(
+    center: Offset,
+    radius: Float,
+    primaryColor: Color,
+    accentColor: Color,
+) {
+    drawCircle(color = primaryColor, radius = radius, center = center, style = Stroke(width = 1.6f))
+    drawCircle(color = primaryColor.copy(alpha = primaryColor.alpha * 0.6f), radius = radius * 0.78f, center = center, style = Stroke(width = 1f))
+    drawCircle(color = primaryColor.copy(alpha = primaryColor.alpha * 0.5f), radius = radius * 0.16f, center = center)
+
+    // 4 intercardinal minor points
+    for (i in 0 until 4) {
+        val angle = (i * 90.0 + 45.0) * PI / 180.0
+        val tip = Offset(center.x + (cos(angle) * radius * 0.72f).toFloat(), center.y + (sin(angle) * radius * 0.72f).toFloat())
+        val leftAngle = angle - 0.28
+        val rightAngle = angle + 0.28
+        val sideR = radius * 0.20f
+        val p = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(center.x + (cos(leftAngle) * sideR).toFloat(), center.y + (sin(leftAngle) * sideR).toFloat())
+            lineTo(center.x, center.y)
+            lineTo(center.x + (cos(rightAngle) * sideR).toFloat(), center.y + (sin(rightAngle) * sideR).toFloat())
+            close()
+        }
+        drawPath(p, color = primaryColor.copy(alpha = primaryColor.alpha * 0.65f))
+    }
+
+    // 4 cardinal points (North tipped in lacquer red)
+    for (i in 0 until 4) {
+        val angle = (i * 90.0 - 90.0) * PI / 180.0
+        val tip = Offset(center.x + (cos(angle) * radius * 1.06f).toFloat(), center.y + (sin(angle) * radius * 1.06f).toFloat())
+        val leftAngle = angle - 0.34
+        val rightAngle = angle + 0.34
+        val sideR = radius * 0.24f
+        val leftHalf = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(center.x + (cos(leftAngle) * sideR).toFloat(), center.y + (sin(leftAngle) * sideR).toFloat())
+            lineTo(center.x, center.y)
+            close()
+        }
+        val rightHalf = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(center.x + (cos(rightAngle) * sideR).toFloat(), center.y + (sin(rightAngle) * sideR).toFloat())
+            lineTo(center.x, center.y)
+            close()
+        }
+        drawPath(leftHalf, color = if (i == 0) accentColor else primaryColor)
+        drawPath(rightHalf, color = primaryColor.copy(alpha = primaryColor.alpha * 0.55f))
+    }
+}
+
 @Composable
 private fun RiskMiniMapIndicator(
     state: RiskGameState,
@@ -952,29 +1556,24 @@ private fun RiskMiniMapIndicator(
 
     fun jumpFromLocalOffset(localPos: Offset) {
         if (miniSize.width <= 0 || miniSize.height <= 0) return
-        val nx = (localPos.x / miniSize.width.toFloat()).coerceIn(0f, 1f)
-        val ny = (localPos.y / miniSize.height.toFloat()).coerceIn(0f, 1f)
-        latestNavigate(
-            MapPoint(
-                x = nx * RiskWorldAtlas.MAP_WIDTH,
-                y = ny * RiskWorldAtlas.MAP_HEIGHT,
-            )
-        )
+        val mx = (localPos.x / miniSize.width.toFloat()).coerceIn(0f, 1f) * RiskWorldAtlas.MAP_WIDTH
+        val my = (localPos.y / miniSize.height.toFloat()).coerceIn(0f, 1f) * RiskWorldAtlas.MAP_HEIGHT
+        latestNavigate(MapPoint(mx, my))
     }
 
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MahoganyInk.copy(alpha = 0.86f),
-        border = BorderStroke(1.dp, BurnishedGold),
-        modifier = modifier.size(width = 104.dp, height = 58.dp),
+        color = MahoganyInk.copy(alpha = 0.88f),
+        border = BorderStroke(1.2.dp, BurnishedGold),
+        shadowElevation = 6.dp,
+        modifier = modifier.size(width = 116.dp, height = 64.dp),
     ) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(4.dp)
                 .onSizeChanged { miniSize = it }
                 .pointerInput(Unit) {
-                    detectTapGestures { offset -> jumpFromLocalOffset(offset) }
+                    detectTapGestures { pos -> jumpFromLocalOffset(pos) }
                 }
                 .pointerInput(Unit) {
                     detectDragGestures { change, _ ->
@@ -985,33 +1584,123 @@ private fun RiskMiniMapIndicator(
         ) {
             val mw = size.width
             val mh = size.height
-            // Draw all 42 territory dots colored by owner faction (or continent tint if unclaimed)
+            if (mw <= 0f || mh <= 0f) return@Canvas
+
+            val sx = mw / RiskWorldAtlas.MAP_WIDTH
+            val sy = mh / RiskWorldAtlas.MAP_HEIGHT
+
+            // Miniature territory dots colored by owner
             for (def in RiskWorldAtlas.territories) {
-                val x = (def.center.x / RiskWorldAtlas.MAP_WIDTH) * mw
-                val y = (def.center.y / RiskWorldAtlas.MAP_HEIGHT) * mh
-                val ownerColor = state.territories[def.id]?.ownerId?.let { playerColorMap[it] }
+                val ownerId = state.territories[def.id]?.ownerId
+                val dotColor = ownerId?.let { playerColorMap[it] } ?: Color(0xFF7D705F)
                 drawCircle(
-                    color = ownerColor ?: Color(def.continent.tintHex).copy(alpha = 0.78f),
-                    radius = 1.9f,
-                    center = Offset(x, y),
+                    color = dotColor,
+                    radius = 2.2f,
+                    center = Offset(def.center.x * sx, def.center.y * sy),
                 )
             }
-            // Project visible viewport rectangle into map space
-            val w = viewportSize.width.toFloat()
-            val h = viewportSize.height.toFloat()
-            val topLeft = RiskMapViewportMath.screenToMap(Offset.Zero, scale, panOffset, w, h) ?: return@Canvas
-            val bottomRight = RiskMapViewportMath.screenToMap(Offset(w, h), scale, panOffset, w, h) ?: return@Canvas
-            val rx1 = ((topLeft.x / RiskWorldAtlas.MAP_WIDTH).coerceIn(0f, 1f)) * mw
-            val ry1 = ((topLeft.y / RiskWorldAtlas.MAP_HEIGHT).coerceIn(0f, 1f)) * mh
-            val rx2 = ((bottomRight.x / RiskWorldAtlas.MAP_WIDTH).coerceIn(0f, 1f)) * mw
-            val ry2 = ((bottomRight.y / RiskWorldAtlas.MAP_HEIGHT).coerceIn(0f, 1f)) * mh
-            drawRoundRect(
-                color = BurnishedGoldBright,
-                topLeft = Offset(rx1, ry1),
-                size = Size((rx2 - rx1).coerceAtLeast(8f), (ry2 - ry1).coerceAtLeast(6f)),
-                cornerRadius = CornerRadius(3f, 3f),
-                style = Stroke(width = 1.5f),
+
+            // Visible viewport rectangle projected back into map coordinates
+            val topLeftMap = RiskMapViewportMath.screenToMap(
+                screenPt = Offset.Zero,
+                scale = scale,
+                panOffset = panOffset,
+                viewportWidth = viewportSize.width.toFloat(),
+                viewportHeight = viewportSize.height.toFloat(),
             )
+            val bottomRightMap = RiskMapViewportMath.screenToMap(
+                screenPt = Offset(viewportSize.width.toFloat(), viewportSize.height.toFloat()),
+                scale = scale,
+                panOffset = panOffset,
+                viewportWidth = viewportSize.width.toFloat(),
+                viewportHeight = viewportSize.height.toFloat(),
+            )
+            if (topLeftMap != null && bottomRightMap != null) {
+                val rx = (topLeftMap.x * sx).coerceIn(0f, mw)
+                val ry = (topLeftMap.y * sy).coerceIn(0f, mh)
+                val rw = ((bottomRightMap.x - topLeftMap.x) * sx).coerceIn(10f, mw - rx)
+                val rh = ((bottomRightMap.y - topLeftMap.y) * sy).coerceIn(8f, mh - ry)
+                drawRoundRect(
+                    color = BurnishedGoldBright.copy(alpha = 0.22f),
+                    topLeft = Offset(rx, ry),
+                    size = Size(rw, rh),
+                    cornerRadius = CornerRadius(3f, 3f),
+                )
+                drawRoundRect(
+                    color = BurnishedGoldBright,
+                    topLeft = Offset(rx, ry),
+                    size = Size(rw, rh),
+                    cornerRadius = CornerRadius(3f, 3f),
+                    style = Stroke(width = 1.6f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RiskFactionForceLegend(
+    state: RiskGameState,
+    strings: RiskStringBundle,
+    modifier: Modifier = Modifier,
+) {
+    val activePlayers = remember(state.players, state.territories) {
+        state.players.filter { !it.isEliminated }.map { p ->
+            Triple(
+                p,
+                RiskEngine.territoryCountFor(state, p.id),
+                RiskEngine.totalArmiesFor(state, p.id),
+            )
+        }
+    }
+    if (activePlayers.isEmpty()) return
+
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        activePlayers.forEach { (player, territories, armies) ->
+            val factionColor = riskFactionColor(player.colorIndex)
+            val isActive = state.activePlayer()?.id == player.id
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MahoganyInk.copy(alpha = if (isActive) 0.94f else 0.78f),
+                border = BorderStroke(
+                    width = if (isActive) 1.5.dp else 1.dp,
+                    color = if (isActive) BurnishedGoldBright else factionColor.copy(alpha = 0.85f),
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(factionColor, CircleShape)
+                    )
+                    Text(
+                        text = player.name.take(9),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        ),
+                        color = IvoryCardSurface,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "${strings.digits(territories)}·${strings.digits(armies)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = BurnishedGoldBright,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -1025,26 +1714,31 @@ private fun MapZoomButton(
 ) {
     Surface(
         shape = CircleShape,
-        color = MahoganyInk.copy(alpha = 0.86f),
-        border = BorderStroke(1.dp, BurnishedGold),
+        color = MahoganyInk.copy(alpha = 0.88f),
+        border = BorderStroke(1.2.dp, BurnishedGold),
+        shadowElevation = 4.dp,
         modifier = Modifier.size(48.dp),
     ) {
         IconButton(
             onClick = onClick,
             modifier = Modifier
-                .size(48.dp)
+                .fillMaxSize()
                 .testTag(testTag),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = BurnishedGoldBright,
+                tint = IvoryCardSurface,
                 modifier = Modifier.size(22.dp),
             )
         }
     }
 }
 
+/**
+ * Draws a crisp owner faction pennant flag planted right beside the territory's troop medallion
+ * with distinct heraldic stripes per faction for effortless colorblind-friendly board scanning.
+ */
 private fun DrawScope.drawOwnerFlagPennant(
     anchor: Offset,
     scale: Float,
@@ -1052,162 +1746,72 @@ private fun DrawScope.drawOwnerFlagPennant(
     colorIndex: Int,
     highlighted: Boolean,
 ) {
-    val poleHeight = 16.5f * scale
-    val flagW = 14.5f * scale
-    val flagH = 8.8f * scale
-    val poleTop = Offset(anchor.x, anchor.y - poleHeight)
+    val poleH = (16f * scale).coerceIn(11f, 24f)
+    val flagW = (13f * scale).coerceIn(9f, 20f)
+    val flagH = (8.5f * scale).coerceIn(6.5f, 13.5f)
+    val poleTop = anchor + Offset(0f, -poleH)
 
-    // Brass flagpole shadow & shaft
+    // Brass flagpole
     drawLine(
-        color = Color.Black.copy(alpha = 0.45f),
-        start = anchor + Offset(1f, 0.8f),
-        end = poleTop + Offset(1f, 0.8f),
-        strokeWidth = 2.0f * scale.coerceAtMost(1.25f),
-        cap = StrokeCap.Round,
-    )
-    drawLine(
-        color = if (highlighted) BurnishedGoldBright else BurnishedGold,
-        start = anchor,
+        color = if (highlighted) BurnishedGoldBright else Color(0xFFE7CFA0),
+        start = anchor + Offset(0f, 1.5f),
         end = poleTop,
-        strokeWidth = 1.6f * scale.coerceAtMost(1.25f),
+        strokeWidth = (1.7f * scale).coerceIn(1.3f, 2.8f),
         cap = StrokeCap.Round,
     )
-
-    // Swallowtail heraldic flag banner
-    val pennant = Path().apply {
-        moveTo(poleTop.x, poleTop.y + 1f * scale)
-        lineTo(poleTop.x + flagW, poleTop.y + 1.6f * scale)
-        lineTo(poleTop.x + flagW * 0.78f, poleTop.y + 1f * scale + flagH * 0.5f)
-        lineTo(poleTop.x + flagW, poleTop.y + 1f * scale + flagH)
-        lineTo(poleTop.x, poleTop.y + 1f * scale + flagH)
-        close()
-    }
-    drawPath(path = pennant, color = factionColor)
-    drawPath(
-        path = pennant,
-        color = if (highlighted) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.88f),
-        style = Stroke(width = 1.0f * scale.coerceAtMost(1.2f), join = StrokeJoin.Round),
-    )
-
-    // Distinct heraldic geometric emblem inside each faction flag for instant recognition
-    val emblemCenter = Offset(poleTop.x + flagW * 0.38f, poleTop.y + 1f * scale + flagH * 0.5f)
-    val er = (flagH * 0.24f).coerceAtLeast(1.4f)
-    when (colorIndex.coerceIn(0, 5)) {
-        0 -> { // Crimson: Diamond star
-            val diamond = Path().apply {
-                moveTo(emblemCenter.x, emblemCenter.y - er)
-                lineTo(emblemCenter.x + er, emblemCenter.y)
-                lineTo(emblemCenter.x, emblemCenter.y + er)
-                lineTo(emblemCenter.x - er, emblemCenter.y)
-                close()
-            }
-            drawPath(diamond, IvoryCardSurface)
-        }
-        1 -> { // Jade: Chevron
-            drawLine(IvoryCardSurface, Offset(emblemCenter.x - er, emblemCenter.y + er * 0.5f), Offset(emblemCenter.x, emblemCenter.y - er * 0.7f), strokeWidth = 1.3f)
-            drawLine(IvoryCardSurface, Offset(emblemCenter.x, emblemCenter.y - er * 0.7f), Offset(emblemCenter.x + er, emblemCenter.y + er * 0.5f), strokeWidth = 1.3f)
-        }
-        2 -> { // Cobalt: Cross
-            drawLine(IvoryCardSurface, Offset(emblemCenter.x - er, emblemCenter.y), Offset(emblemCenter.x + er, emblemCenter.y), strokeWidth = 1.2f)
-            drawLine(IvoryCardSurface, Offset(emblemCenter.x, emblemCenter.y - er), Offset(emblemCenter.x, emblemCenter.y + er), strokeWidth = 1.2f)
-        }
-        3 -> { // Amber: Sun disc
-            drawCircle(IvoryCardSurface, radius = er * 0.85f, center = emblemCenter)
-        }
-        4 -> { // Plum: Horizontal royal bar
-            drawLine(BurnishedGoldBright, Offset(poleTop.x + 1.5f * scale, emblemCenter.y), Offset(poleTop.x + flagW * 0.72f, emblemCenter.y), strokeWidth = 1.6f)
-        }
-        else -> { // Copper: Diagonal sash
-            drawLine(IvoryCardSurface, Offset(emblemCenter.x - er, emblemCenter.y + er), Offset(emblemCenter.x + er, emblemCenter.y - er), strokeWidth = 1.4f)
-        }
-    }
-
-    // Gold finial knob at flagpole tip
     drawCircle(
         color = BurnishedGoldBright,
-        radius = 1.6f * scale.coerceAtMost(1.3f),
+        radius = (1.7f * scale).coerceIn(1.2f, 2.6f),
         center = poleTop,
     )
-}
 
-@Composable
-private fun RiskFactionForceLegend(
-    state: RiskGameState,
-    strings: RiskStringBundle,
-    modifier: Modifier = Modifier,
-) {
-    val living = remember(state.players, state.territories) {
-        state.players.filter { !it.isEliminated }.map { p ->
-            Triple(
-                p,
-                RiskEngine.territoryCountFor(state, p.id),
-                RiskEngine.totalArmiesFor(state, p.id),
-            )
-        }
+    // Swallowtail pennant cloth
+    val flagPath = Path().apply {
+        moveTo(poleTop.x, poleTop.y + 0.8f)
+        lineTo(poleTop.x + flagW, poleTop.y + 1.4f)
+        lineTo(poleTop.x + flagW * 0.74f, poleTop.y + flagH * 0.54f)
+        lineTo(poleTop.x + flagW, poleTop.y + flagH)
+        lineTo(poleTop.x, poleTop.y + flagH)
+        close()
     }
-    if (living.isEmpty()) return
+    drawPath(path = flagPath, color = factionColor)
+    drawPath(
+        path = flagPath,
+        color = if (highlighted) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.85f),
+        style = Stroke(width = 0.9f, join = StrokeJoin.Round),
+    )
 
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        living.forEach { (player, territories, armies) ->
-            val factionColor = riskFactionColor(player.colorIndex)
-            val isTurn = state.activePlayer()?.id == player.id
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MahoganyInk.copy(alpha = if (isTurn) 0.90f else 0.76f),
-                border = BorderStroke(
-                    width = if (isTurn) 1.3.dp else 1.dp,
-                    color = if (isTurn) BurnishedGoldBright else factionColor.copy(alpha = 0.85f),
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Flag,
-                        contentDescription = null,
-                        tint = factionColor,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = "${strings.digits(territories)}·${strings.digits(armies)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = if (isTurn) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        ),
-                        color = IvoryCardSurface,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawCompassWatermark(center: Offset, radius: Float, color: Color) {
-    drawCircle(color = color, radius = radius, center = center, style = Stroke(width = 1.4f))
-    drawCircle(color = color, radius = radius * 0.65f, center = center, style = Stroke(width = 0.9f))
-    for (angleDeg in listOf(0, 45, 90, 135, 180, 225, 270, 315)) {
-        val rad = Math.toRadians(angleDeg.toDouble())
-        val len = if (angleDeg % 90 == 0) radius * 1.15f else radius * 0.72f
-        val end = Offset(
-            center.x + (cos(rad) * len).toFloat(),
-            center.y + (sin(rad) * len).toFloat(),
+    // Subtle heraldic chevron/dot accent by faction index for colorblind legibility
+    val accent = IvoryCardSurface.copy(alpha = 0.88f)
+    when (colorIndex % 3) {
+        0 -> drawLine(
+            color = accent,
+            start = Offset(poleTop.x + flagW * 0.16f, poleTop.y + flagH * 0.54f),
+            end = Offset(poleTop.x + flagW * 0.62f, poleTop.y + flagH * 0.54f),
+            strokeWidth = 1.2f,
+            cap = StrokeCap.Round,
         )
-        drawLine(color = color, start = center, end = end, strokeWidth = if (angleDeg % 90 == 0) 1.8f else 1f)
+        1 -> drawCircle(
+            color = accent,
+            radius = (flagH * 0.22f).coerceIn(1.4f, 2.8f),
+            center = Offset(poleTop.x + flagW * 0.38f, poleTop.y + flagH * 0.54f),
+        )
+        else -> drawLine(
+            color = accent,
+            start = Offset(poleTop.x + flagW * 0.36f, poleTop.y + flagH * 0.22f),
+            end = Offset(poleTop.x + flagW * 0.36f, poleTop.y + flagH * 0.84f),
+            strokeWidth = 1.2f,
+            cap = StrokeCap.Round,
+        )
     }
 }
 
 private fun lerpColor(a: Color, b: Color, t: Float): Color {
-    val f = t.coerceIn(0f, 1f)
+    val clamped = t.coerceIn(0f, 1f)
     return Color(
-        red = a.red + (b.red - a.red) * f,
-        green = a.green + (b.green - a.green) * f,
-        blue = a.blue + (b.blue - a.blue) * f,
-        alpha = a.alpha + (b.alpha - a.alpha) * f,
+        red = a.red + (b.red - a.red) * clamped,
+        green = a.green + (b.green - a.green) * clamped,
+        blue = a.blue + (b.blue - a.blue) * clamped,
+        alpha = a.alpha + (b.alpha - a.alpha) * clamped,
     )
 }

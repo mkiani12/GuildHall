@@ -119,9 +119,10 @@ fun RiskCollapsibleHistoryLog(
     val borderColor = BurnishedGold.copy(alpha = if (expanded) 0.78f else 0.45f)
 
     Surface(
+        shape = RoundedCornerShape(14.dp),
         color = containerBg,
         tonalElevation = if (expanded) 6.dp else 2.dp,
-        shadowElevation = if (expanded) 6.dp else 2.dp,
+        shadowElevation = if (expanded) 8.dp else 2.dp,
         border = BorderStroke(1.dp, borderColor),
         modifier = modifier
             .fillMaxWidth()
@@ -169,7 +170,7 @@ fun RiskCollapsibleHistoryLog(
                             text = strings.historyLogTitle,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.5.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
                             ),
                             color = BurnishedGold,
                         )

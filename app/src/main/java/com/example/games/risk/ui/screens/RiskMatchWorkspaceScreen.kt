@@ -1,43 +1,95 @@
 package com.example.games.risk.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.IvoryCardSurface
+import com.example.core.theme.LacquerRed
+import com.example.core.theme.MahoganyInk
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.viewmodel.RoomChatUiState
+import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskBattleAnimationOverlay
-import com.example.games.risk.ui.components.RiskBottomCommandDock
 import com.example.games.risk.ui.components.RiskCollapsibleHistoryLog
 import com.example.games.risk.ui.components.RiskPrivacyCurtainOverlay
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
 import com.example.games.risk.ui.components.RiskSecretMissionDialog
+import com.example.games.risk.ui.components.RiskSideCommandDock
 import com.example.games.risk.ui.components.RiskTopWarHud
 import com.example.games.risk.ui.components.RiskVictoryCeremonyOverlay
 import com.example.games.risk.ui.components.RiskWarCardsSheet
 import com.example.games.risk.ui.components.RiskWorldMapCanvas
+import com.example.games.risk.ui.riskFactionColor
 import com.example.games.risk.viewmodel.RiskUiState
 import com.example.hub.RoomChatModalSheet
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 /**
- * Full-screen edge-to-edge Risk: Global Conquest Match Workspace.
- * Unites the pan-and-zoom 42-territory World Map, Top War-Room HUD, Contextual Bottom Command Dock,
- * War Cards Trade Drawer, Secret Mission Dossier, Rules & Continents Reference, Battle Log,
- * Pass-and-Play Privacy Curtain, Online Room Chat Modal, and Global Victory Ceremony.
+ * Full-screen edge-to-edge Risk: Global Conquest Landscape Match Workspace.
+ * Automatically locks to comfortable horizontal landscape while in an active match (restoring
+ * normal orientation upon exit), featuring:
+ * - Slim single-row Top War HUD with safe-area & cutout insets
+ * - Full-bleed Classic Vintage Risk Parchment World Map with live on-map Attack & Defense FX
+ * - Collapsible Right-Hand Tactical Command Dock with edge pull-tab toggle & auto-expand on combat/occupy
+ * - Non-blocking Tumbling Dice Duel Card & expandable War Chronicle overlay drawer
  */
 @Composable
 fun RiskMatchWorkspaceScreen(
@@ -74,9 +126,21 @@ fun RiskMatchWorkspaceScreen(
     onRematchPassAndPlay: () -> Unit,
     onExitToHub: () -> Unit,
 ) {
+    val context = LocalContext.current
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { RiskStringBundle(appStrings.isPersian) }
+    val haptics = rememberBoardHaptics()
     val state = uiState.gameState
+
+    // Auto-lock Risk match to horizontal landscape; cleanly restore when leaving match workspace
+    DisposableEffect(context) {
+        val activity = context.findActivity()
+        val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose {
+            activity?.requestedOrientation = previousOrientation
+        }
+    }
 
     BackHandler(onBack = onExitToHub)
 
@@ -96,6 +160,7 @@ fun RiskMatchWorkspaceScreen(
     val isOnlineMatch = state.modeEnum() == GameMode.ONLINE && uiState.activeOnlineRoomCode != null
     val activePlayer = state.activePlayer()
     val viewingPlayer = state.playerById(uiState.viewingPlayerId) ?: activePlayer
+    val phase = state.phaseEnum()
 
     val canLocalAct = activePlayer != null &&
         !activePlayer.isBot &&
@@ -106,12 +171,23 @@ fun RiskMatchWorkspaceScreen(
             GameMode.ONLINE -> activePlayer.id == currentOnlineUid
         }
 
+    var isCommandDockExpanded by rememberSaveable { mutableStateOf(true) }
+
+    // Auto-expand the side command dock whenever tactical input is immediately needed
+    LaunchedEffect(phase, uiState.selectedTargetId, activePlayer?.cards?.size) {
+        val mustTrade = (activePlayer?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+        if (phase == RiskPhase.OCCUPY || uiState.selectedTargetId != null || mustTrade) {
+            isCommandDockExpanded = true
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("risk_match_workspace"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Slim Single-Row Landscape Top War HUD
             RiskTopWarHud(
                 state = state,
                 strings = strings,
@@ -119,6 +195,8 @@ fun RiskMatchWorkspaceScreen(
                 soundEnabled = soundEnabled,
                 isOnlineMatch = isOnlineMatch,
                 unreadChatCount = roomChatState.unreadCount,
+                compactLandscape = true,
+                isBattleLogExpanded = uiState.showBattleLogSheet,
                 onToggleSound = onToggleSound,
                 onOpenCards = { onSetCardsSheetOpen(true) },
                 onOpenMission = { onSetMissionDialogOpen(true) },
@@ -128,64 +206,140 @@ fun RiskMatchWorkspaceScreen(
                 onExitMatch = onExitToHub,
             )
 
-            RiskCollapsibleHistoryLog(
-                entries = state.battleLog,
-                expanded = uiState.showBattleLogSheet,
-                strings = strings,
-                onToggleExpanded = onToggleBattleLog,
-            )
-
-            Box(
+            // 2. Main Horizontal War Table: Full-Height World Map + Collapsible Right Command Dock
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                RiskWorldMapCanvas(
-                    state = state,
-                    strings = strings,
-                    selectedOriginId = uiState.selectedOriginId,
-                    selectedTargetId = uiState.selectedTargetId,
-                    lastConqueredTerritoryId = uiState.lastConqueredTerritoryId,
-                    onTerritoryTapped = onTerritoryTapped,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    RiskWorldMapCanvas(
+                        state = state,
+                        strings = strings,
+                        selectedOriginId = uiState.selectedOriginId,
+                        selectedTargetId = uiState.selectedTargetId,
+                        lastConqueredTerritoryId = uiState.lastConqueredTerritoryId,
+                        activeBattleAnimation = uiState.activeBattleAnimation,
+                        onTerritoryTapped = onTerritoryTapped,
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
-                RiskBattleAnimationOverlay(
-                    event = uiState.activeBattleAnimation,
-                    strings = strings,
-                    onDismiss = onDismissBattleAnimation,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
+                    // Expandable War Chronicle Overlay Drawer (only takes screen space when opened!)
+                    if (uiState.showBattleLogSheet) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 12.dp, vertical = 44.dp)
+                                .widthIn(max = 460.dp)
+                                .fillMaxWidth(),
+                        ) {
+                            RiskCollapsibleHistoryLog(
+                                entries = state.battleLog,
+                                expanded = true,
+                                strings = strings,
+                                onToggleExpanded = onToggleBattleLog,
+                            )
+                        }
+                    }
 
-            if (state.phaseEnum() != RiskPhase.GAME_OVER) {
-                RiskBottomCommandDock(
-                    uiState = uiState,
-                    state = state,
-                    strings = strings,
-                    canLocalAct = canLocalAct,
-                    allowManualDiceInput = !isOnlineMatch,
-                    onSetDeployBatch = onSetDeployBatch,
-                    onUndoLastReinforce = onUndoLastReinforce,
-                    onUndoAllReinforce = onUndoAllReinforce,
-                    onConfirmReinforce = onConfirmReinforce,
-                    onOpenCards = { onSetCardsSheetOpen(true) },
-                    onSelectAttackDice = onSelectAttackDice,
-                    onRollAttack = onRollAttack,
-                    onRollManualDice = onRollManualDice,
-                    onAutoBlitz = onAutoBlitz,
-                    onConfirmOccupy = onConfirmOccupy,
-                    onEndAttack = onEndAttack,
-                    onConfirmFortify = onConfirmFortify,
-                    onSkipFortify = onSkipFortify,
-                    onClearSelection = onClearSelection,
-                )
+                    // Compact Non-Blocking Tumbling Dice Duel Card (leaves center map battle FX visible!)
+                    RiskBattleAnimationOverlay(
+                        event = uiState.activeBattleAnimation,
+                        strings = strings,
+                        onDismiss = onDismissBattleAnimation,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp),
+                    )
+
+                    // Gilded Edge Pull-Tab to re-open the Right Command Dock when collapsed
+                    if (!isCommandDockExpanded && phase != RiskPhase.GAME_OVER) {
+                        val indicatorColor = activePlayer?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
+                        Surface(
+                            onClick = {
+                                haptics.cardTap()
+                                isCommandDockExpanded = true
+                            },
+                            shape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp),
+                            color = MahoganyInk.copy(alpha = 0.92f),
+                            border = BorderStroke(1.4.dp, BurnishedGoldBright),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .testTag("risk_dock_expand_btn"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (phase == RiskPhase.ATTACK) LacquerRed else indicatorColor),
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.ChevronLeft,
+                                    contentDescription = if (strings.isPersian) "باز کردن پنل فرماندهی" else "Expand Command Dock",
+                                    tint = IvoryCardSurface,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Collapsible Right-Hand Tactical Command Dock
+                if (phase != RiskPhase.GAME_OVER) {
+                    AnimatedVisibility(
+                        visible = isCommandDockExpanded,
+                        enter = slideInHorizontally(
+                            initialOffsetX = { it },
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        ) + expandHorizontally(expandFrom = Alignment.End),
+                        exit = slideOutHorizontally(
+                            targetOffsetX = { it },
+                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                        ) + shrinkHorizontally(shrinkTowards = Alignment.End),
+                    ) {
+                        RiskSideCommandDock(
+                            uiState = uiState,
+                            state = state,
+                            strings = strings,
+                            canLocalAct = canLocalAct,
+                            allowManualDiceInput = !isOnlineMatch,
+                            onCollapseDock = {
+                                haptics.cardTap()
+                                isCommandDockExpanded = false
+                            },
+                            onSetDeployBatch = onSetDeployBatch,
+                            onUndoLastReinforce = onUndoLastReinforce,
+                            onUndoAllReinforce = onUndoAllReinforce,
+                            onConfirmReinforce = onConfirmReinforce,
+                            onOpenCards = { onSetCardsSheetOpen(true) },
+                            onSelectAttackDice = onSelectAttackDice,
+                            onRollAttack = onRollAttack,
+                            onRollManualDice = onRollManualDice,
+                            onAutoBlitz = onAutoBlitz,
+                            onConfirmOccupy = onConfirmOccupy,
+                            onEndAttack = onEndAttack,
+                            onConfirmFortify = onConfirmFortify,
+                            onSkipFortify = onSkipFortify,
+                            onClearSelection = onClearSelection,
+                        )
+                    }
+                }
             }
         }
 
         // Pass-and-Play Privacy Curtain
         val curtainPlayer = uiState.privacyCurtainForPlayerId?.let { state.playerById(it) }
-        if (curtainPlayer != null && state.phaseEnum() != RiskPhase.GAME_OVER) {
+        if (curtainPlayer != null && phase != RiskPhase.GAME_OVER) {
             RiskPrivacyCurtainOverlay(
                 player = curtainPlayer,
                 strings = strings,
@@ -194,7 +348,7 @@ fun RiskMatchWorkspaceScreen(
         }
 
         // Global Victory Ceremony Overlay
-        if (state.phaseEnum() == RiskPhase.GAME_OVER) {
+        if (phase == RiskPhase.GAME_OVER) {
             RiskVictoryCeremonyOverlay(
                 state = state,
                 strings = strings,
@@ -207,7 +361,6 @@ fun RiskMatchWorkspaceScreen(
 
     // War Cards Trade Drawer
     if (uiState.showCardsSheet && viewingPlayer != null) {
-        val phase = state.phaseEnum()
         val canTrade = canLocalAct && (phase == RiskPhase.REINFORCE || (phase == RiskPhase.ATTACK && viewingPlayer.cards.size >= 6))
         RiskWarCardsSheet(
             state = state,
@@ -240,7 +393,7 @@ fun RiskMatchWorkspaceScreen(
         )
     }
 
-    // Online Room Chat Modal Sheet (reused from GuildHall hub!)
+    // Online Room Chat Modal Sheet
     val onlineCode = uiState.activeOnlineRoomCode
     if (state.modeEnum() == GameMode.ONLINE && roomChatState.isChatOpen && onlineCode != null) {
         RoomChatModalSheet(

@@ -3,14 +3,17 @@ package com.example.games.risk.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -33,16 +37,14 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -105,8 +107,10 @@ import com.example.games.risk.viewmodel.RiskUiState
 import kotlin.math.roundToInt
 
 /**
- * Compact gilded war-room top bar displaying active commander, turn, 3-step phase pill,
- * and quick tools (War Cards, Secret Mission, Rules/Continents, Battle Log, Online Chat, Sound, Exit).
+ * Compact gilded war-room top HUD bar.
+ * In [compactLandscape] mode (used on the horizontal Risk war table), merges commander identity,
+ * quick-action pills (Cards, Mission, Continents, Chronicle Log), and utility buttons into one
+ * slim, zero-overlap row so maximum vertical height is dedicated to the world map.
  */
 @Composable
 fun RiskTopWarHud(
@@ -123,6 +127,8 @@ fun RiskTopWarHud(
     onOpenBattleLog: () -> Unit,
     onOpenRoomChat: () -> Unit,
     onExitMatch: () -> Unit,
+    compactLandscape: Boolean = false,
+    isBattleLogExpanded: Boolean = false,
 ) {
     val active = state.activePlayer()
     val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
@@ -134,16 +140,14 @@ fun RiskTopWarHud(
         shadowElevation = 4.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // Row 1: Exit, Active Commander Badge, Utility Icons
+        if (compactLandscape) {
+            // Single sleek horizontal row for landscape war table
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -164,12 +168,14 @@ fun RiskTopWarHud(
                     PixelAvatarMedallion(
                         avatarId = active.avatarId,
                         ringColor = factionColor,
-                        size = 34.dp,
+                        size = 32.dp,
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.widthIn(min = 110.dp, max = 210.dp),
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Text(
                                 text = active.name,
@@ -177,6 +183,7 @@ fun RiskTopWarHud(
                                 color = IvoryCardSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
@@ -184,58 +191,73 @@ fun RiskTopWarHud(
                             ) {
                                 Text(
                                     text = riskFactionName(active.colorIndex, strings.isPersian),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                     color = IvoryCardSurface,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                 )
                             }
                         }
                         Text(
                             text = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = BurnishedGoldBright,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                } else {
-                    Spacer(Modifier.weight(1f))
+                }
+
+                // Horizontally scrollable quick-action pills occupying remaining horizontal space
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HudPillChip(
+                        icon = Icons.Default.Style,
+                        label = "${strings.cardsLabel} (${strings.digits(myCardsCount)})",
+                        highlighted = mustTradeCards,
+                        accent = if (mustTradeCards) LacquerRed else BurnishedGold,
+                        onClick = onOpenCards,
+                        testTag = "risk_hud_cards_btn",
+                    )
+                    if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
+                        HudPillChip(
+                            icon = Icons.Default.MilitaryTech,
+                            label = strings.missionLabel,
+                            highlighted = false,
+                            accent = BurnishedGoldBright,
+                            onClick = onOpenMission,
+                            testTag = "risk_hud_mission_btn",
+                        )
+                    }
+                    HudPillChip(
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        label = strings.continentsLabel,
+                        highlighted = false,
+                        accent = ImperialJade,
+                        onClick = onOpenRules,
+                        testTag = "risk_hud_rules_btn",
+                    )
+                    HudPillChip(
+                        icon = Icons.Default.History,
+                        label = "${strings.battleLogLabel} (${strings.digits(state.battleLog.size)})",
+                        highlighted = isBattleLogExpanded,
+                        accent = if (isBattleLogExpanded) BurnishedGoldBright else Color(0xFFB5A38F),
+                        onClick = onOpenBattleLog,
+                        testTag = "risk_hud_log_btn",
+                    )
                 }
 
                 if (isOnlineMatch) {
-                    Box {
-                        IconButton(
-                            onClick = onOpenRoomChat,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .testTag("risk_open_room_chat_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Forum,
-                                contentDescription = "Room Chat",
-                                tint = BurnishedGoldBright,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        if (unreadChatCount > 0) {
-                            Surface(
-                                shape = CircleShape,
-                                color = LacquerRed,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(16.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = strings.digits(unreadChatCount.coerceAtMost(9)),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                        color = IvoryCardSurface,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    OnlineChatHudButton(
+                        unreadChatCount = unreadChatCount,
+                        strings = strings,
+                        onOpenRoomChat = onOpenRoomChat,
+                    )
                 }
 
                 IconButton(
@@ -247,54 +269,188 @@ fun RiskTopWarHud(
                     Icon(
                         imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                         contentDescription = "Sound",
-                        tint = IvoryCardSurface.copy(alpha = 0.85f),
+                        tint = IvoryCardSurface.copy(alpha = 0.88f),
                         modifier = Modifier.size(20.dp),
                     )
                 }
             }
-
-            // Row 2: Compact Quick-Action Pills Strip (Phase Tracker + Cards + Mission + Rules + Log)
-            Row(
+        } else {
+            // Two-row portrait fallback layout
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .statusBarsPadding()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                HudPillChip(
-                    icon = Icons.Default.Style,
-                    label = "${strings.cardsLabel} (${strings.digits(myCardsCount)})",
-                    highlighted = mustTradeCards,
-                    accent = if (mustTradeCards) LacquerRed else BurnishedGold,
-                    onClick = onOpenCards,
-                    testTag = "risk_hud_cards_btn",
-                )
-                if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(
+                        onClick = onExitMatch,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("risk_exit_match_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Exit",
+                            tint = IvoryCardSurface,
+                        )
+                    }
+
+                    if (active != null) {
+                        PixelAvatarMedallion(
+                            avatarId = active.avatarId,
+                            ringColor = factionColor,
+                            size = 34.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = active.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = IvoryCardSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = factionColor,
+                                ) {
+                                    Text(
+                                        text = riskFactionName(active.colorIndex, strings.isPersian),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = IvoryCardSurface,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BurnishedGoldBright,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+
+                    if (isOnlineMatch) {
+                        OnlineChatHudButton(
+                            unreadChatCount = unreadChatCount,
+                            strings = strings,
+                            onOpenRoomChat = onOpenRoomChat,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onToggleSound,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("risk_sound_toggle_btn"),
+                    ) {
+                        Icon(
+                            imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = "Sound",
+                            tint = IvoryCardSurface.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     HudPillChip(
-                        icon = Icons.Default.MilitaryTech,
-                        label = strings.missionLabel,
+                        icon = Icons.Default.Style,
+                        label = "${strings.cardsLabel} (${strings.digits(myCardsCount)})",
+                        highlighted = mustTradeCards,
+                        accent = if (mustTradeCards) LacquerRed else BurnishedGold,
+                        onClick = onOpenCards,
+                        testTag = "risk_hud_cards_btn",
+                    )
+                    if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
+                        HudPillChip(
+                            icon = Icons.Default.MilitaryTech,
+                            label = strings.missionLabel,
+                            highlighted = false,
+                            accent = BurnishedGoldBright,
+                            onClick = onOpenMission,
+                            testTag = "risk_hud_mission_btn",
+                        )
+                    }
+                    HudPillChip(
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        label = strings.continentsLabel,
                         highlighted = false,
-                        accent = BurnishedGoldBright,
-                        onClick = onOpenMission,
-                        testTag = "risk_hud_mission_btn",
+                        accent = ImperialJade,
+                        onClick = onOpenRules,
+                        testTag = "risk_hud_rules_btn",
+                    )
+                    HudPillChip(
+                        icon = Icons.Default.History,
+                        label = strings.battleLogLabel,
+                        highlighted = isBattleLogExpanded,
+                        accent = Color(0xFF9E8D7B),
+                        onClick = onOpenBattleLog,
+                        testTag = "risk_hud_log_btn",
                     )
                 }
-                HudPillChip(
-                    icon = Icons.AutoMirrored.Filled.MenuBook,
-                    label = strings.continentsLabel,
-                    highlighted = false,
-                    accent = ImperialJade,
-                    onClick = onOpenRules,
-                    testTag = "risk_hud_rules_btn",
-                )
-                HudPillChip(
-                    icon = Icons.Default.History,
-                    label = strings.battleLogLabel,
-                    highlighted = false,
-                    accent = Color(0xFF9E8D7B),
-                    onClick = onOpenBattleLog,
-                    testTag = "risk_hud_log_btn",
-                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnlineChatHudButton(
+    unreadChatCount: Int,
+    strings: RiskStringBundle,
+    onOpenRoomChat: () -> Unit,
+) {
+    Box {
+        IconButton(
+            onClick = onOpenRoomChat,
+            modifier = Modifier
+                .size(40.dp)
+                .testTag("risk_open_room_chat_btn"),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Forum,
+                contentDescription = "Room Chat",
+                tint = BurnishedGoldBright,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (unreadChatCount > 0) {
+            Surface(
+                shape = CircleShape,
+                color = LacquerRed,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(16.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = strings.digits(unreadChatCount.coerceAtMost(9)),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        color = IvoryCardSurface,
+                    )
+                }
             }
         }
     }
@@ -313,11 +469,11 @@ private fun HudPillChip(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
         color = if (highlighted) LacquerRed else Color(0xFF2D211D),
-        border = BorderStroke(1.dp, if (highlighted) BurnishedGoldBright else accent.copy(alpha = 0.6f)),
+        border = BorderStroke(1.dp, if (highlighted) BurnishedGoldBright else accent.copy(alpha = 0.65f)),
         modifier = Modifier.testTag(testTag),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -331,17 +487,208 @@ private fun HudPillChip(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = IvoryCardSurface,
+                maxLines = 1,
             )
         }
     }
 }
 
 /**
- * Contextual Bottom War-Room Command Dock adapting cleanly to Setup, Reinforce, Attack/Battle,
- * Post-Conquest Occupy, and Fortify phases.
+ * Collapsible Right-Hand Tactical Command Dock for horizontal landscape Risk matches.
+ * Keeps all Reinforce, Attack/Dice, Occupy, and Fortify controls vertically scrollable, cleanly
+ * spaced, and dismissible at any moment via its header collapse button.
+ */
+@Composable
+fun RiskSideCommandDock(
+    uiState: RiskUiState,
+    state: RiskGameState,
+    strings: RiskStringBundle,
+    canLocalAct: Boolean,
+    allowManualDiceInput: Boolean,
+    onCollapseDock: () -> Unit,
+    onSetDeployBatch: (Int) -> Unit,
+    onUndoLastReinforce: () -> Unit,
+    onUndoAllReinforce: () -> Unit,
+    onConfirmReinforce: () -> Unit,
+    onOpenCards: () -> Unit,
+    onSelectAttackDice: (Int) -> Unit,
+    onRollAttack: () -> Unit,
+    onRollManualDice: (List<Int>, List<Int>) -> Unit,
+    onAutoBlitz: (Int) -> Unit,
+    onConfirmOccupy: (Int) -> Unit,
+    onEndAttack: () -> Unit,
+    onConfirmFortify: (Int) -> Unit,
+    onSkipFortify: () -> Unit,
+    onClearSelection: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val phase = state.phaseEnum()
+    val active = state.activePlayer()
+    val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 6.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+        modifier = modifier
+            .widthIn(min = 278.dp, max = 318.dp)
+            .fillMaxHeight()
+            .testTag("risk_bottom_command_dock"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+        ) {
+            // Sleek Dock Header with Phase Pill & Collapse Chevron
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(factionColor),
+                    )
+                    Text(
+                        text = strings.phaseLabel(phase),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                IconButton(
+                    onClick = onCollapseDock,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("risk_dock_collapse_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = if (strings.isPersian) "جمع کردن پنل" else "Collapse Panel",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            HorizontalDivider(color = BurnishedGold.copy(alpha = 0.4f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                RiskCommandPhaseBody(
+                    uiState = uiState,
+                    state = state,
+                    strings = strings,
+                    canLocalAct = canLocalAct,
+                    allowManualDiceInput = allowManualDiceInput,
+                    onSetDeployBatch = onSetDeployBatch,
+                    onUndoLastReinforce = onUndoLastReinforce,
+                    onUndoAllReinforce = onUndoAllReinforce,
+                    onConfirmReinforce = onConfirmReinforce,
+                    onOpenCards = onOpenCards,
+                    onSelectAttackDice = onSelectAttackDice,
+                    onRollAttack = onRollAttack,
+                    onRollManualDice = onRollManualDice,
+                    onAutoBlitz = onAutoBlitz,
+                    onConfirmOccupy = onConfirmOccupy,
+                    onEndAttack = onEndAttack,
+                    onConfirmFortify = onConfirmFortify,
+                    onSkipFortify = onSkipFortify,
+                    onClearSelection = onClearSelection,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Contextual Bottom War-Room Command Dock (preserved for portrait/compact reuse & test compatibility).
  */
 @Composable
 fun RiskBottomCommandDock(
+    uiState: RiskUiState,
+    state: RiskGameState,
+    strings: RiskStringBundle,
+    canLocalAct: Boolean,
+    allowManualDiceInput: Boolean,
+    onSetDeployBatch: (Int) -> Unit,
+    onUndoLastReinforce: () -> Unit,
+    onUndoAllReinforce: () -> Unit,
+    onConfirmReinforce: () -> Unit,
+    onOpenCards: () -> Unit,
+    onSelectAttackDice: (Int) -> Unit,
+    onRollAttack: () -> Unit,
+    onRollManualDice: (List<Int>, List<Int>) -> Unit,
+    onAutoBlitz: (Int) -> Unit,
+    onConfirmOccupy: (Int) -> Unit,
+    onEndAttack: () -> Unit,
+    onConfirmFortify: (Int) -> Unit,
+    onSkipFortify: () -> Unit,
+    onClearSelection: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 6.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("risk_bottom_command_dock"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RiskCommandPhaseBody(
+                uiState = uiState,
+                state = state,
+                strings = strings,
+                canLocalAct = canLocalAct,
+                allowManualDiceInput = allowManualDiceInput,
+                onSetDeployBatch = onSetDeployBatch,
+                onUndoLastReinforce = onUndoLastReinforce,
+                onUndoAllReinforce = onUndoAllReinforce,
+                onConfirmReinforce = onConfirmReinforce,
+                onOpenCards = onOpenCards,
+                onSelectAttackDice = onSelectAttackDice,
+                onRollAttack = onRollAttack,
+                onRollManualDice = onRollManualDice,
+                onAutoBlitz = onAutoBlitz,
+                onConfirmOccupy = onConfirmOccupy,
+                onEndAttack = onEndAttack,
+                onConfirmFortify = onConfirmFortify,
+                onSkipFortify = onSkipFortify,
+                onClearSelection = onClearSelection,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RiskCommandPhaseBody(
     uiState: RiskUiState,
     state: RiskGameState,
     strings: RiskStringBundle,
@@ -366,469 +713,524 @@ fun RiskBottomCommandDock(
     val active = state.activePlayer()
     val phase = state.phaseEnum()
 
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("risk_bottom_command_dock"),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    if (uiState.bannerMessage != null) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            border = BorderStroke(1.dp, BurnishedGold),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            if (uiState.bannerMessage != null) {
+            Text(
+                text = uiState.bannerMessage,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
+
+    if (!canLocalAct && phase != RiskPhase.GAME_OVER) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = if (active?.isBot == true || uiState.isBotThinking) {
+                    "${active?.name ?: "Bot"} — ${strings.botThinkingLabel}"
+                } else {
+                    "${strings.waitingForCommander} (${active?.name ?: ""})"
+                },
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            )
+        }
+        return
+    }
+
+    when (phase) {
+        RiskPhase.SETUP_CLAIM -> {
+            Text(
+                text = strings.claimPrompt,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+
+        RiskPhase.SETUP_REINFORCE -> {
+            val left = active?.reinforcementsRemaining ?: 0
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = strings.setupReinforcePrompt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    border = BorderStroke(1.dp, BurnishedGold),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = LacquerRed,
                 ) {
                     Text(
-                        text = uiState.bannerMessage,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        text = "+${strings.digits(left)}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+
+        RiskPhase.REINFORCE -> {
+            val left = active?.reinforcementsRemaining ?: 0
+            val mustTrade = (active?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+            val breakdown = active?.let { RiskEngine.calculateTurnReinforcements(state.territories, it.id) }
+            val stagedCount = state.turnReinforcements.size
+
+            // Status & Remaining Troops Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            mustTrade -> strings.forcedCardTradeAlert
+                            left == 0 -> strings.readyToFinalizePrompt
+                            else -> strings.reinforcePrompt
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = when {
+                            mustTrade -> MaterialTheme.colorScheme.error
+                            left == 0 -> ImperialJade
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                    if (breakdown != null && breakdown.continentTotal > 0) {
+                        Text(
+                            text = "${strings.continentsLabel}: +${strings.digits(breakdown.continentTotal)} (${breakdown.continentBonuses.keys.joinToString { it.title(strings.isPersian) }})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (left == 0) ImperialJade else LacquerRed,
+                    border = BorderStroke(1.dp, BurnishedGoldBright),
+                ) {
+                    Text(
+                        text = "+${strings.digits(left)}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                     )
                 }
             }
 
-            if (!canLocalAct && phase != RiskPhase.GAME_OVER) {
-                Row(
+            // Deploy Batch Selector via FlowRow (Zero horizontal collision in English or Persian!)
+            if (left > 0) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(1 to "+${strings.digits(1)}", 5 to "+${strings.digits(5)}", -1 to strings.allLabel).forEach { (batch, label) ->
+                        FilterChip(
+                            selected = uiState.deployBatchSize == batch,
+                            onClick = {
+                                haptics.cardTap()
+                                onSetDeployBatch(batch)
+                            },
+                            label = {
+                                Text(
+                                    text = "${strings.deployLabel} $label",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                            modifier = Modifier.testTag("risk_deploy_batch_$batch"),
+                        )
+                    }
+                }
+            }
+
+            // Dedicated Trade Cards CTA when holding 3+ cards (no longer crammed beside deploy chips!)
+            if ((active?.cards?.size ?: 0) >= 3) {
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        onOpenCards()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (mustTrade) LacquerRed else BurnishedGold,
+                        contentColor = if (mustTrade) IvoryCardSurface else MahoganyInk,
+                    ),
+                    shape = RoundedCornerShape(11.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                        .height(44.dp)
+                        .testTag("risk_trade_cards_dock_btn"),
                 ) {
+                    Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (active?.isBot == true || uiState.isBotThinking) {
-                            "${active?.name ?: "Bot"} — ${strings.botThinkingLabel}"
-                        } else {
-                            "${strings.waitingForCommander} (${active?.name ?: ""})"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "${strings.tradeCardsAction} (${strings.digits(active?.cards?.size ?: 0)})",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                return@Column
             }
 
-            when (phase) {
-                RiskPhase.SETUP_CLAIM -> {
-                    Text(
-                        text = strings.claimPrompt,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                RiskPhase.SETUP_REINFORCE -> {
-                    val left = active?.reinforcementsRemaining ?: 0
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = strings.setupReinforcePrompt,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = LacquerRed,
-                        ) {
-                            Text(
-                                text = "+${strings.digits(left)}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = IvoryCardSurface,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
-
-                RiskPhase.REINFORCE -> {
-                    val left = active?.reinforcementsRemaining ?: 0
-                    val mustTrade = (active?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
-                    val breakdown = active?.let { RiskEngine.calculateTurnReinforcements(state.territories, it.id) }
-                    val stagedCount = state.turnReinforcements.size
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = when {
-                                    mustTrade -> strings.forcedCardTradeAlert
-                                    left == 0 -> strings.readyToFinalizePrompt
-                                    else -> strings.reinforcePrompt
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = when {
-                                    mustTrade -> MaterialTheme.colorScheme.error
-                                    left == 0 -> ImperialJade
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                            if (breakdown != null && breakdown.continentTotal > 0) {
-                                Text(
-                                    text = "${strings.continentsLabel}: +${strings.digits(breakdown.continentTotal)} (${breakdown.continentBonuses.keys.joinToString { it.title(strings.isPersian) }})",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (left == 0) ImperialJade else LacquerRed,
-                            border = BorderStroke(1.dp, BurnishedGoldBright),
-                        ) {
-                            Text(
-                                text = "+${strings.digits(left)} ${strings.armiesLabel}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = IvoryCardSurface,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-
-                    if (left > 0) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            listOf(1 to "+1", 5 to "+5", -1 to strings.allLabel).forEach { (batch, label) ->
-                                FilterChip(
-                                    selected = uiState.deployBatchSize == batch,
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onSetDeployBatch(batch)
-                                    },
-                                    label = { Text("${strings.deployLabel} $label") },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    ),
-                                    modifier = Modifier.testTag("risk_deploy_batch_$batch"),
-                                )
-                            }
-                            Spacer(Modifier.weight(1f))
-                            if ((active?.cards?.size ?: 0) >= 3) {
-                                Button(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onOpenCards()
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (mustTrade) LacquerRed else BurnishedGold,
-                                        contentColor = if (mustTrade) IvoryCardSurface else MahoganyInk,
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.testTag("risk_trade_cards_dock_btn"),
-                                ) {
-                                    Text(strings.tradeCardsAction, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-                                }
-                            }
-                        }
-                    }
-
-                    // Undo / Reset + Confirm & Attack Row for current turn's reinforcement placements
-                    if (stagedCount > 0 || left == 0) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (stagedCount > 0) {
-                                OutlinedButton(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onUndoLastReinforce()
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.2.dp, BurnishedGold),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("risk_undo_reinforce_btn"),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = strings.undoReinforceBtn, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "${strings.undoReinforceBtn} (${strings.digits(stagedCount)})",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    )
-                                }
-                                if (stagedCount > 1) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            haptics.cardTap()
-                                            onUndoAllReinforce()
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("risk_undo_all_reinforce_btn"),
-                                    ) {
-                                        Icon(Icons.Default.RestartAlt, contentDescription = strings.resetReinforceBtn, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-
-                            if (left == 0 && !mustTrade) {
-                                Button(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onConfirmReinforce()
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("risk_confirm_reinforce_btn"),
-                                ) {
-                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(strings.finalizeReinforceBtn, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                                }
-                            } else if (left == 0 && mustTrade) {
-                                Button(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onOpenCards()
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("risk_trade_cards_dock_btn"),
-                                ) {
-                                    Text(strings.tradeCardsAction, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                RiskPhase.ATTACK -> {
-                    val originId = uiState.selectedOriginId
-                    val targetId = uiState.selectedTargetId
-                    val originDef = originId?.let { RiskWorldAtlas.byId[it] }
-                    val targetDef = targetId?.let { RiskWorldAtlas.byId[it] }
-                    val originArmies = originId?.let { state.territories[it]?.armies } ?: 0
-                    val targetArmies = targetId?.let { state.territories[it]?.armies } ?: 0
-
-                    if (originDef != null && targetDef != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "${originDef.name(strings.isPersian)} (${strings.digits(originArmies)})  ⚔  ${targetDef.name(strings.isPersian)} (${strings.digits(targetArmies)})",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            TextButton(onClick = onClearSelection) {
-                                Text(strings.closeBtn, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-
-                        RiskDiceRollerPanel(
-                            originArmies = originArmies,
-                            targetArmies = targetArmies,
-                            selectedAttackDice = uiState.selectedAttackDice,
-                            lastBattleReport = state.lastBattleReport,
-                            allowManualDiceInput = allowManualDiceInput,
-                            strings = strings,
-                            onSelectAttackDice = onSelectAttackDice,
-                            onRollDigital = onRollAttack,
-                            onRollManualDice = onRollManualDice,
-                            onQuickBlitz = onAutoBlitz,
-                        )
-                    } else {
-                        AnimatedVisibility(visible = state.lastBattleReport != null) {
-                            state.lastBattleReport?.let { report ->
-                                BattleReportStrip(report = report, strings = strings)
-                            }
-                        }
-                        Text(
-                            text = if (originDef == null) strings.selectAttackerPrompt else strings.selectTargetPrompt,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-
+            // Undo / Reset Row for staged reinforcement placements
+            if (stagedCount > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     OutlinedButton(
                         onClick = {
                             haptics.cardTap()
-                            onEndAttack()
+                            onUndoLastReinforce()
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary),
+                        shape = RoundedCornerShape(11.dp),
+                        border = BorderStroke(1.2.dp, BurnishedGold),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .height(46.dp)
-                            .testTag("risk_end_attack_btn"),
+                            .testTag("risk_undo_reinforce_btn"),
                     ) {
-                        Text(strings.endAttackBtn, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                RiskPhase.OCCUPY -> {
-                    val pending = state.pendingOccupy
-                    if (pending != null) {
-                        val toName = RiskWorldAtlas.byId[pending.toTerritoryId]?.name(strings.isPersian) ?: pending.toTerritoryId
-                        var moveCount by remember(pending) { mutableIntStateOf(pending.maxArmies) }
-                        LaunchedEffect(pending) { moveCount = pending.maxArmies }
-
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = strings.undoReinforceBtn, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "${strings.occupyTitle}: $toName (+${strings.digits(moveCount)})",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
+                            text = "${strings.undoReinforceBtn} (${strings.digits(stagedCount)})",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Slider(
-                            value = moveCount.toFloat(),
-                            onValueChange = { moveCount = it.roundToInt().coerceIn(pending.minArmies, pending.maxArmies) },
-                            valueRange = pending.minArmies.toFloat()..pending.maxArmies.toFloat(),
-                            colors = SliderDefaults.colors(thumbColor = BurnishedGold, activeTrackColor = LacquerRed),
-                            modifier = Modifier.testTag("risk_occupy_slider"),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = { moveCount = pending.minArmies },
-                                modifier = Modifier.weight(1f),
-                            ) { Text("${strings.minLabel} (${strings.digits(pending.minArmies)})") }
-                            OutlinedButton(
-                                onClick = { moveCount = ((pending.minArmies + pending.maxArmies) / 2).coerceIn(pending.minArmies, pending.maxArmies) },
-                                modifier = Modifier.weight(1f),
-                            ) { Text(strings.halfLabel) }
-                            OutlinedButton(
-                                onClick = { moveCount = pending.maxArmies },
-                                modifier = Modifier.weight(1f),
-                            ) { Text("${strings.maxLabel} (${strings.digits(pending.maxArmies)})") }
-                        }
-                        Button(
+                    }
+                    if (stagedCount > 1) {
+                        OutlinedButton(
                             onClick = {
                                 haptics.cardTap()
-                                onConfirmOccupy(moveCount)
+                                onUndoAllReinforce()
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(11.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("risk_confirm_occupy_btn"),
+                                .height(46.dp)
+                                .testTag("risk_undo_all_reinforce_btn"),
                         ) {
-                            Text("${strings.confirmOccupyBtn} (${strings.digits(moveCount)})", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.RestartAlt, contentDescription = strings.resetReinforceBtn, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
+            }
 
-                RiskPhase.FORTIFY -> {
-                    val originId = uiState.selectedOriginId
-                    val targetId = uiState.selectedTargetId
-                    if (originId != null && targetId != null) {
-                        val maxMove = ((state.territories[originId]?.armies ?: 2) - 1).coerceAtLeast(1)
-                        var moveCount by remember(originId, targetId, maxMove) { mutableIntStateOf(maxMove) }
-                        val fromName = RiskWorldAtlas.byId[originId]?.name(strings.isPersian) ?: originId
-                        val toName = RiskWorldAtlas.byId[targetId]?.name(strings.isPersian) ?: targetId
-
-                        Text(
-                            text = "$fromName → $toName (+${strings.digits(moveCount)} ${strings.armiesLabel})",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.secondary,
-                        )
-                        if (maxMove > 1) {
-                            Slider(
-                                value = moveCount.toFloat(),
-                                onValueChange = { moveCount = it.roundToInt().coerceIn(1, maxMove) },
-                                valueRange = 1f..maxMove.toFloat(),
-                                colors = SliderDefaults.colors(thumbColor = BurnishedGold, activeTrackColor = ImperialJade),
-                                modifier = Modifier.testTag("risk_fortify_slider"),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = {
-                                    haptics.cardTap()
-                                    onConfirmFortify(moveCount)
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("risk_confirm_fortify_btn"),
-                            ) {
-                                Text(strings.fortifyConfirmBtn, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    haptics.cardTap()
-                                    onSkipFortify()
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("risk_skip_fortify_btn"),
-                            ) {
-                                Text(strings.skipFortifyBtn)
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = if (originId == null) strings.selectFortifyOriginPrompt else strings.selectFortifyTargetPrompt,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Button(
-                            onClick = {
-                                haptics.cardTap()
-                                onSkipFortify()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("risk_skip_fortify_btn"),
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.skipFortifyBtn, fontWeight = FontWeight.Bold)
-                        }
-                    }
+            // Finalize & Begin Attack Button
+            if (left == 0 && !mustTrade) {
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        onConfirmReinforce()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("risk_confirm_reinforce_btn"),
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.finalizeReinforceBtn,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-
-                RiskPhase.GAME_OVER -> Unit
             }
         }
+
+        RiskPhase.ATTACK -> {
+            val originId = uiState.selectedOriginId
+            val targetId = uiState.selectedTargetId
+            val originDef = originId?.let { RiskWorldAtlas.byId[it] }
+            val targetDef = targetId?.let { RiskWorldAtlas.byId[it] }
+            val originArmies = originId?.let { state.territories[it]?.armies } ?: 0
+            val targetArmies = targetId?.let { state.territories[it]?.armies } ?: 0
+
+            if (originDef != null && targetDef != null) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, LacquerRed.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "${originDef.name(strings.isPersian)} (${strings.digits(originArmies)}) ⚔ ${targetDef.name(strings.isPersian)} (${strings.digits(targetArmies)})",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = onClearSelection,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) {
+                            Text(strings.closeBtn, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+
+                RiskDiceRollerPanel(
+                    originArmies = originArmies,
+                    targetArmies = targetArmies,
+                    selectedAttackDice = uiState.selectedAttackDice,
+                    lastBattleReport = state.lastBattleReport,
+                    allowManualDiceInput = allowManualDiceInput,
+                    strings = strings,
+                    onSelectAttackDice = onSelectAttackDice,
+                    onRollDigital = onRollAttack,
+                    onRollManualDice = onRollManualDice,
+                    onQuickBlitz = onAutoBlitz,
+                )
+            } else {
+                AnimatedVisibility(visible = state.lastBattleReport != null) {
+                    state.lastBattleReport?.let { report ->
+                        BattleReportStrip(report = report, strings = strings)
+                    }
+                }
+                Text(
+                    text = if (originDef == null) strings.selectAttackerPrompt else strings.selectTargetPrompt,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    haptics.cardTap()
+                    onEndAttack()
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("risk_end_attack_btn"),
+            ) {
+                Text(
+                    text = strings.endAttackBtn,
+                    color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        RiskPhase.OCCUPY -> {
+            val pending = state.pendingOccupy
+            if (pending != null) {
+                val toName = RiskWorldAtlas.byId[pending.toTerritoryId]?.name(strings.isPersian) ?: pending.toTerritoryId
+                var moveCount by remember(pending) { mutableIntStateOf(pending.maxArmies) }
+                LaunchedEffect(pending) { moveCount = pending.maxArmies }
+
+                Text(
+                    text = "${strings.occupyTitle}: $toName (+${strings.digits(moveCount)})",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Slider(
+                    value = moveCount.toFloat(),
+                    onValueChange = { moveCount = it.roundToInt().coerceIn(pending.minArmies, pending.maxArmies) },
+                    valueRange = pending.minArmies.toFloat()..pending.maxArmies.toFloat(),
+                    colors = SliderDefaults.colors(thumbColor = BurnishedGold, activeTrackColor = LacquerRed),
+                    modifier = Modifier.testTag("risk_occupy_slider"),
+                )
+                // Compact zero-clip preset row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { moveCount = pending.minArmies },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp),
+                    ) {
+                        Text(
+                            text = "${strings.minLabel} (${strings.digits(pending.minArmies)})",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { moveCount = ((pending.minArmies + pending.maxArmies) / 2).coerceIn(pending.minArmies, pending.maxArmies) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp),
+                    ) {
+                        Text(
+                            text = strings.halfLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { moveCount = pending.maxArmies },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp),
+                    ) {
+                        Text(
+                            text = "${strings.maxLabel} (${strings.digits(pending.maxArmies)})",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        onConfirmOccupy(moveCount)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("risk_confirm_occupy_btn"),
+                ) {
+                    Text(
+                        text = "${strings.confirmOccupyBtn} (${strings.digits(moveCount)})",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        RiskPhase.FORTIFY -> {
+            val originId = uiState.selectedOriginId
+            val targetId = uiState.selectedTargetId
+            if (originId != null && targetId != null) {
+                val maxMove = ((state.territories[originId]?.armies ?: 2) - 1).coerceAtLeast(1)
+                var moveCount by remember(originId, targetId, maxMove) { mutableIntStateOf(maxMove) }
+                val fromName = RiskWorldAtlas.byId[originId]?.name(strings.isPersian) ?: originId
+                val toName = RiskWorldAtlas.byId[targetId]?.name(strings.isPersian) ?: targetId
+
+                Text(
+                    text = "$fromName → $toName (+${strings.digits(moveCount)} ${strings.armiesLabel})",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+                if (maxMove > 1) {
+                    Slider(
+                        value = moveCount.toFloat(),
+                        onValueChange = { moveCount = it.roundToInt().coerceIn(1, maxMove) },
+                        valueRange = 1f..maxMove.toFloat(),
+                        colors = SliderDefaults.colors(thumbColor = BurnishedGold, activeTrackColor = ImperialJade),
+                        modifier = Modifier.testTag("risk_fortify_slider"),
+                    )
+                }
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        onConfirmFortify(moveCount)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("risk_confirm_fortify_btn"),
+                ) {
+                    Text(
+                        text = strings.fortifyConfirmBtn,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        haptics.cardTap()
+                        onSkipFortify()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag("risk_skip_fortify_btn"),
+                ) {
+                    Text(strings.skipFortifyBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                Text(
+                    text = if (originId == null) strings.selectFortifyOriginPrompt else strings.selectFortifyTargetPrompt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        onSkipFortify()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("risk_skip_fortify_btn"),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.skipFortifyBtn,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        RiskPhase.GAME_OVER -> Unit
     }
 }
 
@@ -836,38 +1238,43 @@ fun RiskBottomCommandDock(
 private fun BattleReportStrip(report: RiskBattleReport, strings: RiskStringBundle) {
     val targetName = RiskWorldAtlas.byId[report.toTerritoryId]?.name(strings.isPersian) ?: report.toTerritoryId
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = if (report.conquered) ImperialJade.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, if (report.conquered) ImperialJade else BurnishedGold.copy(alpha = 0.6f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                report.attackerDice.forEach { DiePipBox(value = it, isAttacker = true, strings = strings) }
-                Text("vs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 2.dp))
-                report.defenderDice.forEach { DiePipBox(value = it, isAttacker = false, strings = strings) }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                if (report.conquered) {
-                    Text(
-                        text = "${strings.conqueredBanner} $targetName",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = ImperialJade,
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    report.attackerDice.forEach { DiePipBox(value = it, isAttacker = true, strings = strings) }
+                    Text("⚔", style = MaterialTheme.typography.labelSmall, color = BurnishedGold, modifier = Modifier.padding(horizontal = 2.dp))
+                    report.defenderDice.forEach { DiePipBox(value = it, isAttacker = false, strings = strings) }
                 }
                 Text(
-                    text = "${strings.lossesLabel}: -${strings.digits(report.attackerLosses)} / -${strings.digits(report.defenderLosses)}",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "-${strings.digits(report.attackerLosses)} / -${strings.digits(report.defenderLosses)}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (report.conquered) {
+                Text(
+                    text = "${strings.conqueredBanner} $targetName",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = ImperialJade,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -880,7 +1287,7 @@ private fun DiePipBox(value: Int, isAttacker: Boolean, strings: RiskStringBundle
         shape = RoundedCornerShape(6.dp),
         color = if (isAttacker) LacquerRed else Color(0xFF1D4E89),
         border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(22.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -923,20 +1330,23 @@ fun RiskWarCardsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "${strings.cardsLabel} (${strings.digits(player.cards.size)})",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${strings.nextSetBonusLabel}: +${strings.digits(nextBonus)} ${strings.armiesLabel}",
@@ -947,11 +1357,12 @@ fun RiskWarCardsSheet(
                 if (canTradeNow && player.cards.size >= 3) {
                     OutlinedButton(
                         onClick = onAutoPickSet,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier.testTag("risk_auto_pick_cards_btn"),
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(strings.autoPickSet, style = MaterialTheme.typography.labelSmall)
+                        Text(strings.autoPickSet, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
             }
@@ -1047,6 +1458,7 @@ private fun WarCardTile(
                 text = type.title(strings.isPersian),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
             )
             Text(
                 text = territoryName,
@@ -1086,7 +1498,10 @@ fun RiskSecretMissionDialog(
         icon = { Icon(Icons.Default.MilitaryTech, contentDescription = null, tint = BurnishedGold) },
         title = { Text(strings.secretDossierTitle) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = player.name,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -1148,6 +1563,7 @@ fun RiskRulesAndContinentsDialog(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1158,6 +1574,8 @@ fun RiskRulesAndContinentsDialog(
                             Text(
                                 text = "${continent.title(strings.isPersian)} (${strings.digits(count)})",
                                 style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
@@ -1250,31 +1668,34 @@ fun RiskPrivacyCurtainOverlay(
                     listOf(Color(0xF5191210), Color(0xFA120C0A))
                 )
             )
-            .clickable(enabled = false) {}
-            .padding(24.dp),
+            .padding(18.dp),
         contentAlignment = Alignment.Center,
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(2.dp, BurnishedGoldBright),
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier
+                .widthIn(max = 440.dp)
+                .fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Default.Lock, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(34.dp))
+                Icon(Icons.Default.Lock, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(30.dp))
                 Text(
                     text = strings.passDeviceTo,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                PixelAvatarMedallion(avatarId = player.avatarId, ringColor = factionColor, size = 72.dp)
+                PixelAvatarMedallion(avatarId = player.avatarId, ringColor = factionColor, size = 62.dp)
                 Text(
                     text = player.name,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.headlineMedium,
                     color = factionColor,
                 )
                 Text(
@@ -1289,7 +1710,7 @@ fun RiskPrivacyCurtainOverlay(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(50.dp)
                         .testTag("risk_reveal_privacy_btn"),
                 ) {
                     Text(strings.takeCommandBtn, fontWeight = FontWeight.Bold)
@@ -1321,33 +1742,36 @@ fun RiskVictoryCeremonyOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xDD150E0C))
-            .padding(20.dp),
+            .padding(16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(2.dp, BurnishedGoldBright),
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier
+                .widthIn(max = 480.dp)
+                .fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier
-                    .padding(20.dp)
+                    .padding(18.dp)
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(48.dp))
+                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(42.dp))
                 Text(
                     text = strings.victoryTitle,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
                 )
                 if (winner != null) {
                     PixelAvatarMedallion(
                         avatarId = winner.avatarId,
                         ringColor = riskFactionColor(winner.colorIndex),
-                        size = 64.dp,
+                        size = 56.dp,
                     )
                     Text(
                         text = if (strings.isPersian) state.winReasonFa ?: winner.name else state.winReasonEn ?: winner.name,
@@ -1389,6 +1813,8 @@ fun RiskVictoryCeremonyOverlay(
                         Text(
                             text = p.name,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
@@ -1414,7 +1840,7 @@ fun RiskVictoryCeremonyOverlay(
                                 .height(48.dp)
                                 .testTag("risk_victory_rematch_btn"),
                         ) {
-                            Text(strings.rematchBtn, fontWeight = FontWeight.Bold)
+                            Text(strings.rematchBtn, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     OutlinedButton(
@@ -1425,7 +1851,7 @@ fun RiskVictoryCeremonyOverlay(
                             .height(48.dp)
                             .testTag("risk_victory_exit_btn"),
                     ) {
-                        Text(strings.exitToHubBtn)
+                        Text(strings.exitToHubBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

@@ -12,12 +12,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -70,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
@@ -135,7 +142,13 @@ fun RiskPassAndPlayLobbyScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text(strings.passAndPlayTitle) },
+                title = {
+                    Text(
+                        text = strings.passAndPlayTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("risk_pnp_back_btn")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = appStrings.backLabel)
@@ -173,7 +186,12 @@ fun RiskPassAndPlayLobbyScreen(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(strings.startConquest, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            text = strings.startConquest,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -258,13 +276,19 @@ fun RiskPassAndPlayLobbyScreen(
                 // Commanders Roster (2..6)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = strings.commandersHeader,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
+                        ),
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                     if (seats.size < 6) {
                         OutlinedButton(
@@ -273,11 +297,18 @@ fun RiskPassAndPlayLobbyScreen(
                                 onAddSeat()
                             },
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.testTag("risk_add_commander_btn"),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("risk_add_commander_btn"),
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(strings.addCommander)
+                            Text(
+                                text = strings.addCommander,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -338,14 +369,20 @@ private fun <T> RiskModeOptionSection(
     onSelect: (T) -> Unit,
     tagPrefix: String,
 ) {
+    val isPersian = LocalAppStrings.current.isPersian
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = header,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = if (isPersian) 0.sp else 0.8.sp,
+            ),
             color = MaterialTheme.colorScheme.primary,
         )
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             options.forEachIndexed { idx, (value, title, desc) ->
@@ -362,11 +399,14 @@ private fun <T> RiskModeOptionSection(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .testTag("${tagPrefix}_$idx"),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -384,12 +424,16 @@ private fun <T> RiskModeOptionSection(
                                 text = title,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
                             text = desc,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -398,6 +442,7 @@ private fun <T> RiskModeOptionSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RiskCommanderSeatCard(
     seat: LobbySeat,
@@ -419,14 +464,20 @@ private fun RiskCommanderSeatCard(
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(modifier = Modifier.clickable { onEditAvatar() }) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { onEditAvatar() },
+                    contentAlignment = Alignment.Center,
+                ) {
                     PixelAvatarMedallion(
                         avatarId = seat.avatarId,
                         ringColor = factionColor,
@@ -438,6 +489,7 @@ private fun RiskCommanderSeatCard(
                     value = seat.name,
                     onValueChange = onUpdateName,
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("risk_seat_name_$index"),
@@ -446,31 +498,45 @@ private fun RiskCommanderSeatCard(
                 if (canRemove) {
                     IconButton(
                         onClick = onRemove,
-                        modifier = Modifier.testTag("risk_remove_seat_$index"),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("risk_remove_seat_$index"),
                     ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error)
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = if (strings.isPersian) "حذف" else "Remove",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
                     onClick = onCycleColor,
                     shape = RoundedCornerShape(999.dp),
                     color = factionColor,
                     border = BorderStroke(1.dp, BurnishedGoldBright),
-                    modifier = Modifier.testTag("risk_seat_color_$index"),
+                    modifier = Modifier
+                        .heightIn(min = 38.dp)
+                        .testTag("risk_seat_color_$index"),
                 ) {
-                    Text(
-                        text = riskFactionName(seat.colorIndex, strings.isPersian),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = IvoryCardSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = riskFactionName(seat.colorIndex, strings.isPersian),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = IvoryCardSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 Surface(
@@ -478,10 +544,12 @@ private fun RiskCommanderSeatCard(
                     shape = RoundedCornerShape(999.dp),
                     color = if (seat.isBot) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.dp, if (seat.isBot) ImperialJade else MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.testTag("risk_seat_bot_toggle_$index"),
+                    modifier = Modifier
+                        .heightIn(min = 38.dp)
+                        .testTag("risk_seat_bot_toggle_$index"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -495,6 +563,8 @@ private fun RiskCommanderSeatCard(
                             text = if (seat.isBot) strings.botLabel else strings.humanLabel,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -552,7 +622,13 @@ fun RiskNearbyLobbyScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text(strings.nearbyLobbyTitle) },
+                title = {
+                    Text(
+                        text = strings.nearbyLobbyTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onStopAndBack, modifier = Modifier.testTag("risk_nearby_back_btn")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = appStrings.backLabel)
@@ -622,14 +698,19 @@ fun RiskNearbyLobbyScreen(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("risk_nearby_host_btn"),
                             ) {
                                 Icon(Icons.Default.WifiTethering, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (strings.isPersian) "میزبانی میز" else "Host Table")
+                                Text(
+                                    text = if (strings.isPersian) "میزبانی میز" else "Host Table",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             Button(
                                 onClick = {
@@ -638,14 +719,19 @@ fun RiskNearbyLobbyScreen(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("risk_nearby_scan_btn"),
                             ) {
                                 Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (strings.isPersian) "جستجوی میز" else "Join Table")
+                                Text(
+                                    text = if (strings.isPersian) "جستجوی میز" else "Join Table",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
@@ -691,14 +777,21 @@ fun RiskNearbyLobbyScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(table.tableName, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = table.tableName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
                                 Text(
                                     text = if (strings.isPersian) "اتصال" else "Connect",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = ImperialJade,
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -752,7 +845,12 @@ fun RiskNearbyLobbyScreen(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("${strings.startConquest} (${strings.digits(roster.size)}/6)", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "${strings.startConquest} (${strings.digits(roster.size)}/6)",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -763,7 +861,7 @@ fun RiskNearbyLobbyScreen(
 /**
  * 5-Step Interactive Risk Field Training Tutorial.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RiskInteractiveTutorialScreen(
     onFinishTutorial: () -> Unit,
@@ -799,7 +897,13 @@ fun RiskInteractiveTutorialScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text(strings.tutorialTitle) },
+                title = {
+                    Text(
+                        text = strings.tutorialTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("risk_tutorial_back_btn")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = appStrings.backLabel)
@@ -880,18 +984,30 @@ fun RiskInteractiveTutorialScreen(
                                         val count = RiskWorldAtlas.territoriesByContinent[c]?.size ?: 0
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text("${c.title(strings.isPersian)} (${strings.digits(count)})", style = MaterialTheme.typography.labelLarge)
-                                            Text("+${strings.digits(c.bonusArmies)}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                                            Text(
+                                                text = "${c.title(strings.isPersian)} (${strings.digits(count)})",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = "+${strings.digits(c.bonusArmies)}",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
                                         }
                                     }
                                 }
                             }
                         } else if (step == 1) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 listOf(4, 6, 8, 10, 12, 15, 20).forEach { bonus ->
                                     Surface(
@@ -903,7 +1019,7 @@ fun RiskInteractiveTutorialScreen(
                                             text = "+${strings.digits(bonus)}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = IvoryCardSurface,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                         )
                                     }
                                 }
@@ -923,12 +1039,17 @@ fun RiskInteractiveTutorialScreen(
                                 step--
                             },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(50.dp)
+                                .heightIn(min = 50.dp)
                                 .testTag("risk_tutorial_prev_btn"),
                         ) {
-                            Text(strings.tutorialPrev)
+                            Text(
+                                text = strings.tutorialPrev,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     Button(
@@ -938,14 +1059,17 @@ fun RiskInteractiveTutorialScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = if (step == steps.lastIndex) ImperialJade else LacquerRed),
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1.4f)
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("risk_tutorial_next_btn"),
                     ) {
                         Text(
                             text = if (step == steps.lastIndex) strings.tutorialFinish else strings.tutorialNext,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         if (step < steps.lastIndex) {
                             Spacer(Modifier.width(6.dp))
