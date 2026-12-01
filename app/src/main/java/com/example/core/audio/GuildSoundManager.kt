@@ -35,6 +35,9 @@ enum class BoardSfx(val fileName: String, val defaultVolume: Float) {
     TRADE_REJECTED("sfx_woodblock_decline.wav", 0.76f),
     MILESTONE_FANFARE("sfx_pentatonic_fanfare.wav", 0.85f),
     DICE_ROLL("sfx_tabletop_dice_roll.wav", 0.86f),
+    WALKIE_KEY_ON("sfx_walkie_squelch_on.wav", 0.62f),
+    WALKIE_ROGER_BEEP("sfx_walkie_roger_beep.wav", 0.60f),
+    WALKIE_CALL_RING("sfx_walkie_call_ring.wav", 0.78f),
 }
 
 /**
@@ -483,6 +486,79 @@ private object ChinatownSfxSynthesizer {
         BoardSfx.TRADE_REJECTED -> synthWoodblockDecline()
         BoardSfx.MILESTONE_FANFARE -> synthPentatonicFanfare()
         BoardSfx.DICE_ROLL -> synthTabletopDiceRoll()
+        BoardSfx.WALKIE_KEY_ON -> synthWalkieKeyOn()
+        BoardSfx.WALKIE_ROGER_BEEP -> synthWalkieRogerBeep()
+        BoardSfx.WALKIE_CALL_RING -> synthWalkieCallRing()
+    }
+
+    private fun synthWalkieKeyOn(): ShortArray {
+        val len = (SR * 0.095).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(911)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val click = sin(TWO_PI * 1280.0 * t) * exp(-t * 95.0) * 0.65
+            val chirp = if (t > 0.015) {
+                val dt = t - 0.015
+                val freq = 920.0 + 460.0 * min(1.0, dt / 0.045)
+                sin(TWO_PI * freq * dt) * exp(-dt * 42.0) * 0.55
+            } else 0.0
+            val squelch = (rng.nextDouble() * 2.0 - 1.0) * exp(-t * 48.0) * 0.24
+            buf[i] = click + chirp + squelch
+        }
+        return normalizeToPcm16(buf, peak = 0.72)
+    }
+
+    private fun synthWalkieRogerBeep(): ShortArray {
+        val len = (SR * 0.17).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(912)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val tone1 = if (t < 0.068) {
+                val env = min(1.0, t / 0.004) * min(1.0, (0.068 - t) / 0.008)
+                sin(TWO_PI * 1480.0 * t) * env * 0.62
+            } else 0.0
+            val tone2 = if (t in 0.074..0.145) {
+                val dt = t - 0.074
+                val env = min(1.0, dt / 0.004) * min(1.0, (0.071 - dt) / 0.012)
+                sin(TWO_PI * 1175.0 * dt) * env * 0.58
+            } else 0.0
+            val tail = if (t > 0.13) {
+                val dt = t - 0.13
+                (rng.nextDouble() * 2.0 - 1.0) * exp(-dt * 80.0) * 0.18
+            } else 0.0
+            buf[i] = tone1 + tone2 + tail
+        }
+        return normalizeToPcm16(buf, peak = 0.70)
+    }
+
+    private fun synthWalkieCallRing(): ShortArray {
+        val len = (SR * 0.58).toInt()
+        val buf = DoubleArray(len)
+        // Warm dual brass intercom chime (G5 -> B5 -> D6)
+        val chimes = listOf(
+            Triple(0.00, 783.99, 0.72),
+            Triple(0.11, 987.77, 0.78),
+            Triple(0.22, 1174.66, 0.85),
+        )
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            for ((start, freq, amp) in chimes) {
+                val dt = t - start
+                if (dt >= 0.0) {
+                    val env = min(1.0, dt / 0.006) * exp(-dt * 7.5)
+                    s += amp * env * (
+                        sin(TWO_PI * freq * dt) * 0.70 +
+                            sin(TWO_PI * freq * 2.0 * dt) * 0.22 * exp(-dt * 12.0) +
+                            sin(TWO_PI * freq * 3.0 * dt) * 0.08 * exp(-dt * 18.0)
+                        )
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.82)
     }
 
     private fun synthTabletopDiceRoll(): ShortArray {

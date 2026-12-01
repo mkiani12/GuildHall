@@ -22,9 +22,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.remember
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.core.audio.LocalHapticsEnabled
@@ -38,6 +40,10 @@ import com.example.core.theme.GuildHallTheme
 import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
 import com.example.core.missions.MissionEvent
+import com.example.core.voice.AndroidWalkieTelemetryProvider
+import com.example.core.voice.WalkiePeer
+import com.example.core.voice.WalkieTalkieController
+import com.example.core.voice.WalkieTalkieFloatingOverlay
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.ui.screens.InteractiveTutorialScreen
 import com.example.games.chinatown.ui.screens.MatchWorkspaceScreen
@@ -195,12 +201,144 @@ fun GuildHallApp(
         null -> false
     }
 
-    // Pause background soundtrack when app goes to background and resume on foreground
+    // Shared Local Network Walkie-Talkie Controller (active across all games' Nearby lobbies & local matches)
+    val walkieTelemetry = remember(context.applicationContext) {
+        AndroidWalkieTelemetryProvider(context.applicationContext)
+    }
+    val walkieController = remember(viewModel.soundManager, walkieTelemetry) {
+        WalkieTalkieController(
+            soundManager = viewModel.soundManager,
+            telemetryProvider = walkieTelemetry::snapshot,
+        )
+    }
+    val walkieUiState by walkieController.uiState.collectAsStateWithLifecycle()
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = currentBackStackEntry?.destination?.route
+
+    DisposableEffect(walkieController) {
+        onDispose { walkieController.release() }
+    }
+
+    LaunchedEffect(
+        currentRoute,
+        nearbyState.connectedEndpoints,
+        uiState.nearbyRoster,
+        uiState.gameState?.mode,
+        uiState.gameState?.players,
+        uiState.localPlayerId,
+        uiState.localDisplayName,
+        uiState.localAvatarId,
+        riskNearbyState.connectedEndpoints,
+        riskUiState.nearbyRoster,
+        riskUiState.gameState?.mode,
+        riskUiState.gameState?.players,
+        riskUiState.localPlayerId,
+        riskUiState.localDisplayName,
+        riskUiState.localAvatarId,
+    ) {
+        val chinatownLocalActive = nearbyState.connectedEndpoints.isNotEmpty() && (
+            currentRoute == GuildHallRoutes.CHINATOWN_NEARBY ||
+                (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.NEARBY_LOCAL)
+            )
+        val riskLocalActive = riskNearbyState.connectedEndpoints.isNotEmpty() && (
+            currentRoute == GuildHallRoutes.RISK_NEARBY ||
+                (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.NEARBY_LOCAL)
+            )
+
+        when {
+            chinatownLocalActive -> {
+                val gamePlayers = uiState.gameState
+                    ?.takeIf { it.modeEnum() == GameMode.NEARBY_LOCAL }
+                    ?.players
+                    ?.filter { !it.isBot }
+                    ?.mapIndexed { idx, p ->
+                        WalkiePeer(
+                            playerId = p.id,
+                            displayName = p.name,
+                            avatarId = p.avatarId,
+                            isHost = idx == 0,
+                        )
+                    }
+                    .orEmpty()
+                val rosterPeers = uiState.nearbyRoster
+                    .filter { !it.isBot }
+                    .map { seat ->
+                        WalkiePeer(
+                            playerId = seat.id,
+                            displayName = seat.name,
+                            avatarId = seat.avatarId,
+                            isHost = seat.host,
+                        )
+                    }
+                val fallbackPeers = nearbyState.connectedEndpoints.map { (epId, epName) ->
+                    WalkiePeer(playerId = epId, displayName = epName, isHost = epId == nearbyState.hostEndpointId)
+                }
+                val peers = when {
+                    gamePlayers.any { it.playerId != uiState.localPlayerId } -> gamePlayers
+                    rosterPeers.any { it.playerId != uiState.localPlayerId } -> rosterPeers
+                    else -> fallbackPeers
+                }
+                walkieController.syncNearbySession(
+                    manager = viewModel.nearbyManager,
+                    localPlayerId = uiState.localPlayerId,
+                    localDisplayName = uiState.localDisplayName,
+                    localAvatarId = uiState.localAvatarId,
+                    peers = peers,
+                )
+            }
+            riskLocalActive -> {
+                val gamePlayers = riskUiState.gameState
+                    ?.takeIf { it.modeEnum() == GameMode.NEARBY_LOCAL }
+                    ?.players
+                    ?.filter { !it.isBot }
+                    ?.mapIndexed { idx, p ->
+                        WalkiePeer(
+                            playerId = p.id,
+                            displayName = p.name,
+                            avatarId = p.avatarId,
+                            isHost = idx == 0,
+                        )
+                    }
+                    .orEmpty()
+                val rosterPeers = riskUiState.nearbyRoster
+                    .filter { !it.isBot }
+                    .map { seat ->
+                        WalkiePeer(
+                            playerId = seat.id,
+                            displayName = seat.name,
+                            avatarId = seat.avatarId,
+                            isHost = seat.host,
+                        )
+                    }
+                val fallbackPeers = riskNearbyState.connectedEndpoints.map { (epId, epName) ->
+                    WalkiePeer(playerId = epId, displayName = epName, isHost = epId == riskNearbyState.hostEndpointId)
+                }
+                val peers = when {
+                    gamePlayers.any { it.playerId != riskUiState.localPlayerId } -> gamePlayers
+                    rosterPeers.any { it.playerId != riskUiState.localPlayerId } -> rosterPeers
+                    else -> fallbackPeers
+                }
+                walkieController.syncNearbySession(
+                    manager = riskViewModel.nearbyManager,
+                    localPlayerId = riskUiState.localPlayerId,
+                    localDisplayName = riskUiState.localDisplayName,
+                    localAvatarId = riskUiState.localAvatarId,
+                    peers = peers,
+                )
+            }
+            else -> walkieController.detachSession()
+        }
+    }
+
+    // Pause background soundtrack and release mic when app goes to background
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, viewModel.soundManager) {
+    DisposableEffect(lifecycleOwner, viewModel.soundManager, walkieController) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> viewModel.soundManager.pauseMusic()
+                Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.soundManager.pauseMusic()
+                    walkieController.stopTransmit(playRogerBeep = false)
+                }
                 Lifecycle.Event.ON_RESUME -> viewModel.soundManager.resumeMusic()
                 else -> Unit
             }
@@ -614,6 +752,23 @@ fun GuildHallApp(
                     )
                 }
             }
+
+            // Global Floating Local Network Walkie-Talkie Overlay (active across all Nearby lobbies & local matches)
+            WalkieTalkieFloatingOverlay(
+                uiState = walkieUiState,
+                isPersian = isPersian,
+                onStartTransmit = walkieController::startTransmit,
+                onStopTransmit = { walkieController.stopTransmit(playRogerBeep = true) },
+                onSetMenuOpen = walkieController::setMenuOpen,
+                onCallPeer = walkieController::requestPrivateCall,
+                onCancelOutgoingCall = { walkieController.cancelOutgoingRing() },
+                onAnswerIncomingCall = walkieController::answerIncomingCall,
+                onDeclineIncomingCall = walkieController::declineIncomingCall,
+                onHangUpPrivateCall = { walkieController.hangUpPrivateCall() },
+                onToggleMutePeer = walkieController::toggleMutePeer,
+                onToggleDeafen = walkieController::toggleDeafen,
+                onToggleRadioSfx = walkieController::toggleRadioSfx,
+            )
 
             // Global Daily Mission Completion & Profile Coin-Transfer Celebration Overlay
             uiState.activeMissionCelebration?.let { celebration ->

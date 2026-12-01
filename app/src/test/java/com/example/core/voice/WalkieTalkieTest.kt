@@ -1,0 +1,475 @@
+package com.example.core.voice
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+
+class WalkieTalkieTest {
+
+    private class FakeTransport : WalkieTransport {
+        val sentFrames = mutableListOf<WalkieVoiceFrame>()
+        val sentSignals = mutableListOf<VoiceSignalPacket>()
+
+        override fun sendVoiceFrame(frame: WalkieVoiceFrame) {
+            sentFrames.add(frame)
+        }
+
+        override fun sendVoiceSignal(signal: VoiceSignalPacket) {
+            sentSignals.add(signal)
+        }
+    }
+
+    @Test
+    fun adpcmCodecCompressesFourToOneAndPreservesSpeechSineWave() {
+        val samples = ShortArray(WalkieTalkieCodec.FRAME_SAMPLES) { i ->
+            val t = i.toDouble() / WalkieTalkieCodec.SAMPLE_RATE
+            (sin(2.0 * PI * 440.0 * t) * 14_000.0).toInt().toShort()
+        }
+
+        val encoded = WalkieTalkieCodec.encodeAdpcm(samples)
+        // 640 samples (1280 bytes raw PCM) -> 320 bytes ADPCM (~4:1 compression)
+        assertEquals(320, encoded.payload.size)
+        assertEquals(samples[0], encoded.initialPredictor)
+
+        val decoded = WalkieTalkieCodec.decodeAdpcm(
+            initialPredictor = encoded.initialPredictor,
+            initialStepIndex = encoded.initialStepIndex,
+            adpcm = encoded.payload,
+            expectedSamples = samples.size,
+        )
+        assertEquals(samples.size, decoded.size)
+
+        var totalError = 0.0
+        for (i in samples.indices) {
+            totalError += abs(samples[i].toInt() - decoded[i].toInt())
+        }
+        val meanError = totalError / samples.size
+        assertTrue("ADPCM mean reconstruction error should be low, was $meanError", meanError < 950.0)
+    }
+
+    @Test
+    fun binaryVoiceFrameRoundTripsForAllAndPrivateScopes() {
+        val payload = byteArrayOf(0x12, 0x34, 0x56, 0x78, 0x7F, -12, 42)
+        val allFrame = WalkieVoiceFrame(
+            isPrivate = false,
+            senderPlayerId = "player_alice",
+            targetPlayerId = null,
+            sequence = 1234,
+            predictor = -2450,
+            stepIndex = 17,
+            adpcmPayload = payload,
+        )
+        val rawAll = WalkieTalkieCodec.serializeFrame(allFrame)
+        assertTrue(WalkieTalkieCodec.isVoiceFramePayload(rawAll))
+        val parsedAll = WalkieTalkieCodec.deserializeFrame(rawAll)
+        assertNotNull(parsedAll)
+        assertEquals(allFrame, parsedAll)
+
+        val privateFrame = WalkieVoiceFrame(
+            isPrivate = true,
+            senderPlayerId = "player_alice",
+            targetPlayerId = "player_bob",
+            sequence = 65001,
+            predictor = 9876,
+            stepIndex = 44,
+            adpcmPayload = payload,
+        )
+        val rawPrivate = WalkieTalkieCodec.serializeFrame(privateFrame)
+        assertTrue(WalkieTalkieCodec.isVoiceFramePayload(rawPrivate))
+        val parsedPrivate = WalkieTalkieCodec.deserializeFrame(rawPrivate)
+        assertEquals(privateFrame, parsedPrivate)
+
+        // Regular JSON packet must NOT be detected as a binary voice frame
+        val jsonBytes = "{\"type\":\"HELLO\"}".toByteArray()
+        assertFalse(WalkieTalkieCodec.isVoiceFramePayload(jsonBytes))
+        assertNull(WalkieTalkieCodec.deserializeFrame(jsonBytes))
+    }
+
+    @Test
+    fun multiSpeakerMixerCombinesConcurrentStreamsWithoutClipping() {
+        val speakerA = ShortArray(WalkieTalkieCodec.FRAME_SAMPLES) { 26_000 }
+        val speakerB = ShortArray(WalkieTalkieCodec.FRAME_SAMPLES) { 26_000 }
+        val speakerC = ShortArray(WalkieTalkieCodec.FRAME_SAMPLES) { -10_000 }
+
+        val mixed = WalkieTalkieCodec.mixPcmFrames(listOf(speakerA, speakerB, speakerC))
+        assertEquals(WalkieTalkieCodec.FRAME_SAMPLES, mixed.size)
+        // (26000 + 26000 - 10000) / sqrt(3) ≈ 24248 (well within Short bounds, no wraparound)
+        assertTrue("Mixed value should be positive and unclipped, was ${mixed[0]}", mixed[0] in 20_000..30_000)
+
+        // Extreme peak saturation clamps safely to Short.MAX_VALUE
+        val loud1 = ShortArray(64) { Short.MAX_VALUE }
+        val loud2 = ShortArray(64) { Short.MAX_VALUE }
+        val clamped = WalkieTalkieCodec.mixPcmFrames(listOf(loud1, loud2), sampleCount = 64)
+        assertEquals(Short.MAX_VALUE, clamped[0])
+    }
+
+    @Test
+    fun oneToOneCallLifecycleRingAcceptPrivateFilterAndHangUpWorks() {
+        val transportA = FakeTransport()
+        val transportB = FakeTransport()
+
+        val peerA = WalkiePeer("p1", "Alice", avatarId = 1, isHost = true)
+        val peerB = WalkiePeer("p2", "Bob", avatarId = 2, isHost = false)
+        val peerC = WalkiePeer("p3", "Charlie", avatarId = 3, isHost = false)
+
+        val ctrlA = WalkieTalkieController(audioEngine = null, soundManager = null)
+        val ctrlB = WalkieTalkieController(audioEngine = null, soundManager = null)
+        try {
+            ctrlA.attachCustomTransportForTest(transportA, "p1", "Alice", listOf(peerA, peerB, peerC))
+            ctrlB.attachCustomTransportForTest(transportB, "p2", "Bob", listOf(peerA, peerB, peerC))
+
+            // Initially both are in ALL mode
+            assertEquals(WalkieChannelMode.All, ctrlA.uiState.value.channelMode)
+            assertEquals(WalkieChannelMode.All, ctrlB.uiState.value.channelMode)
+
+            // Alice initiates 1-to-1 call to Bob
+            ctrlA.requestPrivateCall("p2")
+            assertTrue(ctrlA.uiState.value.channelMode is WalkieChannelMode.OutgoingRing)
+            val reqSig = transportA.sentSignals.last()
+            assertEquals(VoiceSignalType.CALL_REQUEST.name, reqSig.signalType)
+            assertEquals("p2", reqSig.toPlayerId)
+
+            // Bob receives CALL_REQUEST -> enters IncomingRing
+            ctrlB.handleIncomingSignal(reqSig)
+            val bobRing = ctrlB.uiState.value.channelMode as? WalkieChannelMode.IncomingRing
+            assertNotNull(bobRing)
+            assertEquals("p1", bobRing!!.callerPeerId)
+
+            // If Charlie tries to ring Bob while Bob is already ringing, Bob auto-replies CALL_BUSY
+            ctrlB.handleIncomingSignal(
+                VoiceSignalPacket(
+                    signalType = VoiceSignalType.CALL_REQUEST.name,
+                    fromPlayerId = "p3",
+                    fromName = "Charlie",
+                    toPlayerId = "p2",
+                ),
+            )
+            assertEquals(VoiceSignalType.CALL_BUSY.name, transportB.sentSignals.last().signalType)
+            assertEquals("p3", transportB.sentSignals.last().toPlayerId)
+
+            // Bob answers Alice's call -> Bob enters PrivateCall and sends CALL_ACCEPT
+            ctrlB.answerIncomingCall()
+            assertTrue(ctrlB.uiState.value.channelMode is WalkieChannelMode.PrivateCall)
+            val acceptSig = transportB.sentSignals.last()
+            assertEquals(VoiceSignalType.CALL_ACCEPT.name, acceptSig.signalType)
+
+            // Alice receives CALL_ACCEPT -> enters PrivateCall with Bob
+            ctrlA.handleIncomingSignal(acceptSig)
+            val aliceCall = ctrlA.uiState.value.channelMode as? WalkieChannelMode.PrivateCall
+            assertNotNull(aliceCall)
+            assertEquals("p2", aliceCall!!.partnerPeerId)
+
+            // While in PrivateCall with Bob, Alice ignores ALL frames from Charlie and accepts PRIVATE frames from Bob
+            ctrlA.handleIncomingFrame(
+                WalkieVoiceFrame(false, "p3", null, 1, 0, 0, byteArrayOf(1, 2, 3)),
+            )
+            assertTrue("Charlie ALL voice should not interrupt 1-to-1 private call", ctrlA.uiState.value.activeSpeakers.isEmpty())
+
+            ctrlA.handleIncomingFrame(
+                WalkieVoiceFrame(true, "p2", "p1", 2, 0, 0, byteArrayOf(1, 2, 3)),
+            )
+            assertEquals(1, ctrlA.uiState.value.activeSpeakers.size)
+            assertEquals("p2", ctrlA.uiState.value.activeSpeakers.first().playerId)
+
+            // Bob hangs up -> both return cleanly to ALL mode
+            ctrlB.hangUpPrivateCall()
+            assertEquals(WalkieChannelMode.All, ctrlB.uiState.value.channelMode)
+            val endSig = transportB.sentSignals.last()
+            assertEquals(VoiceSignalType.CALL_END.name, endSig.signalType)
+
+            ctrlA.handleIncomingSignal(endSig)
+            assertEquals(WalkieChannelMode.All, ctrlA.uiState.value.channelMode)
+        } finally {
+            ctrlA.release()
+            ctrlB.release()
+        }
+    }
+
+    @Test
+    fun mutePeerDeafenDeclineAndDisconnectReturnCleanlyToAll() {
+        val transportA = FakeTransport()
+        val peerB = WalkiePeer("p2", "Bob", avatarId = 2)
+        val peerC = WalkiePeer("p3", "Charlie", avatarId = 3)
+        val ctrl = WalkieTalkieController(audioEngine = null, soundManager = null)
+        try {
+            ctrl.attachCustomTransportForTest(transportA, "p1", "Alice", listOf(peerB, peerC))
+
+            // Multi-speaker ALL mode tracks both Bob and Charlie simultaneously
+            ctrl.handleIncomingFrame(WalkieVoiceFrame(false, "p2", null, 1, 0, 0, byteArrayOf(1, 2)))
+            ctrl.handleIncomingFrame(WalkieVoiceFrame(false, "p3", null, 2, 0, 0, byteArrayOf(1, 2)))
+            assertEquals(2, ctrl.uiState.value.activeSpeakers.size)
+
+            // Muting Bob immediately removes Bob from active speakers and drops future frames
+            ctrl.toggleMutePeer("p2")
+            assertEquals(listOf("p3"), ctrl.uiState.value.activeSpeakers.map { it.playerId })
+            ctrl.handleIncomingFrame(WalkieVoiceFrame(false, "p2", null, 3, 0, 0, byteArrayOf(1, 2)))
+            assertEquals(listOf("p3"), ctrl.uiState.value.activeSpeakers.map { it.playerId })
+
+            // Deafen silences everyone
+            ctrl.toggleDeafen()
+            assertTrue(ctrl.uiState.value.isDeafened)
+            assertTrue(ctrl.uiState.value.activeSpeakers.isEmpty())
+            ctrl.toggleDeafen()
+
+            // Outgoing call declined returns to ALL
+            ctrl.requestPrivateCall("p3")
+            assertTrue(ctrl.uiState.value.channelMode is WalkieChannelMode.OutgoingRing)
+            ctrl.handleIncomingSignal(
+                VoiceSignalPacket(VoiceSignalType.CALL_DECLINE.name, "p3", "Charlie", toPlayerId = "p1"),
+            )
+            assertEquals(WalkieChannelMode.All, ctrl.uiState.value.channelMode)
+
+            // Disconnect while in outgoing ring resets to ALL cleanly
+            ctrl.requestPrivateCall("p3")
+            ctrl.handlePeerDisconnected("p3")
+            assertEquals(WalkieChannelMode.All, ctrl.uiState.value.channelMode)
+        } finally {
+            ctrl.release()
+        }
+    }
+
+    @Test
+    fun signalStrengthPingPongRttAndStaleDetectionWorkAccurately() {
+        assertEquals(WalkieSignalQuality.CONNECTING, WalkieSignalQuality.fromLatencyMs(null))
+        assertEquals(WalkieSignalQuality.EXCELLENT, WalkieSignalQuality.fromLatencyMs(24))
+        assertEquals(WalkieSignalQuality.GOOD, WalkieSignalQuality.fromLatencyMs(80))
+        assertEquals(WalkieSignalQuality.FAIR, WalkieSignalQuality.fromLatencyMs(180))
+        assertEquals(WalkieSignalQuality.POOR, WalkieSignalQuality.fromLatencyMs(320))
+        assertEquals(WalkieSignalQuality.POOR, WalkieSignalQuality.fromLatencyMs(18, isStale = true))
+
+        var fakeNow = 10_000L
+        val transportA = FakeTransport()
+        val transportB = FakeTransport()
+        val peerA = WalkiePeer("p1", "Alice", isHost = true)
+        val peerB = WalkiePeer("p2", "Bob", isHost = false)
+
+        val ctrlA = WalkieTalkieController(audioEngine = null, soundManager = null, clockMs = { fakeNow })
+        val ctrlB = WalkieTalkieController(audioEngine = null, soundManager = null, clockMs = { fakeNow })
+        try {
+            ctrlA.attachCustomTransportForTest(transportA, "p1", "Alice", listOf(peerA, peerB))
+            ctrlB.attachCustomTransportForTest(transportB, "p2", "Bob", listOf(peerA, peerB))
+
+            // Initial state is CONNECTING with null latency
+            assertEquals(WalkieSignalQuality.CONNECTING, ctrlA.uiState.value.connectionHealth.quality)
+            assertNull(ctrlA.uiState.value.connectionHealth.latencyMs)
+
+            // Alice sends PING at t = 10_000ms
+            ctrlA.sendPingProbeNow()
+            val ping = transportA.sentSignals.last()
+            assertEquals(VoiceSignalType.PING.name, ping.signalType)
+            assertEquals(10_000L, ping.timestampMs)
+
+            // Bob receives PING and immediately echoes PONG
+            fakeNow = 10_014L
+            ctrlB.handleIncomingSignal(ping)
+            val pong = transportB.sentSignals.last()
+            assertEquals(VoiceSignalType.PONG.name, pong.signalType)
+            assertEquals(10_000L, pong.timestampMs)
+
+            // Alice receives PONG at t = 10_028ms -> 28ms RTT (EXCELLENT)
+            fakeNow = 10_028L
+            ctrlA.handleIncomingSignal(pong)
+            assertEquals(28, ctrlA.uiState.value.connectionHealth.latencyMs)
+            assertEquals(WalkieSignalQuality.EXCELLENT, ctrlA.uiState.value.connectionHealth.quality)
+            assertFalse(ctrlA.uiState.value.connectionHealth.isStale)
+
+            // Second probe with higher latency (180ms) smooths via EMA: 28*0.65 + 180*0.35 = 81ms (GOOD)
+            fakeNow = 13_000L
+            ctrlA.sendPingProbeNow()
+            val ping2 = transportA.sentSignals.last()
+            ctrlB.handleIncomingSignal(ping2)
+            val pong2 = transportB.sentSignals.last()
+            fakeNow = 13_180L
+            ctrlA.handleIncomingSignal(pong2)
+            assertEquals(81, ctrlA.uiState.value.connectionHealth.latencyMs)
+            assertEquals(WalkieSignalQuality.GOOD, ctrlA.uiState.value.connectionHealth.quality)
+
+            // If no PONG arrives for > SIGNAL_STALE_MS, next probe marks signal stale -> POOR
+            fakeNow += WalkieTalkieController.SIGNAL_STALE_MS + 500L
+            ctrlA.sendPingProbeNow()
+            assertTrue(ctrlA.uiState.value.connectionHealth.isStale)
+            assertEquals(WalkieSignalQuality.POOR, ctrlA.uiState.value.connectionHealth.quality)
+        } finally {
+            ctrlA.release()
+            ctrlB.release()
+        }
+    }
+
+    @Test
+    fun adaptiveDownsampleUpsampleAndLowPowerFramingRoundTrip() {
+        // 60ms at 16 kHz = 960 samples -> 8 kHz = 480 samples -> 240 bytes ADPCM (3.3x fewer packets/sec & 2x smaller per ms)
+        val samples16k = ShortArray(960) { i ->
+            val t = i.toDouble() / WalkieTalkieCodec.SAMPLE_RATE
+            (sin(2.0 * PI * 320.0 * t) * 12_000.0).toInt().toShort()
+        }
+        val pcm8k = WalkieTalkieCodec.downsample16kTo8k(samples16k, samples16k.size)
+        assertEquals(480, pcm8k.size)
+
+        val encoded8k = WalkieTalkieCodec.encodeAdpcm(pcm8k, pcm8k.size)
+        assertEquals(240, encoded8k.payload.size)
+
+        val ecoFrame = WalkieVoiceFrame(
+            isPrivate = true,
+            senderPlayerId = "p1",
+            targetPlayerId = "p2",
+            sequence = 77,
+            predictor = encoded8k.initialPredictor,
+            stepIndex = encoded8k.initialStepIndex,
+            adpcmPayload = encoded8k.payload,
+            sampleRateHz = WalkieBitrateProfile.LOW_POWER.sampleRateHz,
+            frameDurationMs = WalkieBitrateProfile.LOW_POWER.frameDurationMs,
+        )
+        val wire = WalkieTalkieCodec.serializeFrame(ecoFrame)
+        val parsed = WalkieTalkieCodec.deserializeFrame(wire)
+        assertNotNull(parsed)
+        assertEquals(ecoFrame, parsed)
+        assertEquals(8_000, parsed!!.sampleRateHz)
+        assertEquals(60, parsed.frameDurationMs)
+
+        // Decode + upsample back to 16 kHz for uniform 20ms-slice playback mixer
+        val decoded8k = WalkieTalkieCodec.decodeAdpcm(
+            initialPredictor = parsed.predictor,
+            initialStepIndex = parsed.stepIndex,
+            adpcm = parsed.adpcmPayload,
+            expectedSamples = 480,
+        )
+        val restored16k = WalkieTalkieCodec.upsample8kTo16k(decoded8k, targetSamples = 960)
+        assertEquals(960, restored16k.size)
+        var totalErr = 0.0
+        for (i in 4 until 956) {
+            totalErr += abs(samples16k[i].toInt() - restored16k[i].toInt())
+        }
+        val meanErr = totalErr / 952.0
+        assertTrue("8kHz round-trip upsampled speech error should stay low, was $meanErr", meanErr < 1_500.0)
+    }
+
+    @Test
+    fun adaptiveBitrateSelectorScalesForBatteryPowerSaveBandwidthLatencyAndHysteresis() {
+        val optimalHealth = WalkieConnectionHealth(quality = WalkieSignalQuality.EXCELLENT, latencyMs = 22, isStale = false)
+        val optimalTel = WalkieDeviceTelemetry(batteryPercent = 84, isCharging = false, isPowerSaveMode = false, linkBandwidthKbps = 54_000)
+
+        // 1. Optimal Wi-Fi + healthy battery -> HIGH (64 kbps)
+        val high = WalkieBitrateSelector.select(optimalTel, optimalHealth, peerCount = 2, currentProfile = WalkieBitrateProfile.HIGH)
+        assertEquals(WalkieBitrateProfile.HIGH, high.profile)
+
+        // 2. Moderate battery (<=30%) -> MEDIUM (32 kbps)
+        val modBat = WalkieBitrateSelector.select(
+            optimalTel.copy(batteryPercent = 26),
+            optimalHealth,
+            peerCount = 2,
+            currentProfile = WalkieBitrateProfile.HIGH,
+        )
+        assertEquals(WalkieBitrateProfile.MEDIUM, modBat.profile)
+
+        // 3. Large table (4+ peers) -> MEDIUM (32 kbps) to protect multi-speaker headroom
+        val largeTable = WalkieBitrateSelector.select(optimalTel, optimalHealth, peerCount = 4, currentProfile = WalkieBitrateProfile.HIGH)
+        assertEquals(WalkieBitrateProfile.MEDIUM, largeTable.profile)
+
+        // 4. Critical battery (<=15%) -> LOW_POWER (20 kbps + VAD)
+        val critBat = WalkieBitrateSelector.select(
+            optimalTel.copy(batteryPercent = 12),
+            optimalHealth,
+            peerCount = 2,
+            currentProfile = WalkieBitrateProfile.HIGH,
+        )
+        assertEquals(WalkieBitrateProfile.LOW_POWER, critBat.profile)
+
+        // 5. Charging overrides low battery & Power Saver -> back to HIGH
+        val charging = WalkieBitrateSelector.select(
+            WalkieDeviceTelemetry(batteryPercent = 10, isCharging = true, isPowerSaveMode = true, linkBandwidthKbps = 54_000),
+            optimalHealth,
+            peerCount = 2,
+            currentProfile = WalkieBitrateProfile.LOW_POWER,
+        )
+        assertEquals(WalkieBitrateProfile.HIGH, charging.profile)
+
+        // 6. Low local Wi-Fi bandwidth (<=1500 Kbps) or high RTT (>180ms) or stale link -> LOW_POWER
+        val lowBw = WalkieBitrateSelector.select(
+            optimalTel.copy(linkBandwidthKbps = 900),
+            optimalHealth,
+            peerCount = 1,
+            currentProfile = WalkieBitrateProfile.HIGH,
+        )
+        assertEquals(WalkieBitrateProfile.LOW_POWER, lowBw.profile)
+
+        val highRtt = WalkieBitrateSelector.select(
+            optimalTel,
+            WalkieConnectionHealth(quality = WalkieSignalQuality.POOR, latencyMs = 240, isStale = false),
+            peerCount = 1,
+            currentProfile = WalkieBitrateProfile.HIGH,
+        )
+        assertEquals(WalkieBitrateProfile.LOW_POWER, highRtt.profile)
+
+        // 7. Hysteresis: while at MEDIUM, RTT of 65ms holds MEDIUM instead of flapping up to HIGH until <= 55ms
+        val holdMed = WalkieBitrateSelector.select(
+            optimalTel,
+            WalkieConnectionHealth(quality = WalkieSignalQuality.GOOD, latencyMs = 65, isStale = false),
+            peerCount = 1,
+            currentProfile = WalkieBitrateProfile.MEDIUM,
+        )
+        assertEquals(WalkieBitrateProfile.MEDIUM, holdMed.profile)
+
+        val upgradeHigh = WalkieBitrateSelector.select(
+            optimalTel,
+            WalkieConnectionHealth(quality = WalkieSignalQuality.EXCELLENT, latencyMs = 40, isStale = false),
+            peerCount = 1,
+            currentProfile = WalkieBitrateProfile.MEDIUM,
+        )
+        assertEquals(WalkieBitrateProfile.HIGH, upgradeHigh.profile)
+    }
+
+    @Test
+    fun controllerDynamicallyUpdatesAdaptiveBitrateWithTelemetryAndRtt() {
+        var fakeNow = 50_000L
+        var telemetry = WalkieDeviceTelemetry(batteryPercent = 90, isCharging = false, isPowerSaveMode = false, linkBandwidthKbps = 40_000)
+        val transportA = FakeTransport()
+        val transportB = FakeTransport()
+        val peerA = WalkiePeer("p1", "Alice", isHost = true)
+        val peerB = WalkiePeer("p2", "Bob")
+
+        val ctrlA = WalkieTalkieController(
+            audioEngine = null,
+            soundManager = null,
+            telemetryProvider = { telemetry },
+            clockMs = { fakeNow },
+        )
+        val ctrlB = WalkieTalkieController(audioEngine = null, soundManager = null, clockMs = { fakeNow })
+        try {
+            ctrlA.attachCustomTransportForTest(transportA, "p1", "Alice", listOf(peerA, peerB))
+            ctrlB.attachCustomTransportForTest(transportB, "p2", "Bob", listOf(peerA, peerB))
+            assertEquals(WalkieBitrateProfile.HIGH, ctrlA.uiState.value.adaptiveBitrate.profile)
+
+            // Simulate a 230ms RTT spike -> controller scales down to LOW_POWER automatically on PONG
+            ctrlA.sendPingProbeNow()
+            val ping = transportA.sentSignals.last()
+            ctrlB.handleIncomingSignal(ping)
+            val pong = transportB.sentSignals.last()
+            fakeNow += 230L
+            ctrlA.handleIncomingSignal(pong)
+            assertEquals(WalkieBitrateProfile.LOW_POWER, ctrlA.uiState.value.adaptiveBitrate.profile)
+
+            // Simulate battery dropping to 22% while link recovers to fast 20ms RTT -> holds at MEDIUM for battery conservation
+            telemetry = telemetry.copy(batteryPercent = 22)
+            repeat(5) {
+                fakeNow += 3_000L
+                ctrlA.sendPingProbeNow()
+                val p = transportA.sentSignals.last()
+                ctrlB.handleIncomingSignal(p)
+                val r = transportB.sentSignals.last()
+                fakeNow += 20L
+                ctrlA.handleIncomingSignal(r)
+            }
+            assertEquals(WalkieBitrateProfile.MEDIUM, ctrlA.uiState.value.adaptiveBitrate.profile)
+            assertEquals(22, ctrlA.uiState.value.adaptiveBitrate.batteryPercent)
+        } finally {
+            ctrlA.release()
+            ctrlB.release()
+        }
+    }
+}

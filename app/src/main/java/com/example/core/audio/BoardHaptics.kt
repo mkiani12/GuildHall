@@ -123,6 +123,16 @@ class BoardHaptics(
         vibrate(code)
         soundManager?.play(BoardSfx.MILESTONE_FANFARE)
     }
+
+    /** Crisp haptic-only pulse for Walkie-Talkie push-to-talk key-down and incoming 1-to-1 call ringing. */
+    fun walkiePulse() {
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.LONG_PRESS
+        }
+        vibrate(code)
+    }
 }
 
 @Composable

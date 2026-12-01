@@ -3,6 +3,9 @@ package com.example.core.multiplayer.nearby
 import android.content.Context
 import android.util.Log
 import com.example.core.registry.GameCatalog
+import com.example.core.voice.VoiceSignalPacket
+import com.example.core.voice.WalkieTalkieCodec
+import com.example.core.voice.WalkieVoiceFrame
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.PlayerAction
@@ -42,6 +45,7 @@ data class NearbyWirePacket(
     val action: PlayerAction? = null,
     val riskStateJson: String? = null,
     val riskActionJson: String? = null,
+    val voiceSignal: VoiceSignalPacket? = null,
 )
 
 data class DiscoveredTable(
@@ -92,7 +96,18 @@ class NearbyConnectionsManager(context: Context) {
     private val _disconnectedEndpoints = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val disconnectedEndpoints: SharedFlow<String> = _disconnectedEndpoints.asSharedFlow()
 
+    private val _disconnectedPlayerIds = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val disconnectedPlayerIds: SharedFlow<String> = _disconnectedPlayerIds.asSharedFlow()
+
+    private val _incomingVoiceFrames = MutableSharedFlow<WalkieVoiceFrame>(extraBufferCapacity = 96)
+    val incomingVoiceFrames: SharedFlow<WalkieVoiceFrame> = _incomingVoiceFrames.asSharedFlow()
+
+    private val _incomingVoiceSignals = MutableSharedFlow<VoiceSignalPacket>(extraBufferCapacity = 32)
+    val incomingVoiceSignals: SharedFlow<VoiceSignalPacket> = _incomingVoiceSignals.asSharedFlow()
+
     private val pendingEndpointNames = mutableMapOf<String, String>()
+    private val endpointToPlayerId = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val playerIdToEndpoint = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var localPlayerName: String = "Player"
     private var localPlayerId: String = ""
     private var localAvatarId: Int = 0
@@ -102,9 +117,30 @@ class NearbyConnectionsManager(context: Context) {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             if (payload.type != Payload.Type.BYTES) return
             val bytes = payload.asBytes() ?: return
+
+            // Fast-path binary Walkie-Talkie voice frames (bypass JSON parser completely)
+            if (WalkieTalkieCodec.isVoiceFramePayload(bytes)) {
+                handleIncomingVoiceBytes(endpointId, bytes)
+                return
+            }
+
             try {
                 val json = String(bytes, StandardCharsets.UTF_8)
                 val packet = packetAdapter.fromJson(json) ?: return
+
+                if (packet.type == "HELLO") {
+                    val pid = packet.senderPlayerId?.takeIf { it.isNotBlank() } ?: endpointId
+                    endpointToPlayerId[endpointId] = pid
+                    playerIdToEndpoint[pid] = endpointId
+                }
+
+                if (packet.type == "VOICE_SIGNAL") {
+                    packet.voiceSignal?.let { sig ->
+                        handleIncomingVoiceSignal(endpointId, sig)
+                    }
+                    return
+                }
+
                 _incomingPackets.tryEmit(endpointId to packet)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to parse nearby packet: ${e.message}")
@@ -112,6 +148,83 @@ class NearbyConnectionsManager(context: Context) {
         }
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
+    }
+
+    private fun handleIncomingVoiceBytes(fromEndpointId: String, rawBytes: ByteArray) {
+        val frame = WalkieTalkieCodec.deserializeFrame(rawBytes) ?: return
+        // Ensure mapping is always fresh even if voice arrives right after reconnect
+        if (frame.senderPlayerId.isNotBlank() && _state.value.role == NearbyRole.HOST) {
+            endpointToPlayerId[fromEndpointId] = frame.senderPlayerId
+            playerIdToEndpoint[frame.senderPlayerId] = fromEndpointId
+        }
+
+        if (_state.value.role == NearbyRole.HOST) {
+            if (frame.isPrivate) {
+                val targetId = frame.targetPlayerId
+                if (targetId == localPlayerId) {
+                    _incomingVoiceFrames.tryEmit(frame)
+                } else if (!targetId.isNullOrBlank()) {
+                    // Strictly private host star relay: forward ONLY to the target guest
+                    val targetEndpoint = playerIdToEndpoint[targetId]
+                    if (targetEndpoint != null && targetEndpoint != fromEndpointId) {
+                        client.sendPayload(targetEndpoint, Payload.fromBytes(rawBytes))
+                    }
+                }
+            } else {
+                // ALL channel: deliver to host AND relay to all other connected guests
+                _incomingVoiceFrames.tryEmit(frame)
+                val others = _state.value.connectedEndpoints.keys.filter { it != fromEndpointId }
+                if (others.isNotEmpty()) {
+                    client.sendPayload(others, Payload.fromBytes(rawBytes))
+                }
+            }
+        } else {
+            // Guest only receives frames intended for ALL or specifically addressed to them
+            if (!frame.isPrivate || frame.targetPlayerId == localPlayerId) {
+                _incomingVoiceFrames.tryEmit(frame)
+            }
+        }
+    }
+
+    private fun handleIncomingVoiceSignal(fromEndpointId: String, signal: VoiceSignalPacket) {
+        if (signal.fromPlayerId.isNotBlank() && _state.value.role == NearbyRole.HOST) {
+            endpointToPlayerId[fromEndpointId] = signal.fromPlayerId
+            playerIdToEndpoint[signal.fromPlayerId] = fromEndpointId
+        }
+
+        if (_state.value.role == NearbyRole.HOST) {
+            val targetId = signal.toPlayerId
+            when {
+                targetId.isNullOrBlank() -> {
+                    // Broadcast voice signal (e.g. TALK_STOP on ALL channel)
+                    _incomingVoiceSignals.tryEmit(signal)
+                    val others = _state.value.connectedEndpoints.keys.filter { it != fromEndpointId }
+                    if (others.isNotEmpty()) {
+                        sendPacketToMany(
+                            others,
+                            NearbyWirePacket(type = "VOICE_SIGNAL", gameId = activeGameId, voiceSignal = signal),
+                        )
+                    }
+                }
+                targetId == localPlayerId -> {
+                    _incomingVoiceSignals.tryEmit(signal)
+                }
+                else -> {
+                    // Private 1-to-1 signal relay to target guest
+                    val targetEndpoint = playerIdToEndpoint[targetId]
+                    if (targetEndpoint != null && targetEndpoint != fromEndpointId) {
+                        sendPacket(
+                            targetEndpoint,
+                            NearbyWirePacket(type = "VOICE_SIGNAL", gameId = activeGameId, voiceSignal = signal),
+                        )
+                    }
+                }
+            }
+        } else {
+            if (signal.toPlayerId.isNullOrBlank() || signal.toPlayerId == localPlayerId) {
+                _incomingVoiceSignals.tryEmit(signal)
+            }
+        }
     }
 
     private val connectionLifecycleCallback = object : ConnectionLifecycleCallback() {
@@ -185,6 +298,11 @@ class NearbyConnectionsManager(context: Context) {
                 statusMessage = if (lostHost) "Disconnected from host table." else "$name disconnected (Smart Bot replacing).",
                 errorMessage = if (lostHost) "Connection to Host was lost. Reconnect to resume." else null,
             )
+            val removedPid = endpointToPlayerId.remove(endpointId)
+            if (removedPid != null) {
+                playerIdToEndpoint.remove(removedPid, endpointId)
+                _disconnectedPlayerIds.tryEmit(removedPid)
+            }
             _disconnectedEndpoints.tryEmit(endpointId)
         }
     }
@@ -310,6 +428,56 @@ class NearbyConnectionsManager(context: Context) {
         )
     }
 
+    fun sendVoiceFrame(frame: WalkieVoiceFrame) {
+        val raw = WalkieTalkieCodec.serializeFrame(frame)
+        val current = _state.value
+        when (current.role) {
+            NearbyRole.HOST -> {
+                if (frame.isPrivate) {
+                    val targetId = frame.targetPlayerId ?: return
+                    val endpoint = playerIdToEndpoint[targetId] ?: return
+                    client.sendPayload(endpoint, Payload.fromBytes(raw))
+                } else {
+                    val endpoints = current.connectedEndpoints.keys.toList()
+                    if (endpoints.isNotEmpty()) {
+                        client.sendPayload(endpoints, Payload.fromBytes(raw))
+                    }
+                }
+            }
+            NearbyRole.GUEST -> {
+                val hostId = current.hostEndpointId ?: return
+                client.sendPayload(hostId, Payload.fromBytes(raw))
+            }
+            NearbyRole.IDLE -> Unit
+        }
+    }
+
+    fun sendVoiceSignal(signal: VoiceSignalPacket) {
+        val current = _state.value
+        val packet = NearbyWirePacket(
+            type = "VOICE_SIGNAL",
+            gameId = activeGameId,
+            voiceSignal = signal,
+        )
+        when (current.role) {
+            NearbyRole.HOST -> {
+                val targetId = signal.toPlayerId
+                if (targetId.isNullOrBlank()) {
+                    val endpoints = current.connectedEndpoints.keys.toList()
+                    if (endpoints.isNotEmpty()) sendPacketToMany(endpoints, packet)
+                } else {
+                    val endpoint = playerIdToEndpoint[targetId] ?: return
+                    sendPacket(endpoint, packet)
+                }
+            }
+            NearbyRole.GUEST -> {
+                val hostId = current.hostEndpointId ?: return
+                sendPacket(hostId, packet)
+            }
+            NearbyRole.IDLE -> Unit
+        }
+    }
+
     private fun sendPacket(endpointId: String, packet: NearbyWirePacket) {
         val bytes = packetAdapter.toJson(packet).toByteArray(StandardCharsets.UTF_8)
         client.sendPayload(endpointId, Payload.fromBytes(bytes))
@@ -325,6 +493,8 @@ class NearbyConnectionsManager(context: Context) {
         client.stopDiscovery()
         client.stopAllEndpoints()
         pendingEndpointNames.clear()
+        endpointToPlayerId.clear()
+        playerIdToEndpoint.clear()
         _state.value = NearbyConnectionUiState()
     }
 }
