@@ -172,6 +172,7 @@ data class LobbySeat(
     val host: Boolean = false,
     val avatarId: Int = 0,
     val isBot: Boolean = false,
+    val botDifficulty: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

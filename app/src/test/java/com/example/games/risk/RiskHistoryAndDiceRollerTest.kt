@@ -21,8 +21,12 @@ import com.example.games.risk.model.RiskTerritoryState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.dp
+import com.example.games.risk.model.RiskPendingOccupy
 import com.example.games.risk.model.RiskBattleReport
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskBattleAnimationEvent
@@ -99,7 +103,7 @@ class RiskHistoryAndDiceRollerTest {
     }
 
     @Test
-    fun customDiceRollerResolvesManualInputAndQuickBlitzThroughRiskEngine() {
+    fun diceRollerPlacesAttackAboveOptionsRemovesManualInputAndResolvesBlitz() {
         val base = RiskEngine.createNewMatch(
             seats = listOf(
                 LobbySeat("p1", "Commander", 0, ready = true, host = true, avatarId = 0, isBot = false),
@@ -135,7 +139,6 @@ class RiskHistoryAndDiceRollerTest {
                     targetArmies = gameState.territories["kamchatka"]!!.armies,
                     selectedAttackDice = selectedDice,
                     lastBattleReport = gameState.lastBattleReport,
-                    allowManualDiceInput = true,
                     strings = strings,
                     onSelectAttackDice = { selectedDice = it },
                     onRollDigital = {
@@ -149,21 +152,6 @@ class RiskHistoryAndDiceRollerTest {
                                 attackDice = selectedDice,
                             ),
                             random = Random(12),
-                        )
-                        if (out.accepted) gameState = out.state
-                    },
-                    onRollManualDice = { atk, def ->
-                        val out = RiskEngine.applyAction(
-                            gameState,
-                            RiskAction(
-                                senderId = p1.id,
-                                actionType = RiskActionTypes.ATTACK,
-                                fromId = "alaska",
-                                toId = "kamchatka",
-                                attackDice = atk.size,
-                                manualAttackerDice = atk,
-                                manualDefenderDice = def,
-                            ),
                         )
                         if (out.accepted) gameState = out.state
                     },
@@ -190,23 +178,25 @@ class RiskHistoryAndDiceRollerTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("risk_dice_roller_panel").assertIsDisplayed()
 
-        // 1. Switch to Manual Input mode, adjust Defender die 0 to 1, and resolve manual dice
-        composeTestRule.onNodeWithTag("risk_dice_mode_manual").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("risk_manual_def_die_0").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("risk_manual_def_die_0").performClick()
-        composeTestRule.onNodeWithTag("risk_manual_pip_1").performClick()
-        composeTestRule.waitForIdle()
+        // 1. Manual dice input toggle & manual pip picker are completely removed
+        composeTestRule.onNodeWithTag("risk_dice_mode_manual").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("risk_manual_def_die_0").assertDoesNotExist()
 
-        // Default manual atk dice are [6, 5, 4] vs def [1, 3] -> sorted [6, 5, 4] vs [3, 1] -> -2 defender!
+        // 2. Primary Attack CTA is positioned ABOVE the dice count & blitz options
+        val attackBounds = composeTestRule.onNodeWithTag("risk_roll_volley_btn").getBoundsInRoot()
+        val diceOptBounds = composeTestRule.onNodeWithTag("risk_dice_opt_3").getBoundsInRoot()
+        assertTrue(
+            "Expected Roll Volley button (${attackBounds.top}) above dice options (${diceOptBounds.top})",
+            attackBounds.top < diceOptBounds.top,
+        )
+
+        // 3. Roll a digital volley with default max forces (3 dice)
         composeTestRule.onNodeWithTag("risk_roll_volley_btn").performClick()
         composeTestRule.waitForIdle()
         assertNotNull(gameState.lastBattleReport)
-        assertEquals(0, gameState.lastBattleReport?.attackerLosses)
-        assertEquals(2, gameState.lastBattleReport?.defenderLosses)
-        assertEquals(1, gameState.territories["kamchatka"]?.armies)
+        assertEquals(3, gameState.lastBattleReport?.attackerDice?.size)
 
-        // 2. Choose Keep 2 garrison floor and tap Quick-Blitz auto-roll
+        // 4. Choose Keep 2 garrison floor and tap Quick-Blitz auto-roll
         composeTestRule.onNodeWithTag("risk_blitz_keep_2").performClick()
         composeTestRule.onNodeWithTag("risk_auto_blitz_btn").performClick()
         composeTestRule.waitForIdle()
@@ -350,7 +340,6 @@ class RiskHistoryAndDiceRollerTest {
                     state = gameState,
                     strings = strings,
                     canLocalAct = true,
-                    allowManualDiceInput = true,
                     onSetDeployBatch = {},
                     onUndoLastReinforce = {
                         val out = RiskEngine.applyAction(
@@ -376,7 +365,6 @@ class RiskHistoryAndDiceRollerTest {
                     onOpenCards = {},
                     onSelectAttackDice = {},
                     onRollAttack = {},
-                    onRollManualDice = { _, _ -> },
                     onAutoBlitz = {},
                     onConfirmOccupy = {},
                     onEndAttack = {},
@@ -430,6 +418,73 @@ class RiskHistoryAndDiceRollerTest {
         composeTestRule.onNodeWithTag("risk_confirm_reinforce_btn").performClick()
         composeTestRule.waitForIdle()
         assertEquals(RiskPhase.ATTACK, gameState.phaseEnum())
+    }
+
+    @Test
+    fun occupySliderPresetButtonsHighlightActiveSelection() {
+        val base = RiskEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Commander", 0, ready = true, host = true, avatarId = 0, isBot = false),
+                LobbySeat("p2", "Rival", 1, ready = true, host = false, avatarId = 1, isBot = true),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            random = Random(77),
+        )
+        val occupyState = base.copy(
+            phase = RiskPhase.OCCUPY.name,
+            pendingOccupy = RiskPendingOccupy(
+                fromTerritoryId = "alaska",
+                toTerritoryId = "kamchatka",
+                minArmies = 3,
+                maxArmies = 9,
+            ),
+        )
+        val strings = RiskStringBundle(isPersian = false)
+        var confirmedCount = -1
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                RiskBottomCommandDock(
+                    uiState = RiskUiState(gameState = occupyState),
+                    state = occupyState,
+                    strings = strings,
+                    canLocalAct = true,
+                    onSetDeployBatch = {},
+                    onUndoLastReinforce = {},
+                    onUndoAllReinforce = {},
+                    onConfirmReinforce = {},
+                    onOpenCards = {},
+                    onSelectAttackDice = {},
+                    onRollAttack = {},
+                    onAutoBlitz = {},
+                    onConfirmOccupy = { confirmedCount = it },
+                    onEndAttack = {},
+                    onConfirmFortify = {},
+                    onSkipFortify = {},
+                    onClearSelection = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        // Defaults to Max (9) -> Max preset is active/selected
+        composeTestRule.onNodeWithTag("risk_occupy_preset_max").assertIsSelected()
+        composeTestRule.onNodeWithTag("risk_occupy_preset_min").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("risk_occupy_preset_half").assertIsNotSelected()
+
+        // Tap Min -> Min becomes highlighted/selected
+        composeTestRule.onNodeWithTag("risk_occupy_preset_min").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_occupy_preset_min").assertIsSelected()
+        composeTestRule.onNodeWithTag("risk_occupy_preset_max").assertIsNotSelected()
+
+        // Tap Half -> Half becomes highlighted/selected, then confirm sends half (6)
+        composeTestRule.onNodeWithTag("risk_occupy_preset_half").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_occupy_preset_half").assertIsSelected()
+        composeTestRule.onNodeWithTag("risk_confirm_occupy_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(6, confirmedCount)
     }
 }
 

@@ -21,13 +21,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -95,6 +94,7 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.core.theme.clanColor
+import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.model.BusinessType
 import com.example.games.chinatown.model.GameMode
@@ -147,6 +147,8 @@ fun MatchWorkspaceScreen(
     onClearRoomChatError: () -> Unit = {},
     onExitToHub: () -> Unit,
 ) {
+    GameImmersiveFullscreenEffect()
+
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
     val soundManager = LocalSoundManager.current
@@ -249,7 +251,7 @@ fun MatchWorkspaceScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = WindowInsets.displayCutout,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Box(
@@ -289,8 +291,7 @@ fun MatchWorkspaceScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .padding(10.dp)
-                                .navigationBarsPadding(),
+                                .padding(10.dp),
                         ) {
                             ChinatownBoardCanvas(
                                 gameState = gameState,
@@ -392,7 +393,6 @@ fun MatchWorkspaceScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
                         ) {
                             val isWide = maxWidth >= 720.dp
                             val outerPadH = 10.dp

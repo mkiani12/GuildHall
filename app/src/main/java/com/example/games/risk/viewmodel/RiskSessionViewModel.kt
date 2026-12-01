@@ -22,6 +22,7 @@ import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionOutcome
 import com.example.games.risk.model.RiskActionTypes
+import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskSetupStyle
@@ -75,6 +76,7 @@ data class RiskUiState(
     ),
     val selectedVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
     val selectedSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    val selectedBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     // Nearby Local Setup
     val nearbyRoster: List<LobbySeat> = emptyList(),
     // Active Match State
@@ -93,6 +95,7 @@ data class RiskUiState(
     val showMissionDialog: Boolean = false,
     val showRulesDialog: Boolean = false,
     val showBattleLogSheet: Boolean = false,
+    val showCommandersSheet: Boolean = false,
     val lastConqueredTerritoryId: String? = null,
     val activeBattleAnimation: RiskBattleAnimationEvent? = null,
     val isBotThinking: Boolean = false,
@@ -128,12 +131,21 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     private var botTurnJob: Job? = null
     private var onlineActionsJob: Job? = null
+    private var disconnectWatchdogJob: Job? = null
+    private var onlineHeartbeatJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private val processedOnlineActionIds = mutableSetOf<String>()
     private val recordedCompletedSessionIds = mutableSetOf<String>()
+    private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
 
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
     private val nearbyRawSeats = mutableListOf<LobbySeat>()
+
+    companion object {
+        private const val ONLINE_HEARTBEAT_INTERVAL_MS = 20_000L
+        private const val ONLINE_DISCONNECT_STALE_MS = 35_000L
+        private const val WATCHDOG_TICK_MS = 1_000L
+    }
 
     init {
         observeNearbyPackets()
@@ -174,6 +186,28 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setSetupStyle(style: RiskSetupStyle) {
         _uiState.update { it.copy(selectedSetupStyle = style) }
+    }
+
+    fun setGlobalBotDifficulty(difficulty: RiskBotDifficulty) {
+        _uiState.update { it.copy(selectedBotDifficulty = difficulty) }
+    }
+
+    fun cyclePassAndPlaySeatBotDifficulty(seatId: String) {
+        _uiState.update { cur ->
+            cur.copy(
+                passAndPlaySeats = cur.passAndPlaySeats.map { seat ->
+                    if (seat.id != seatId) seat else {
+                        val nextDifficulty = when (seat.botDifficulty) {
+                            null -> RiskBotDifficulty.EASY.name
+                            RiskBotDifficulty.EASY.name -> RiskBotDifficulty.MEDIUM.name
+                            RiskBotDifficulty.MEDIUM.name -> RiskBotDifficulty.HARD.name
+                            else -> null
+                        }
+                        seat.copy(botDifficulty = nextDifficulty)
+                    }
+                }
+            )
+        }
     }
 
     fun updatePassAndPlaySeatName(seatId: String, name: String) {
@@ -270,6 +304,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             mode = GameMode.PASS_AND_PLAY,
             victoryMode = cur.selectedVictoryMode,
             setupStyle = cur.selectedSetupStyle,
+            defaultBotDifficulty = cur.selectedBotDifficulty,
         )
         val humanCount = match.players.count { !it.isBot }
         val firstPlayer = match.activePlayer()
@@ -346,6 +381,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             mode = GameMode.NEARBY_LOCAL,
             victoryMode = cur.selectedVictoryMode,
             setupStyle = cur.selectedSetupStyle,
+            defaultBotDifficulty = cur.selectedBotDifficulty,
         )
         playSfx(BoardSfx.MILESTONE_FANFARE)
         _uiState.update {
@@ -359,6 +395,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(state))
+        ensureDisconnectWatchdogRunning()
         maybeScheduleBotTurn()
     }
 
@@ -397,6 +434,23 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         val snapshot = nearbyRawSeats.toList()
                         _uiState.update { it.copy(nearbyRoster = snapshot) }
                         nearbyManager.broadcastRoster(snapshot)
+
+                        // If a match is already live, reconnect returning player or sync state so they can reclaim seat
+                        val activeGame = _uiState.value.gameState
+                        if (activeGame != null && activeGame.phaseEnum() != RiskPhase.GAME_OVER) {
+                            if (activeGame.players.any { it.id == pid }) {
+                                val reconnected = RiskEngine.markPlayerReconnected(activeGame, pid)
+                                if (reconnected.revision != activeGame.revision) {
+                                    publishAuthoritativeState(
+                                        nextState = reconnected,
+                                        broadcastNearby = true,
+                                        onlineRoomCode = null,
+                                    )
+                                } else {
+                                    nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(activeGame))
+                                }
+                            }
+                        }
                     }
                     "ROSTER_SYNC" -> {
                         val roster = packet.roster ?: return@collect
@@ -417,6 +471,17 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         val actionJson = packet.riskActionJson ?: return@collect
                         val action = RiskStateCodec.actionFromJson(actionJson) ?: return@collect
                         val currentState = _uiState.value.gameState ?: return@collect
+                        if (action.actionType == RiskActionTypes.RECLAIM_SEAT) {
+                            val reclaimed = RiskEngine.reclaimSeatFromBot(currentState, action.senderId)
+                            if (reclaimed.revision != currentState.revision) {
+                                publishAuthoritativeState(
+                                    nextState = reclaimed,
+                                    broadcastNearby = true,
+                                    onlineRoomCode = null,
+                                )
+                            }
+                            return@collect
+                        }
                         val outcome = RiskEngine.applyAction(currentState, action)
                         if (outcome.accepted) {
                             commitAuthoritativeOutcome(outcome, broadcastNearby = true, onlineRoomCode = null)
@@ -434,15 +499,19 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 if (nearbyState.value.role != NearbyRole.HOST) return@collect
                 val currentState = _uiState.value.gameState
                 if (currentState != null && currentState.phaseEnum() != RiskPhase.GAME_OVER) {
-                    val patched = currentState.copy(
-                        players = currentState.players.map {
-                            if (it.id == disconnectedPlayerId) it.copy(isBot = true) else it
-                        },
-                        revision = currentState.revision + 1,
+                    val patched = RiskEngine.markPlayerDisconnected(
+                        state = currentState,
+                        playerId = disconnectedPlayerId,
+                        nowEpochMs = System.currentTimeMillis(),
                     )
-                    _uiState.update { it.copy(gameState = patched) }
-                    nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(patched))
-                    maybeScheduleBotTurn()
+                    if (patched.revision != currentState.revision) {
+                        publishAuthoritativeState(
+                            nextState = patched,
+                            broadcastNearby = true,
+                            onlineRoomCode = null,
+                        )
+                        ensureDisconnectWatchdogRunning()
+                    }
                 }
             }
         }
@@ -460,6 +529,11 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             if (_uiState.value.activeOnlineRoomCode != null) {
                 onlineActionsJob?.cancel()
                 onlineActionsJob = null
+                disconnectWatchdogJob?.cancel()
+                disconnectWatchdogJob = null
+                onlineHeartbeatJob?.cancel()
+                onlineHeartbeatJob = null
+                onlineMemberLastSeenMs.clear()
                 processedOnlineActionIds.clear()
                 _uiState.update {
                     it.copy(
@@ -502,8 +576,19 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             applySyncedState(decoded, viewingId = uid ?: _uiState.value.localPlayerId)
         }
 
-        if (uid != null && room.hostUid == uid && room.status == "IN_PROGRESS" && onlineActionsJob == null) {
-            startHostOnlineActionProcessor(room.roomCode)
+        if (uid != null && room.status == "IN_PROGRESS") {
+            if (room.hostUid == uid) {
+                val nowMs = System.currentTimeMillis()
+                decoded?.players
+                    ?.filter { !it.isBot && !it.isEliminated && it.id != uid && it.disconnectedAtEpochMs == null }
+                    ?.forEach { p -> onlineMemberLastSeenMs.putIfAbsent(p.id, nowMs) }
+                if (onlineActionsJob == null) {
+                    startHostOnlineActionProcessor(room.roomCode)
+                }
+                ensureDisconnectWatchdogRunning()
+            } else {
+                startOnlineClientHeartbeat(room)
+            }
         }
     }
 
@@ -523,10 +608,14 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             mode = GameMode.ONLINE,
             victoryMode = victoryMode,
             setupStyle = RiskSetupStyle.AUTO_DEAL,
+            defaultBotDifficulty = _uiState.value.selectedBotDifficulty,
             sessionId = room.roomCode,
         )
         val rawMap = RiskStateCodec.encodeStateToFirestoreMap(state)
         latestOnlineRoom = room
+        val nowMs = System.currentTimeMillis()
+        onlineMemberLastSeenMs.clear()
+        state.players.filter { !it.isBot && it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = nowMs }
         viewModelScope.launch {
             repo.publishHostRawBoardState(
                 roomCode = room.roomCode,
@@ -550,9 +639,77 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
                 startHostOnlineActionProcessor(room.roomCode)
+                ensureDisconnectWatchdogRunning()
                 maybeScheduleBotTurn()
             }.onFailure { err ->
                 postBanner(err.message ?: "Failed to launch online Risk match.")
+            }
+        }
+    }
+
+    private fun startOnlineClientHeartbeat(room: OnlineRoomSummary) {
+        if (onlineHeartbeatJob?.isActive == true && latestOnlineRoom?.roomCode == room.roomCode) return
+        val repo = getFirestoreRepo() ?: return
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = viewModelScope.launch {
+            while (true) {
+                val activeRoom = latestOnlineRoom ?: break
+                val st = _uiState.value.gameState
+                if (st != null && st.phaseEnum() == RiskPhase.GAME_OVER) break
+                repo.submitRawRoomAction(
+                    room = activeRoom,
+                    actionType = RiskActionTypes.HEARTBEAT,
+                    payloadMap = mapOf("ts" to System.currentTimeMillis()),
+                )
+                delay(ONLINE_HEARTBEAT_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun ensureDisconnectWatchdogRunning() {
+        if (disconnectWatchdogJob?.isActive == true) return
+        disconnectWatchdogJob = viewModelScope.launch {
+            while (true) {
+                delay(WATCHDOG_TICK_MS)
+                val cur = _uiState.value
+                val state = cur.gameState ?: break
+                if (state.phaseEnum() == RiskPhase.GAME_OVER) break
+
+                val mode = state.modeEnum()
+                val isAuthoritativeHost = when (mode) {
+                    GameMode.NEARBY_LOCAL -> nearbyState.value.role == NearbyRole.HOST
+                    GameMode.ONLINE -> cur.activeOnlineHostUid == currentOnlineUser()?.uid
+                    GameMode.PASS_AND_PLAY -> false
+                }
+                if (!isAuthoritativeHost) break
+
+                val nowMs = System.currentTimeMillis()
+                var updated = state
+
+                // Online stale-heartbeat detection: mark non-host humans disconnected after 35s silence
+                if (mode == GameMode.ONLINE) {
+                    val hostUid = cur.activeOnlineHostUid
+                    for (player in updated.players) {
+                        if (player.id == hostUid || player.isBot || player.isEliminated || player.disconnectedAtEpochMs != null) {
+                            continue
+                        }
+                        val lastSeen = onlineMemberLastSeenMs[player.id]
+                        if (lastSeen != null && (nowMs - lastSeen) >= ONLINE_DISCONNECT_STALE_MS) {
+                            updated = RiskEngine.markPlayerDisconnected(updated, player.id, nowMs)
+                        }
+                    }
+                }
+
+                // Auto-convert any player whose 1:30 grace countdown has expired into a bot
+                updated = RiskEngine.processExpiredDisconnects(updated, nowMs)
+
+                if (updated.revision != state.revision) {
+                    publishAuthoritativeState(
+                        nextState = updated,
+                        broadcastNearby = mode == GameMode.NEARBY_LOCAL,
+                        onlineRoomCode = if (mode == GameMode.ONLINE) cur.activeOnlineRoomCode else null,
+                    )
+                }
             }
         }
     }
@@ -584,25 +741,64 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (pending.isEmpty()) return
         var latest = _uiState.value.gameState ?: return
         var latestOutcome: RiskActionOutcome? = null
+        var seatStateChanged = false
+        val nowMs = System.currentTimeMillis()
 
         for (env in pending) {
             processedOnlineActionIds.add(env.actionId)
-            val action = RiskStateCodec.decodeAction(
-                actionId = env.actionId,
-                senderUid = env.senderUid,
-                actionType = env.action.actionType,
-                payload = env.rawPayload,
-            )
-            val outcome = RiskEngine.applyAction(latest, action)
-            if (outcome.accepted) {
-                latest = outcome.state
-                latestOutcome = outcome
+            val actionType = env.action.actionType
+            when (actionType) {
+                RiskActionTypes.HEARTBEAT -> {
+                    onlineMemberLastSeenMs[env.senderUid] = nowMs
+                    val patched = RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    if (patched.revision != latest.revision) {
+                        latest = patched
+                        seatStateChanged = true
+                    }
+                }
+                RiskActionTypes.DISCONNECT -> {
+                    onlineMemberLastSeenMs.remove(env.senderUid)
+                    val patched = RiskEngine.markPlayerDisconnected(latest, env.senderUid, nowMs)
+                    if (patched.revision != latest.revision) {
+                        latest = patched
+                        seatStateChanged = true
+                    }
+                }
+                RiskActionTypes.RECLAIM_SEAT -> {
+                    onlineMemberLastSeenMs[env.senderUid] = nowMs
+                    val patched = RiskEngine.reclaimSeatFromBot(latest, env.senderUid)
+                    if (patched.revision != latest.revision) {
+                        latest = patched
+                        seatStateChanged = true
+                    }
+                }
+                else -> {
+                    onlineMemberLastSeenMs[env.senderUid] = nowMs
+                    val reconnected = RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    if (reconnected.revision != latest.revision) {
+                        latest = reconnected
+                        seatStateChanged = true
+                    }
+                    val action = RiskStateCodec.decodeAction(
+                        actionId = env.actionId,
+                        senderUid = env.senderUid,
+                        actionType = actionType,
+                        payload = env.rawPayload,
+                    )
+                    val outcome = RiskEngine.applyAction(latest, action)
+                    if (outcome.accepted) {
+                        latest = outcome.state
+                        latestOutcome = outcome
+                    }
+                }
             }
             repo.markActionProcessed(roomCode, env.actionId)
         }
 
         if (latestOutcome != null) {
             commitAuthoritativeOutcome(latestOutcome, broadcastNearby = false, onlineRoomCode = roomCode)
+        } else if (seatStateChanged) {
+            publishAuthoritativeState(latest, broadcastNearby = false, onlineRoomCode = roomCode)
         }
     }
 
@@ -798,25 +994,6 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
-    fun executeManualDiceAttack(attackerDice: List<Int>, defenderDice: List<Int>) {
-        val cur = _uiState.value
-        val state = cur.gameState ?: return
-        val active = state.activePlayer() ?: return
-        val fromId = cur.selectedOriginId ?: return
-        val toId = cur.selectedTargetId ?: return
-        dispatchAction(
-            RiskAction(
-                senderId = active.id,
-                actionType = RiskActionTypes.ATTACK,
-                fromId = fromId,
-                toId = toId,
-                attackDice = attackerDice.size.coerceIn(1, 3),
-                manualAttackerDice = attackerDice,
-                manualDefenderDice = defenderDice,
-            )
-        )
-    }
-
     fun executeAutoBlitz(stopAtArmies: Int = 1) {
         val cur = _uiState.value
         val state = cur.gameState ?: return
@@ -947,6 +1124,93 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(showBattleLogSheet = !it.showBattleLogSheet) }
     }
 
+    fun setCommandersSheetOpen(open: Boolean) {
+        _uiState.update { it.copy(showCommandersSheet = open) }
+    }
+
+    fun kickPlayerAndReplaceWithBot(playerId: String) {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) return
+        val mode = state.modeEnum()
+        val canKick = when (mode) {
+            GameMode.PASS_AND_PLAY -> {
+                val remainingHumans = state.players.count { !it.isBot && !it.isEliminated && it.id != playerId }
+                remainingHumans >= 1
+            }
+            GameMode.NEARBY_LOCAL -> nearbyState.value.role == NearbyRole.HOST && playerId != cur.localPlayerId
+            GameMode.ONLINE -> {
+                val uid = currentOnlineUser()?.uid
+                uid != null && cur.activeOnlineHostUid == uid && playerId != uid
+            }
+        }
+        if (!canKick) return
+
+        val updated = RiskEngine.replacePlayerWithBot(
+            state = state,
+            playerId = playerId,
+            reason = RiskEngine.BOT_REASON_HOST_KICKED,
+        )
+        if (updated.revision != state.revision) {
+            playSfx(BoardSfx.BUTTON_CLICK)
+            publishAuthoritativeState(
+                nextState = updated,
+                broadcastNearby = mode == GameMode.NEARBY_LOCAL,
+                onlineRoomCode = if (mode == GameMode.ONLINE) cur.activeOnlineRoomCode else null,
+            )
+        }
+    }
+
+    fun reclaimLocalSeat() {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) return
+        val mode = state.modeEnum()
+        val localId = when (mode) {
+            GameMode.PASS_AND_PLAY -> cur.viewingPlayerId ?: return
+            GameMode.NEARBY_LOCAL -> cur.localPlayerId
+            GameMode.ONLINE -> currentOnlineUser()?.uid ?: return
+        }
+        val seat = state.playerById(localId) ?: return
+        if (!seat.isBot || !seat.originalHumanSeat || seat.isEliminated) return
+
+        val isAuthoritative = when (mode) {
+            GameMode.PASS_AND_PLAY -> true
+            GameMode.NEARBY_LOCAL -> nearbyState.value.role == NearbyRole.HOST
+            GameMode.ONLINE -> cur.activeOnlineHostUid == localId
+        }
+        if (isAuthoritative) {
+            val reclaimed = RiskEngine.reclaimSeatFromBot(state, localId)
+            if (reclaimed.revision != state.revision) {
+                playSfx(BoardSfx.TRADE_ACCEPTED)
+                publishAuthoritativeState(
+                    nextState = reclaimed,
+                    broadcastNearby = mode == GameMode.NEARBY_LOCAL,
+                    onlineRoomCode = if (mode == GameMode.ONLINE) cur.activeOnlineRoomCode else null,
+                )
+            }
+        } else if (mode == GameMode.NEARBY_LOCAL) {
+            val action = RiskAction(
+                actionId = UUID.randomUUID().toString(),
+                senderId = localId,
+                actionType = RiskActionTypes.RECLAIM_SEAT,
+            )
+            nearbyManager.sendRiskActionToHost(RiskStateCodec.actionToJson(action))
+        } else if (mode == GameMode.ONLINE) {
+            val repo = getFirestoreRepo() ?: return
+            val roomSummary = latestOnlineRoom ?: return
+            viewModelScope.launch {
+                repo.submitRawRoomAction(
+                    room = roomSummary,
+                    actionType = RiskActionTypes.RECLAIM_SEAT,
+                    payloadMap = mapOf("reclaim" to true),
+                ).onFailure { err ->
+                    postBanner(err.message ?: "Failed to reclaim seat.")
+                }
+            }
+        }
+    }
+
     fun revealPrivacyCurtain() {
         playSfx(BoardSfx.BUTTON_CLICK)
         _uiState.update { it.copy(privacyCurtainForPlayerId = null) }
@@ -961,11 +1225,39 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun exitMatchToHub() {
+        val cur = _uiState.value
+        val activeState = cur.gameState
+        val roomSummary = latestOnlineRoom
+        val uid = currentOnlineUser()?.uid
+        if (activeState?.modeEnum() == GameMode.ONLINE &&
+            activeState.phaseEnum() != RiskPhase.GAME_OVER &&
+            roomSummary != null &&
+            uid != null &&
+            cur.activeOnlineHostUid != uid
+        ) {
+            // Immediately notify host so the 1:30 reconnect countdown begins right away
+            val repo = getFirestoreRepo()
+            if (repo != null) {
+                viewModelScope.launch {
+                    repo.submitRawRoomAction(
+                        room = roomSummary,
+                        actionType = RiskActionTypes.DISCONNECT,
+                        payloadMap = mapOf("ts" to System.currentTimeMillis()),
+                    )
+                }
+            }
+        }
+
         botTurnJob?.cancel()
         botTurnJob = null
         onlineActionsJob?.cancel()
         onlineActionsJob = null
-        if (_uiState.value.gameState?.modeEnum() == GameMode.NEARBY_LOCAL) {
+        disconnectWatchdogJob?.cancel()
+        disconnectWatchdogJob = null
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = null
+        onlineMemberLastSeenMs.clear()
+        if (activeState?.modeEnum() == GameMode.NEARBY_LOCAL) {
             stopNearbySession()
         }
         _uiState.update {
@@ -980,6 +1272,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 showMissionDialog = false,
                 showRulesDialog = false,
                 showBattleLogSheet = false,
+                showCommandersSheet = false,
                 activeBattleAnimation = null,
                 bannerMessage = null,
             )
@@ -1173,6 +1466,39 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    private fun publishAuthoritativeState(
+        nextState: RiskGameState,
+        broadcastNearby: Boolean,
+        onlineRoomCode: String?,
+    ) {
+        _uiState.update { it.copy(gameState = nextState) }
+        if (broadcastNearby) {
+            nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(nextState))
+        }
+        if (onlineRoomCode != null) {
+            val repo = getFirestoreRepo()
+            val status = if (nextState.phaseEnum() == RiskPhase.GAME_OVER) "FINISHED" else "IN_PROGRESS"
+            val rawMap = RiskStateCodec.encodeStateToFirestoreMap(nextState)
+            viewModelScope.launch {
+                repo?.publishHostRawBoardState(
+                    roomCode = onlineRoomCode,
+                    status = status,
+                    turnNumber = nextState.turnNumber,
+                    phase = nextState.phase,
+                    revision = nextState.revision,
+                    boardMap = rawMap,
+                )?.onFailure { err ->
+                    postBanner(err.message ?: "Failed to sync Risk room state.")
+                }
+            }
+        }
+        if (nextState.phaseEnum() == RiskPhase.GAME_OVER) {
+            maybeEmitMatchCompletion(nextState)
+        } else {
+            maybeScheduleBotTurn()
+        }
+    }
+
     private fun applySyncedState(remoteState: RiskGameState, viewingId: String) {
         val prev = _uiState.value.gameState
         if (prev != null && remoteState.revision <= prev.revision && remoteState.sessionId == prev.sessionId) {
@@ -1352,6 +1678,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         super.onCleared()
         botTurnJob?.cancel()
         onlineActionsJob?.cancel()
+        disconnectWatchdogJob?.cancel()
+        onlineHeartbeatJob?.cancel()
         nearbyManager.stopAll()
     }
 }

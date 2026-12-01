@@ -17,10 +17,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,11 +40,15 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MilitaryTech
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +72,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,11 +82,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
@@ -129,11 +137,13 @@ fun RiskTopWarHud(
     onExitMatch: () -> Unit,
     compactLandscape: Boolean = false,
     isBattleLogExpanded: Boolean = false,
+    onOpenCommanders: () -> Unit = {},
 ) {
     val active = state.activePlayer()
     val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
     val myCardsCount = viewingPlayer?.cards?.size ?: active?.cards?.size ?: 0
     val mustTradeCards = myCardsCount >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+    val reconnectingCount = state.players.count { !it.isEliminated && !it.isBot && it.disconnectedAtEpochMs != null }
 
     Surface(
         color = MahoganyInk,
@@ -141,11 +151,10 @@ fun RiskTopWarHud(
         modifier = Modifier.fillMaxWidth(),
     ) {
         if (compactLandscape) {
-            // Single sleek horizontal row for landscape war table
+            // Single sleek horizontal row for immersive full-screen landscape war table
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
                     .displayCutoutPadding()
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -243,6 +252,18 @@ fun RiskTopWarHud(
                         testTag = "risk_hud_rules_btn",
                     )
                     HudPillChip(
+                        icon = Icons.Default.Groups,
+                        label = if (reconnectingCount > 0) {
+                            "${strings.commandersRosterBtn} (${strings.digits(reconnectingCount)}!)"
+                        } else {
+                            "${strings.commandersRosterBtn} (${strings.digits(state.players.count { !it.isEliminated })})"
+                        },
+                        highlighted = reconnectingCount > 0,
+                        accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
+                        onClick = onOpenCommanders,
+                        testTag = "risk_hud_commanders_btn",
+                    )
+                    HudPillChip(
                         icon = Icons.Default.History,
                         label = "${strings.battleLogLabel} (${strings.digits(state.battleLog.size)})",
                         highlighted = isBattleLogExpanded,
@@ -279,7 +300,7 @@ fun RiskTopWarHud(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -402,6 +423,14 @@ fun RiskTopWarHud(
                         testTag = "risk_hud_rules_btn",
                     )
                     HudPillChip(
+                        icon = Icons.Default.Groups,
+                        label = strings.commandersRosterBtn,
+                        highlighted = reconnectingCount > 0,
+                        accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
+                        onClick = onOpenCommanders,
+                        testTag = "risk_hud_commanders_btn",
+                    )
+                    HudPillChip(
                         icon = Icons.Default.History,
                         label = strings.battleLogLabel,
                         highlighted = isBattleLogExpanded,
@@ -504,7 +533,6 @@ fun RiskSideCommandDock(
     state: RiskGameState,
     strings: RiskStringBundle,
     canLocalAct: Boolean,
-    allowManualDiceInput: Boolean,
     onCollapseDock: () -> Unit,
     onSetDeployBatch: (Int) -> Unit,
     onUndoLastReinforce: () -> Unit,
@@ -513,7 +541,6 @@ fun RiskSideCommandDock(
     onOpenCards: () -> Unit,
     onSelectAttackDice: (Int) -> Unit,
     onRollAttack: () -> Unit,
-    onRollManualDice: (List<Int>, List<Int>) -> Unit,
     onAutoBlitz: (Int) -> Unit,
     onConfirmOccupy: (Int) -> Unit,
     onEndAttack: () -> Unit,
@@ -537,9 +564,7 @@ fun RiskSideCommandDock(
             .testTag("risk_bottom_command_dock"),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding(),
+            modifier = Modifier.fillMaxSize(),
         ) {
             // Sleek Dock Header with Phase Pill & Collapse Chevron
             Row(
@@ -598,7 +623,6 @@ fun RiskSideCommandDock(
                     state = state,
                     strings = strings,
                     canLocalAct = canLocalAct,
-                    allowManualDiceInput = allowManualDiceInput,
                     onSetDeployBatch = onSetDeployBatch,
                     onUndoLastReinforce = onUndoLastReinforce,
                     onUndoAllReinforce = onUndoAllReinforce,
@@ -606,7 +630,6 @@ fun RiskSideCommandDock(
                     onOpenCards = onOpenCards,
                     onSelectAttackDice = onSelectAttackDice,
                     onRollAttack = onRollAttack,
-                    onRollManualDice = onRollManualDice,
                     onAutoBlitz = onAutoBlitz,
                     onConfirmOccupy = onConfirmOccupy,
                     onEndAttack = onEndAttack,
@@ -628,7 +651,6 @@ fun RiskBottomCommandDock(
     state: RiskGameState,
     strings: RiskStringBundle,
     canLocalAct: Boolean,
-    allowManualDiceInput: Boolean,
     onSetDeployBatch: (Int) -> Unit,
     onUndoLastReinforce: () -> Unit,
     onUndoAllReinforce: () -> Unit,
@@ -636,7 +658,6 @@ fun RiskBottomCommandDock(
     onOpenCards: () -> Unit,
     onSelectAttackDice: (Int) -> Unit,
     onRollAttack: () -> Unit,
-    onRollManualDice: (List<Int>, List<Int>) -> Unit,
     onAutoBlitz: (Int) -> Unit,
     onConfirmOccupy: (Int) -> Unit,
     onEndAttack: () -> Unit,
@@ -657,7 +678,6 @@ fun RiskBottomCommandDock(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -666,7 +686,6 @@ fun RiskBottomCommandDock(
                 state = state,
                 strings = strings,
                 canLocalAct = canLocalAct,
-                allowManualDiceInput = allowManualDiceInput,
                 onSetDeployBatch = onSetDeployBatch,
                 onUndoLastReinforce = onUndoLastReinforce,
                 onUndoAllReinforce = onUndoAllReinforce,
@@ -674,7 +693,6 @@ fun RiskBottomCommandDock(
                 onOpenCards = onOpenCards,
                 onSelectAttackDice = onSelectAttackDice,
                 onRollAttack = onRollAttack,
-                onRollManualDice = onRollManualDice,
                 onAutoBlitz = onAutoBlitz,
                 onConfirmOccupy = onConfirmOccupy,
                 onEndAttack = onEndAttack,
@@ -693,7 +711,6 @@ private fun RiskCommandPhaseBody(
     state: RiskGameState,
     strings: RiskStringBundle,
     canLocalAct: Boolean,
-    allowManualDiceInput: Boolean,
     onSetDeployBatch: (Int) -> Unit,
     onUndoLastReinforce: () -> Unit,
     onUndoAllReinforce: () -> Unit,
@@ -701,7 +718,6 @@ private fun RiskCommandPhaseBody(
     onOpenCards: () -> Unit,
     onSelectAttackDice: (Int) -> Unit,
     onRollAttack: () -> Unit,
-    onRollManualDice: (List<Int>, List<Int>) -> Unit,
     onAutoBlitz: (Int) -> Unit,
     onConfirmOccupy: (Int) -> Unit,
     onEndAttack: () -> Unit,
@@ -837,7 +853,7 @@ private fun RiskCommandPhaseBody(
                 }
             }
 
-            // Deploy Batch Selector via FlowRow (Zero horizontal collision in English or Persian!)
+            // Deploy Batch Selector via FlowRow with crisp high-contrast active highlight
             if (left > 0) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -845,8 +861,9 @@ private fun RiskCommandPhaseBody(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(1 to "+${strings.digits(1)}", 5 to "+${strings.digits(5)}", -1 to strings.allLabel).forEach { (batch, label) ->
+                        val isChosen = uiState.deployBatchSize == batch
                         FilterChip(
-                            selected = uiState.deployBatchSize == batch,
+                            selected = isChosen,
                             onClick = {
                                 haptics.cardTap()
                                 onSetDeployBatch(batch)
@@ -854,12 +871,23 @@ private fun RiskCommandPhaseBody(
                             label = {
                                 Text(
                                     text = "${strings.deployLabel} $label",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isChosen) FontWeight.Black else FontWeight.SemiBold,
+                                    ),
                                     maxLines = 1,
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedContainerColor = LacquerRed,
+                                selectedLabelColor = IvoryCardSurface,
+                                selectedLeadingIconColor = BurnishedGoldBright,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isChosen,
+                                borderColor = MaterialTheme.colorScheme.outline,
+                                selectedBorderColor = BurnishedGoldBright,
+                                selectedBorderWidth = 1.8.dp,
                             ),
                             modifier = Modifier.testTag("risk_deploy_batch_$batch"),
                         )
@@ -1013,11 +1041,9 @@ private fun RiskCommandPhaseBody(
                     targetArmies = targetArmies,
                     selectedAttackDice = uiState.selectedAttackDice,
                     lastBattleReport = state.lastBattleReport,
-                    allowManualDiceInput = allowManualDiceInput,
                     strings = strings,
                     onSelectAttackDice = onSelectAttackDice,
                     onRollDigital = onRollAttack,
-                    onRollManualDice = onRollManualDice,
                     onQuickBlitz = onAutoBlitz,
                 )
             } else {
@@ -1075,54 +1101,19 @@ private fun RiskCommandPhaseBody(
                     colors = SliderDefaults.colors(thumbColor = BurnishedGold, activeTrackColor = LacquerRed),
                     modifier = Modifier.testTag("risk_occupy_slider"),
                 )
-                // Compact zero-clip preset row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { moveCount = pending.minArmies },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp),
-                    ) {
-                        Text(
-                            text = "${strings.minLabel} (${strings.digits(pending.minArmies)})",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { moveCount = ((pending.minArmies + pending.maxArmies) / 2).coerceIn(pending.minArmies, pending.maxArmies) },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp),
-                    ) {
-                        Text(
-                            text = strings.halfLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { moveCount = pending.maxArmies },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp),
-                    ) {
-                        Text(
-                            text = "${strings.maxLabel} (${strings.digits(pending.maxArmies)})",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                RiskSliderPresetRow(
+                    minVal = pending.minArmies,
+                    maxVal = pending.maxArmies,
+                    currentVal = moveCount,
+                    activeColor = BurnishedGold,
+                    activeContentColor = MahoganyInk,
+                    testTagPrefix = "risk_occupy_preset",
+                    strings = strings,
+                    onSelect = {
+                        haptics.cardTap()
+                        moveCount = it
+                    },
+                )
                 Button(
                     onClick = {
                         haptics.cardTap()
@@ -1166,6 +1157,19 @@ private fun RiskCommandPhaseBody(
                         valueRange = 1f..maxMove.toFloat(),
                         colors = SliderDefaults.colors(thumbColor = BurnishedGold, activeTrackColor = ImperialJade),
                         modifier = Modifier.testTag("risk_fortify_slider"),
+                    )
+                    RiskSliderPresetRow(
+                        minVal = 1,
+                        maxVal = maxMove,
+                        currentVal = moveCount,
+                        activeColor = ImperialJade,
+                        activeContentColor = IvoryCardSurface,
+                        testTagPrefix = "risk_fortify_preset",
+                        strings = strings,
+                        onSelect = {
+                            haptics.cardTap()
+                            moveCount = it
+                        },
                     )
                 }
                 Button(
@@ -1331,8 +1335,7 @@ fun RiskWarCardsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -1613,8 +1616,7 @@ fun RiskBattleLogSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(strings.battleLogLabel, style = MaterialTheme.typography.titleLarge)
@@ -1858,3 +1860,497 @@ fun RiskVictoryCeremonyOverlay(
         }
     }
 }
+
+/**
+ * Reusable highlighted Min / Half / Max preset button bar paired with troop sliders
+ * in both OCCUPY and FORTIFY phases. Lights up whichever preset matches the live slider value.
+ */
+@Composable
+fun RiskSliderPresetRow(
+    minVal: Int,
+    maxVal: Int,
+    currentVal: Int,
+    activeColor: Color,
+    activeContentColor: Color,
+    testTagPrefix: String,
+    strings: RiskStringBundle,
+    onSelect: (Int) -> Unit,
+) {
+    val halfVal = ((minVal + maxVal) / 2).coerceIn(minVal, maxVal)
+    val isMaxActive = currentVal == maxVal
+    val isMinActive = currentVal == minVal && !isMaxActive
+    val isHalfActive = currentVal == halfVal && !isMinActive && !isMaxActive
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        RiskPresetChipButton(
+            label = "${strings.minLabel} (${strings.digits(minVal)})",
+            isActive = isMinActive,
+            activeColor = activeColor,
+            activeContentColor = activeContentColor,
+            testTag = "${testTagPrefix}_min",
+            onClick = { onSelect(minVal) },
+            modifier = Modifier.weight(1f),
+        )
+        RiskPresetChipButton(
+            label = "${strings.halfLabel} (${strings.digits(halfVal)})",
+            isActive = isHalfActive,
+            activeColor = activeColor,
+            activeContentColor = activeContentColor,
+            testTag = "${testTagPrefix}_half",
+            onClick = { onSelect(halfVal) },
+            modifier = Modifier.weight(1f),
+        )
+        RiskPresetChipButton(
+            label = "${strings.maxLabel} (${strings.digits(maxVal)})",
+            isActive = isMaxActive,
+            activeColor = activeColor,
+            activeContentColor = activeContentColor,
+            testTag = "${testTagPrefix}_max",
+            onClick = { onSelect(maxVal) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun RiskPresetChipButton(
+    label: String,
+    isActive: Boolean,
+    activeColor: Color,
+    activeContentColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (isActive) activeColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        border = BorderStroke(
+            width = if (isActive) 2.dp else 1.dp,
+            color = if (isActive) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+        ),
+        shadowElevation = if (isActive) 4.dp else 0.dp,
+        modifier = modifier
+            .height(44.dp)
+            .semantics { selected = isActive }
+            .testTag(testTag),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (isActive) FontWeight.Black else FontWeight.SemiBold,
+                ),
+                color = if (isActive) activeContentColor else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Floating banner shown to a returning human commander whose seat is currently piloted by a Bot.
+ */
+@Composable
+fun RiskReclaimSeatBanner(
+    strings: RiskStringBundle,
+    onReclaimSeat: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberBoardHaptics()
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MahoganyInk.copy(alpha = 0.95f),
+        border = BorderStroke(1.8.dp, BurnishedGoldBright),
+        shadowElevation = 10.dp,
+        modifier = modifier
+            .widthIn(max = 460.dp)
+            .testTag("risk_reclaim_seat_banner"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.SmartToy,
+                contentDescription = null,
+                tint = BurnishedGoldBright,
+                modifier = Modifier.size(24.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = strings.reclaimSeatBannerTitle,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = IvoryCardSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = strings.reclaimSeatBannerBody,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = IvoryCardSurface.copy(alpha = 0.80f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Button(
+                onClick = {
+                    haptics.cardTap()
+                    onReclaimSeat()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ImperialJade,
+                    contentColor = IvoryCardSurface,
+                ),
+                border = BorderStroke(1.dp, BurnishedGoldBright),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("risk_reclaim_seat_banner_btn"),
+            ) {
+                Text(
+                    text = strings.reclaimSeatBtn,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact live banner shown at top of map whenever one or more human commanders are inside their
+ * 1:30 reconnect grace period before automatic Bot takeover.
+ */
+@Composable
+fun RiskReconnectCountdownStrip(
+    disconnectedPlayers: List<RiskPlayerState>,
+    strings: RiskStringBundle,
+    onOpenRoster: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (disconnectedPlayers.isEmpty()) return
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(disconnectedPlayers) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val first = disconnectedPlayers.first()
+    val started = first.disconnectedAtEpochMs ?: nowMs
+    val remaining = (RiskEngine.RECONNECT_GRACE_MS - (nowMs - started)).coerceAtLeast(0L)
+
+    Surface(
+        onClick = onOpenRoster,
+        shape = RoundedCornerShape(999.dp),
+        color = LacquerRed.copy(alpha = 0.94f),
+        border = BorderStroke(1.2.dp, BurnishedGoldBright),
+        shadowElevation = 6.dp,
+        modifier = modifier.testTag("risk_reconnect_countdown_strip"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.WifiOff,
+                contentDescription = null,
+                tint = BurnishedGoldBright,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = "${first.name} · ${strings.reconnectingLabel} ${strings.formatCountdownMmSs(remaining)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                color = IvoryCardSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Modal Commanders Roster showing live connection status, 1:30 reconnect countdowns, bot difficulty
+ * tiers, Host "Replace with Bot" kick controls, and returning-player "Reclaim Seat" actions.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RiskCommandersRosterSheet(
+    state: RiskGameState,
+    strings: RiskStringBundle,
+    localPlayerId: String?,
+    hostPlayerId: String?,
+    canHostKick: Boolean,
+    onKickPlayerToBot: (String) -> Unit,
+    onReclaimLocalSeat: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val haptics = rememberBoardHaptics()
+    var pendingKickPlayer by remember { mutableStateOf<RiskPlayerState?>(null) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(state.players) {
+        while (state.players.any { it.disconnectedAtEpochMs != null }) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .testTag("risk_commanders_roster_sheet"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Default.Groups, contentDescription = null, tint = BurnishedGold)
+                    Text(
+                        text = strings.commandersRosterTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                ) {
+                    Text(
+                        text = "${strings.botLabel}: ${strings.botDifficultyLabel(state.defaultBotDifficultyEnum())}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.players, key = { it.id }) { player ->
+                    val factionColor = riskFactionColor(player.colorIndex)
+                    val terrCount = RiskEngine.territoryCountFor(state, player.id)
+                    val armyCount = RiskEngine.totalArmiesFor(state, player.id)
+                    val isHostSeat = player.id == hostPlayerId
+                    val isLocalSeat = player.id == localPlayerId
+                    val disconnectedAt = player.disconnectedAtEpochMs
+                    val canReclaimThisSeat = isLocalSeat &&
+                        !player.isEliminated &&
+                        player.isBot &&
+                        (player.originalHumanSeat || player.replacedByBotReason != null)
+                    val canKickThisSeat = canHostKick &&
+                        !player.isEliminated &&
+                        !player.isBot &&
+                        !isLocalSeat &&
+                        !isHostSeat
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
+                        border = BorderStroke(1.2.dp, factionColor.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            PixelAvatarMedallion(
+                                avatarId = player.avatarId,
+                                ringColor = factionColor,
+                                size = 38.dp,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = player.name,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isHostSeat) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = BurnishedGold,
+                                        ) {
+                                            Text(
+                                                text = strings.hostBadgeLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
+                                                color = MahoganyInk,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = if (player.isEliminated) {
+                                        strings.eliminatedTag
+                                    } else {
+                                        "${strings.digits(terrCount)} ${strings.territoriesLabel} · ${strings.digits(armyCount)} ${strings.armiesLabel}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+
+                                // Status badge row
+                                when {
+                                    player.isEliminated -> Unit
+                                    disconnectedAt != null -> {
+                                        val rem = (RiskEngine.RECONNECT_GRACE_MS - (nowMs - disconnectedAt)).coerceAtLeast(0L)
+                                        Text(
+                                            text = "${strings.reconnectingLabel} · ${strings.formatCountdownMmSs(rem)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = LacquerRed,
+                                        )
+                                    }
+                                    player.isBot -> {
+                                        val reasonLabel = when (player.replacedByBotReason) {
+                                            RiskEngine.BOT_REASON_DISCONNECT_TIMEOUT -> strings.replacedByBotTimeoutTag
+                                            RiskEngine.BOT_REASON_HOST_KICKED -> strings.replacedByBotHostTag
+                                            else -> strings.botLabel
+                                        }
+                                        Text(
+                                            text = "$reasonLabel · ${strings.botDifficultyLabel(player.botDifficultyEnum())}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = ImperialJade,
+                                        )
+                                    }
+                                    else -> {
+                                        Text(
+                                            text = strings.connectedTag,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = ImperialJade,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (canReclaimThisSeat) {
+                                Button(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onReclaimLocalSeat()
+                                        onDismiss()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(42.dp)
+                                        .testTag("risk_roster_reclaim_btn"),
+                                ) {
+                                    Text(
+                                        text = strings.reclaimSeatBtn,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        maxLines = 1,
+                                    )
+                                }
+                            } else if (canKickThisSeat) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        pendingKickPlayer = player
+                                    },
+                                    border = BorderStroke(1.2.dp, LacquerRed),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(42.dp)
+                                        .testTag("risk_kick_player_${player.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PersonRemove,
+                                        contentDescription = null,
+                                        tint = LacquerRed,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = strings.replaceWithBotBtn,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = LacquerRed,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+
+    pendingKickPlayer?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingKickPlayer = null },
+            title = {
+                Text(
+                    text = strings.replaceWithBotConfirmTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Text(
+                    text = strings.replaceWithBotConfirmBody(target.name, state.defaultBotDifficultyEnum()),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        onKickPlayerToBot(target.id)
+                        pendingKickPlayer = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                    modifier = Modifier.testTag("risk_confirm_kick_btn"),
+                ) {
+                    Text(strings.confirmKickBtn, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingKickPlayer = null }) {
+                    Text(strings.cancelBtn)
+                }
+            },
+        )
+    }
+}
+

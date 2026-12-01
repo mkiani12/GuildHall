@@ -650,36 +650,49 @@ fun RiskWorldMapCanvas(
                 drawPath(path = shadowPath, color = coastShadow)
             }
 
-            // 5C. Pass 3 — Classic Risk Territory Fills (Continent Parchment Wash + Faction Enamel Tint)
+            // 5C. Pass 3 — Distinct 6-Continent Vintage Parchment Fills (Europe cool blue vs Asia emerald vs Africa ochre)
+            //     with crisp inter-continental frontier separation + faction rings & heraldic flags for ownership.
             val activeFx = renderedBattleEvent?.takeIf { battleFxProgress.value < 0.99f }
             val fxProgress = battleFxProgress.value
+
+            // Pre-draw subtle per-continent outer tint aura so each continent reads as one cohesive geopolitical region
+            val continentOuterAuraW = (5.0f * effectiveScale).coerceIn(2.6f, 8.5f)
+            for ((def, path) in territoryPaths) {
+                val continentEdge = riskContinentFrontierAccent(def.continent, isDark)
+                drawPath(
+                    path = path,
+                    color = continentEdge.copy(alpha = if (isDark) 0.55f else 0.45f),
+                    style = Stroke(width = continentOuterAuraW, join = StrokeJoin.Round, cap = StrokeCap.Round),
+                )
+            }
 
             for ((def, path) in territoryPaths) {
                 val tState = state.territories[def.id]
                 val ownerColor = tState?.ownerId?.let { playerColorMap[it] }
-                val continentTint = Color(def.continent.tintHex)
+                val continentFill = riskContinentLandFill(def.continent, isDark)
+                val continentAccent = riskContinentFrontierAccent(def.continent, isDark)
 
-                val basePaperTone = lerpColor(neutralLandFill, continentTint, if (isDark) 0.28f else 0.34f)
                 val fillColor = when {
                     ownerColor != null -> {
-                        // Blend player faction color with vintage parchment & continent wash so classic board
-                        // continents remain recognizable while player control is immediately obvious
-                        val parchmentBlended = lerpColor(ownerColor, continentTint, 0.20f)
-                        val lightAdjusted = if (isDark) parchmentBlended else lerpColor(parchmentBlended, Color(0xFFF6ECD7), 0.14f)
-                        lightAdjusted.copy(
-                            alpha = if (def.id == selectedOriginId || def.id == selectedTargetId) 0.98f else 0.90f
-                        )
+                        // Keep ~85% pure continent terrain fill so Europe, Asia, Africa, Americas, and Australia
+                        // remain unmistakably distinct, with only a subtle 15% faction wash.
+                        val subtleFactionWash = lerpColor(continentFill, ownerColor, if (isDark) 0.16f else 0.14f)
+                        if (def.id == selectedOriginId || def.id == selectedTargetId) {
+                            lerpColor(subtleFactionWash, BurnishedGoldBright, 0.14f)
+                        } else {
+                            subtleFactionWash
+                        }
                     }
-                    else -> basePaperTone
+                    else -> lerpColor(neutralLandFill, continentFill, 0.65f)
                 }
 
                 drawPath(path = path, color = fillColor)
 
-                // Subtle continent color rim inside each territory for clear 6-continent grouping
+                // Crisp inner continent tint contour to reinforce regional identity
                 drawPath(
                     path = path,
-                    color = continentTint.copy(alpha = if (isDark) 0.42f else 0.55f),
-                    style = Stroke(width = (3.4f * effectiveScale).coerceIn(1.8f, 5.2f), join = StrokeJoin.Round),
+                    color = continentAccent.copy(alpha = if (isDark) 0.48f else 0.52f),
+                    style = Stroke(width = (2.6f * effectiveScale).coerceIn(1.5f, 4.2f), join = StrokeJoin.Round),
                 )
 
                 // Live defender hit / conquest territory flash right on the landmass
@@ -713,19 +726,44 @@ fun RiskWorldMapCanvas(
                     isFortifiable -> Color(0xFF1E9B72).copy(alpha = 0.70f + 0.30f * pulseVal)
                     isJustConquered -> BurnishedGoldBright.copy(alpha = 0.75f + 0.25f * pulseVal)
                     isClaimable -> BurnishedGold.copy(alpha = 0.55f + 0.35f * pulseVal)
-                    isReinforceable -> BurnishedGold.copy(alpha = 0.55f)
+                    isReinforceable -> BurnishedGold.copy(alpha = 0.62f)
                     else -> borderInk
                 }
                 val strokeWidth = when {
                     isOrigin || isTarget -> 3.6f * scale.coerceAtMost(1.8f)
                     isAttackable || isFortifiable || isJustConquered -> 2.8f
-                    else -> 1.45f
+                    else -> 1.35f
                 }
 
                 drawPath(
                     path = path,
                     color = strokeColor,
                     style = Stroke(width = strokeWidth, join = StrokeJoin.Round),
+                )
+            }
+
+            // 5D. Pass 4 — Bold Inter-Continental Frontier Dividers (e.g. Europe–Asia Ural/Caucasus & Europe–Africa)
+            // Detects polygon edges shared by two territories belonging to different continents and strokes a
+            // bold dark-mahogany + gold double-frontier line so continents never visually merge.
+            val interContinentalInk = if (isDark) Color(0xFFF3D99B) else Color(0xFF2B180D)
+            val interContinentalGlow = if (isDark) Color(0xCC0C0907) else Color(0xB8F8EED8)
+            val frontierW = (3.4f * effectiveScale).coerceIn(2.2f, 5.5f)
+            for (edge in RiskInterContinentalEdges) {
+                val p1 = toScreen(edge.first)
+                val p2 = toScreen(edge.second)
+                drawLine(
+                    color = interContinentalGlow,
+                    start = p1,
+                    end = p2,
+                    strokeWidth = frontierW + 2.0f,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = interContinentalInk,
+                    start = p1,
+                    end = p2,
+                    strokeWidth = frontierW,
+                    cap = StrokeCap.Round,
                 )
             }
 
@@ -769,33 +807,50 @@ fun RiskWorldMapCanvas(
                 }
             }
 
-            // 7. Antique Continent Cartouche Banners (Lalezar in Persian, Playfair Display in English)
-            continentBannerPaint.textSize = (11.5f * effectiveScale).coerceIn(10f, 22f)
+            // 7. Antique Continent Cartouche Banners with color-coded regional plaques
+            continentBannerPaint.textSize = (11.2f * effectiveScale).coerceIn(10f, 21f)
             val continentAnchors = listOf(
-                Triple(MapPoint(195f, 44f), "NORTH AMERICA +5", "آمریکای شمالی +۵"),
-                Triple(MapPoint(272f, 526f), "SOUTH AMERICA +2", "آمریکای جنوبی +۲"),
-                Triple(MapPoint(480f, 48f), "EUROPE +5", "اروپا +۵"),
-                Triple(MapPoint(528f, 528f), "AFRICA +3", "آفریقا +۳"),
-                Triple(MapPoint(768f, 40f), "ASIA +7", "آسیا +۷"),
-                Triple(MapPoint(878f, 532f), "AUSTRALIA +2", "استرالیا +۲"),
+                Triple(RiskContinent.NORTH_AMERICA, MapPoint(195f, 44f), if (strings.isPersian) "آمریکای شمالی +۵" else "NORTH AMERICA +5"),
+                Triple(RiskContinent.SOUTH_AMERICA, MapPoint(272f, 526f), if (strings.isPersian) "آمریکای جنوبی +۲" else "SOUTH AMERICA +2"),
+                Triple(RiskContinent.EUROPE, MapPoint(480f, 48f), if (strings.isPersian) "اروپا +۵" else "EUROPE +5"),
+                Triple(RiskContinent.AFRICA, MapPoint(528f, 528f), if (strings.isPersian) "آفریقا +۳" else "AFRICA +3"),
+                Triple(RiskContinent.ASIA, MapPoint(768f, 40f), if (strings.isPersian) "آسیا +۷" else "ASIA +7"),
+                Triple(RiskContinent.AUSTRALIA, MapPoint(878f, 532f), if (strings.isPersian) "استرالیا +۲" else "AUSTRALIA +2"),
             )
-            val bannerInk = if (isDark) BurnishedGoldBright.copy(alpha = 0.85f) else Color(0xCC4A3018)
-            val bannerHalo = if (isDark) Color(0xAA120C08) else Color(0xB3F5EBD4)
-            continentBannerPaint.color = bannerInk.toArgb()
-            continentBannerPaint.setShadowLayer(2.5f, 0f, 1f, bannerHalo.toArgb())
-            for ((pt, en, fa) in continentAnchors) {
+            val bannerHalo = if (isDark) Color(0xCC120C08) else Color(0xDDF7EFE0)
+            for ((cont, pt, label) in continentAnchors) {
                 val sp = toScreen(pt)
+                val accent = riskContinentFrontierAccent(cont, isDark)
+                val textWidth = continentBannerPaint.measureText(label)
+                val pillH = continentBannerPaint.textSize * 1.48f
+                val pillW = textWidth + 16f * effectiveScale.coerceIn(0.8f, 1.4f)
+                val pillTopLeft = Offset(sp.x - pillW / 2f, sp.y - pillH * 0.72f)
+                drawRoundRect(
+                    color = if (isDark) Color(0xCC1A130F) else Color(0xDDF9F2E2),
+                    topLeft = pillTopLeft,
+                    size = Size(pillW, pillH),
+                    cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
+                )
+                drawRoundRect(
+                    color = accent.copy(alpha = 0.85f),
+                    topLeft = pillTopLeft,
+                    size = Size(pillW, pillH),
+                    cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
+                    style = Stroke(width = 1.4f),
+                )
+                continentBannerPaint.color = if (isDark) lerpColor(accent, IvoryCardSurface, 0.55f).toArgb() else lerpColor(accent, MahoganyInk, 0.55f).toArgb()
+                continentBannerPaint.setShadowLayer(2.0f, 0f, 1f, bannerHalo.toArgb())
                 drawContext.canvas.nativeCanvas.drawText(
-                    if (strings.isPersian) fa else en,
+                    label,
                     sp.x,
                     sp.y,
                     continentBannerPaint,
                 )
             }
 
-            // 8. Visual Data Layer: Embossed Brass Army Medallions, Owner Pennants, Staged +N, Labels
-            val badgeRadius = (11.2f * effectiveScale).coerceIn(10f, 21f)
-            armyCountPaint.textSize = (badgeRadius * 1.15f).coerceIn(10.5f, 23f)
+            // 8. Visual Data Layer: High-Visibility Faction Halo Rings, Embossed Army Medallions & Heraldic Pennants
+            val badgeRadius = (11.6f * effectiveScale).coerceIn(10.5f, 22f)
+            armyCountPaint.textSize = (badgeRadius * 1.14f).coerceIn(10.5f, 23f)
             territoryLabelPaint.textSize = (8.8f * effectiveScale).coerceIn(9.5f, 16f)
             territoryLabelPaint.color = if (isDark) IvoryCardSurface.toArgb() else Color(0xFF1F140C).toArgb()
             val labelHaloArgb = if (isDark) android.graphics.Color.BLACK else Color(0xE6F6ECD4).toArgb()
@@ -811,11 +866,27 @@ fun RiskWorldMapCanvas(
                 val stagedAdded = stagedReinforceTotals[def.id] ?: 0
                 val r = if (isSelected) badgeRadius * 1.18f else badgeRadius
 
+                // Distinct Faction Ownership Beacon Ring surrounding the army medallion so player control pops
+                // cleanly over every continent fill without muddying continent borders.
+                if (owner != null) {
+                    drawCircle(
+                        color = ownerColor.copy(alpha = if (isDark) 0.34f else 0.28f),
+                        radius = r * 1.46f,
+                        center = center,
+                    )
+                    drawCircle(
+                        color = ownerColor.copy(alpha = 0.85f),
+                        radius = r * 1.34f,
+                        center = center,
+                        style = Stroke(width = (1.9f * effectiveScale).coerceIn(1.3f, 3.0f)),
+                    )
+                }
+
                 // Owner Flag Pennant anchored neatly at top-right of the troop medallion
                 if (showOwnerFlagsLayer && owner != null) {
                     drawOwnerFlagPennant(
-                        anchor = center + Offset(r * 0.72f, -r * 0.10f),
-                        scale = (effectiveScale * 0.90f).coerceIn(0.66f, 1.50f),
+                        anchor = center + Offset(r * 0.78f, -r * 0.14f),
+                        scale = (effectiveScale * 0.98f).coerceIn(0.72f, 1.62f),
                         factionColor = ownerColor,
                         colorIndex = owner.colorIndex,
                         highlighted = isSelected || stagedAdded > 0,
@@ -824,7 +895,7 @@ fun RiskWorldMapCanvas(
 
                 // Embossed Medallion Drop Shadow & Rim
                 drawCircle(
-                    color = Color.Black.copy(alpha = 0.42f),
+                    color = Color.Black.copy(alpha = 0.45f),
                     radius = r + 1.8f,
                     center = center + Offset(0f, 2.0f),
                 )
@@ -835,19 +906,19 @@ fun RiskWorldMapCanvas(
                 )
                 // Inner brass sheen ring
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.16f),
-                    radius = r * 0.78f,
+                    color = Color.White.copy(alpha = 0.18f),
+                    radius = r * 0.76f,
                     center = center - Offset(r * 0.1f, r * 0.12f),
                 )
                 drawCircle(
                     color = when {
                         isSelected -> BurnishedGoldBright
                         stagedAdded > 0 -> Color(0xFF58F0B6)
-                        else -> Color(0xFFF7EEDB)
+                        else -> Color(0xFFFFF8E8)
                     },
                     radius = r,
                     center = center,
-                    style = Stroke(width = if (isSelected || stagedAdded > 0) 2.6f else 1.6f),
+                    style = Stroke(width = if (isSelected || stagedAdded > 0) 2.8f else 2.0f),
                 )
 
                 val countText = if (armies > 0) strings.digits(armies) else "·"
@@ -1815,3 +1886,82 @@ private fun lerpColor(a: Color, b: Color, t: Float): Color {
         alpha = a.alpha + (b.alpha - a.alpha) * clamped,
     )
 }
+
+/**
+ * Distinct high-contrast vintage parchment-pastel terrain fills for each of the 6 continents.
+ * Designed so Europe (cool cerulean-slate), Asia (vibrant sage-emerald), Africa (warm ochre-sandstone),
+ * North America (golden amber), South America (coral-terracotta), and Australia (soft amethyst)
+ * separate instantaneously at a glance in both Light and Dark themes.
+ */
+private fun riskContinentLandFill(continent: RiskContinent, isDark: Boolean): Color = when (continent) {
+    RiskContinent.NORTH_AMERICA -> if (isDark) Color(0xFF6B5524) else Color(0xFFE7C574)
+    RiskContinent.SOUTH_AMERICA -> if (isDark) Color(0xFF6D3829) else Color(0xFFE39C81)
+    RiskContinent.EUROPE -> if (isDark) Color(0xFF284D72) else Color(0xFF93BCE0)
+    RiskContinent.AFRICA -> if (isDark) Color(0xFF644324) else Color(0xFFD9AE73)
+    RiskContinent.ASIA -> if (isDark) Color(0xFF245742) else Color(0xFF8CC9A2)
+    RiskContinent.AUSTRALIA -> if (isDark) Color(0xFF56325C) else Color(0xFFCDA0CC)
+}
+
+private fun riskContinentFrontierAccent(continent: RiskContinent, isDark: Boolean): Color = when (continent) {
+    RiskContinent.NORTH_AMERICA -> if (isDark) Color(0xFFE2B04B) else Color(0xFFB57C14)
+    RiskContinent.SOUTH_AMERICA -> if (isDark) Color(0xFFE57C58) else Color(0xFFB84222)
+    RiskContinent.EUROPE -> if (isDark) Color(0xFF6BB0F0) else Color(0xFF225C9C)
+    RiskContinent.AFRICA -> if (isDark) Color(0xFFD9984A) else Color(0xFF8D521B)
+    RiskContinent.ASIA -> if (isDark) Color(0xFF54C796) else Color(0xFF1A7A53)
+    RiskContinent.AUSTRALIA -> if (isDark) Color(0xFFC87CE0) else Color(0xFF7D3478)
+}
+
+private fun pointToSegmentDist(p: MapPoint, a: MapPoint, b: MapPoint): Float {
+    val dx = b.x - a.x
+    val dy = b.y - a.y
+    val lenSq = dx * dx + dy * dy
+    if (lenSq <= 0.0001f) return hypot(p.x - a.x, p.y - a.y)
+    val t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq).coerceIn(0f, 1f)
+    val projX = a.x + t * dx
+    val projY = a.y + t * dy
+    return hypot(p.x - projX, p.y - projY)
+}
+
+/**
+ * Precomputed list of polygon edge segments that lie directly along land frontiers separating
+ * two different continents (e.g., Europe–Asia along Ukraine/Ural/Afghanistan/Middle East,
+ * Africa–Asia along Egypt/Middle East, and North–South America along Central America/Venezuela).
+ */
+private val RiskInterContinentalEdges: List<Pair<MapPoint, MapPoint>> by lazy {
+    val seaLanePairs = RiskWorldAtlas.seaLanes.flatMap { lane ->
+        listOf(lane.fromId to lane.toId, lane.toId to lane.fromId)
+    }.toSet()
+
+    val edges = mutableListOf<Pair<MapPoint, MapPoint>>()
+    val seenPairs = mutableSetOf<String>()
+
+    for (a in RiskWorldAtlas.territories) {
+        for (nId in a.neighbors) {
+            val b = RiskWorldAtlas.byId[nId] ?: continue
+            if (a.continent == b.continent) continue
+            if ((a.id to b.id) in seaLanePairs) continue
+            val pairKey = if (a.id < b.id) "${a.id}|${b.id}" else "${b.id}|${a.id}"
+            if (!seenPairs.add(pairKey)) continue
+
+            val polyA = a.polygon
+            val polyB = b.polygon
+            for (i in polyA.indices) {
+                val p1 = polyA[i]
+                val p2 = polyA[(i + 1) % polyA.size]
+                val mid = MapPoint((p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f)
+                var minDistToB = Float.MAX_VALUE
+                for (j in polyB.indices) {
+                    val q1 = polyB[j]
+                    val q2 = polyB[(j + 1) % polyB.size]
+                    val d = pointToSegmentDist(mid, q1, q2)
+                    if (d < minDistToB) minDistToB = d
+                }
+                if (minDistToB <= 11f) {
+                    edges.add(p1 to p2)
+                }
+            }
+        }
+    }
+    edges
+}
+

@@ -13,6 +13,7 @@ import com.example.games.risk.engine.RiskStateCodec
 import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionTypes
+import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskCardType
 import com.example.games.risk.model.RiskContinent
@@ -635,6 +636,113 @@ class RiskEngineTest {
         assertTrue(confirmed.accepted)
         assertEquals(RiskPhase.ATTACK, confirmed.state.phaseEnum())
         assertTrue(confirmed.state.turnReinforcements.isEmpty())
+    }
+
+    @Test
+    fun disconnectGraceTimerAutoBotTakeoverHostKickAndSeatReclaimWorkCorrectly() {
+        val seats = listOf(
+            LobbySeat("host", "Host", 0, ready = true, host = true, avatarId = 0, isBot = false),
+            LobbySeat("guest1", "Guest One", 1, ready = true, host = false, avatarId = 1, isBot = false),
+            LobbySeat("guest2", "Guest Two", 2, ready = true, host = false, avatarId = 2, isBot = false),
+        )
+        val initial = RiskEngine.createNewMatch(
+            seats = seats,
+            mode = GameMode.ONLINE,
+            defaultBotDifficulty = RiskBotDifficulty.HARD,
+            sessionId = "RECONN1",
+            random = Random(101),
+        )
+        assertEquals(RiskBotDifficulty.HARD, initial.defaultBotDifficultyEnum())
+        assertTrue(initial.playerById("guest1")!!.originalHumanSeat)
+        assertFalse(initial.playerById("guest1")!!.isBot)
+
+        val t0 = 1_000_000L
+        // 1. Guest1 disconnects -> starts 1:30 grace period, remains human until 90s passes
+        val disc = RiskEngine.markPlayerDisconnected(initial, "guest1", nowEpochMs = t0)
+        assertEquals(t0, disc.playerById("guest1")!!.disconnectedAtEpochMs)
+        assertFalse(disc.playerById("guest1")!!.isBot)
+
+        // 2. At +89s, grace timer has not expired yet
+        val beforeExpiry = RiskEngine.processExpiredDisconnects(disc, nowEpochMs = t0 + 89_000L)
+        assertEquals(disc.revision, beforeExpiry.revision)
+        assertFalse(beforeExpiry.playerById("guest1")!!.isBot)
+
+        // 3. Reconnecting within 1:30 clears disconnectedAtEpochMs
+        val reconnected = RiskEngine.markPlayerReconnected(beforeExpiry, "guest1")
+        assertEquals(null, reconnected.playerById("guest1")!!.disconnectedAtEpochMs)
+        assertFalse(reconnected.playerById("guest1")!!.isBot)
+
+        // 4. Disconnect again and advance past 90s -> auto-replaced by HARD bot
+        val disc2 = RiskEngine.markPlayerDisconnected(reconnected, "guest1", nowEpochMs = t0 + 100_000L)
+        val afterExpiry = RiskEngine.processExpiredDisconnects(disc2, nowEpochMs = t0 + 190_000L)
+        val g1After = afterExpiry.playerById("guest1")!!
+        assertTrue(g1After.isBot)
+        assertEquals(null, g1After.disconnectedAtEpochMs)
+        assertEquals(RiskEngine.BOT_REASON_DISCONNECT_TIMEOUT, g1After.replacedByBotReason)
+        assertEquals(RiskBotDifficulty.HARD, g1After.botDifficultyEnum())
+
+        // 5. Host kicks guest2 and replaces with bot
+        val afterKick = RiskEngine.replacePlayerWithBot(
+            afterExpiry,
+            playerId = "guest2",
+            reason = RiskEngine.BOT_REASON_HOST_KICKED,
+        )
+        val g2After = afterKick.playerById("guest2")!!
+        assertTrue(g2After.isBot)
+        assertEquals(RiskEngine.BOT_REASON_HOST_KICKED, g2After.replacedByBotReason)
+
+        // 6. Firestore codec round-trips all new seat-lifecycle & bot difficulty fields
+        val encoded = RiskStateCodec.encodeStateToFirestoreMap(afterKick)
+        val decoded = RiskStateCodec.decodeStateFromFirestoreMap(
+            sessionId = afterKick.sessionId,
+            turnNumber = afterKick.turnNumber,
+            phase = afterKick.phase,
+            revision = afterKick.revision,
+            map = encoded,
+        )
+        assertNotNull(decoded)
+        assertEquals(RiskBotDifficulty.HARD, decoded!!.defaultBotDifficultyEnum())
+        assertEquals(RiskEngine.BOT_REASON_DISCONNECT_TIMEOUT, decoded.playerById("guest1")!!.replacedByBotReason)
+        assertEquals(RiskEngine.BOT_REASON_HOST_KICKED, decoded.playerById("guest2")!!.replacedByBotReason)
+        assertTrue(decoded.playerById("guest1")!!.originalHumanSeat)
+
+        // 7. Returning player reclaims their seat from the replacement bot
+        val reclaimed = RiskEngine.reclaimSeatFromBot(afterKick, "guest1")
+        val g1Reclaimed = reclaimed.playerById("guest1")!!
+        assertFalse(g1Reclaimed.isBot)
+        assertEquals(null, g1Reclaimed.replacedByBotReason)
+        assertEquals(null, g1Reclaimed.disconnectedAtEpochMs)
+    }
+
+    @Test
+    fun botDifficultyTiersEasyMediumHardAdvanceMatchesWithoutStalling() {
+        val seats = listOf(
+            LobbySeat("b_easy", "Easy Bot", 0, ready = true, host = true, avatarId = 0, isBot = true, botDifficulty = RiskBotDifficulty.EASY.name),
+            LobbySeat("b_med", "Medium Bot", 1, ready = true, host = false, avatarId = 1, isBot = true, botDifficulty = null),
+            LobbySeat("b_hard", "Hard Bot", 2, ready = true, host = false, avatarId = 2, isBot = true, botDifficulty = RiskBotDifficulty.HARD.name),
+        )
+        var state = RiskEngine.createNewMatch(
+            seats = seats,
+            mode = GameMode.PASS_AND_PLAY,
+            victoryMode = RiskVictoryMode.SECRET_MISSIONS,
+            defaultBotDifficulty = RiskBotDifficulty.MEDIUM,
+            random = Random(303),
+        )
+        assertEquals(RiskBotDifficulty.EASY, state.playerById("b_easy")!!.botDifficultyEnum())
+        assertEquals(RiskBotDifficulty.MEDIUM, state.playerById("b_med")!!.botDifficultyEnum())
+        assertEquals(RiskBotDifficulty.HARD, state.playerById("b_hard")!!.botDifficultyEnum())
+
+        val rng = Random(303)
+        var steps = 0
+        while (steps < 60 && state.phaseEnum() != RiskPhase.GAME_OVER) {
+            val action = RiskBotAi.chooseNextAction(state, rng)
+            assertNotNull("Bot returned null at step $steps (${state.phase})", action)
+            val outcome = RiskEngine.applyAction(state, action!!, rng)
+            assertTrue("Bot action rejected at step $steps: ${outcome.errorMessage}", outcome.accepted)
+            state = outcome.state
+            steps++
+        }
+        assertTrue("Expected mixed-difficulty bots to advance turns smoothly", state.revision >= 30)
     }
 }
 

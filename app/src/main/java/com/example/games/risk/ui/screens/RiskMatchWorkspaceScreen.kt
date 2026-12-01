@@ -55,6 +55,7 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.risk.engine.RiskEngine
@@ -63,7 +64,10 @@ import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskBattleAnimationEvent
 import com.example.games.risk.ui.components.RiskBattleAnimationOverlay
 import com.example.games.risk.ui.components.RiskCollapsibleHistoryLog
+import com.example.games.risk.ui.components.RiskCommandersRosterSheet
 import com.example.games.risk.ui.components.RiskPrivacyCurtainOverlay
+import com.example.games.risk.ui.components.RiskReclaimSeatBanner
+import com.example.games.risk.ui.components.RiskReconnectCountdownStrip
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
 import com.example.games.risk.ui.components.RiskSecretMissionDialog
 import com.example.games.risk.ui.components.RiskSideCommandDock
@@ -97,6 +101,7 @@ fun RiskMatchWorkspaceScreen(
     uiState: RiskUiState,
     soundEnabled: Boolean,
     roomChatState: RoomChatUiState,
+    canHostKickPlayers: Boolean = false,
     onToggleSound: () -> Unit,
     onTerritoryTapped: (String) -> Unit,
     onSetDeployBatch: (Int) -> Unit,
@@ -106,7 +111,6 @@ fun RiskMatchWorkspaceScreen(
     onDismissBattleAnimation: () -> Unit,
     onSelectAttackDice: (Int) -> Unit,
     onRollAttack: () -> Unit,
-    onRollManualDice: (List<Int>, List<Int>) -> Unit,
     onAutoBlitz: (Int) -> Unit,
     onConfirmOccupy: (Int) -> Unit,
     onEndAttack: () -> Unit,
@@ -118,6 +122,9 @@ fun RiskMatchWorkspaceScreen(
     onSetCardsSheetOpen: (Boolean) -> Unit,
     onSetMissionDialogOpen: (Boolean) -> Unit,
     onSetRulesDialogOpen: (Boolean) -> Unit,
+    onSetCommandersSheetOpen: (Boolean) -> Unit = {},
+    onKickPlayerToBot: (String) -> Unit = {},
+    onReclaimLocalSeat: () -> Unit = {},
     onToggleBattleLog: () -> Unit,
     onRevealPrivacyCurtain: () -> Unit,
     onClearSelection: () -> Unit,
@@ -127,6 +134,9 @@ fun RiskMatchWorkspaceScreen(
     onRematchPassAndPlay: () -> Unit,
     onExitToHub: () -> Unit,
 ) {
+    // Engage immersive sticky full-screen (hiding Android status & navigation bars) while in match
+    GameImmersiveFullscreenEffect()
+
     val context = LocalContext.current
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { RiskStringBundle(appStrings.isPersian) }
@@ -185,6 +195,26 @@ fun RiskMatchWorkspaceScreen(
         }
     }
 
+    val localSeatId = when (state.modeEnum()) {
+        GameMode.ONLINE -> currentOnlineUid
+        GameMode.NEARBY_LOCAL -> uiState.localPlayerId
+        GameMode.PASS_AND_PLAY -> uiState.viewingPlayerId ?: activePlayer?.id
+    }
+    val localSeat = state.playerById(localSeatId)
+    val localSeatNeedsReclaim = state.modeEnum() != GameMode.PASS_AND_PLAY &&
+        localSeat != null &&
+        !localSeat.isEliminated &&
+        localSeat.isBot &&
+        (localSeat.originalHumanSeat || localSeat.replacedByBotReason != null)
+    val hostSeatId = when (state.modeEnum()) {
+        GameMode.ONLINE -> uiState.activeOnlineHostUid
+        GameMode.NEARBY_LOCAL -> state.players.firstOrNull()?.id
+        GameMode.PASS_AND_PLAY -> state.players.firstOrNull()?.id
+    }
+    val disconnectedPlayers = remember(state.players) {
+        state.players.filter { !it.isEliminated && !it.isBot && it.disconnectedAtEpochMs != null }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -207,6 +237,7 @@ fun RiskMatchWorkspaceScreen(
                 onOpenRules = { onSetRulesDialogOpen(true) },
                 onOpenBattleLog = onToggleBattleLog,
                 onOpenRoomChat = { onSetRoomChatOpen(true) },
+                onOpenCommanders = { onSetCommandersSheetOpen(true) },
                 onExitMatch = onExitToHub,
             )
 
@@ -248,6 +279,29 @@ fun RiskMatchWorkspaceScreen(
                                 onToggleExpanded = onToggleBattleLog,
                             )
                         }
+                    }
+
+                    // Live 1:30 Reconnect Countdown Strip when any human commander is temporarily disconnected
+                    if (disconnectedPlayers.isNotEmpty() && phase != RiskPhase.GAME_OVER) {
+                        RiskReconnectCountdownStrip(
+                            disconnectedPlayers = disconnectedPlayers,
+                            strings = strings,
+                            onOpenRoster = { onSetCommandersSheetOpen(true) },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 42.dp),
+                        )
+                    }
+
+                    // Returning human commander seat-reclaim banner (when a Bot took over their seat)
+                    if (localSeatNeedsReclaim && phase != RiskPhase.GAME_OVER) {
+                        RiskReclaimSeatBanner(
+                            strings = strings,
+                            onReclaimSeat = onReclaimLocalSeat,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
                     }
 
                     // Center-of-Board 3D Tumbling Dice Overlay: tumbles & reveals rolled dice values FIRST,
@@ -316,7 +370,6 @@ fun RiskMatchWorkspaceScreen(
                             state = state,
                             strings = strings,
                             canLocalAct = canLocalAct,
-                            allowManualDiceInput = !isOnlineMatch,
                             onCollapseDock = {
                                 haptics.cardTap()
                                 isCommandDockExpanded = false
@@ -328,7 +381,6 @@ fun RiskMatchWorkspaceScreen(
                             onOpenCards = { onSetCardsSheetOpen(true) },
                             onSelectAttackDice = onSelectAttackDice,
                             onRollAttack = onRollAttack,
-                            onRollManualDice = onRollManualDice,
                             onAutoBlitz = onAutoBlitz,
                             onConfirmOccupy = onConfirmOccupy,
                             onEndAttack = onEndAttack,
@@ -394,6 +446,20 @@ fun RiskMatchWorkspaceScreen(
         RiskRulesAndContinentsDialog(
             strings = strings,
             onDismiss = { onSetRulesDialogOpen(false) },
+        )
+    }
+
+    // Commanders Roster Sheet (live 1:30 reconnect countdowns, Host Kick-to-Bot, & Seat Reclaim)
+    if (uiState.showCommandersSheet) {
+        RiskCommandersRosterSheet(
+            state = state,
+            strings = strings,
+            localPlayerId = localSeatId,
+            hostPlayerId = hostSeatId,
+            canHostKick = canHostKickPlayers,
+            onKickPlayerToBot = onKickPlayerToBot,
+            onReclaimLocalSeat = onReclaimLocalSeat,
+            onDismiss = { onSetCommandersSheetOpen(false) },
         )
     }
 

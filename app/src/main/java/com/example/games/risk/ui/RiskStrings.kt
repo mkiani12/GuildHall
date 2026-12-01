@@ -216,6 +216,50 @@ data class RiskStringBundle(
     val diceResolvingBattleStatus: String get() = if (isPersian) "اجرای نبرد روی نقشه..." else "Resolving battle..."
     val diceTapToResolveHint: String get() = if (isPersian) "لمس برای اجرای فوری" else "Tap to resolve now"
 
+    // Attack primary CTA
+    val attackPrimaryBtn: String get() = if (isPersian) "حمله (پرتاب تاس)" else "Attack · Roll Volley"
+    val diceOptionsHeader: String get() = if (isPersian) "تنظیمات حمله" else "Attack Options"
+
+    // Bot Difficulty (Global & Per-Seat)
+    val botDifficultyHeader: String get() = if (isPersian) "سطح هوش ربات‌ها" else "BOT DIFFICULTY"
+    val botDifficultyMatchDefault: String get() = if (isPersian) "پیش‌فرض اتاق" else "Match Default"
+    fun botDifficultyLabel(difficulty: com.example.games.risk.model.RiskBotDifficulty): String =
+        difficulty.title(isPersian)
+    fun botDifficultyOverrideLabel(raw: String?, fallback: com.example.games.risk.model.RiskBotDifficulty): String {
+        return if (raw == null) {
+            "${botDifficultyMatchDefault} (${fallback.title(isPersian)})"
+        } else {
+            com.example.games.risk.model.RiskBotDifficulty.fromNameSafe(raw).title(isPersian)
+        }
+    }
+
+    // Commanders Roster, 1:30 Reconnect Grace, Kick-to-Bot & Seat Reclaim
+    val commandersRosterBtn: String get() = if (isPersian) "فرماندهان" else "Players"
+    val commandersRosterTitle: String get() = if (isPersian) "فهرست فرماندهان نبرد" else "Commanders Roster"
+    val hostBadgeLabel: String get() = if (isPersian) "میزبان" else "Host"
+    val connectedTag: String get() = if (isPersian) "متصل" else "Online"
+    val reconnectingLabel: String get() = if (isPersian) "در حال اتصال مجدد" else "Reconnecting"
+    val replaceWithBotBtn: String get() = if (isPersian) "جایگزینی با ربات" else "Replace w/ Bot"
+    val replaceWithBotConfirmTitle: String get() = if (isPersian) "جایگزینی بازیکن با ربات؟" else "Replace Commander with Bot?"
+    fun replaceWithBotConfirmBody(name: String, diff: com.example.games.risk.model.RiskBotDifficulty): String =
+        if (isPersian) "«$name» از فرماندهی کنار گذاشته می‌شود و یک ربات (${diff.titleFa}) جای او بازی را ادامه می‌دهد. در صورت بازگشت، می‌تواند صندلی خود را پس بگیرد."
+        else "$name will be kicked from active control and replaced by a ${diff.titleEn} Bot. If they return, they can reclaim their seat."
+    val confirmKickBtn: String get() = if (isPersian) "جایگزین شود" else "Replace with Bot"
+    val cancelBtn: String get() = if (isPersian) "انصراف" else "Cancel"
+    val reclaimSeatBtn: String get() = if (isPersian) "بازپس‌گیری صندلی" else "Reclaim Seat"
+    val reclaimSeatBannerTitle: String get() = if (isPersian) "ربات موقتاً جای شما بازی می‌کند" else "A Bot Is Holding Your Seat"
+    val reclaimSeatBannerBody: String get() = if (isPersian) "برای بازگشت به فرماندهی ارتش خود دکمه زیر را لمس کنید." else "Tap to take back command of your armies immediately."
+    val replacedByBotTimeoutTag: String get() = if (isPersian) "ربات (قطع اتصال)" else "Bot (Timed Out)"
+    val replacedByBotHostTag: String get() = if (isPersian) "ربات (توسط میزبان)" else "Bot (Replaced)"
+    fun formatCountdownMmSs(remainingMs: Long): String {
+        val totalSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(0L)
+        val min = (totalSec / 60L).toInt()
+        val sec = (totalSec % 60L).toInt()
+        val mm = digits(min).padStart(2, if (isPersian) '۰' else '0')
+        val ss = digits(sec).padStart(2, if (isPersian) '۰' else '0')
+        return "$mm:$ss"
+    }
+
     // Tutorial
     val tutorialTitle: String get() = if (isPersian) "آموزش تعاملی ریسک" else "Risk Field Training"
     val tutorialNext: String get() = if (isPersian) "گام بعدی" else "Next Briefing"

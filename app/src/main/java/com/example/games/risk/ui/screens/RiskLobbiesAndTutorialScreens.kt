@@ -92,6 +92,7 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.risk.engine.RiskWorldAtlas
+import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskContinent
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskVictoryMode
@@ -120,13 +121,16 @@ fun RiskPassAndPlayLobbyScreen(
     seats: List<LobbySeat>,
     victoryMode: RiskVictoryMode,
     setupStyle: RiskSetupStyle,
+    botDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     bannerMessage: String?,
     onSelectVictoryMode: (RiskVictoryMode) -> Unit,
     onSelectSetupStyle: (RiskSetupStyle) -> Unit,
+    onSelectBotDifficulty: (RiskBotDifficulty) -> Unit = {},
     onUpdateSeatName: (String, String) -> Unit,
     onCycleSeatColor: (String) -> Unit,
     onUpdateSeatAvatar: (String, Int) -> Unit,
     onToggleSeatBot: (String) -> Unit,
+    onCycleSeatBotDifficulty: (String) -> Unit = {},
     onAddSeat: () -> Unit,
     onRemoveSeat: (String) -> Unit,
     onStartMatch: () -> Unit,
@@ -273,6 +277,18 @@ fun RiskPassAndPlayLobbyScreen(
                     tagPrefix = "risk_setup_style",
                 )
 
+                // Global Bot Intelligence Selector (Easy / Medium / Hard)
+                RiskBotDifficultySelectorSection(
+                    header = strings.botDifficultyHeader,
+                    selected = botDifficulty,
+                    isPersian = strings.isPersian,
+                    onSelect = {
+                        haptics.cardTap()
+                        onSelectBotDifficulty(it)
+                    },
+                    tagPrefix = "risk_bot_difficulty",
+                )
+
                 // Commanders Roster (2..6)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -323,6 +339,7 @@ fun RiskPassAndPlayLobbyScreen(
                     RiskCommanderSeatCard(
                         seat = seat,
                         index = idx,
+                        defaultBotDifficulty = botDifficulty,
                         canRemove = seats.size > 2,
                         strings = strings,
                         onUpdateName = { onUpdateSeatName(seat.id, it) },
@@ -334,6 +351,10 @@ fun RiskPassAndPlayLobbyScreen(
                         onToggleBot = {
                             haptics.cardTap()
                             onToggleSeatBot(seat.id)
+                        },
+                        onCycleBotDifficulty = {
+                            haptics.cardTap()
+                            onCycleSeatBotDifficulty(seat.id)
                         },
                         onRemove = {
                             haptics.cardTap()
@@ -442,17 +463,104 @@ private fun <T> RiskModeOptionSection(
     }
 }
 
+@Composable
+private fun RiskBotDifficultySelectorSection(
+    header: String,
+    selected: RiskBotDifficulty,
+    isPersian: Boolean,
+    onSelect: (RiskBotDifficulty) -> Unit,
+    tagPrefix: String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = header,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = if (isPersian) 0.sp else 0.8.sp,
+            ),
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RiskBotDifficulty.entries.forEachIndexed { idx, diff ->
+                val isSelected = diff == selected
+                val accent = when (diff) {
+                    RiskBotDifficulty.EASY -> ImperialJade
+                    RiskBotDifficulty.MEDIUM -> BurnishedGold
+                    RiskBotDifficulty.HARD -> LacquerRed
+                }
+                Card(
+                    onClick = { onSelect(diff) },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                    ),
+                    border = BorderStroke(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) accent else MaterialTheme.colorScheme.outline,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("${tagPrefix}_$idx"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                            Text(
+                                text = diff.title(isPersian),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = diff.description(isPersian),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RiskCommanderSeatCard(
     seat: LobbySeat,
     index: Int,
+    defaultBotDifficulty: RiskBotDifficulty,
     canRemove: Boolean,
     strings: RiskStringBundle,
     onUpdateName: (String) -> Unit,
     onCycleColor: () -> Unit,
     onEditAvatar: () -> Unit,
     onToggleBot: () -> Unit,
+    onCycleBotDifficulty: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val factionColor = riskFactionColor(seat.colorIndex)
@@ -568,6 +676,46 @@ private fun RiskCommanderSeatCard(
                         )
                     }
                 }
+
+                if (seat.isBot) {
+                    val overrideDiff = seat.botDifficulty?.let { RiskBotDifficulty.fromNameSafe(it) }
+                    val effectiveDiff = overrideDiff ?: defaultBotDifficulty
+                    val diffAccent = when (effectiveDiff) {
+                        RiskBotDifficulty.EASY -> ImperialJade
+                        RiskBotDifficulty.MEDIUM -> BurnishedGold
+                        RiskBotDifficulty.HARD -> LacquerRed
+                    }
+                    val label = if (overrideDiff == null) {
+                        "${strings.botDifficultyMatchDefault}: ${defaultBotDifficulty.title(strings.isPersian)}"
+                    } else {
+                        overrideDiff.title(strings.isPersian)
+                    }
+                    Surface(
+                        onClick = onCycleBotDifficulty,
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (overrideDiff != null) diffAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            width = if (overrideDiff != null) 1.5.dp else 1.dp,
+                            color = if (overrideDiff != null) diffAccent else MaterialTheme.colorScheme.outline,
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 38.dp)
+                            .testTag("risk_seat_bot_diff_$index"),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (overrideDiff != null) diffAccent else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -584,8 +732,10 @@ fun RiskNearbyLobbyScreen(
     roster: List<LobbySeat>,
     victoryMode: RiskVictoryMode,
     setupStyle: RiskSetupStyle,
+    botDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     onSelectVictoryMode: (RiskVictoryMode) -> Unit,
     onSelectSetupStyle: (RiskSetupStyle) -> Unit,
+    onSelectBotDifficulty: (RiskBotDifficulty) -> Unit = {},
     onStartHosting: () -> Unit,
     onStartScanning: () -> Unit,
     onConnectToTable: (String, String) -> Unit,
@@ -757,6 +907,16 @@ fun RiskNearbyLobbyScreen(
                         selected = setupStyle,
                         onSelect = onSelectSetupStyle,
                         tagPrefix = "risk_nearby_setup",
+                    )
+                    RiskBotDifficultySelectorSection(
+                        header = strings.botDifficultyHeader,
+                        selected = botDifficulty,
+                        isPersian = strings.isPersian,
+                        onSelect = {
+                            haptics.cardTap()
+                            onSelectBotDifficulty(it)
+                        },
+                        tagPrefix = "risk_nearby_bot_difficulty",
                     )
                 }
 

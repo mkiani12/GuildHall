@@ -6,6 +6,7 @@ import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionOutcome
 import com.example.games.risk.model.RiskActionTypes
 import com.example.games.risk.model.RiskBattleReport
+import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskCardType
 import com.example.games.risk.model.RiskContinent
@@ -38,6 +39,9 @@ object RiskEngine {
 
     const val MAX_HAND_BEFORE_FORCED_TRADE = 5
     const val MATCHING_CARD_TERRITORY_BONUS = 2
+    const val RECONNECT_GRACE_MS = 90_000L // 1 minute 30 seconds
+    const val BOT_REASON_DISCONNECT_TIMEOUT = "DISCONNECT_TIMEOUT"
+    const val BOT_REASON_HOST_KICKED = "HOST_KICKED"
 
     fun startingArmiesPerPlayer(playerCount: Int): Int = when (playerCount.coerceIn(2, 6)) {
         2 -> 40
@@ -68,6 +72,7 @@ object RiskEngine {
         mode: GameMode,
         victoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
         setupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+        defaultBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
         sessionId: String = "risk_${UUID.randomUUID().toString().take(8)}",
         random: Random = Random.Default,
     ): RiskGameState {
@@ -77,12 +82,16 @@ object RiskEngine {
         val cardDeck = RiskWorldAtlas.buildStandardCardDeck().shuffled(random)
 
         val basePlayers = seats.mapIndexed { idx, seat ->
+            val resolvedDifficulty = seat.botDifficulty?.let { RiskBotDifficulty.fromNameSafe(it).name }
+                ?: defaultBotDifficulty.name
             RiskPlayerState(
                 id = seat.id,
                 name = seat.name.ifBlank { "Commander ${idx + 1}" },
                 colorIndex = seat.colorIndex.coerceIn(0, 5),
                 avatarId = seat.avatarId,
                 isBot = seat.isBot,
+                botDifficulty = resolvedDifficulty,
+                originalHumanSeat = !seat.isBot,
                 reinforcementsRemaining = startArmies,
                 secretMissionId = if (victoryMode == RiskVictoryMode.SECRET_MISSIONS) {
                     shuffledMissions[idx % shuffledMissions.size].id
@@ -106,6 +115,7 @@ object RiskEngine {
                 players = basePlayers,
                 territories = emptyTerritories,
                 cardDeck = cardDeck,
+                defaultBotDifficulty = defaultBotDifficulty.name,
                 battleLog = listOf(
                     RiskLogEntry(
                         id = "log_start",
@@ -163,6 +173,7 @@ object RiskEngine {
             players = initialPlayers,
             territories = territoriesMap,
             cardDeck = cardDeck,
+            defaultBotDifficulty = defaultBotDifficulty.name,
             battleLog = listOf(
                 RiskLogEntry(
                     id = "log_start",
@@ -1155,6 +1166,150 @@ object RiskEngine {
             idx = (idx + 1) % players.size
         }
         return currentIndex
+    }
+
+    // ==================== DISCONNECT GRACE, KICK-TO-BOT & SEAT RECLAIM ====================
+
+    /**
+     * Marks a human commander as disconnected and starts the 1:30 (90s) reconnect grace window.
+     * No-op if the player is already eliminated, already a bot, or already counting down.
+     */
+    fun markPlayerDisconnected(
+        state: RiskGameState,
+        playerId: String,
+        nowEpochMs: Long,
+    ): RiskGameState {
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) return state
+        val target = state.playerById(playerId) ?: return state
+        if (target.isEliminated || target.isBot || target.disconnectedAtEpochMs != null) return state
+
+        return state.copy(
+            players = state.players.map { p ->
+                if (p.id == playerId) p.copy(disconnectedAtEpochMs = nowEpochMs) else p
+            },
+            revision = state.revision + 1,
+            battleLog = appendLog(
+                state.battleLog,
+                state.turnNumber,
+                "${target.name} disconnected — 1:30 window to reconnect before Bot takeover.",
+                "INFO",
+            ),
+        )
+    }
+
+    /**
+     * Clears a player's reconnect countdown if they return within the 1:30 grace window.
+     */
+    fun markPlayerReconnected(
+        state: RiskGameState,
+        playerId: String,
+    ): RiskGameState {
+        val target = state.playerById(playerId) ?: return state
+        if (target.disconnectedAtEpochMs == null) return state
+
+        return state.copy(
+            players = state.players.map { p ->
+                if (p.id == playerId) p.copy(disconnectedAtEpochMs = null) else p
+            },
+            revision = state.revision + 1,
+            battleLog = appendLog(
+                state.battleLog,
+                state.turnNumber,
+                "${target.name} reconnected and resumed command.",
+                "INFO",
+            ),
+        )
+    }
+
+    /**
+     * Converts a human seat into an AI Bot (either after 1:30 disconnect expiry or explicit Host kick).
+     * Inherits the match's [RiskGameState.defaultBotDifficulty] unless already configured.
+     */
+    fun replacePlayerWithBot(
+        state: RiskGameState,
+        playerId: String,
+        reason: String = BOT_REASON_HOST_KICKED,
+    ): RiskGameState {
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) return state
+        val target = state.playerById(playerId) ?: return state
+        if (target.isEliminated || target.isBot) return state
+
+        val diff = state.defaultBotDifficultyEnum()
+        val reasonText = if (reason == BOT_REASON_DISCONNECT_TIMEOUT) {
+            "${target.name}'s reconnect timer expired — ${diff.titleEn} Bot took command."
+        } else {
+            "Host replaced ${target.name} with a ${diff.titleEn} Bot."
+        }
+
+        return state.copy(
+            players = state.players.map { p ->
+                if (p.id == playerId) {
+                    p.copy(
+                        isBot = true,
+                        botDifficulty = diff.name,
+                        originalHumanSeat = true,
+                        disconnectedAtEpochMs = null,
+                        replacedByBotReason = reason,
+                    )
+                } else p
+            },
+            revision = state.revision + 1,
+            battleLog = appendLog(state.battleLog, state.turnNumber, reasonText, "INFO"),
+        )
+    }
+
+    /**
+     * Allows a returning human commander whose seat was converted to a Bot to reclaim control.
+     */
+    fun reclaimSeatFromBot(
+        state: RiskGameState,
+        playerId: String,
+    ): RiskGameState {
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) return state
+        val target = state.playerById(playerId) ?: return state
+        if (target.isEliminated) return state
+        val needsReclaim = target.isBot && (target.originalHumanSeat || target.replacedByBotReason != null)
+        if (!needsReclaim && target.disconnectedAtEpochMs == null) return state
+
+        return state.copy(
+            players = state.players.map { p ->
+                if (p.id == playerId) {
+                    p.copy(
+                        isBot = false,
+                        disconnectedAtEpochMs = null,
+                        replacedByBotReason = null,
+                    )
+                } else p
+            },
+            revision = state.revision + 1,
+            battleLog = appendLog(
+                state.battleLog,
+                state.turnNumber,
+                "${target.name} reclaimed command from the Bot!",
+                "INFO",
+            ),
+        )
+    }
+
+    /**
+     * Evaluates all disconnected human seats against [RECONNECT_GRACE_MS] and automatically
+     * converts any seat whose 1:30 grace period has elapsed into a Bot.
+     */
+    fun processExpiredDisconnects(
+        state: RiskGameState,
+        nowEpochMs: Long,
+    ): RiskGameState {
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) return state
+        val expiredIds = state.players
+            .filter { !it.isEliminated && !it.isBot && it.disconnectedAtEpochMs != null && (nowEpochMs - it.disconnectedAtEpochMs) >= RECONNECT_GRACE_MS }
+            .map { it.id }
+        if (expiredIds.isEmpty()) return state
+
+        var updated = state
+        for (pid in expiredIds) {
+            updated = replacePlayerWithBot(updated, pid, BOT_REASON_DISCONNECT_TIMEOUT)
+        }
+        return updated
     }
 
     private fun appendLog(

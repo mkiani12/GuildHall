@@ -6,7 +6,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,9 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,9 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -74,15 +70,10 @@ private val DefenderCobalt = Color(0xFF1D4E89)
 private val DefenderCobaltDeep = Color(0xFF11325C)
 private val AttackerCrimsonDeep = Color(0xFF7B1111)
 
-enum class RiskDiceInputMode {
-    DIGITAL,
-    MANUAL,
-}
-
 /**
- * Custom Tactical Dice Roller component for Risk: Global Conquest.
- * Engineered with clean multi-row responsive stacking so zero labels or pills overlap
- * inside either the collapsible landscape command dock or compact widths in English & Persian.
+ * Attack-first Tactical Dice Roller for Risk: Global Conquest.
+ * Places the primary Attack (`Roll Volley`) and `Quick-Blitz` CTA buttons at the very top
+ * (defaulting to maximum legal forces) directly above the Attack Dice and Blitz Keep option selectors.
  */
 @Composable
 fun RiskDiceRollerPanel(
@@ -90,11 +81,9 @@ fun RiskDiceRollerPanel(
     targetArmies: Int,
     selectedAttackDice: Int,
     lastBattleReport: RiskBattleReport?,
-    allowManualDiceInput: Boolean,
     strings: RiskStringBundle,
     onSelectAttackDice: (Int) -> Unit,
     onRollDigital: () -> Unit,
-    onRollManualDice: (attackerDice: List<Int>, defenderDice: List<Int>) -> Unit,
     onQuickBlitz: (stopAtArmies: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -103,15 +92,7 @@ fun RiskDiceRollerPanel(
 
     val maxAtkDice = (originArmies - 1).coerceIn(1, 3)
     val activeAtkCount = selectedAttackDice.coerceIn(1, maxAtkDice)
-    val defDiceCount = targetArmies.coerceIn(1, 2)
     val maxKeepFloor = (originArmies - 1).coerceIn(1, 3)
-
-    var inputMode by rememberSaveable { mutableStateOf(RiskDiceInputMode.DIGITAL) }
-    val effectiveMode = if (allowManualDiceInput) inputMode else RiskDiceInputMode.DIGITAL
-
-    var manualAtkValues by remember { mutableStateOf(listOf(6, 5, 4)) }
-    var manualDefValues by remember { mutableStateOf(listOf(5, 3)) }
-    var focusedDieSlot by remember { mutableStateOf("ATK_0") }
 
     var blitzKeepArmies by remember(originArmies) { mutableIntStateOf(1.coerceAtMost(maxKeepFloor)) }
 
@@ -145,304 +126,7 @@ fun RiskDiceRollerPanel(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Header row: Dice Tray Title
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Casino,
-                    contentDescription = null,
-                    tint = BurnishedGold,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = strings.diceRollerTitle,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Dedicated Full-Width Mode Switch Row (Zero title overlap!)
-            if (allowManualDiceInput) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ModeTogglePill(
-                        label = strings.digitalRollMode,
-                        icon = Icons.Default.Casino,
-                        selected = effectiveMode == RiskDiceInputMode.DIGITAL,
-                        testTag = "risk_dice_mode_digital",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptics.cardTap()
-                            inputMode = RiskDiceInputMode.DIGITAL
-                        },
-                    )
-                    ModeTogglePill(
-                        label = strings.manualInputMode,
-                        icon = Icons.Default.Edit,
-                        selected = effectiveMode == RiskDiceInputMode.MANUAL,
-                        testTag = "risk_dice_mode_manual",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptics.cardTap()
-                            inputMode = RiskDiceInputMode.MANUAL
-                        },
-                    )
-                }
-            } else {
-                Text(
-                    text = strings.onlineFairRngNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            // Dedicated Row 1: Attacker Dice Count Selector (1 / 2 / 3)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = strings.attackDiceLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    (1..maxAtkDice).forEach { count ->
-                        val isChosen = activeAtkCount == count
-                        Surface(
-                            onClick = {
-                                haptics.cardTap()
-                                onSelectAttackDice(count)
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isChosen) LacquerRed else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isChosen) BurnishedGoldBright else MaterialTheme.colorScheme.outline,
-                            ),
-                            modifier = Modifier
-                                .size(width = 36.dp, height = 34.dp)
-                                .testTag("risk_dice_chip_$count"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = strings.digits(count),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (isChosen) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Dedicated Row 2: Blitz Garrison Keep Floor (1 / 2 / 3)
-            if (maxKeepFloor > 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "${strings.quickBlitzBtn} · ${strings.keepArmiesLabel}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        (1..maxKeepFloor).forEach { keep ->
-                            val isChosen = blitzKeepArmies == keep
-                            Surface(
-                                onClick = {
-                                    haptics.cardTap()
-                                    blitzKeepArmies = keep
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isChosen) BurnishedGold else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isChosen) BurnishedGoldBright else MaterialTheme.colorScheme.outline,
-                                ),
-                                modifier = Modifier
-                                    .size(width = 34.dp, height = 30.dp)
-                                    .testTag("risk_blitz_keep_$keep"),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = strings.digits(keep),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = if (isChosen) MahoganyInk else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Center Tactile Dice Tray (Digital result preview OR Manual Input picker)
-            if (effectiveMode == RiskDiceInputMode.MANUAL) {
-                val atkSlice = manualAtkValues.take(activeAtkCount)
-                val defSlice = manualDefValues.take(defDiceCount)
-
-                Text(
-                    text = strings.tapDieToCycleHint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BurnishedGold,
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f))
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // Attacker Manual Dice Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = strings.attackerLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LacquerRed,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            atkSlice.forEachIndexed { idx, value ->
-                                val slot = "ATK_$idx"
-                                RiskTactileDie(
-                                    value = value,
-                                    isAttacker = true,
-                                    selected = focusedDieSlot == slot,
-                                    size = 38.dp,
-                                    contentDesc = "Attacker die ${idx + 1}: $value",
-                                    modifier = Modifier.testTag("risk_manual_atk_die_$idx"),
-                                    onClick = {
-                                        haptics.cardTap()
-                                        focusedDieSlot = slot
-                                        val nextVal = if (value >= 6) 1 else value + 1
-                                        manualAtkValues = manualAtkValues.toMutableList().apply { set(idx, nextVal) }
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    // Defender Manual Dice Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = strings.defenderLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = DefenderCobalt,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            defSlice.forEachIndexed { idx, value ->
-                                val slot = "DEF_$idx"
-                                RiskTactileDie(
-                                    value = value,
-                                    isAttacker = false,
-                                    selected = focusedDieSlot == slot,
-                                    size = 38.dp,
-                                    contentDesc = "Defender die ${idx + 1}: $value",
-                                    modifier = Modifier.testTag("risk_manual_def_die_$idx"),
-                                    onClick = {
-                                        haptics.cardTap()
-                                        focusedDieSlot = slot
-                                        val nextVal = if (value >= 6) 1 else value + 1
-                                        manualDefValues = manualDefValues.toMutableList().apply { set(idx, nextVal) }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Quick 1..6 Pip Face Picker
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val isAtkFocus = focusedDieSlot.startsWith("ATK_")
-                    val idx = focusedDieSlot.substringAfter("_").toIntOrNull() ?: 0
-                    val currentVal = if (isAtkFocus) {
-                        manualAtkValues.getOrElse(idx) { 6 }
-                    } else {
-                        manualDefValues.getOrElse(idx) { 5 }
-                    }
-
-                    (1..6).forEach { pip ->
-                        val isChosen = currentVal == pip
-                        Surface(
-                            onClick = {
-                                haptics.cardTap()
-                                if (isAtkFocus && idx in manualAtkValues.indices) {
-                                    manualAtkValues = manualAtkValues.toMutableList().apply { set(idx, pip) }
-                                } else if (!isAtkFocus && idx in manualDefValues.indices) {
-                                    manualDefValues = manualDefValues.toMutableList().apply { set(idx, pip) }
-                                }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isChosen) {
-                                if (isAtkFocus) LacquerRed else DefenderCobalt
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (isChosen) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.45f),
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .testTag("risk_manual_pip_$pip"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = strings.digits(pip),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (isChosen) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                AnimatedVisibility(visible = lastBattleReport != null) {
-                    lastBattleReport?.let { report ->
-                        BattleComparisonBanner(
-                            report = report,
-                            rollRotation = rollShake.value,
-                            strings = strings,
-                        )
-                    }
-                }
-            }
-
-            // Primary Combat Action Buttons (compact horizontal padding so English & Persian never clip!)
+            // 1. Primary Attack Action Buttons AT THE TOP (most commanders roll with max forces immediately!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -450,32 +134,29 @@ fun RiskDiceRollerPanel(
                 Button(
                     onClick = {
                         haptics.cardTap()
-                        if (effectiveMode == RiskDiceInputMode.MANUAL) {
-                            onRollManualDice(
-                                manualAtkValues.take(activeAtkCount),
-                                manualDefValues.take(defDiceCount),
-                            )
-                        } else {
-                            onRollDigital()
-                        }
+                        onRollDigital()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LacquerRed,
+                        contentColor = IvoryCardSurface,
+                    ),
+                    border = BorderStroke(1.2.dp, BurnishedGoldBright),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
+                        .weight(1.15f)
+                        .height(50.dp)
                         .testTag("risk_roll_volley_btn"),
                 ) {
                     Icon(
-                        imageVector = if (effectiveMode == RiskDiceInputMode.MANUAL) Icons.Default.Edit else Icons.Default.Casino,
+                        imageVector = Icons.Default.Casino,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(17.dp),
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (effectiveMode == RiskDiceInputMode.MANUAL) strings.resolveManualRollBtn else strings.rollVolleyBtn,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        text = "${strings.rollVolleyBtn} (${strings.digits(activeAtkCount)})",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -490,14 +171,15 @@ fun RiskDiceRollerPanel(
                         containerColor = BurnishedGold,
                         contentColor = MahoganyInk,
                     ),
+                    border = BorderStroke(1.2.dp, BurnishedGoldBright),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
+                        .weight(0.95f)
+                        .height(50.dp)
                         .testTag("risk_auto_blitz_btn"),
                 ) {
-                    Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(3.dp))
                     Text(
                         text = strings.quickBlitzBtn,
@@ -507,51 +189,115 @@ fun RiskDiceRollerPanel(
                     )
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun ModeTogglePill(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) BurnishedGold else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (selected) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.4f)),
-        modifier = modifier
-            .height(34.dp)
-            .testTag(testTag),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) MahoganyInk else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(13.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = if (selected) MahoganyInk else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 2. Last Battle Dice Preview Strip
+            AnimatedVisibility(visible = lastBattleReport != null) {
+                lastBattleReport?.let { report ->
+                    BattleComparisonBanner(
+                        report = report,
+                        rollRotation = rollShake.value,
+                        strings = strings,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = BurnishedGold.copy(alpha = 0.30f))
+
+            // 3. Attack Options & Settings BELOW the primary attack buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = strings.attackDiceLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (1..maxAtkDice).forEach { count ->
+                        val isChosen = activeAtkCount == count
+                        Surface(
+                            onClick = {
+                                haptics.cardTap()
+                                onSelectAttackDice(count)
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isChosen) LacquerRed else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                width = if (isChosen) 2.dp else 1.dp,
+                                color = if (isChosen) BurnishedGoldBright else MaterialTheme.colorScheme.outline,
+                            ),
+                            shadowElevation = if (isChosen) 4.dp else 0.dp,
+                            modifier = Modifier
+                                .size(width = 38.dp, height = 36.dp)
+                                .testTag("risk_dice_chip_$count"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = strings.digits(count),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isChosen) FontWeight.Black else FontWeight.SemiBold,
+                                    ),
+                                    color = if (isChosen) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Blitz Garrison Keep Floor (1 / 2 / 3)
+            if (maxKeepFloor > 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${strings.quickBlitzBtn} · ${strings.keepArmiesLabel}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..maxKeepFloor).forEach { keep ->
+                            val isChosen = blitzKeepArmies == keep
+                            Surface(
+                                onClick = {
+                                    haptics.cardTap()
+                                    blitzKeepArmies = keep
+                                },
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (isChosen) BurnishedGold else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    width = if (isChosen) 2.dp else 1.dp,
+                                    color = if (isChosen) BurnishedGoldBright else MaterialTheme.colorScheme.outline,
+                                ),
+                                shadowElevation = if (isChosen) 4.dp else 0.dp,
+                                modifier = Modifier
+                                    .size(width = 36.dp, height = 34.dp)
+                                    .testTag("risk_blitz_keep_$keep"),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = strings.digits(keep),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isChosen) FontWeight.Black else FontWeight.SemiBold,
+                                        ),
+                                        color = if (isChosen) MahoganyInk else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

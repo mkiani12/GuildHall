@@ -24,6 +24,40 @@ enum class RiskSetupStyle {
     MANUAL_DRAFT,
 }
 
+enum class RiskBotDifficulty(
+    val titleEn: String,
+    val titleFa: String,
+    val descEn: String,
+    val descFa: String,
+) {
+    EASY(
+        titleEn = "Easy",
+        titleFa = "آسان",
+        descEn = "Relaxed pace with cautious, forgiving moves",
+        descFa = "آرام و محتاط، مناسب برای بازی سبک",
+    ),
+    MEDIUM(
+        titleEn = "Medium",
+        titleFa = "متوسط",
+        descEn = "Balanced continent control and steady attacks",
+        descFa = "متعادل در فتح قاره‌ها و حملات حساب‌شده",
+    ),
+    HARD(
+        titleEn = "Hard",
+        titleFa = "سخت",
+        descEn = "Ruthless chokepoint defense, mission hunting & card sweeps",
+        descFa = "هوشمند در دفاع گلوگاه‌ها، مأموریت‌ها و شکار کارت‌ها",
+    );
+
+    fun title(isPersian: Boolean): String = if (isPersian) titleFa else titleEn
+    fun description(isPersian: Boolean): String = if (isPersian) descFa else descEn
+
+    companion object {
+        fun fromNameSafe(raw: String?): RiskBotDifficulty =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: MEDIUM
+    }
+}
+
 enum class RiskContinent(
     val id: String,
     val bonusArmies: Int,
@@ -115,6 +149,10 @@ data class RiskPlayerState(
     val colorIndex: Int,
     val avatarId: Int = 0,
     val isBot: Boolean = false,
+    val botDifficulty: String = RiskBotDifficulty.MEDIUM.name,
+    val originalHumanSeat: Boolean = false,
+    val disconnectedAtEpochMs: Long? = null,
+    val replacedByBotReason: String? = null, // "DISCONNECT_TIMEOUT" or "HOST_KICKED"
     val isEliminated: Boolean = false,
     val reinforcementsRemaining: Int = 0,
     val cards: List<RiskCard> = emptyList(),
@@ -124,7 +162,9 @@ data class RiskPlayerState(
     val battlesWon: Int = 0,
     val continentsHeldPeak: Int = 0,
     val cardSetsTraded: Int = 0,
-)
+) {
+    fun botDifficultyEnum(): RiskBotDifficulty = RiskBotDifficulty.fromNameSafe(botDifficulty)
+}
 
 @Immutable
 @JsonClass(generateAdapter = true)
@@ -200,6 +240,7 @@ data class RiskGameState(
     val winReasonFa: String? = null,
     val battleLog: List<RiskLogEntry> = emptyList(),
     val turnReinforcements: List<RiskReinforcementPlacement> = emptyList(),
+    val defaultBotDifficulty: String = RiskBotDifficulty.MEDIUM.name,
 ) {
     fun phaseEnum(): RiskPhase =
         RiskPhase.entries.firstOrNull { it.name == phase } ?: RiskPhase.REINFORCE
@@ -212,6 +253,9 @@ data class RiskGameState(
 
     fun setupStyleEnum(): RiskSetupStyle =
         RiskSetupStyle.entries.firstOrNull { it.name == setupStyle } ?: RiskSetupStyle.AUTO_DEAL
+
+    fun defaultBotDifficultyEnum(): RiskBotDifficulty =
+        RiskBotDifficulty.fromNameSafe(defaultBotDifficulty)
 
     fun activePlayer(): RiskPlayerState? = players.getOrNull(activePlayerIndex)
 
@@ -231,6 +275,9 @@ object RiskActionTypes {
     const val FORTIFY = "RISK_FORTIFY"
     const val SKIP_FORTIFY = "RISK_SKIP_FORTIFY"
     const val END_TURN = "RISK_END_TURN"
+    const val HEARTBEAT = "RISK_HEARTBEAT"
+    const val DISCONNECT = "RISK_DISCONNECT"
+    const val RECLAIM_SEAT = "RISK_RECLAIM_SEAT"
 }
 
 @Immutable

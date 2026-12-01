@@ -2,6 +2,7 @@ package com.example.games.risk.engine
 
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskBattleReport
+import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskLogEntry
@@ -76,6 +77,10 @@ object RiskStateCodec {
                 "colorIndex" to p.colorIndex,
                 "avatarId" to p.avatarId,
                 "isBot" to p.isBot,
+                "botDifficulty" to p.botDifficulty,
+                "originalHumanSeat" to p.originalHumanSeat,
+                "disconnectedAtEpochMs" to p.disconnectedAtEpochMs,
+                "replacedByBotReason" to p.replacedByBotReason,
                 "isEliminated" to p.isEliminated,
                 "reinforcementsRemaining" to p.reinforcementsRemaining,
                 "cards" to p.cards.map { encodeCard(it) },
@@ -139,6 +144,7 @@ object RiskStateCodec {
             "turnReinforcements" to state.turnReinforcements.map {
                 mapOf("territoryId" to it.territoryId, "count" to it.count)
             },
+            "defaultBotDifficulty" to state.defaultBotDifficulty,
         )
         return raw.filterValues { it != null }.mapValues { it.value!! }
     }
@@ -161,6 +167,10 @@ object RiskStateCodec {
                 colorIndex = (m["colorIndex"] as? Number)?.toInt() ?: 0,
                 avatarId = (m["avatarId"] as? Number)?.toInt() ?: 0,
                 isBot = m["isBot"] as? Boolean ?: false,
+                botDifficulty = m["botDifficulty"] as? String ?: RiskBotDifficulty.MEDIUM.name,
+                originalHumanSeat = m["originalHumanSeat"] as? Boolean ?: false,
+                disconnectedAtEpochMs = (m["disconnectedAtEpochMs"] as? Number)?.toLong(),
+                replacedByBotReason = m["replacedByBotReason"] as? String,
                 isEliminated = m["isEliminated"] as? Boolean ?: false,
                 reinforcementsRemaining = (m["reinforcementsRemaining"] as? Number)?.toInt() ?: 0,
                 cards = (m["cards"] as? List<*>)?.mapNotNull { decodeCard(it as? Map<String, Any?>) } ?: emptyList(),
@@ -250,6 +260,7 @@ object RiskStateCodec {
             winReasonFa = map["winReasonFa"] as? String,
             battleLog = log,
             turnReinforcements = turnReinforcements,
+            defaultBotDifficulty = map["defaultBotDifficulty"] as? String ?: RiskBotDifficulty.MEDIUM.name,
         )
     }
 

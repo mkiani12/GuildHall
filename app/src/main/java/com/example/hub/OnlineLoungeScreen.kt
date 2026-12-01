@@ -91,6 +91,7 @@ import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.chinatown.viewmodel.SessionUiState
+import com.example.games.risk.model.RiskBotDifficulty
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -115,6 +116,8 @@ fun OnlineLoungeScreen(
     onSendRoomChat: (String) -> Unit = {},
     onSetRoomChatOpen: (Boolean) -> Unit = {},
     onClearRoomChatError: () -> Unit = {},
+    riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
+    onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -304,6 +307,8 @@ fun OnlineLoungeScreen(
                             currentUid = currentUser?.uid ?: "",
                             friendsState = uiState.friendsState,
                             roomChatState = uiState.roomChatState,
+                            riskBotDifficulty = riskBotDifficulty,
+                            onSelectRiskBotDifficulty = onSelectRiskBotDifficulty,
                             onInviteFriend = onInviteFriendToActiveRoom,
                             onSendRoomChat = onSendRoomChat,
                             onSetRoomChatOpen = onSetRoomChatOpen,
@@ -631,6 +636,8 @@ private fun OnlineWaitingRoomCard(
     currentUid: String,
     friendsState: FriendsUiSnapshot,
     roomChatState: RoomChatUiState,
+    riskBotDifficulty: RiskBotDifficulty,
+    onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit,
     onInviteFriend: (friendUid: String, friendName: String) -> Unit,
     onSendRoomChat: (String) -> Unit,
     onSetRoomChatOpen: (Boolean) -> Unit,
@@ -791,6 +798,71 @@ private fun OnlineWaitingRoomCard(
                 onSetChatVisible = onSetRoomChatOpen,
                 onClearError = onClearRoomChatError,
             )
+
+            if (isHost && room.gameId == GameCatalog.RISK_ID) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) "هوش ربات جایگزین (در صورت خروج)" else "Replacement Bot Difficulty",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            RiskBotDifficulty.entries.forEach { diff ->
+                                val selected = diff == riskBotDifficulty
+                                val accent = when (diff) {
+                                    RiskBotDifficulty.EASY -> ImperialJade
+                                    RiskBotDifficulty.MEDIUM -> BurnishedGold
+                                    RiskBotDifficulty.HARD -> LacquerRed
+                                }
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectRiskBotDifficulty(diff)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) accent else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("risk_online_bot_difficulty_${diff.name}"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = diff.title(strings.isPersian),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             if (isHost) {
                 Button(

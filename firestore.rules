@@ -65,7 +65,10 @@ service cloud.firestore {
         'RISK_END_ATTACK',
         'RISK_FORTIFY',
         'RISK_SKIP_FORTIFY',
-        'RISK_END_TURN'
+        'RISK_END_TURN',
+        'RISK_HEARTBEAT',
+        'RISK_DISCONNECT',
+        'RISK_RECLAIM_SEAT'
       ];
     }
 

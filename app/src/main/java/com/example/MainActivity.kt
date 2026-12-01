@@ -185,6 +185,16 @@ fun GuildHallApp(
         null -> false
     }
 
+    val canHostKickRiskPlayers = when (riskUiState.gameState?.modeEnum()) {
+        GameMode.PASS_AND_PLAY -> true
+        GameMode.NEARBY_LOCAL -> riskNearbyState.role == NearbyRole.HOST
+        GameMode.ONLINE -> {
+            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            uid != null && riskUiState.activeOnlineHostUid == uid
+        }
+        null -> false
+    }
+
     // Pause background soundtrack when app goes to background and resume on foreground
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel.soundManager) {
@@ -385,6 +395,8 @@ fun GuildHallApp(
                         onSendRoomChat = viewModel::sendRoomChatMessage,
                         onSetRoomChatOpen = viewModel::setRoomChatOpen,
                         onClearRoomChatError = viewModel::clearRoomChatError,
+                        riskBotDifficulty = riskUiState.selectedBotDifficulty,
+                        onSelectRiskBotDifficulty = riskViewModel::setGlobalBotDifficulty,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -506,13 +518,16 @@ fun GuildHallApp(
                         seats = riskUiState.passAndPlaySeats,
                         victoryMode = riskUiState.selectedVictoryMode,
                         setupStyle = riskUiState.selectedSetupStyle,
+                        botDifficulty = riskUiState.selectedBotDifficulty,
                         bannerMessage = riskUiState.bannerMessage,
                         onSelectVictoryMode = riskViewModel::setVictoryMode,
                         onSelectSetupStyle = riskViewModel::setSetupStyle,
+                        onSelectBotDifficulty = riskViewModel::setGlobalBotDifficulty,
                         onUpdateSeatName = riskViewModel::updatePassAndPlaySeatName,
                         onCycleSeatColor = riskViewModel::cyclePassAndPlaySeatColor,
                         onUpdateSeatAvatar = riskViewModel::updatePassAndPlaySeatAvatar,
                         onToggleSeatBot = riskViewModel::togglePassAndPlaySeatBot,
+                        onCycleSeatBotDifficulty = riskViewModel::cyclePassAndPlaySeatBotDifficulty,
                         onAddSeat = riskViewModel::addPassAndPlaySeat,
                         onRemoveSeat = riskViewModel::removePassAndPlaySeat,
                         onStartMatch = {
@@ -532,8 +547,10 @@ fun GuildHallApp(
                         roster = riskUiState.nearbyRoster,
                         victoryMode = riskUiState.selectedVictoryMode,
                         setupStyle = riskUiState.selectedSetupStyle,
+                        botDifficulty = riskUiState.selectedBotDifficulty,
                         onSelectVictoryMode = riskViewModel::setVictoryMode,
                         onSelectSetupStyle = riskViewModel::setSetupStyle,
+                        onSelectBotDifficulty = riskViewModel::setGlobalBotDifficulty,
                         onStartHosting = riskViewModel::startNearbyHost,
                         onStartScanning = riskViewModel::startNearbyScan,
                         onConnectToTable = riskViewModel::connectToNearbyTable,
@@ -549,6 +566,7 @@ fun GuildHallApp(
                     RiskMatchWorkspaceScreen(
                         uiState = riskUiState,
                         soundEnabled = uiState.soundEnabled,
+                        canHostKickPlayers = canHostKickRiskPlayers,
                         roomChatState = uiState.roomChatState,
                         onToggleSound = viewModel::toggleSoundEnabled,
                         onTerritoryTapped = riskViewModel::onTerritoryTapped,
@@ -559,7 +577,6 @@ fun GuildHallApp(
                         onDismissBattleAnimation = riskViewModel::dismissBattleAnimation,
                         onSelectAttackDice = riskViewModel::setSelectedAttackDice,
                         onRollAttack = riskViewModel::executeManualAttack,
-                        onRollManualDice = riskViewModel::executeManualDiceAttack,
                         onAutoBlitz = riskViewModel::executeAutoBlitz,
                         onConfirmOccupy = riskViewModel::confirmOccupyArmies,
                         onEndAttack = riskViewModel::endAttackPhase,
@@ -572,6 +589,9 @@ fun GuildHallApp(
                         onSetMissionDialogOpen = riskViewModel::setMissionDialogOpen,
                         onSetRulesDialogOpen = riskViewModel::setRulesDialogOpen,
                         onToggleBattleLog = riskViewModel::toggleBattleLogExpanded,
+                        onSetCommandersSheetOpen = riskViewModel::setCommandersSheetOpen,
+                        onKickPlayerToBot = riskViewModel::kickPlayerAndReplaceWithBot,
+                        onReclaimLocalSeat = riskViewModel::reclaimLocalSeat,
                         onRevealPrivacyCurtain = riskViewModel::revealPrivacyCurtain,
                         onClearSelection = riskViewModel::clearSelection,
                         onSendRoomChat = viewModel::sendRoomChatMessage,
