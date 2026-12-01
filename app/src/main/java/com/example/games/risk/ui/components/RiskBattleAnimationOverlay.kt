@@ -83,6 +83,7 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskBattleReport
+import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.riskFactionColor
 import kotlinx.coroutines.delay
@@ -101,6 +102,7 @@ data class RiskBattleAnimationEvent(
     val defenderName: String,
     val defenderColorIndex: Int,
     val isManualDice: Boolean = false,
+    val preBattleState: RiskGameState? = null,
 )
 
 /**
@@ -164,6 +166,17 @@ private fun Tumbling3DDiceCenterStage(
     val atkFactionColor = riskFactionColor(event.attackerColorIndex)
     val defFactionColor = riskFactionColor(event.defenderColorIndex)
 
+    val simulatedVolleys = remember(event.eventId) {
+        if (report.wasBlitz && report.roundRolls.size > 1) report.roundRolls else emptyList()
+    }
+    val isMultiVolley = simulatedVolleys.isNotEmpty()
+    val initialAtkArmies = remember(event.eventId) {
+        simulatedVolleys.firstOrNull()?.let { it.attackerArmiesAfter + it.attackerLosses } ?: 0
+    }
+    val initialDefArmies = remember(event.eventId) {
+        simulatedVolleys.firstOrNull()?.let { it.defenderArmiesAfter + it.defenderLosses } ?: 0
+    }
+
     // 0f -> 1f drives the full 3D throw, multi-axis tumble, and 3-bounce landing physics
     val tumbleProgress = remember(event.eventId) { Animatable(0f) }
     // 0f -> 1f reveals landed numeric values, pairwise comparators, and casualty summary
@@ -172,6 +185,8 @@ private fun Tumbling3DDiceCenterStage(
     val handoffProgress = remember(event.eventId) { Animatable(0f) }
     // Rapid face shuffle ticks during airborne tumble (0 = locked onto true rolled faces)
     var shuffleTick by remember(event.eventId) { mutableIntStateOf(if (event.isManualDice) 0 else 8) }
+    var currentVolleyIdx by remember(event.eventId) { mutableIntStateOf(0) }
+    var skipToFinalRequested by remember(event.eventId) { mutableStateOf(false) }
     var hasTriggeredBattleFx by remember(event.eventId) { mutableStateOf(false) }
 
     fun triggerBattleResolutionOnce() {
@@ -186,56 +201,157 @@ private fun Tumbling3DDiceCenterStage(
         onDismiss()
     }
 
-    LaunchedEffect(event.eventId) {
-        haptics.diceRoll()
-        val tumbleDurationMs = if (event.isManualDice) 340 else 680
-
-        val tumbleJob = launch {
-            tumbleProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = tumbleDurationMs, easing = LinearEasing),
-            )
-        }
-
-        if (!event.isManualDice) {
-            val steps = 8
-            val stepDelay = (tumbleDurationMs * 0.86f / steps).toLong().coerceAtLeast(45L)
-            for (tick in steps downTo 1) {
-                shuffleTick = tick
-                delay(stepDelay)
-            }
-            shuffleTick = 0
-        }
-
-        tumbleJob.join()
-        shuffleTick = 0
-        haptics.tilePlace()
-
-        // Reveal crisp rolled values, pairwise Sword/Shield verdicts, and casualties
-        resultReveal.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
-
-        // Hold landed dice values clearly in center of board BEFORE resolving on-map battle animation
-        val displayHoldMs = when {
-            report.conquered -> 1150
-            report.wasBlitz -> 1050
-            else -> 900
-        }
-        handoffProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = displayHoldMs, easing = LinearEasing),
-        )
-
-        // Stage 2: Trigger the on-map cannon & shield battle resolution animation
-        triggerBattleResolutionOnce()
-
-        if (autoDismissEnabled) {
-            // Brief handoff beat so the player sees the transition into map cannon fire
-            delay(160L)
-            onDismiss()
+    fun handleCardTap() {
+        if (isMultiVolley && currentVolleyIdx < simulatedVolleys.lastIndex && !skipToFinalRequested) {
+            skipToFinalRequested = true
+        } else {
+            handleTapResolveNow()
         }
     }
 
+    LaunchedEffect(event.eventId) {
+        if (isMultiVolley) {
+            val total = simulatedVolleys.size
+            val tumbleDurationMs = when {
+                total <= 4 -> 340
+                total <= 8 -> 240
+                total <= 15 -> 175
+                else -> 130
+            }
+            val beatHoldMs = when {
+                total <= 4 -> 220L
+                total <= 8 -> 140L
+                total <= 15 -> 95L
+                else -> 65L
+            }
+            val shuffleSteps = if (tumbleDurationMs >= 240) 5 else 3
+
+            for (idx in simulatedVolleys.indices) {
+                if (skipToFinalRequested) break
+                currentVolleyIdx = idx
+                tumbleProgress.snapTo(0f)
+                resultReveal.snapTo(0f)
+                if (idx == 0 || total <= 8 || idx % 2 == 0) {
+                    haptics.diceRoll()
+                }
+
+                val tumbleJob = launch {
+                    tumbleProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = tumbleDurationMs, easing = LinearEasing),
+                    )
+                }
+                val stepDelay = (tumbleDurationMs * 0.84f / shuffleSteps).toLong().coerceAtLeast(32L)
+                for (tick in shuffleSteps downTo 1) {
+                    if (skipToFinalRequested) break
+                    shuffleTick = tick
+                    delay(stepDelay)
+                }
+                if (skipToFinalRequested) {
+                    tumbleJob.cancel()
+                    break
+                }
+                shuffleTick = 0
+                tumbleJob.join()
+                if (idx == simulatedVolleys.lastIndex) {
+                    haptics.tilePlace()
+                }
+
+                resultReveal.animateTo(1f, tween(110, easing = FastOutSlowInEasing))
+                if (idx < simulatedVolleys.lastIndex && !skipToFinalRequested) {
+                    delay(beatHoldMs)
+                }
+            }
+
+            // Lock cleanly onto the final decisive volley
+            currentVolleyIdx = simulatedVolleys.lastIndex
+            tumbleProgress.snapTo(1f)
+            shuffleTick = 0
+            resultReveal.snapTo(1f)
+            haptics.tilePlace()
+
+            val displayHoldMs = if (report.conquered) 1250 else 1150
+            handoffProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = displayHoldMs, easing = LinearEasing),
+            )
+
+            triggerBattleResolutionOnce()
+            if (autoDismissEnabled) {
+                delay(160L)
+                onDismiss()
+            }
+        } else {
+            haptics.diceRoll()
+            val tumbleDurationMs = if (event.isManualDice) 340 else 680
+
+            val tumbleJob = launch {
+                tumbleProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = tumbleDurationMs, easing = LinearEasing),
+                )
+            }
+
+            if (!event.isManualDice) {
+                val steps = 8
+                val stepDelay = (tumbleDurationMs * 0.86f / steps).toLong().coerceAtLeast(45L)
+                for (tick in steps downTo 1) {
+                    shuffleTick = tick
+                    delay(stepDelay)
+                }
+                shuffleTick = 0
+            }
+
+            tumbleJob.join()
+            shuffleTick = 0
+            haptics.tilePlace()
+
+            // Reveal crisp rolled values, pairwise Sword/Shield verdicts, and casualties
+            resultReveal.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+
+            // Hold landed dice values clearly in center of board BEFORE resolving on-map battle animation
+            val displayHoldMs = when {
+                report.conquered -> 1150
+                report.wasBlitz -> 1050
+                else -> 900
+            }
+            handoffProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = displayHoldMs, easing = LinearEasing),
+            )
+
+            // Stage 2: Trigger the on-map cannon & shield battle resolution animation
+            triggerBattleResolutionOnce()
+
+            if (autoDismissEnabled) {
+                // Brief handoff beat so the player sees the transition into map cannon fire
+                delay(160L)
+                onDismiss()
+            }
+        }
+    }
+
+    val activeRound = if (isMultiVolley) {
+        simulatedVolleys.getOrNull(currentVolleyIdx.coerceIn(0, simulatedVolleys.lastIndex))
+    } else {
+        null
+    }
+    val isFinalVolley = !isMultiVolley || currentVolleyIdx >= simulatedVolleys.lastIndex
     val isLanded = tumbleProgress.value >= 0.98f && shuffleTick == 0
+    val isFinalLanded = isFinalVolley && isLanded
+
+    val displayedAtkDice = activeRound?.attackerDice ?: report.attackerDice
+    val displayedDefDice = activeRound?.defenderDice ?: report.defenderDice
+    val displayedAtkLosses = when {
+        !isMultiVolley || isFinalVolley -> report.attackerLosses
+        activeRound != null -> (initialAtkArmies - activeRound.attackerArmiesAfter).coerceAtLeast(0)
+        else -> report.attackerLosses
+    }
+    val displayedDefLosses = when {
+        !isMultiVolley || isFinalVolley -> report.defenderLosses
+        activeRound != null -> (initialDefArmies - activeRound.defenderArmiesAfter).coerceAtLeast(0)
+        else -> report.defenderLosses
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -244,9 +360,9 @@ private fun Tumbling3DDiceCenterStage(
             width = 2.dp,
             brush = Brush.horizontalGradient(
                 listOf(
-                    if (report.conquered && isLanded) ImperialJade else LacquerRed,
+                    if (report.conquered && isFinalLanded) ImperialJade else LacquerRed,
                     BurnishedGoldBright,
-                    if (report.conquered && isLanded) ImperialJade else Color(0xFF1D4E89),
+                    if (report.conquered && isFinalLanded) ImperialJade else Color(0xFF1D4E89),
                 )
             ),
         ),
@@ -254,7 +370,7 @@ private fun Tumbling3DDiceCenterStage(
         modifier = Modifier
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .widthIn(min = 264.dp, max = 356.dp)
-            .clickable(onClick = ::handleTapResolveNow)
+            .clickable(onClick = ::handleCardTap)
             .testTag("risk_battle_animation_overlay"),
     ) {
         Column(
@@ -274,10 +390,15 @@ private fun Tumbling3DDiceCenterStage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        val blitzBadgeSuffix = if (activeRound != null) {
+                            "${strings.digits(activeRound.round)}/${strings.digits(report.roundsFought)}"
+                        } else {
+                            strings.digits(report.roundsFought)
+                        }
                         val (badgeIcon, badgeLabel, badgeBg, badgeFg) = when {
                             report.wasBlitz -> Quadruple(
                                 Icons.Default.Bolt,
-                                "${strings.battleBlitzBadge} · ${strings.digits(report.roundsFought)}",
+                                "${strings.battleBlitzBadge} · $blitzBadgeSuffix",
                                 BurnishedGold,
                                 MahoganyInk,
                             )
@@ -321,8 +442,14 @@ private fun Tumbling3DDiceCenterStage(
                             }
                         }
 
+                        val statusLabel = when {
+                            isMultiVolley && !isFinalLanded && activeRound != null ->
+                                "${strings.quickRollVolleyProgress(activeRound.round, report.roundsFought, report.requestedMaxRounds == null)} · ${strings.quickRollTapSkipHint}"
+                            !isLanded -> strings.diceRollingStatus
+                            else -> strings.diceResolvingBattleStatus
+                        }
                         Text(
-                            text = if (!isLanded) strings.diceRollingStatus else strings.diceResolvingBattleStatus,
+                            text = statusLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = BurnishedGoldBright.copy(alpha = 0.88f),
                             maxLines = 1,
@@ -344,7 +471,7 @@ private fun Tumbling3DDiceCenterStage(
                         }
                     }
 
-                    // 2. Territory Matchup Banner
+                    // 2. Territory Matchup Banner (with live army counters ticking down during Quick-Roll simulation!)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -357,8 +484,18 @@ private fun Tumbling3DDiceCenterStage(
                                 .background(atkFactionColor),
                         )
                         Spacer(Modifier.width(5.dp))
+                        val fromHeader = if (activeRound != null) {
+                            "$fromName (${strings.digits(activeRound.attackerArmiesAfter)})"
+                        } else {
+                            fromName
+                        }
+                        val toHeader = if (activeRound != null) {
+                            "$toName (${strings.digits(activeRound.defenderArmiesAfter)})"
+                        } else {
+                            toName
+                        }
                         Text(
-                            text = fromName,
+                            text = fromHeader,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = IvoryCardSurface,
                             maxLines = 1,
@@ -372,7 +509,7 @@ private fun Tumbling3DDiceCenterStage(
                             color = BurnishedGoldBright,
                         )
                         Text(
-                            text = toName,
+                            text = toHeader,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = IvoryCardSurface,
                             maxLines = 1,
@@ -432,7 +569,7 @@ private fun Tumbling3DDiceCenterStage(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             // 3D Tumbling Dice Arena Row: Attacker 3D Crimson Dice | VS | Defender 3D Cobalt Dice
-                            val dieSize = if (report.attackerDice.size >= 4 || report.defenderDice.size >= 3) 31.dp else 38.dp
+                            val dieSize = if (displayedAtkDice.size >= 4 || displayedDefDice.size >= 3) 31.dp else 38.dp
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -444,8 +581,8 @@ private fun Tumbling3DDiceCenterStage(
                                     horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    report.attackerDice.forEachIndexed { idx, finalVal ->
-                                        val defPaired = report.defenderDice.getOrNull(idx)
+                                    displayedAtkDice.forEachIndexed { idx, finalVal ->
+                                        val defPaired = displayedDefDice.getOrNull(idx)
                                         val isWinner = defPaired != null && finalVal > defPaired
                                         val isLoser = defPaired != null && finalVal <= defPaired
                                         val displayedVal = if (shuffleTick > 0) {
@@ -512,8 +649,8 @@ private fun Tumbling3DDiceCenterStage(
                                     horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    report.defenderDice.forEachIndexed { idx, finalVal ->
-                                        val atkPaired = report.attackerDice.getOrNull(idx)
+                                    displayedDefDice.forEachIndexed { idx, finalVal ->
+                                        val atkPaired = displayedAtkDice.getOrNull(idx)
                                         val defWon = atkPaired != null && finalVal >= atkPaired
                                         val defLost = atkPaired != null && finalVal < atkPaired
                                         val displayedVal = if (shuffleTick > 0) {
@@ -597,7 +734,7 @@ private fun Tumbling3DDiceCenterStage(
                             }
 
                             // Pairwise Highest-vs-Highest Verdict Pills (revealed cleanly once dice settle)
-                            val pairCount = minOf(report.attackerDice.size, report.defenderDice.size)
+                            val pairCount = minOf(displayedAtkDice.size, displayedDefDice.size)
                             if (pairCount > 0) {
                                 Row(
                                     modifier = Modifier
@@ -607,8 +744,8 @@ private fun Tumbling3DDiceCenterStage(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     for (pairIdx in 0 until pairCount) {
-                                        val atkVal = report.attackerDice[pairIdx]
-                                        val defVal = report.defenderDice[pairIdx]
+                                        val atkVal = displayedAtkDice[pairIdx]
+                                        val defVal = displayedDefDice[pairIdx]
                                         val atkWon = atkVal > defVal
 
                                         Surface(
@@ -652,28 +789,28 @@ private fun Tumbling3DDiceCenterStage(
                         }
                     }
 
-                    // 4. Casualty Outcome Strip (visible immediately in layout; animates opacity cleanly)
+                    // 4. Casualty Outcome Strip (updates live on every simulated volley!)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .semantics(mergeDescendants = true) {}
-                            .graphicsLayer { alpha = 0.25f + 0.75f * resultReveal.value }
+                            .graphicsLayer { alpha = if (isMultiVolley) 1f else 0.25f + 0.75f * resultReveal.value }
                             .testTag("risk_battle_overlay_outcome"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "${event.attackerName}: -${strings.digits(report.attackerLosses)}",
+                            text = "${event.attackerName}: -${strings.digits(displayedAtkLosses)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (report.attackerLosses > 0) Color(0xFFFF8A80) else IvoryCardSurface.copy(alpha = 0.80f),
+                            color = if (displayedAtkLosses > 0) Color(0xFFFF8A80) else IvoryCardSurface.copy(alpha = 0.80f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "${event.defenderName}: -${strings.digits(report.defenderLosses)}",
+                            text = "${event.defenderName}: -${strings.digits(displayedDefLosses)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (report.defenderLosses > 0) Color(0xFF7BE8B7) else IvoryCardSurface.copy(alpha = 0.80f),
+                            color = if (displayedDefLosses > 0) Color(0xFF7BE8B7) else IvoryCardSurface.copy(alpha = 0.80f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.End,
@@ -681,7 +818,7 @@ private fun Tumbling3DDiceCenterStage(
                         )
                     }
 
-                    if (report.conquered) {
+                    if (report.conquered && isFinalVolley) {
                         Surface(
                             shape = RoundedCornerShape(9.dp),
                             color = ImperialJade,
@@ -708,17 +845,66 @@ private fun Tumbling3DDiceCenterStage(
                                 )
                             }
                         }
+                    } else if (report.wasBlitz && isFinalVolley && activeRound != null) {
+                        val stopReason = when {
+                            report.requestedMaxRounds != null &&
+                                report.roundsFought >= report.requestedMaxRounds &&
+                                activeRound.attackerArmiesAfter > 1 ->
+                                strings.quickRollCompletedRollsBanner(report.roundsFought, report.requestedMaxRounds)
+                            activeRound.attackerArmiesAfter <= 1 -> strings.quickRollOutOfTroopsBanner
+                            else -> strings.quickRollGarrisonFloorBanner
+                        }
+                        val isOutOfTroops = activeRound.attackerArmiesAfter <= 1
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isOutOfTroops) LacquerRed.copy(alpha = 0.72f) else Color(0xFF3A2A1C),
+                            border = BorderStroke(1.dp, if (isOutOfTroops) Color(0xFFFF8A80) else BurnishedGold),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { alpha = 0.25f + 0.75f * resultReveal.value }
+                                .testTag("risk_battle_overlay_blitz_stop_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bolt,
+                                    contentDescription = null,
+                                    tint = BurnishedGoldBright,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = stopReason,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = IvoryCardSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
 
-                // 5. Slim Brass Resolution Countdown Bar (signals handoff into on-map cannon animation)
+                // 5. Slim Brass Resolution Countdown Bar (tracks volley progression then handoff into on-map cannon animation)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
                         .background(Color(0xFF2B1C16)),
                 ) {
-                    val fillFraction = if (isLanded) handoffProgress.value else (tumbleProgress.value * 0.25f)
+                    val fillFraction = when {
+                        isFinalLanded -> 0.55f + handoffProgress.value * 0.45f
+                        isMultiVolley -> {
+                            val completed = currentVolleyIdx.toFloat() + tumbleProgress.value
+                            (completed / simulatedVolleys.size.toFloat()) * 0.55f
+                        }
+                        else -> tumbleProgress.value * 0.55f
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(fillFraction.coerceIn(0f, 1f))

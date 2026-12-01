@@ -106,7 +106,7 @@ import com.example.games.chinatown.model.GameState
  * - 6 organic irregular city blocks with raised sandstone curbs
  * - Click-a-block smooth spring animated camera zoom + floating "Back to Full Map" pill
  * - 3D wooden clan ownership discs, die-cut illustrated shop tiles, and gold-foil completion seals
- * - Full English & Persian (Vazirmatn + Persian numerals) rendering
+ * - Full English & Persian (Baloo Bhaijaan 2 + Persian numerals) rendering
  */
 @Composable
 fun ChinatownBoardCanvas(
@@ -127,7 +127,7 @@ fun ChinatownBoardCanvas(
 
     val persianTypeface: Typeface? = remember(context) {
         try {
-            ResourcesCompat.getFont(context, R.font.vazirmatn)
+            ResourcesCompat.getFont(context, R.font.baloo_bhaijaan_2)
         } catch (_: Exception) {
             null
         }

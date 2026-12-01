@@ -21,8 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -34,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,11 +53,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -69,11 +75,15 @@ import com.example.games.risk.ui.RiskStringBundle
 private val DefenderCobalt = Color(0xFF1D4E89)
 private val DefenderCobaltDeep = Color(0xFF11325C)
 private val AttackerCrimsonDeep = Color(0xFF7B1111)
+private val RevisedQuickRollPresets = listOf(1, 3, 5, 10)
+private const val REVISED_MAX_CUSTOM_ROLLS = 99
 
 /**
  * Attack-first Tactical Dice Roller for Risk: Global Conquest.
  * Places the primary Attack (`Roll Volley`) and `Quick-Blitz` CTA buttons at the very top
  * (defaulting to maximum legal forces) directly above the Attack Dice and Blitz Keep option selectors.
+ * In Revised Edition (2008), expands Quick-Roll with configurable simulation counts (1–99 rolls
+ * or "Until Dominate / Out" until territory conquest or no attacking troops remain).
  */
 @Composable
 fun RiskDiceRollerPanel(
@@ -86,6 +96,8 @@ fun RiskDiceRollerPanel(
     onRollDigital: () -> Unit,
     onQuickBlitz: (stopAtArmies: Int) -> Unit,
     modifier: Modifier = Modifier,
+    isRevisedMode: Boolean = false,
+    onQuickBlitzWithRounds: ((stopAtArmies: Int, maxRounds: Int?) -> Unit)? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
     val haptics = rememberBoardHaptics()
@@ -95,6 +107,9 @@ fun RiskDiceRollerPanel(
     val maxKeepFloor = (originArmies - 1).coerceIn(1, 3)
 
     var blitzKeepArmies by remember(originArmies) { mutableIntStateOf(1.coerceAtMost(maxKeepFloor)) }
+    var blitzUntilEnd by remember { mutableStateOf(true) }
+    var blitzCustomRolls by remember { mutableIntStateOf(3) }
+    val activeBlitzMaxRounds: Int? = if (!isRevisedMode || blitzUntilEnd) null else blitzCustomRolls
 
     val rollShake = remember { Animatable(0f) }
     LaunchedEffect(lastBattleReport) {
@@ -144,7 +159,7 @@ fun RiskDiceRollerPanel(
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .weight(1.15f)
+                        .weight(1.12f)
                         .height(50.dp)
                         .testTag("risk_roll_volley_btn"),
                 ) {
@@ -165,7 +180,11 @@ fun RiskDiceRollerPanel(
                 Button(
                     onClick = {
                         haptics.cardTap()
-                        onQuickBlitz(blitzKeepArmies)
+                        if (onQuickBlitzWithRounds != null) {
+                            onQuickBlitzWithRounds(blitzKeepArmies, activeBlitzMaxRounds)
+                        } else {
+                            onQuickBlitz(blitzKeepArmies)
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BurnishedGold,
@@ -175,14 +194,14 @@ fun RiskDiceRollerPanel(
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .weight(0.95f)
+                        .weight(0.98f)
                         .height(50.dp)
                         .testTag("risk_auto_blitz_btn"),
                 ) {
                     Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(3.dp))
                     Text(
-                        text = strings.quickBlitzBtn,
+                        text = if (isRevisedMode) strings.quickRollCtaLabel(activeBlitzMaxRounds) else strings.quickBlitzBtn,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -244,6 +263,262 @@ fun RiskDiceRollerPanel(
                                     ),
                                     color = if (isChosen) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Revised Edition Quick-Roll Simulation Controls (Exact Roll Count or Until Dominate / No Troops Left)
+            if (isRevisedMode) {
+                Surface(
+                    shape = RoundedCornerShape(11.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.72f else 0.88f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.50f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("risk_revised_quick_roll_panel"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bolt,
+                                    contentDescription = null,
+                                    tint = BurnishedGold,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = strings.quickRollSimTitle,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (blitzUntilEnd) ImperialJade.copy(alpha = 0.22f) else BurnishedGold.copy(alpha = 0.24f),
+                                border = BorderStroke(
+                                    width = 0.8.dp,
+                                    color = if (blitzUntilEnd) ImperialJade else BurnishedGold,
+                                ),
+                            ) {
+                                Text(
+                                    text = if (blitzUntilEnd) {
+                                        strings.quickRollUnlimitedShort
+                                    } else {
+                                        "${strings.digits(blitzCustomRolls)}×"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = if (blitzUntilEnd) ImperialJade else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+
+                        // Mode A: Roll continuously until Dominate (Conquer) or No Attacking Troops Left
+                        Surface(
+                            onClick = {
+                                haptics.cardTap()
+                                blitzUntilEnd = true
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (blitzUntilEnd) ImperialJade else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                width = if (blitzUntilEnd) 1.6.dp else 1.dp,
+                                color = if (blitzUntilEnd) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                            ),
+                            shadowElevation = if (blitzUntilEnd) 3.dp else 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .semantics { selected = blitzUntilEnd }
+                                .testTag("risk_blitz_mode_until_end"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AllInclusive,
+                                    contentDescription = null,
+                                    tint = if (blitzUntilEnd) BurnishedGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = strings.quickRollUntilEndLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (blitzUntilEnd) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    ),
+                                    color = if (blitzUntilEnd) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        // Mode B: Quick-select presets (1×, 3×, 5×, 10×)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            RevisedQuickRollPresets.forEach { preset ->
+                                val isChosen = !blitzUntilEnd && blitzCustomRolls == preset
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        blitzUntilEnd = false
+                                        blitzCustomRolls = preset
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isChosen) BurnishedGold else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(
+                                        width = if (isChosen) 1.6.dp else 1.dp,
+                                        color = if (isChosen) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                                    ),
+                                    shadowElevation = if (isChosen) 3.dp else 0.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .semantics { selected = isChosen }
+                                        .testTag("risk_blitz_rounds_$preset"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${strings.digits(preset)}×",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (isChosen) FontWeight.Black else FontWeight.SemiBold,
+                                            ),
+                                            color = if (isChosen) MahoganyInk else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Custom exact roll stepper (1..99 rolls)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = strings.quickRollCustomLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        blitzUntilEnd = false
+                                        blitzCustomRolls = (blitzCustomRolls - 1).coerceAtLeast(1)
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("risk_blitz_rounds_dec"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Remove,
+                                            contentDescription = if (strings.isPersian) "کاهش تعداد پرتاب" else "Decrease rolls",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        blitzUntilEnd = false
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (!blitzUntilEnd) {
+                                        BurnishedGold.copy(alpha = 0.28f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (!blitzUntilEnd) 1.4.dp else 1.dp,
+                                        color = if (!blitzUntilEnd) BurnishedGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                    ),
+                                    modifier = Modifier
+                                        .height(38.dp)
+                                        .testTag("risk_blitz_rounds_value"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                    ) {
+                                        Text(
+                                            text = "${strings.digits(blitzCustomRolls)}×",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                            ),
+                                            color = if (!blitzUntilEnd) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        blitzUntilEnd = false
+                                        blitzCustomRolls = (blitzCustomRolls + 1).coerceAtMost(REVISED_MAX_CUSTOM_ROLLS)
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("risk_blitz_rounds_inc"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = if (strings.isPersian) "افزایش تعداد پرتاب" else "Increase rolls",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -358,12 +633,27 @@ private fun BattleComparisonBanner(
                         )
                     }
                 }
-                Text(
-                    text = "-${strings.digits(report.attackerLosses)} / -${strings.digits(report.defenderLosses)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "-${strings.digits(report.attackerLosses)} / -${strings.digits(report.defenderLosses)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    if (report.wasBlitz && report.roundsFought > 1) {
+                        val roundNote = if (report.requestedMaxRounds != null) {
+                            "⚡ ${strings.digits(report.roundsFought)}/${strings.digits(report.requestedMaxRounds)}"
+                        } else {
+                            "⚡ ${strings.digits(report.roundsFought)} ${strings.roundsLabel}"
+                        }
+                        Text(
+                            text = roundNote,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            color = BurnishedGold,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
             if (report.conquered) {
                 Text(

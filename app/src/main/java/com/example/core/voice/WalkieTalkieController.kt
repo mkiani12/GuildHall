@@ -67,6 +67,15 @@ class WalkieTalkieController(
     private var ringTimerJob: Job? = null
     private var ringChimeJob: Job? = null
     private var noticeJob: Job? = null
+    private var isDuckingMusic: Boolean = false
+
+    private fun updateVoiceDucking(isTransmitting: Boolean = _uiState.value.isTransmitting, hasSpeakers: Boolean = _uiState.value.activeSpeakers.isNotEmpty()) {
+        val shouldDuck = isTransmitting || hasSpeakers
+        if (shouldDuck != isDuckingMusic) {
+            isDuckingMusic = shouldDuck
+            soundManager?.setVoiceDucking(shouldDuck)
+        }
+    }
 
     /**
      * Attaches the walkie-talkie to the currently active Nearby game session (Chinatown, Risk, etc.).
@@ -189,9 +198,13 @@ class WalkieTalkieController(
         activeManager = null
         transport = null
         audioEngine?.stopPlayback()
+        updateVoiceDucking(isTransmitting = false, hasSpeakers = false)
         _uiState.update {
             WalkieUiState(
                 radioSfxEnabled = it.radioSfxEnabled,
+                voiceVolume = it.voiceVolume,
+                micBoost = it.micBoost,
+                noiseCancelEnabled = it.noiseCancelEnabled,
             )
         }
     }
@@ -216,6 +229,7 @@ class WalkieTalkieController(
             soundManager?.play(BoardSfx.WALKIE_KEY_ON, volumeScale = 0.85f)
         }
         _uiState.update { it.copy(isTransmitting = true, micLevel = 0.12f) }
+        updateVoiceDucking(isTransmitting = true, hasSpeakers = state.activeSpeakers.isNotEmpty())
 
         audioEngine?.startCapture(
             senderPlayerId = state.localPlayerId,
@@ -231,6 +245,7 @@ class WalkieTalkieController(
             },
             onError = { msg ->
                 _uiState.update { it.copy(isTransmitting = false, micLevel = 0f) }
+                updateVoiceDucking()
                 postNotice(en = msg, fa = "دسترسی به میکروفون برای واکی‌تاکی لازم است.")
             },
         )
@@ -255,6 +270,7 @@ class WalkieTalkieController(
             soundManager?.play(BoardSfx.WALKIE_ROGER_BEEP, volumeScale = 0.80f)
         }
         _uiState.update { it.copy(isTransmitting = false, micLevel = 0f) }
+        updateVoiceDucking()
     }
 
     // ==================== 1-TO-1 PRIVATE CALL SIGNALING ====================
@@ -430,10 +446,43 @@ class WalkieTalkieController(
                 activeSpeakers = if (nextDeafen) emptyList() else state.activeSpeakers,
             )
         }
+        updateVoiceDucking()
     }
 
     fun toggleRadioSfx() {
         _uiState.update { it.copy(radioSfxEnabled = !it.radioSfxEnabled) }
+    }
+
+    fun setVoiceVolume(volume: Float) {
+        val clamped = volume.coerceIn(WalkieUiState.MIN_VOICE_VOLUME, WalkieUiState.MAX_VOICE_VOLUME)
+        audioEngine?.setVoiceVolume(clamped)
+        _uiState.update { it.copy(voiceVolume = clamped) }
+    }
+
+    fun setMicBoost(boost: Float) {
+        val clamped = boost.coerceIn(WalkieUiState.MIN_MIC_BOOST, WalkieUiState.MAX_MIC_BOOST)
+        audioEngine?.setMicBoost(clamped)
+        _uiState.update { it.copy(micBoost = clamped) }
+    }
+
+    fun setNoiseCancelEnabled(enabled: Boolean) {
+        audioEngine?.setNoiseCancelEnabled(enabled)
+        _uiState.update { it.copy(noiseCancelEnabled = enabled) }
+    }
+
+    fun applyAudioSettings(voiceVolume: Float, micBoost: Float, noiseCancelEnabled: Boolean) {
+        val clampedVol = voiceVolume.coerceIn(WalkieUiState.MIN_VOICE_VOLUME, WalkieUiState.MAX_VOICE_VOLUME)
+        val clampedBoost = micBoost.coerceIn(WalkieUiState.MIN_MIC_BOOST, WalkieUiState.MAX_MIC_BOOST)
+        audioEngine?.setVoiceVolume(clampedVol)
+        audioEngine?.setMicBoost(clampedBoost)
+        audioEngine?.setNoiseCancelEnabled(noiseCancelEnabled)
+        _uiState.update {
+            it.copy(
+                voiceVolume = clampedVol,
+                micBoost = clampedBoost,
+                noiseCancelEnabled = noiseCancelEnabled,
+            )
+        }
     }
 
     fun setMenuOpen(open: Boolean) {
@@ -483,6 +532,7 @@ class WalkieTalkieController(
                 )
             cur.copy(activeSpeakers = updated)
         }
+        updateVoiceDucking()
     }
 
     fun handleIncomingSignal(signal: VoiceSignalPacket) {
@@ -495,6 +545,7 @@ class WalkieTalkieController(
                 _uiState.update { cur ->
                     cur.copy(activeSpeakers = cur.activeSpeakers.filterNot { it.playerId == signal.fromPlayerId })
                 }
+                updateVoiceDucking()
             }
 
             VoiceSignalType.CALL_REQUEST -> {
@@ -714,6 +765,7 @@ class WalkieTalkieController(
                     _uiState.update { st ->
                         st.copy(activeSpeakers = st.activeSpeakers.filter { now - it.lastHeardAtMs <= SPEAKER_BADGE_TIMEOUT_MS })
                     }
+                    updateVoiceDucking()
                 }
             }
         }

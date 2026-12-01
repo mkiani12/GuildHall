@@ -120,6 +120,9 @@ class GuildSoundManager(context: Context) {
     private var musicVolume: Float = 0.55f
 
     @Volatile
+    private var voiceDucking: Boolean = false
+
+    @Volatile
     private var pausedByLifecycle: Boolean = false
 
     @Volatile
@@ -200,6 +203,18 @@ class GuildSoundManager(context: Context) {
         applyMusicVolumeInternal()
     }
 
+    /** Gently ducks ambient tabletop BGM while local walkie-talkie voice is active. */
+    fun setVoiceDucking(active: Boolean) {
+        if (voiceDucking == active) return
+        voiceDucking = active
+        applyMusicVolumeInternal()
+    }
+
+    private fun effectiveMusicGain(): Float {
+        val duckFactor = if (voiceDucking) 0.25f else 1.0f
+        return (musicVolume * 0.42f * duckFactor).coerceIn(0f, 1f)
+    }
+
     fun pauseMusic() {
         pausedByLifecycle = true
         synchronized(musicLock) {
@@ -219,7 +234,7 @@ class GuildSoundManager(context: Context) {
             val player = musicPlayer
             if (player != null) {
                 runCatching {
-                    val v = (musicVolume * 0.42f).coerceIn(0f, 1f)
+                    val v = effectiveMusicGain()
                     player.setVolume(v, v)
                     if (!player.isPlaying) player.start()
                 }
@@ -254,7 +269,7 @@ class GuildSoundManager(context: Context) {
                     setAudioAttributes(attrs)
                     setDataSource(wavFile.absolutePath)
                     isLooping = true
-                    val v = (musicVolume * 0.42f).coerceIn(0f, 1f)
+                    val v = effectiveMusicGain()
                     setVolume(v, v)
                     prepare()
                     if (!pausedByLifecycle && !released && currentTrack == track) {
@@ -268,7 +283,7 @@ class GuildSoundManager(context: Context) {
 
     private fun applyMusicVolumeInternal() {
         synchronized(musicLock) {
-            val v = (musicVolume * 0.42f).coerceIn(0f, 1f)
+            val v = effectiveMusicGain()
             runCatching { musicPlayer?.setVolume(v, v) }
         }
     }

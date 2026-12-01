@@ -46,6 +46,7 @@ data class NearbyWirePacket(
     val riskStateJson: String? = null,
     val riskActionJson: String? = null,
     val voiceSignal: VoiceSignalPacket? = null,
+    val voiceChatEnabled: Boolean? = null,
 )
 
 data class DiscoveredTable(
@@ -394,16 +395,32 @@ class NearbyConnectionsManager(context: Context) {
             }
     }
 
-    fun broadcastRoster(roster: List<LobbySeat>) {
+    fun broadcastRoster(roster: List<LobbySeat>, voiceChatEnabled: Boolean = true) {
         val endpoints = _state.value.connectedEndpoints.keys.toList()
         if (endpoints.isEmpty()) return
-        sendPacketToMany(endpoints, NearbyWirePacket(type = "ROSTER_SYNC", gameId = activeGameId, roster = roster))
+        sendPacketToMany(
+            endpoints,
+            NearbyWirePacket(
+                type = "ROSTER_SYNC",
+                gameId = activeGameId,
+                roster = roster,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
     }
 
-    fun broadcastGameState(gameState: GameState) {
+    fun broadcastGameState(gameState: GameState, voiceChatEnabled: Boolean? = null) {
         val endpoints = _state.value.connectedEndpoints.keys.toList()
         if (endpoints.isEmpty()) return
-        sendPacketToMany(endpoints, NearbyWirePacket(type = "STATE_SYNC", gameId = GameCatalog.CHINATOWN_ID, gameState = gameState))
+        sendPacketToMany(
+            endpoints,
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = GameCatalog.CHINATOWN_ID,
+                gameState = gameState,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
     }
 
     fun sendActionToHost(action: PlayerAction) {
@@ -411,12 +428,17 @@ class NearbyConnectionsManager(context: Context) {
         sendPacket(hostId, NearbyWirePacket(type = "PLAYER_ACTION", gameId = GameCatalog.CHINATOWN_ID, action = action))
     }
 
-    fun broadcastRiskState(riskStateJson: String) {
+    fun broadcastRiskState(riskStateJson: String, voiceChatEnabled: Boolean? = null) {
         val endpoints = _state.value.connectedEndpoints.keys.toList()
         if (endpoints.isEmpty()) return
         sendPacketToMany(
             endpoints,
-            NearbyWirePacket(type = "STATE_SYNC", gameId = GameCatalog.RISK_ID, riskStateJson = riskStateJson),
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = GameCatalog.RISK_ID,
+                riskStateJson = riskStateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
         )
     }
 

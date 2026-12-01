@@ -88,6 +88,7 @@ import com.example.core.profile.ProfileAvatarPickerDialog
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
+import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.games.chinatown.model.LobbySeat
@@ -814,6 +815,8 @@ fun RiskNearbyLobbyScreen(
     victoryMode: RiskVictoryMode,
     setupStyle: RiskSetupStyle,
     botDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
+    voiceChatEnabled: Boolean = true,
+    onToggleVoiceChat: (Boolean) -> Unit = {},
     onSelectVictoryMode: (RiskVictoryMode) -> Unit,
     onSelectSetupStyle: (RiskSetupStyle) -> Unit,
     onSelectBotDifficulty: (RiskBotDifficulty) -> Unit = {},
@@ -967,6 +970,15 @@ fun RiskNearbyLobbyScreen(
                         }
                     }
                 }
+
+                // Host-configurable Local Voice Chat policy (Nearby lobby only before match launch)
+                NearbyHostVoicePolicyCard(
+                    isHost = nearbyState.role == NearbyRole.HOST,
+                    isConnectedToHost = nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId != null,
+                    voiceChatEnabled = voiceChatEnabled,
+                    isPersian = strings.isPersian,
+                    onToggleVoiceChat = onToggleVoiceChat,
+                )
 
                 if (nearbyState.role == NearbyRole.HOST) {
                     RiskModeOptionSection(

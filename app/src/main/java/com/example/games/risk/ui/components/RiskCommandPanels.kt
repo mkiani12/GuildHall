@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -139,6 +140,8 @@ fun RiskTopWarHud(
     isBattleLogExpanded: Boolean = false,
     onOpenCommanders: () -> Unit = {},
     onOpenObjectives: () -> Unit = {},
+    showOtherPlayersDiceRolls: Boolean = true,
+    onToggleOtherPlayersDiceRolls: () -> Unit = {},
 ) {
     val active = state.activePlayer()
     val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
@@ -280,6 +283,16 @@ fun RiskTopWarHud(
                         accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
                         onClick = onOpenCommanders,
                         testTag = "risk_hud_commanders_btn",
+                    )
+                    HudPillChip(
+                        icon = Icons.Default.Casino,
+                        label = strings.rivalDiceLabel,
+                        highlighted = showOtherPlayersDiceRolls,
+                        accent = if (showOtherPlayersDiceRolls) BurnishedGoldBright else Color(0xFF9E8D7B),
+                        activeContainerColor = ImperialJade.copy(alpha = 0.85f),
+                        iconContentDescription = if (showOtherPlayersDiceRolls) strings.rivalDiceOnDesc else strings.rivalDiceOffDesc,
+                        onClick = onToggleOtherPlayersDiceRolls,
+                        testTag = "risk_hud_rival_dice_toggle",
                     )
                     HudPillChip(
                         icon = Icons.Default.History,
@@ -458,6 +471,16 @@ fun RiskTopWarHud(
                         testTag = "risk_hud_commanders_btn",
                     )
                     HudPillChip(
+                        icon = Icons.Default.Casino,
+                        label = strings.rivalDiceLabel,
+                        highlighted = showOtherPlayersDiceRolls,
+                        accent = if (showOtherPlayersDiceRolls) BurnishedGoldBright else Color(0xFF9E8D7B),
+                        activeContainerColor = ImperialJade.copy(alpha = 0.85f),
+                        iconContentDescription = if (showOtherPlayersDiceRolls) strings.rivalDiceOnDesc else strings.rivalDiceOffDesc,
+                        onClick = onToggleOtherPlayersDiceRolls,
+                        testTag = "risk_hud_rival_dice_toggle",
+                    )
+                    HudPillChip(
                         icon = Icons.Default.History,
                         label = strings.battleLogLabel,
                         highlighted = isBattleLogExpanded,
@@ -520,11 +543,13 @@ private fun HudPillChip(
     accent: Color,
     onClick: () -> Unit,
     testTag: String,
+    activeContainerColor: Color = LacquerRed,
+    iconContentDescription: String? = null,
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
-        color = if (highlighted) LacquerRed else Color(0xFF2D211D),
+        color = if (highlighted) activeContainerColor else Color(0xFF2D211D),
         border = BorderStroke(1.dp, if (highlighted) BurnishedGoldBright else accent.copy(alpha = 0.65f)),
         modifier = Modifier.testTag(testTag),
     ) {
@@ -535,14 +560,14 @@ private fun HudPillChip(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
+                contentDescription = iconContentDescription,
                 tint = if (highlighted) IvoryCardSurface else accent,
                 modifier = Modifier.size(14.dp),
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = IvoryCardSurface,
+                color = if (highlighted) IvoryCardSurface else IvoryCardSurface.copy(alpha = 0.85f),
                 maxLines = 1,
             )
         }
@@ -569,6 +594,7 @@ fun RiskSideCommandDock(
     onSelectAttackDice: (Int) -> Unit,
     onRollAttack: () -> Unit,
     onAutoBlitz: (Int) -> Unit,
+    onAutoBlitzWithRounds: (stopAtArmies: Int, maxRounds: Int?) -> Unit = { stopAt, _ -> onAutoBlitz(stopAt) },
     onConfirmOccupy: (Int) -> Unit,
     onEndAttack: () -> Unit,
     onConfirmFortify: (Int) -> Unit,
@@ -660,6 +686,7 @@ fun RiskSideCommandDock(
                     onSelectAttackDice = onSelectAttackDice,
                     onRollAttack = onRollAttack,
                     onAutoBlitz = onAutoBlitz,
+                    onAutoBlitzWithRounds = onAutoBlitzWithRounds,
                     onConfirmOccupy = onConfirmOccupy,
                     onEndAttack = onEndAttack,
                     onConfirmFortify = onConfirmFortify,
@@ -690,6 +717,7 @@ fun RiskBottomCommandDock(
     onSelectAttackDice: (Int) -> Unit,
     onRollAttack: () -> Unit,
     onAutoBlitz: (Int) -> Unit,
+    onAutoBlitzWithRounds: (stopAtArmies: Int, maxRounds: Int?) -> Unit = { stopAt, _ -> onAutoBlitz(stopAt) },
     onConfirmOccupy: (Int) -> Unit,
     onEndAttack: () -> Unit,
     onConfirmFortify: (Int) -> Unit,
@@ -727,6 +755,7 @@ fun RiskBottomCommandDock(
                 onSelectAttackDice = onSelectAttackDice,
                 onRollAttack = onRollAttack,
                 onAutoBlitz = onAutoBlitz,
+                onAutoBlitzWithRounds = onAutoBlitzWithRounds,
                 onConfirmOccupy = onConfirmOccupy,
                 onEndAttack = onEndAttack,
                 onConfirmFortify = onConfirmFortify,
@@ -754,6 +783,7 @@ private fun RiskCommandPhaseBody(
     onSelectAttackDice: (Int) -> Unit,
     onRollAttack: () -> Unit,
     onAutoBlitz: (Int) -> Unit,
+    onAutoBlitzWithRounds: (stopAtArmies: Int, maxRounds: Int?) -> Unit = { stopAt, _ -> onAutoBlitz(stopAt) },
     onConfirmOccupy: (Int) -> Unit,
     onEndAttack: () -> Unit,
     onConfirmFortify: (Int) -> Unit,
@@ -1169,6 +1199,8 @@ private fun RiskCommandPhaseBody(
                     onSelectAttackDice = onSelectAttackDice,
                     onRollDigital = onRollAttack,
                     onQuickBlitz = onAutoBlitz,
+                    isRevisedMode = state.isRevisedMode(),
+                    onQuickBlitzWithRounds = onAutoBlitzWithRounds,
                 )
             } else {
                 AnimatedVisibility(visible = state.lastBattleReport != null) {

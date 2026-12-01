@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.voice.NearbyHostVoicePolicyCard
 import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
@@ -331,6 +332,8 @@ fun NearbyLocalLobbyScreen(
     displayName: String,
     nearbyState: NearbyConnectionUiState,
     roster: List<LobbySeat>,
+    voiceChatEnabled: Boolean = true,
+    onToggleVoiceChat: (Boolean) -> Unit = {},
     onStartHosting: () -> Unit,
     onStartScanning: () -> Unit,
     onConnectToTable: (String, String) -> Unit,
@@ -470,6 +473,15 @@ fun NearbyLocalLobbyScreen(
                         Text(strings.scanTablesButton, color = ImperialJade)
                     }
                 }
+
+                // Host-configurable Local Voice Chat policy (Nearby lobby only before match launch)
+                NearbyHostVoicePolicyCard(
+                    isHost = nearbyState.role == NearbyRole.HOST,
+                    isConnectedToHost = nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId != null,
+                    voiceChatEnabled = voiceChatEnabled,
+                    isPersian = strings.isPersian,
+                    onToggleVoiceChat = onToggleVoiceChat,
+                )
 
                 // Discovered tables list (for Guests)
                 if (nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId == null) {

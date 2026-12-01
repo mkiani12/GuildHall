@@ -2,6 +2,7 @@ package com.example.core.theme
 
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Build
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -36,48 +37,78 @@ val JetBrainsMonoFontFamily = FontFamily(
 )
 
 /**
- * Bold, expressive open-source Persian display typeface for headlines, titles, and banners.
- */
-val LalezarFontFamily = FontFamily(
-    Font(R.font.lalezar, FontWeight.Normal),
-    Font(R.font.lalezar, FontWeight.Medium),
-    Font(R.font.lalezar, FontWeight.SemiBold),
-    Font(R.font.lalezar, FontWeight.Bold),
-    Font(R.font.lalezar, FontWeight.ExtraBold),
-)
-
-/**
- * Multi-weight variable open-source Persian UI typeface (Vazirmatn) with true weight variation
- * on Android 8+ (API 26+) and clean fallback on API 24–25.
+ * Sharp, square-cut open-source Persian game display typeface (Changa, SIL OFL) with full
+ * Persian alphabet & numeral support for headlines, victory banners, and continent plaques.
  */
 @OptIn(ExperimentalTextApi::class)
-val VazirmatnFontFamily = FontFamily(
+val ChangaFontFamily = FontFamily(
     Font(
-        resId = R.font.vazirmatn,
+        resId = R.font.changa,
         weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(FontVariation.weight(400)),
-    ),
-    Font(
-        resId = R.font.vazirmatn,
-        weight = FontWeight.Medium,
         variationSettings = FontVariation.Settings(FontVariation.weight(500)),
     ),
     Font(
-        resId = R.font.vazirmatn,
-        weight = FontWeight.SemiBold,
+        resId = R.font.changa,
+        weight = FontWeight.Medium,
         variationSettings = FontVariation.Settings(FontVariation.weight(600)),
     ),
     Font(
-        resId = R.font.vazirmatn,
-        weight = FontWeight.Bold,
+        resId = R.font.changa,
+        weight = FontWeight.SemiBold,
         variationSettings = FontVariation.Settings(FontVariation.weight(700)),
     ),
     Font(
-        resId = R.font.vazirmatn,
+        resId = R.font.changa,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(750)),
+    ),
+    Font(
+        resId = R.font.changa,
         weight = FontWeight.ExtraBold,
         variationSettings = FontVariation.Settings(FontVariation.weight(800)),
     ),
 )
+
+/**
+ * Tactile, rounded-geometric open-source Persian game UI typeface (Baloo Bhaijaan 2, SIL OFL)
+ * with full Persian alphabet, ZWNJ, and Persian numeral coverage across weights 400–800.
+ */
+@OptIn(ExperimentalTextApi::class)
+val BalooBhaijaan2FontFamily = FontFamily(
+    Font(
+        resId = R.font.baloo_bhaijaan_2,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400)),
+    ),
+    Font(
+        resId = R.font.baloo_bhaijaan_2,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500)),
+    ),
+    Font(
+        resId = R.font.baloo_bhaijaan_2,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600)),
+    ),
+    Font(
+        resId = R.font.baloo_bhaijaan_2,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700)),
+    ),
+    Font(
+        resId = R.font.baloo_bhaijaan_2,
+        weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(800)),
+    ),
+)
+
+private fun createWeightedTypeface(base: Typeface, weight: Int): Typeface {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        Typeface.create(base, weight.coerceIn(100, 900), false)
+    } else {
+        Typeface.create(base, if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+    }
+}
 
 /**
  * Native Android Typefaces resolved from bundled res/font assets for custom Canvas drawing
@@ -90,19 +121,20 @@ data class GuildCanvasTypefaces(
 )
 
 fun loadGuildCanvasTypefaces(context: Context, isPersian: Boolean): GuildCanvasTypefaces {
-    val display = runCatching {
-        ResourcesCompat.getFont(context, if (isPersian) R.font.lalezar else R.font.playfair_display)
+    val displayBase = runCatching {
+        ResourcesCompat.getFont(context, if (isPersian) R.font.changa else R.font.playfair_display)
     }.getOrNull() ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+    val display = if (isPersian) createWeightedTypeface(displayBase, 750) else displayBase
 
     val bodyBase = runCatching {
-        ResourcesCompat.getFont(context, if (isPersian) R.font.vazirmatn else R.font.plus_jakarta_sans)
+        ResourcesCompat.getFont(context, if (isPersian) R.font.baloo_bhaijaan_2 else R.font.plus_jakarta_sans)
     }.getOrNull() ?: Typeface.DEFAULT
-    val bodyBold = Typeface.create(bodyBase, Typeface.BOLD)
+    val bodyBold = createWeightedTypeface(bodyBase, 700)
 
     val monoBase = runCatching {
-        ResourcesCompat.getFont(context, if (isPersian) R.font.vazirmatn else R.font.jetbrains_mono)
+        ResourcesCompat.getFont(context, if (isPersian) R.font.baloo_bhaijaan_2 else R.font.jetbrains_mono)
     }.getOrNull() ?: Typeface.DEFAULT
-    val monoBold = Typeface.create(monoBase, Typeface.BOLD)
+    val monoBold = createWeightedTypeface(monoBase, 800)
 
     return GuildCanvasTypefaces(
         display = display,
@@ -122,51 +154,51 @@ fun rememberGuildCanvasTypefaces(isPersian: Boolean): GuildCanvasTypefaces {
 fun guildHallTypography(isPersian: Boolean): Typography = chinatownTypography(isPersian)
 
 fun chinatownTypography(isPersian: Boolean): Typography {
-    // Persian pairs expressive Lalezar display headlines with crisp multi-weight Vazirmatn UI body.
+    // Persian pairs sharp Changa display headlines with tactile, bold-ready Baloo Bhaijaan 2 game UI.
     // All Persian letterSpacing is strictly 0.sp so cursive Arabic/Persian glyphs stay seamlessly connected.
-    val display = if (isPersian) LalezarFontFamily else PlayfairDisplayFontFamily
-    val body = if (isPersian) VazirmatnFontFamily else PlusJakartaSansFontFamily
-    val mono = if (isPersian) VazirmatnFontFamily else JetBrainsMonoFontFamily
+    val display = if (isPersian) ChangaFontFamily else PlayfairDisplayFontFamily
+    val body = if (isPersian) BalooBhaijaan2FontFamily else PlusJakartaSansFontFamily
+    val mono = if (isPersian) BalooBhaijaan2FontFamily else JetBrainsMonoFontFamily
 
     return Typography(
         displayLarge = TextStyle(
             fontFamily = display,
-            fontWeight = if (isPersian) FontWeight.Normal else FontWeight.Bold,
+            fontWeight = FontWeight.Bold,
             fontSize = if (isPersian) 34.sp else 34.sp,
             lineHeight = if (isPersian) 48.sp else 44.sp,
             letterSpacing = if (isPersian) 0.sp else (-0.5).sp,
         ),
         displayMedium = TextStyle(
             fontFamily = display,
-            fontWeight = if (isPersian) FontWeight.Normal else FontWeight.Bold,
+            fontWeight = FontWeight.Bold,
             fontSize = if (isPersian) 28.sp else 26.sp,
             lineHeight = if (isPersian) 40.sp else 36.sp,
             letterSpacing = if (isPersian) 0.sp else (-0.25).sp,
         ),
         headlineLarge = TextStyle(
             fontFamily = display,
-            fontWeight = if (isPersian) FontWeight.Normal else FontWeight.Bold,
+            fontWeight = FontWeight.Bold,
             fontSize = if (isPersian) 24.sp else 22.sp,
             lineHeight = if (isPersian) 35.sp else 32.sp,
             letterSpacing = 0.sp,
         ),
         headlineMedium = TextStyle(
             fontFamily = display,
-            fontWeight = if (isPersian) FontWeight.Normal else FontWeight.SemiBold,
+            fontWeight = FontWeight.SemiBold,
             fontSize = if (isPersian) 21.sp else 19.sp,
             lineHeight = if (isPersian) 31.sp else 28.sp,
             letterSpacing = 0.sp,
         ),
         headlineSmall = TextStyle(
             fontFamily = display,
-            fontWeight = if (isPersian) FontWeight.Normal else FontWeight.Bold,
+            fontWeight = FontWeight.Bold,
             fontSize = if (isPersian) 19.sp else 18.sp,
             lineHeight = if (isPersian) 29.sp else 26.sp,
             letterSpacing = 0.sp,
         ),
         titleLarge = TextStyle(
             fontFamily = if (isPersian) display else body,
-            fontWeight = if (isPersian) FontWeight.Normal else FontWeight.Bold,
+            fontWeight = FontWeight.Bold,
             fontSize = if (isPersian) 19.sp else 17.sp,
             lineHeight = if (isPersian) 28.sp else 25.sp,
             letterSpacing = 0.sp,

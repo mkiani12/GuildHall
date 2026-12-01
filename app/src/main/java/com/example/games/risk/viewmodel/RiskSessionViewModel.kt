@@ -80,6 +80,7 @@ data class RiskUiState(
     val selectedBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     // Nearby Local Setup
     val nearbyRoster: List<LobbySeat> = emptyList(),
+    val nearbyVoiceChatEnabled: Boolean = true,
     // Active Match State
     val gameState: RiskGameState? = null,
     val viewingPlayerId: String? = null,
@@ -101,6 +102,8 @@ data class RiskUiState(
     val newlyRevealedObjective: RiskObjectiveCard? = null,
     val lastConqueredTerritoryId: String? = null,
     val activeBattleAnimation: RiskBattleAnimationEvent? = null,
+    val mapAutoZoomEnabled: Boolean = true,
+    val showOtherPlayersDiceRolls: Boolean = true,
     val isBotThinking: Boolean = false,
     val bannerMessage: String? = null,
 )
@@ -346,7 +349,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         nearbyEndpointToPlayerId.clear()
         nearbyRawSeats.clear()
         nearbyRawSeats.add(hostSeat)
-        _uiState.update { it.copy(nearbyRoster = listOf(hostSeat), bannerMessage = null) }
+        _uiState.update { it.copy(nearbyRoster = listOf(hostSeat), nearbyVoiceChatEnabled = true, bannerMessage = null) }
         nearbyManager.startHosting(
             hostDisplayName = cur.localDisplayName,
             playerId = cur.localPlayerId,
@@ -358,13 +361,21 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun startNearbyScan() {
         val cur = _uiState.value
         nearbyRawSeats.clear()
-        _uiState.update { it.copy(nearbyRoster = emptyList(), bannerMessage = null) }
+        _uiState.update { it.copy(nearbyRoster = emptyList(), nearbyVoiceChatEnabled = true, bannerMessage = null) }
         nearbyManager.startScanning(
             guestDisplayName = cur.localDisplayName,
             playerId = cur.localPlayerId,
             avatarId = cur.localAvatarId,
             gameId = GameCatalog.RISK_ID,
         )
+    }
+
+    fun setNearbyVoiceChatEnabled(enabled: Boolean) {
+        // Host-only policy configurable strictly in the Nearby lobby before the match begins
+        if (nearbyState.value.role != NearbyRole.HOST || _uiState.value.gameState != null) return
+        _uiState.update { it.copy(nearbyVoiceChatEnabled = enabled) }
+        val snapshot = nearbyRawSeats.toList().ifEmpty { _uiState.value.nearbyRoster }
+        nearbyManager.broadcastRoster(snapshot, voiceChatEnabled = enabled)
     }
 
     fun connectToNearbyTable(endpointId: String, tableName: String) {
@@ -397,7 +408,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 selectedCardIds = emptySet(),
             )
         }
-        nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(state))
+        nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(state), voiceChatEnabled = cur.nearbyVoiceChatEnabled)
         ensureDisconnectWatchdogRunning()
         maybeScheduleBotTurn()
     }
@@ -406,7 +417,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         nearbyManager.stopAll()
         nearbyEndpointToPlayerId.clear()
         nearbyRawSeats.clear()
-        _uiState.update { it.copy(nearbyRoster = emptyList()) }
+        _uiState.update { it.copy(nearbyRoster = emptyList(), nearbyVoiceChatEnabled = true) }
     }
 
     private fun observeNearbyPackets() {
@@ -435,8 +446,9 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                             )
                         }
                         val snapshot = nearbyRawSeats.toList()
+                        val voiceEnabled = _uiState.value.nearbyVoiceChatEnabled
                         _uiState.update { it.copy(nearbyRoster = snapshot) }
-                        nearbyManager.broadcastRoster(snapshot)
+                        nearbyManager.broadcastRoster(snapshot, voiceChatEnabled = voiceEnabled)
 
                         // If a match is already live, reconnect returning player or sync state so they can reclaim seat
                         val activeGame = _uiState.value.gameState
@@ -450,14 +462,21 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                                         onlineRoomCode = null,
                                     )
                                 } else {
-                                    nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(activeGame))
+                                    nearbyManager.broadcastRiskState(
+                                        RiskStateCodec.stateToJson(activeGame),
+                                        voiceChatEnabled = voiceEnabled,
+                                    )
                                 }
                             }
                         }
                     }
                     "ROSTER_SYNC" -> {
-                        val roster = packet.roster ?: return@collect
-                        _uiState.update { it.copy(nearbyRoster = roster) }
+                        _uiState.update { current ->
+                            current.copy(
+                                nearbyRoster = packet.roster ?: current.nearbyRoster,
+                                nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: current.nearbyVoiceChatEnabled,
+                            )
+                        }
                     }
                     "STATE_SYNC" -> {
                         val json = packet.riskStateJson ?: return@collect
@@ -466,6 +485,9 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         val prev = cur.gameState
                         if (prev != null && remoteState.revision < prev.revision && remoteState.sessionId == prev.sessionId) {
                             return@collect
+                        }
+                        packet.voiceChatEnabled?.let { enabled ->
+                            _uiState.update { it.copy(nearbyVoiceChatEnabled = enabled) }
                         }
                         applySyncedState(remoteState, viewingId = cur.localPlayerId)
                     }
@@ -927,12 +949,32 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 selectedAttackDice = maxDice,
                             )
                         }
+                        if (state.modeEnum() != GameMode.PASS_AND_PLAY) {
+                            dispatchAction(
+                                RiskAction(
+                                    senderId = active.id,
+                                    actionType = RiskActionTypes.SELECT_ATTACK_FOCUS,
+                                    fromId = territoryId,
+                                    toId = null,
+                                )
+                            )
+                        }
                     } else {
                         postBanner("Need at least 2 armies to attack from here.")
                     }
                 } else if (origin != null && territoryId in RiskEngine.validAttackTargets(state, active.id, origin)) {
                     playSfx(BoardSfx.BUTTON_CLICK)
                     _uiState.update { it.copy(selectedTargetId = territoryId) }
+                    if (state.modeEnum() != GameMode.PASS_AND_PLAY) {
+                        dispatchAction(
+                            RiskAction(
+                                senderId = active.id,
+                                actionType = RiskActionTypes.SELECT_ATTACK_FOCUS,
+                                fromId = origin,
+                                toId = territoryId,
+                            )
+                        )
+                    }
                 } else {
                     postBanner("Select one of your territories (2+ armies), then an adjacent enemy.")
                 }
@@ -1034,7 +1076,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
-    fun executeAutoBlitz(stopAtArmies: Int = 1) {
+    fun executeAutoBlitz(stopAtArmies: Int = 1, maxRounds: Int? = null) {
         val cur = _uiState.value
         val state = cur.gameState ?: return
         val active = state.activePlayer() ?: return
@@ -1048,6 +1090,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 toId = toId,
                 attackDice = 3,
                 stopAtArmies = stopAtArmies,
+                maxRounds = maxRounds?.takeIf { it > 0 },
             )
         )
     }
@@ -1220,6 +1263,16 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(showBattleLogSheet = !it.showBattleLogSheet) }
     }
 
+    fun toggleMapAutoZoom() {
+        playSfx(BoardSfx.BUTTON_CLICK)
+        _uiState.update { it.copy(mapAutoZoomEnabled = !it.mapAutoZoomEnabled) }
+    }
+
+    fun toggleShowOtherPlayersDiceRolls() {
+        playSfx(BoardSfx.BUTTON_CLICK)
+        _uiState.update { it.copy(showOtherPlayersDiceRolls = !it.showOtherPlayersDiceRolls) }
+    }
+
     fun setCommandersSheetOpen(open: Boolean) {
         _uiState.update { it.copy(showCommandersSheet = open) }
     }
@@ -1317,7 +1370,26 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun clearSelection() {
+        val cur = _uiState.value
+        val state = cur.gameState
+        val active = state?.activePlayer()
         _uiState.update { it.copy(selectedOriginId = null, selectedTargetId = null) }
+        if (state != null &&
+            active != null &&
+            state.phaseEnum() == RiskPhase.ATTACK &&
+            state.modeEnum() != GameMode.PASS_AND_PLAY &&
+            canLocalUserAct(cur, state) &&
+            (state.activeAttackOriginId != null || state.activeAttackTargetId != null)
+        ) {
+            dispatchAction(
+                RiskAction(
+                    senderId = active.id,
+                    actionType = RiskActionTypes.SELECT_ATTACK_FOCUS,
+                    fromId = null,
+                    toId = null,
+                )
+            )
+        }
     }
 
     fun exitMatchToHub() {
@@ -1450,25 +1522,36 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         broadcastNearby: Boolean,
         onlineRoomCode: String?,
     ) {
-        val prev = _uiState.value.gameState
+        val cur = _uiState.value
+        val prev = cur.gameState
         val next = outcome.state
+        val activeAfter = next.activePlayer()
+        val prevActiveId = prev?.activePlayer()?.id
+        val turnChanged = prevActiveId != null && activeAfter != null && prevActiveId != activeAfter.id
+        val isAttackFocusOnly = next.phaseEnum() == RiskPhase.ATTACK &&
+            !turnChanged &&
+            outcome.battleReport == null &&
+            outcome.territoryConqueredId == null &&
+            outcome.claimedObjective == null &&
+            !outcome.cardSetTraded &&
+            next.lastBattleReport == prev?.lastBattleReport &&
+            (next.activeAttackOriginId != prev?.activeAttackOriginId ||
+                next.activeAttackTargetId != prev?.activeAttackTargetId)
 
         // Sound effects
-        when {
-            outcome.newlyFinished || outcome.claimedObjective != null -> playSfx(BoardSfx.MILESTONE_FANFARE)
-            outcome.territoryConqueredId != null -> playSfx(BoardSfx.TRADE_ACCEPTED)
-            outcome.cardSetTraded -> playSfx(BoardSfx.DRAW_TILES)
-            outcome.battleReport != null -> playSfx(BoardSfx.TILE_PLACE)
-            else -> playSfx(BoardSfx.BUTTON_CLICK)
+        if (!isAttackFocusOnly) {
+            when {
+                outcome.newlyFinished || outcome.claimedObjective != null -> playSfx(BoardSfx.MILESTONE_FANFARE)
+                outcome.territoryConqueredId != null -> playSfx(BoardSfx.TRADE_ACCEPTED)
+                outcome.cardSetTraded -> playSfx(BoardSfx.DRAW_TILES)
+                outcome.battleReport != null -> playSfx(BoardSfx.TILE_PLACE)
+                else -> playSfx(BoardSfx.BUTTON_CLICK)
+            }
         }
 
         // Emit GuildHall Daily Mission events for human commander actions
         emitMissionEventsForOutcome(prev, outcome)
 
-        val cur = _uiState.value
-        val activeAfter = next.activePlayer()
-        val prevActiveId = prev?.activePlayer()?.id
-        val turnChanged = prevActiveId != null && activeAfter != null && prevActiveId != activeAfter.id
         val humanCount = next.players.count { !it.isBot && !it.isEliminated }
 
         val nextViewingId = when (next.modeEnum()) {
@@ -1496,9 +1579,20 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             next.territories[cur.selectedTargetId]?.ownerId != activeAfter?.id
 
         val newOrigin = when {
+            isAttackFocusOnly -> cur.selectedOriginId
             stillAttackingSamePair -> cur.selectedOriginId
             outcome.territoryConqueredId != null && next.phaseEnum() == RiskPhase.ATTACK &&
                 (next.territories[outcome.territoryConqueredId]?.armies ?: 0) >= 2 -> outcome.territoryConqueredId
+            outcome.territoryConqueredId != null && next.phaseEnum() == RiskPhase.ATTACK &&
+                cur.selectedOriginId != null &&
+                next.territories[cur.selectedOriginId]?.ownerId == activeAfter?.id &&
+                (next.territories[cur.selectedOriginId]?.armies ?: 0) >= 2 -> cur.selectedOriginId
+            else -> null
+        }
+
+        val newTarget = when {
+            isAttackFocusOnly -> cur.selectedTargetId
+            stillAttackingSamePair -> cur.selectedTargetId
             else -> null
         }
 
@@ -1516,6 +1610,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 defenderName = defPlayer?.name ?: "Defender",
                 defenderColorIndex = defPlayer?.colorIndex ?: 2,
                 isManualDice = isManual,
+                preBattleState = prev,
             )
         }
 
@@ -1525,13 +1620,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 viewingPlayerId = nextViewingId,
                 privacyCurtainForPlayerId = nextCurtain,
                 selectedOriginId = newOrigin,
-                selectedTargetId = if (stillAttackingSamePair) cur.selectedTargetId else null,
+                selectedTargetId = newTarget,
                 selectedAttackDice = cur.selectedAttackDice.coerceAtMost(maxDice),
                 selectedCardIds = if (outcome.cardSetTraded) emptySet() else it.selectedCardIds,
                 showCardsSheet = if (outcome.cardSetTraded && (next.isRevisedMode() || (activeAfter?.cards?.size ?: 0) < 5)) false else it.showCardsSheet,
                 showObjectivesSheet = if (outcome.claimedObjective != null) false else it.showObjectivesSheet,
                 newlyRevealedObjective = outcome.claimedObjective ?: it.newlyRevealedObjective,
-                lastConqueredTerritoryId = outcome.territoryConqueredId,
+                lastConqueredTerritoryId = if (isAttackFocusOnly) it.lastConqueredTerritoryId else outcome.territoryConqueredId,
                 activeBattleAnimation = nextBattleAnim ?: if (turnChanged) null else it.activeBattleAnimation,
                 bannerMessage = null,
             )
@@ -1624,6 +1719,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     defenderName = defPlayer?.name ?: "Defender",
                     defenderColorIndex = defPlayer?.colorIndex ?: 2,
                     isManualDice = isManual,
+                    preBattleState = prev,
                 )
             }
         val prevClaimedIds = prev?.objectives?.filter { it.claimedByPlayerId != null }?.map { it.id }?.toSet().orEmpty()

@@ -3,6 +3,7 @@ package com.example.games.risk.engine
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskAirfieldToken
 import com.example.games.risk.model.RiskBattleReport
+import com.example.games.risk.model.RiskBattleRoundRoll
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskGameState
@@ -45,6 +46,7 @@ object RiskStateCodec {
             "count" to action.count,
             "attackDice" to action.attackDice,
             "stopAtArmies" to action.stopAtArmies,
+            "maxRounds" to action.maxRounds,
             "cardIds" to action.cardIds,
             "objectiveId" to action.objectiveId,
             "manualAttackerDice" to action.manualAttackerDice.takeIf { it.isNotEmpty() },
@@ -65,6 +67,7 @@ object RiskStateCodec {
             count = (payload["count"] as? Number)?.toInt() ?: 1,
             attackDice = (payload["attackDice"] as? Number)?.toInt() ?: 3,
             stopAtArmies = (payload["stopAtArmies"] as? Number)?.toInt() ?: 1,
+            maxRounds = (payload["maxRounds"] as? Number)?.toInt(),
             cardIds = (payload["cardIds"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
             objectiveId = payload["objectiveId"] as? String,
             manualAttackerDice = (payload["manualAttackerDice"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
@@ -132,7 +135,7 @@ object RiskStateCodec {
                 )
             },
             "lastBattleReport" to state.lastBattleReport?.let {
-                mapOf(
+                mutableMapOf<String, Any?>(
                     "attackerId" to it.attackerId,
                     "defenderId" to it.defenderId,
                     "fromTerritoryId" to it.fromTerritoryId,
@@ -146,7 +149,19 @@ object RiskStateCodec {
                     "roundsFought" to it.roundsFought,
                     "attackerModifiers" to it.attackerModifiers,
                     "defenderModifiers" to it.defenderModifiers,
-                )
+                    "requestedMaxRounds" to it.requestedMaxRounds,
+                    "roundRolls" to it.roundRolls.takeLast(40).map { r ->
+                        mapOf(
+                            "round" to r.round,
+                            "attackerDice" to r.attackerDice,
+                            "defenderDice" to r.defenderDice,
+                            "attackerLosses" to r.attackerLosses,
+                            "defenderLosses" to r.defenderLosses,
+                            "attackerArmiesAfter" to r.attackerArmiesAfter,
+                            "defenderArmiesAfter" to r.defenderArmiesAfter,
+                        )
+                    },
+                ).filterValues { v -> v != null }.mapValues { entry -> entry.value!! }
             },
             "winnerId" to state.winnerId,
             "winReasonEn" to state.winReasonEn,
@@ -179,6 +194,8 @@ object RiskStateCodec {
             },
             "pendingAirfieldIsMajor" to state.pendingAirfieldIsMajor,
             "phaseBeforeAirfield" to state.phaseBeforeAirfield,
+            "activeAttackOriginId" to state.activeAttackOriginId,
+            "activeAttackTargetId" to state.activeAttackTargetId,
         )
         return raw.filterValues { it != null }.mapValues { it.value!! }
     }
@@ -260,6 +277,19 @@ object RiskStateCodec {
                 roundsFought = (it["roundsFought"] as? Number)?.toInt() ?: 1,
                 attackerModifiers = (it["attackerModifiers"] as? List<*>)?.mapNotNull { s -> s as? String } ?: emptyList(),
                 defenderModifiers = (it["defenderModifiers"] as? List<*>)?.mapNotNull { s -> s as? String } ?: emptyList(),
+                requestedMaxRounds = (it["requestedMaxRounds"] as? Number)?.toInt(),
+                roundRolls = (it["roundRolls"] as? List<*>)?.mapNotNull { entry ->
+                    val rm = entry as? Map<String, Any?> ?: return@mapNotNull null
+                    RiskBattleRoundRoll(
+                        round = (rm["round"] as? Number)?.toInt() ?: 1,
+                        attackerDice = (rm["attackerDice"] as? List<*>)?.mapNotNull { d -> (d as? Number)?.toInt() } ?: emptyList(),
+                        defenderDice = (rm["defenderDice"] as? List<*>)?.mapNotNull { d -> (d as? Number)?.toInt() } ?: emptyList(),
+                        attackerLosses = (rm["attackerLosses"] as? Number)?.toInt() ?: 0,
+                        defenderLosses = (rm["defenderLosses"] as? Number)?.toInt() ?: 0,
+                        attackerArmiesAfter = (rm["attackerArmiesAfter"] as? Number)?.toInt() ?: 0,
+                        defenderArmiesAfter = (rm["defenderArmiesAfter"] as? Number)?.toInt() ?: 0,
+                    )
+                } ?: emptyList(),
             )
         }
 
@@ -344,6 +374,8 @@ object RiskStateCodec {
             objectives = objectives,
             pendingAirfieldIsMajor = map["pendingAirfieldIsMajor"] as? Boolean,
             phaseBeforeAirfield = map["phaseBeforeAirfield"] as? String,
+            activeAttackOriginId = map["activeAttackOriginId"] as? String,
+            activeAttackTargetId = map["activeAttackTargetId"] as? String,
         )
     }
 

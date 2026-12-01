@@ -709,4 +709,278 @@ class RiskRevisedEditionTest {
         assertTrue("Bots should advance past SETUP_CAPITALS", state.capitals.size == 3)
         assertTrue("Bots should execute multiple turns cleanly", state.turnNumber >= 2 || state.phaseEnum() == RiskPhase.GAME_OVER)
     }
+
+    @Test
+    fun revisedQuickRollSimulatesExactRollCountAndStopsOnDominateOrNoTroopsLeft() {
+        val base = placeAllCapitals(
+            RiskEngine.createNewMatch(
+                seats = seats(2),
+                mode = GameMode.PASS_AND_PLAY,
+                victoryMode = RiskVictoryMode.REVISED_COMMAND_ROOM,
+                random = Random(303),
+            ),
+        )
+        val p1 = base.players[0]
+        val p2 = base.players[1]
+
+        // 1. Exact roll count: 30 vs 30 with maxRounds = 4 must simulate exactly 4 volleys and record all 4 rolls
+        val largeBattleState = base.copy(
+            phase = RiskPhase.ATTACK.name,
+            activePlayerIndex = 0,
+            players = listOf(p1.copy(reinforcementsRemaining = 0), p2.copy(reinforcementsRemaining = 0)),
+            territories = base.territories + mapOf(
+                "alaska" to RiskTerritoryState("alaska", p1.id, 30),
+                "kamchatka" to RiskTerritoryState("kamchatka", p2.id, 30),
+            ),
+        )
+        val exactRolls = RiskEngine.applyAction(
+            state = largeBattleState,
+            action = RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.BLITZ,
+                fromId = "alaska",
+                toId = "kamchatka",
+                stopAtArmies = 1,
+                maxRounds = 4,
+            ),
+            random = Random(17),
+        )
+        assertTrue("Exact 4-roll blitz should succeed: ${exactRolls.errorMessage}", exactRolls.accepted)
+        val exactReport = exactRolls.battleReport
+        assertNotNull(exactReport)
+        assertTrue(exactReport!!.wasBlitz)
+        assertEquals(4, exactReport.roundsFought)
+        assertEquals(4, exactReport.requestedMaxRounds)
+        assertEquals(4, exactReport.roundRolls.size)
+        assertEquals(exactReport.attackerLosses, exactReport.roundRolls.sumOf { it.attackerLosses })
+        assertEquals(exactReport.defenderLosses, exactReport.roundRolls.sumOf { it.defenderLosses })
+        assertEquals(
+            exactRolls.state.territories["alaska"]!!.armies,
+            exactReport.roundRolls.last().attackerArmiesAfter,
+        )
+        assertEquals(
+            exactRolls.state.territories["kamchatka"]!!.armies,
+            exactReport.roundRolls.last().defenderArmiesAfter,
+        )
+
+        // Verify JSON & Firestore codec round-trip for maxRounds, requestedMaxRounds, and roundRolls
+        val actionPayload = RiskStateCodec.encodeActionPayload(
+            RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.BLITZ,
+                fromId = "alaska",
+                toId = "kamchatka",
+                stopAtArmies = 1,
+                maxRounds = 7,
+            )
+        )
+        val decodedAction = RiskStateCodec.decodeAction("a1", p1.id, RiskActionTypes.BLITZ, actionPayload)
+        assertEquals(7, decodedAction.maxRounds)
+
+        val firestoreRoundTrip = RiskStateCodec.decodeStateFromFirestoreMap(
+            sessionId = exactRolls.state.sessionId,
+            turnNumber = exactRolls.state.turnNumber,
+            phase = exactRolls.state.phase,
+            revision = exactRolls.state.revision,
+            map = RiskStateCodec.encodeStateToFirestoreMap(exactRolls.state),
+        )
+        assertNotNull(firestoreRoundTrip?.lastBattleReport)
+        assertEquals(4, firestoreRoundTrip!!.lastBattleReport!!.requestedMaxRounds)
+        assertEquals(exactReport.roundRolls, firestoreRoundTrip.lastBattleReport!!.roundRolls)
+
+        // 2. Unlimited (maxRounds = null) until Dominate: strong attacker (20 vs 3) conquers target
+        val dominateState = largeBattleState.copy(
+            territories = largeBattleState.territories + mapOf(
+                "alaska" to RiskTerritoryState("alaska", p1.id, 20),
+                "kamchatka" to RiskTerritoryState("kamchatka", p2.id, 3),
+            ),
+        )
+        val dominateOutcome = RiskEngine.applyAction(
+            state = dominateState,
+            action = RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.BLITZ,
+                fromId = "alaska",
+                toId = "kamchatka",
+                stopAtArmies = 1,
+                maxRounds = null,
+            ),
+            random = Random(42),
+        )
+        assertTrue(dominateOutcome.accepted)
+        assertTrue(dominateOutcome.battleReport!!.conquered)
+        assertNull(dominateOutcome.battleReport!!.requestedMaxRounds)
+        assertEquals(0, dominateOutcome.battleReport!!.roundRolls.last().defenderArmiesAfter)
+
+        // 3. Unlimited (maxRounds = null) until No Attacking Troops Left: weak attacker (5 vs 40) drains down to 1 garrison army
+        val outOfTroopsState = largeBattleState.copy(
+            territories = largeBattleState.territories + mapOf(
+                "alaska" to RiskTerritoryState("alaska", p1.id, 5),
+                "kamchatka" to RiskTerritoryState("kamchatka", p2.id, 40),
+            ),
+        )
+        val depletedOutcome = RiskEngine.applyAction(
+            state = outOfTroopsState,
+            action = RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.BLITZ,
+                fromId = "alaska",
+                toId = "kamchatka",
+                stopAtArmies = 1,
+                maxRounds = null,
+            ),
+            random = Random(55),
+        )
+        assertTrue(depletedOutcome.accepted)
+        assertFalse(depletedOutcome.battleReport!!.conquered)
+        assertEquals(1, depletedOutcome.state.territories["alaska"]!!.armies)
+        assertEquals(1, depletedOutcome.battleReport!!.roundRolls.last().attackerArmiesAfter)
+    }
+
+    @Test
+    fun revisedConquestAlwaysAdvancesMinTroopsWhileClassicAllowsOccupyChoice() {
+        val revisedBase = placeAllCapitals(
+            RiskEngine.createNewMatch(
+                seats = seats(2),
+                mode = GameMode.PASS_AND_PLAY,
+                victoryMode = RiskVictoryMode.REVISED_COMMAND_ROOM,
+                random = Random(404),
+            ),
+        )
+        val p1 = revisedBase.players[0]
+        val p2 = revisedBase.players[1]
+
+        // Revised Edition: 10 armies attack 1 defender with deterministic 3 attacker dice (6,6,6) vs (1)
+        val revisedAttackState = revisedBase.copy(
+            phase = RiskPhase.ATTACK.name,
+            activePlayerIndex = 0,
+            players = listOf(p1.copy(reinforcementsRemaining = 0), p2.copy(reinforcementsRemaining = 0)),
+            territories = revisedBase.territories + mapOf(
+                "ukraine" to RiskTerritoryState("ukraine", p1.id, 10),
+                "ural" to RiskTerritoryState("ural", p2.id, 1),
+            ),
+        )
+        val revisedOutcome = RiskEngine.applyAction(
+            state = revisedAttackState,
+            action = RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = "ukraine",
+                toId = "ural",
+                attackDice = 3,
+                manualAttackerDice = listOf(6, 6, 6),
+                manualDefenderDice = listOf(1),
+            ),
+        )
+        assertTrue("Revised attack should succeed", revisedOutcome.accepted)
+        assertTrue(revisedOutcome.battleReport!!.conquered)
+        assertEquals(
+            "Revised Edition must skip OCCUPY phase and remain in ATTACK",
+            RiskPhase.ATTACK,
+            revisedOutcome.state.phaseEnum(),
+        )
+        assertNull("Revised Edition must not create pendingOccupy", revisedOutcome.state.pendingOccupy)
+        assertEquals("Minimum 3 armies (matching 3 attack dice) advance into conquered territory", 3, revisedOutcome.state.territories["ural"]!!.armies)
+        assertEquals("Remaining 7 armies stay in attacking origin", 7, revisedOutcome.state.territories["ukraine"]!!.armies)
+
+        // Classic World Domination: identical 10 vs 1 conquest MUST enter OCCUPY phase so player can choose 3..9
+        val classicBase = RiskEngine.createNewMatch(
+            seats = seats(2),
+            mode = GameMode.PASS_AND_PLAY,
+            victoryMode = RiskVictoryMode.WORLD_DOMINATION,
+            random = Random(404),
+        )
+        val cp1 = classicBase.players[0]
+        val cp2 = classicBase.players[1]
+        val classicAttackState = classicBase.copy(
+            phase = RiskPhase.ATTACK.name,
+            activePlayerIndex = 0,
+            players = listOf(cp1.copy(reinforcementsRemaining = 0), cp2.copy(reinforcementsRemaining = 0)),
+            territories = classicBase.territories + mapOf(
+                "ukraine" to RiskTerritoryState("ukraine", cp1.id, 10),
+                "ural" to RiskTerritoryState("ural", cp2.id, 1),
+            ),
+        )
+        val classicOutcome = RiskEngine.applyAction(
+            state = classicAttackState,
+            action = RiskAction(
+                senderId = cp1.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = "ukraine",
+                toId = "ural",
+                attackDice = 3,
+                manualAttackerDice = listOf(6, 6, 6),
+                manualDefenderDice = listOf(1),
+            ),
+        )
+        assertTrue("Classic attack should succeed", classicOutcome.accepted)
+        assertEquals(
+            "Classic World Domination must enter OCCUPY phase for troop choice",
+            RiskPhase.OCCUPY,
+            classicOutcome.state.phaseEnum(),
+        )
+        assertNotNull(classicOutcome.state.pendingOccupy)
+        assertEquals(3, classicOutcome.state.pendingOccupy!!.minArmies)
+        assertEquals(9, classicOutcome.state.pendingOccupy!!.maxArmies)
+    }
+
+    @Test
+    fun selectAttackFocusSyncsAcrossMultiplayerAndRoundTripsThroughCodecs() {
+        val base = placeAllCapitals(
+            RiskEngine.createNewMatch(
+                seats = seats(2),
+                mode = GameMode.ONLINE,
+                victoryMode = RiskVictoryMode.REVISED_COMMAND_ROOM,
+                random = Random(505),
+            ),
+        )
+        val p1 = base.players[0]
+        val p2 = base.players[1]
+        val attackState = base.copy(
+            phase = RiskPhase.ATTACK.name,
+            activePlayerIndex = 0,
+            territories = base.territories + mapOf(
+                "ukraine" to RiskTerritoryState("ukraine", p1.id, 6),
+                "ural" to RiskTerritoryState("ural", p2.id, 2),
+            ),
+        )
+
+        val focusOutcome = RiskEngine.applyAction(
+            state = attackState,
+            action = RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.SELECT_ATTACK_FOCUS,
+                fromId = "ukraine",
+                toId = "ural",
+            ),
+        )
+        assertTrue(focusOutcome.accepted)
+        assertEquals("ukraine", focusOutcome.state.activeAttackOriginId)
+        assertEquals("ural", focusOutcome.state.activeAttackTargetId)
+
+        // JSON & Firestore round-trip
+        val fromJson = RiskStateCodec.stateFromJson(RiskStateCodec.stateToJson(focusOutcome.state))!!
+        assertEquals("ukraine", fromJson.activeAttackOriginId)
+        assertEquals("ural", fromJson.activeAttackTargetId)
+
+        val fromFirestore = RiskStateCodec.decodeStateFromFirestoreMap(
+            sessionId = focusOutcome.state.sessionId,
+            turnNumber = focusOutcome.state.turnNumber,
+            phase = focusOutcome.state.phase,
+            revision = focusOutcome.state.revision,
+            map = RiskStateCodec.encodeStateToFirestoreMap(focusOutcome.state),
+        )!!
+        assertEquals("ukraine", fromFirestore.activeAttackOriginId)
+        assertEquals("ural", fromFirestore.activeAttackTargetId)
+
+        // Ending attack phase clears synced attack focus
+        val ended = RiskEngine.applyAction(
+            state = focusOutcome.state,
+            action = RiskAction(senderId = p1.id, actionType = RiskActionTypes.END_ATTACK),
+        )
+        assertTrue(ended.accepted)
+        assertNull(ended.state.activeAttackOriginId)
+        assertNull(ended.state.activeAttackTargetId)
+    }
 }
+

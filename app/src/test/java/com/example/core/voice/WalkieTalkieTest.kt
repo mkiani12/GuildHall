@@ -472,4 +472,90 @@ class WalkieTalkieTest {
             ctrlB.release()
         }
     }
+
+    @Test
+    fun micDspBoostsQuietSpeechAppliesSoftLimiterAndRespectsNoiseCancelToggle() {
+        // 1. Quiet 500 Hz speech (~1800 peak) gets boosted significantly with 2.4x Mic Boost
+        val quietSpeech = ShortArray(WalkieTalkieCodec.FRAME_SAMPLES) { i ->
+            val t = i.toDouble() / WalkieTalkieCodec.SAMPLE_RATE
+            (sin(2.0 * PI * 500.0 * t) * 1_800.0).toInt().toShort()
+        }
+        val beforeRms = WalkieTalkieCodec.computeNormalizedRms(quietSpeech)
+        WalkieTalkieCodec.processMicFrame(
+            pcm = quietSpeech,
+            micBoost = 2.4f,
+            noiseCancelEnabled = true,
+            filterState = WalkieTalkieCodec.MicFilterState(),
+        )
+        val afterRms = WalkieTalkieCodec.computeNormalizedRms(quietSpeech)
+        assertTrue("Mic boost should clearly raise quiet speech RMS ($beforeRms -> $afterRms)", afterRms > beforeRms * 1.9f)
+
+        // 2. Soft-knee limiter compresses extreme peaks smoothly without wrapping or exceeding Short bounds
+        val limitedHigh = WalkieTalkieCodec.softLimitSample(95_000f)
+        val limitedLow = WalkieTalkieCodec.softLimitSample(-95_000f)
+        assertTrue("Positive soft-limited peak should stay below hard ceiling, was $limitedHigh", limitedHigh in 26_000..32_600)
+        assertTrue("Negative soft-limited peak should mirror symmetrically, was $limitedLow", limitedLow in -32_600..-26_000)
+
+        // 3. Per-user Noise Canceling ON suppresses low-frequency DC rumble + quiet ambient hiss,
+        //    whereas OFF preserves raw pickup
+        val dcHumWithNc = ShortArray(WalkieTalkieCodec.FRAME_SAMPLES) { 120 }
+        val dcHumWithoutNc = ShortArray(WalkieTalkieCodec.FRAME_SAMPLES) { 120 }
+        val filterState = WalkieTalkieCodec.MicFilterState()
+        repeat(4) {
+            dcHumWithNc.fill(120)
+            WalkieTalkieCodec.processMicFrame(dcHumWithNc, micBoost = 1.5f, noiseCancelEnabled = true, filterState = filterState)
+        }
+        WalkieTalkieCodec.processMicFrame(dcHumWithoutNc, micBoost = 1.5f, noiseCancelEnabled = false)
+
+        val avgNc = dcHumWithNc.map { abs(it.toInt()) }.average()
+        val avgRaw = dcHumWithoutNc.map { abs(it.toInt()) }.average()
+        assertTrue("Noise canceling ON should heavily attenuate DC/rumble ($avgNc vs raw $avgRaw)", avgNc < avgRaw * 0.25)
+    }
+
+    @Test
+    fun playbackGainScalesLoudspeakerOutputSafelyAndMutesAtZero() {
+        val pcm = ShortArray(320) { i ->
+            val t = i.toDouble() / WalkieTalkieCodec.SAMPLE_RATE
+            (sin(2.0 * PI * 440.0 * t) * 8_000.0).toInt().toShort()
+        }
+        val boosted = WalkieTalkieCodec.applyPlaybackGain(pcm, voiceVolume = 1.8f)
+        val origPeak = pcm.maxOf { abs(it.toInt()) }
+        val boostedPeak = boosted.maxOf { abs(it.toInt()) }
+        assertTrue("180% Voice Volume should significantly amplify incoming speech ($origPeak -> $boostedPeak)", boostedPeak > origPeak * 1.5)
+
+        val muted = WalkieTalkieCodec.applyPlaybackGain(pcm, voiceVolume = 0f)
+        assertEquals(0, muted.maxOf { abs(it.toInt()) })
+    }
+
+    @Test
+    fun controllerClampsAudioSettingsAndPreservesThemAcrossDetach() {
+        val transport = FakeTransport()
+        val ctrl = WalkieTalkieController(audioEngine = null, soundManager = null)
+        try {
+            ctrl.attachCustomTransportForTest(
+                customTransport = transport,
+                localPlayerId = "p1",
+                localDisplayName = "Alice",
+                peers = listOf(WalkiePeer("p1", "Alice", isHost = true), WalkiePeer("p2", "Bob")),
+            )
+
+            // Out-of-range values clamp cleanly to safe bounds
+            ctrl.setVoiceVolume(5.0f)
+            ctrl.setMicBoost(0.1f)
+            ctrl.setNoiseCancelEnabled(false)
+            assertEquals(WalkieUiState.MAX_VOICE_VOLUME, ctrl.uiState.value.voiceVolume, 0.001f)
+            assertEquals(WalkieUiState.MIN_MIC_BOOST, ctrl.uiState.value.micBoost, 0.001f)
+            assertFalse(ctrl.uiState.value.noiseCancelEnabled)
+
+            // When Host disables voice chat or user leaves room, detachSession resets session
+            // while preserving personal audio preferences
+            ctrl.detachSession()
+            assertFalse(ctrl.uiState.value.isSessionActive)
+            assertEquals(WalkieUiState.MAX_VOICE_VOLUME, ctrl.uiState.value.voiceVolume, 0.001f)
+            assertEquals(WalkieUiState.MIN_MIC_BOOST, ctrl.uiState.value.micBoost, 0.001f)
+            assertFalse(ctrl.uiState.value.noiseCancelEnabled)
+        } finally {
+            ctrl.release()
+        }
+    }
 }

@@ -450,6 +450,18 @@ data class RiskTerritoryState(
 
 @Immutable
 @JsonClass(generateAdapter = true)
+data class RiskBattleRoundRoll(
+    val round: Int,
+    val attackerDice: List<Int>,
+    val defenderDice: List<Int>,
+    val attackerLosses: Int,
+    val defenderLosses: Int,
+    val attackerArmiesAfter: Int,
+    val defenderArmiesAfter: Int,
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
 data class RiskBattleReport(
     val attackerId: String,
     val defenderId: String,
@@ -464,6 +476,8 @@ data class RiskBattleReport(
     val roundsFought: Int = 1,
     val attackerModifiers: List<String> = emptyList(),
     val defenderModifiers: List<String> = emptyList(),
+    val requestedMaxRounds: Int? = null,
+    val roundRolls: List<RiskBattleRoundRoll> = emptyList(),
 )
 
 @Immutable
@@ -524,6 +538,9 @@ data class RiskGameState(
     val objectives: List<RiskObjectiveCard> = emptyList(),
     val pendingAirfieldIsMajor: Boolean? = null,
     val phaseBeforeAirfield: String? = null,
+    // Synced live attack selection so remote players with Auto-Zoom ON follow the attacker's focus
+    val activeAttackOriginId: String? = null,
+    val activeAttackTargetId: String? = null,
 ) {
     fun phaseEnum(): RiskPhase =
         RiskPhase.entries.firstOrNull { it.name == phase } ?: RiskPhase.REINFORCE
@@ -568,6 +585,7 @@ object RiskActionTypes {
     const val CONFIRM_REINFORCE = "RISK_CONFIRM_REINFORCE"
     const val TRADE_CARDS = "RISK_TRADE_CARDS"
     const val SKIP_STARTING_MANEUVER = "RISK_SKIP_STARTING_MANEUVER"
+    const val SELECT_ATTACK_FOCUS = "RISK_SELECT_ATTACK_FOCUS"
     const val ATTACK = "RISK_ATTACK"
     const val BLITZ = "RISK_BLITZ"
     const val OCCUPY = "RISK_OCCUPY"
@@ -594,6 +612,7 @@ data class RiskAction(
     val count: Int = 1,
     val attackDice: Int = 3,
     val stopAtArmies: Int = 1,
+    val maxRounds: Int? = null,
     val cardIds: List<String> = emptyList(),
     val objectiveId: String? = null,
     val manualAttackerDice: List<Int> = emptyList(),

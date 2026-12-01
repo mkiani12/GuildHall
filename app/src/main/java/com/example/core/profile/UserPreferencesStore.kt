@@ -14,6 +14,7 @@ import com.example.core.i18n.AppLanguage
 import com.example.core.missions.DailyMissionProgress
 import com.example.core.missions.DailyMissionsState
 import com.example.core.theme.AppThemeMode
+import com.example.core.voice.WalkieUiState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -30,6 +31,9 @@ class UserPreferencesStore(private val context: Context) {
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_MUSIC_TRACK = stringPreferencesKey("music_track")
         private val KEY_MUSIC_VOLUME = floatPreferencesKey("music_volume")
+        private val KEY_WALKIE_VOICE_VOLUME = floatPreferencesKey("walkie_voice_volume")
+        private val KEY_WALKIE_MIC_BOOST = floatPreferencesKey("walkie_mic_boost")
+        private val KEY_WALKIE_NOISE_CANCEL = booleanPreferencesKey("walkie_noise_cancel_enabled")
         private val KEY_SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
         private val KEY_THEME_MODE = stringPreferencesKey("app_theme_mode")
 
@@ -83,6 +87,20 @@ class UserPreferencesStore(private val context: Context) {
 
     val musicVolume: Flow<Float> = context.dataStore.data.map { prefs ->
         (prefs[KEY_MUSIC_VOLUME] ?: 0.55f).coerceIn(0f, 1f)
+    }
+
+    val walkieVoiceVolume: Flow<Float> = context.dataStore.data.map { prefs ->
+        (prefs[KEY_WALKIE_VOICE_VOLUME] ?: WalkieUiState.DEFAULT_VOICE_VOLUME)
+            .coerceIn(WalkieUiState.MIN_VOICE_VOLUME, WalkieUiState.MAX_VOICE_VOLUME)
+    }
+
+    val walkieMicBoost: Flow<Float> = context.dataStore.data.map { prefs ->
+        (prefs[KEY_WALKIE_MIC_BOOST] ?: WalkieUiState.DEFAULT_MIC_BOOST)
+            .coerceIn(WalkieUiState.MIN_MIC_BOOST, WalkieUiState.MAX_MIC_BOOST)
+    }
+
+    val walkieNoiseCancelEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_WALKIE_NOISE_CANCEL] ?: WalkieUiState.DEFAULT_NOISE_CANCEL_ENABLED
     }
 
     val skippedUpdateTag: Flow<String> = context.dataStore.data.map { prefs ->
@@ -191,6 +209,24 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun saveMusicVolume(volume: Float) {
         context.dataStore.edit { prefs ->
             prefs[KEY_MUSIC_VOLUME] = volume.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun saveWalkieVoiceVolume(volume: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WALKIE_VOICE_VOLUME] = volume.coerceIn(WalkieUiState.MIN_VOICE_VOLUME, WalkieUiState.MAX_VOICE_VOLUME)
+        }
+    }
+
+    suspend fun saveWalkieMicBoost(boost: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WALKIE_MIC_BOOST] = boost.coerceIn(WalkieUiState.MIN_MIC_BOOST, WalkieUiState.MAX_MIC_BOOST)
+        }
+    }
+
+    suspend fun saveWalkieNoiseCancelEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WALKIE_NOISE_CANCEL] = enabled
         }
     }
 

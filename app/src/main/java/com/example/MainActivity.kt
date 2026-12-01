@@ -220,9 +220,22 @@ fun GuildHallApp(
     }
 
     LaunchedEffect(
+        uiState.walkieVoiceVolume,
+        uiState.walkieMicBoost,
+        uiState.walkieNoiseCancelEnabled,
+    ) {
+        walkieController.applyAudioSettings(
+            voiceVolume = uiState.walkieVoiceVolume,
+            micBoost = uiState.walkieMicBoost,
+            noiseCancelEnabled = uiState.walkieNoiseCancelEnabled,
+        )
+    }
+
+    LaunchedEffect(
         currentRoute,
         nearbyState.connectedEndpoints,
         uiState.nearbyRoster,
+        uiState.nearbyVoiceChatEnabled,
         uiState.gameState?.mode,
         uiState.gameState?.players,
         uiState.localPlayerId,
@@ -230,20 +243,23 @@ fun GuildHallApp(
         uiState.localAvatarId,
         riskNearbyState.connectedEndpoints,
         riskUiState.nearbyRoster,
+        riskUiState.nearbyVoiceChatEnabled,
         riskUiState.gameState?.mode,
         riskUiState.gameState?.players,
         riskUiState.localPlayerId,
         riskUiState.localDisplayName,
         riskUiState.localAvatarId,
     ) {
-        val chinatownLocalActive = nearbyState.connectedEndpoints.isNotEmpty() && (
-            currentRoute == GuildHallRoutes.CHINATOWN_NEARBY ||
-                (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.NEARBY_LOCAL)
-            )
-        val riskLocalActive = riskNearbyState.connectedEndpoints.isNotEmpty() && (
-            currentRoute == GuildHallRoutes.RISK_NEARBY ||
-                (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.NEARBY_LOCAL)
-            )
+        val chinatownLocalActive = uiState.nearbyVoiceChatEnabled &&
+            nearbyState.connectedEndpoints.isNotEmpty() && (
+                currentRoute == GuildHallRoutes.CHINATOWN_NEARBY ||
+                    (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.NEARBY_LOCAL)
+                )
+        val riskLocalActive = riskUiState.nearbyVoiceChatEnabled &&
+            riskNearbyState.connectedEndpoints.isNotEmpty() && (
+                currentRoute == GuildHallRoutes.RISK_NEARBY ||
+                    (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.NEARBY_LOCAL)
+                )
 
         when {
             chinatownLocalActive -> {
@@ -594,6 +610,8 @@ fun GuildHallApp(
                         displayName = uiState.localDisplayName,
                         nearbyState = nearbyState,
                         roster = uiState.nearbyRoster,
+                        voiceChatEnabled = uiState.nearbyVoiceChatEnabled,
+                        onToggleVoiceChat = viewModel::setNearbyVoiceChatEnabled,
                         onStartHosting = viewModel::startNearbyHost,
                         onStartScanning = viewModel::startNearbyScan,
                         onConnectToTable = viewModel::connectToNearbyTable,
@@ -688,6 +706,8 @@ fun GuildHallApp(
                         victoryMode = riskUiState.selectedVictoryMode,
                         setupStyle = riskUiState.selectedSetupStyle,
                         botDifficulty = riskUiState.selectedBotDifficulty,
+                        voiceChatEnabled = riskUiState.nearbyVoiceChatEnabled,
+                        onToggleVoiceChat = riskViewModel::setNearbyVoiceChatEnabled,
                         onSelectVictoryMode = riskViewModel::setVictoryMode,
                         onSelectSetupStyle = riskViewModel::setSetupStyle,
                         onSelectBotDifficulty = riskViewModel::setGlobalBotDifficulty,
@@ -717,7 +737,8 @@ fun GuildHallApp(
                         onDismissBattleAnimation = riskViewModel::dismissBattleAnimation,
                         onSelectAttackDice = riskViewModel::setSelectedAttackDice,
                         onRollAttack = riskViewModel::executeManualAttack,
-                        onAutoBlitz = riskViewModel::executeAutoBlitz,
+                        onAutoBlitz = { keep -> riskViewModel.executeAutoBlitz(stopAtArmies = keep) },
+                        onAutoBlitzWithRounds = riskViewModel::executeAutoBlitz,
                         onConfirmOccupy = riskViewModel::confirmOccupyArmies,
                         onEndAttack = riskViewModel::endAttackPhase,
                         onConfirmFortify = riskViewModel::confirmFortify,
@@ -733,6 +754,8 @@ fun GuildHallApp(
                         onSetMissionDialogOpen = riskViewModel::setMissionDialogOpen,
                         onSetRulesDialogOpen = riskViewModel::setRulesDialogOpen,
                         onToggleBattleLog = riskViewModel::toggleBattleLogExpanded,
+                        onToggleMapAutoZoom = riskViewModel::toggleMapAutoZoom,
+                        onToggleOtherPlayersDiceRolls = riskViewModel::toggleShowOtherPlayersDiceRolls,
                         onSetCommandersSheetOpen = riskViewModel::setCommandersSheetOpen,
                         onKickPlayerToBot = riskViewModel::kickPlayerAndReplaceWithBot,
                         onReclaimLocalSeat = riskViewModel::reclaimLocalSeat,
@@ -768,6 +791,18 @@ fun GuildHallApp(
                 onToggleMutePeer = walkieController::toggleMutePeer,
                 onToggleDeafen = walkieController::toggleDeafen,
                 onToggleRadioSfx = walkieController::toggleRadioSfx,
+                onChangeVoiceVolume = { vol ->
+                    walkieController.setVoiceVolume(vol)
+                    viewModel.setWalkieVoiceVolume(vol)
+                },
+                onChangeMicBoost = { boost ->
+                    walkieController.setMicBoost(boost)
+                    viewModel.setWalkieMicBoost(boost)
+                },
+                onToggleNoiseCancel = { enabled ->
+                    walkieController.setNoiseCancelEnabled(enabled)
+                    viewModel.setWalkieNoiseCancelEnabled(enabled)
+                },
             )
 
             // Global Daily Mission Completion & Profile Coin-Transfer Celebration Overlay

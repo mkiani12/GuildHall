@@ -187,6 +187,9 @@ data class WalkieUiState(
     val mutedPeerIds: Set<String> = emptySet(),
     val isDeafened: Boolean = false,
     val radioSfxEnabled: Boolean = true,
+    val voiceVolume: Float = DEFAULT_VOICE_VOLUME,
+    val micBoost: Float = DEFAULT_MIC_BOOST,
+    val noiseCancelEnabled: Boolean = DEFAULT_NOISE_CANCEL_ENABLED,
     val isTransmitting: Boolean = false,
     val micLevel: Float = 0f,
     val activeSpeakers: List<WalkieActiveSpeaker> = emptyList(),
@@ -196,6 +199,18 @@ data class WalkieUiState(
     val statusNoticeFa: String? = null,
     val isMenuOpen: Boolean = false,
 ) {
+    companion object {
+        const val MIN_VOICE_VOLUME = 0.0f
+        const val MAX_VOICE_VOLUME = 2.0f
+        const val DEFAULT_VOICE_VOLUME = 1.35f
+
+        const val MIN_MIC_BOOST = 0.5f
+        const val MAX_MIC_BOOST = 3.0f
+        const val DEFAULT_MIC_BOOST = 1.80f
+
+        const val DEFAULT_NOISE_CANCEL_ENABLED = true
+    }
+
     fun statusNotice(isPersian: Boolean): String? =
         if (isPersian) statusNoticeFa ?: statusNoticeEn else statusNoticeEn
 }

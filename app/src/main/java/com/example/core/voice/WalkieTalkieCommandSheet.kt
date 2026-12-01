@@ -10,14 +10,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,9 +45,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +111,20 @@ internal data class WalkieStrings(val isPersian: Boolean) {
     val localLinkTitle: String get() = if (isPersian) "کیفیت اتصال وای‌فای محلی" else "Local Wi-Fi Voice Link"
     val signalContentDesc: String get() = if (isPersian) "وضعیت سیگنال و تاخیر صدای محلی" else "Local voice signal strength and latency"
     val staleLinkLabel: String get() = if (isPersian) "تاخیر بالا / ناپایدار" else "High jitter / stale"
+    val audioControlsHeader: String get() = if (isPersian) "صدا و میکروفون" else "Audio & Microphone"
+    val speakerAutoRouteHint: String get() = if (isPersian) {
+        "پخش پیش‌فرض از بلندگو · تغییر خودکار به هدفون"
+    } else {
+        "Loudspeaker by default · auto-switches to headphones"
+    }
+    val voiceVolumeLabel: String get() = if (isPersian) "بلندی صدای دوستان" else "Voice Volume"
+    val micBoostLabel: String get() = if (isPersian) "تقویت میکروفون" else "Mic Boost"
+    val noiseCancelTitle: String get() = if (isPersian) "حذف نویز محیط" else "Noise Canceling"
+    val noiseCancelSubtitle: String get() = if (isPersian) {
+        "نویز پس‌زمینه را کم می‌کند؛ اگر صدای آرام قطع می‌شود خاموش کنید"
+    } else {
+        "Filters background rumble; turn off if quiet speech clips"
+    }
     fun formatLatency(ms: Int?): String = when {
         ms == null -> if (isPersian) "..." else "..."
         isPersian -> "${toPersianDigits(ms)}ms"
@@ -189,6 +210,9 @@ internal fun WalkieTalkieCommandSheet(
     onToggleMutePeer: (String) -> Unit,
     onToggleDeafen: () -> Unit,
     onToggleRadioSfx: () -> Unit,
+    onChangeVoiceVolume: (Float) -> Unit,
+    onChangeMicBoost: (Float) -> Unit,
+    onToggleNoiseCancel: (Boolean) -> Unit,
 ) {
     val haptics = rememberBoardHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -210,6 +234,7 @@ internal fun WalkieTalkieCommandSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -631,6 +656,177 @@ internal fun WalkieTalkieCommandSheet(
                 }
             }
 
+            // Audio & Microphone Controls Card (Voice Volume, Mic Boost, Per-User Noise Canceling)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("walkie_audio_controls_card"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.audioControlsHeader,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = strings.speakerAutoRouteHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    // 1. Voice Volume Slider (0%..200%)
+                    val volPct = (uiState.voiceVolume * 100f).roundToInt()
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = null,
+                                    tint = ImperialJade,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Text(
+                                    text = strings.voiceVolumeLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Text(
+                                text = strings.formatPercent(volPct),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = ImperialJade,
+                            )
+                        }
+                        Slider(
+                            value = uiState.voiceVolume,
+                            onValueChange = onChangeVoiceVolume,
+                            valueRange = WalkieUiState.MIN_VOICE_VOLUME..WalkieUiState.MAX_VOICE_VOLUME,
+                            colors = SliderDefaults.colors(
+                                thumbColor = ImperialJade,
+                                activeTrackColor = ImperialJade,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("walkie_voice_volume_slider"),
+                        )
+                    }
+
+                    // 2. Mic Boost Slider (50%..300%)
+                    val boostPct = (uiState.micBoost * 100f).roundToInt()
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = null,
+                                    tint = BurnishedGold,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Text(
+                                    text = strings.micBoostLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Text(
+                                text = strings.formatPercent(boostPct),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Slider(
+                            value = uiState.micBoost,
+                            onValueChange = onChangeMicBoost,
+                            valueRange = WalkieUiState.MIN_MIC_BOOST..WalkieUiState.MAX_MIC_BOOST,
+                            colors = SliderDefaults.colors(
+                                thumbColor = BurnishedGold,
+                                activeTrackColor = BurnishedGold,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("walkie_mic_boost_slider"),
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                    // 3. Per-User Noise Canceling Toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = null,
+                            tint = if (uiState.noiseCancelEnabled) ImperialJade else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.noiseCancelTitle,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = strings.noiseCancelSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = uiState.noiseCancelEnabled,
+                            onCheckedChange = { enabled ->
+                                haptics.cardTap()
+                                onToggleNoiseCancel(enabled)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = IvoryCardSurface,
+                                checkedTrackColor = ImperialJade,
+                            ),
+                            modifier = Modifier.testTag("walkie_noise_cancel_switch"),
+                        )
+                    }
+                }
+            }
+
             HorizontalDivider(color = BurnishedGold.copy(alpha = 0.30f))
 
             Text(
@@ -643,13 +839,11 @@ internal fun WalkieTalkieCommandSheet(
             )
 
             // Connected Peers List (1-to-1 Call + Individual Mute)
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(((uiState.peers.size.coerceIn(1, 5)) * 68).dp),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(uiState.peers, key = { it.playerId }) { peer ->
+                uiState.peers.forEach { peer ->
                     val isMuted = peer.playerId in uiState.mutedPeerIds
                     val isSpeaking = uiState.activeSpeakers.any { it.playerId == peer.playerId }
                     val isPrivatePartner = (uiState.channelMode as? WalkieChannelMode.PrivateCall)?.partnerPeerId == peer.playerId

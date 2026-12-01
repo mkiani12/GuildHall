@@ -2,7 +2,9 @@ package com.example.core.voice
 
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import kotlin.math.abs
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * Binary voice audio frame transmitted over Nearby Connections `Payload.Type.BYTES`.
@@ -310,6 +312,113 @@ object WalkieTalkieCodec {
         val rms = sqrt(sumSq / sampleCount)
         // Speech RMS typically sits in 0.02..0.28; boost gently so normal speech animates vividly
         return (rms.toFloat() * 4.2f).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Stateful 1st-order high-pass filter & smooth noise-gate envelope used across
+     * consecutive capture frames so frame boundaries stay click-free.
+     */
+    class MicFilterState {
+        var prevInput: Float = 0f
+        var prevOutput: Float = 0f
+        var gateGain: Float = 1f
+
+        fun reset() {
+            prevInput = 0f
+            prevOutput = 0f
+            gateGain = 1f
+        }
+    }
+
+    /**
+     * Soft-knee asymptotic speech limiter.
+     * Linear below 72% full-scale, then smoothly compresses peaks toward 98.5% full-scale
+     * so boosted voices sound loud and full without harsh square-wave digital clipping.
+     */
+    fun softLimitSample(scaledSample: Float): Short {
+        val norm = scaledSample / 32768f
+        val absNorm = abs(norm)
+        val limited = if (absNorm <= 0.72f) {
+            norm
+        } else {
+            val knee = 0.72f
+            val headroom = 0.265f
+            val excess = absNorm - knee
+            val compressed = knee + headroom * tanh((excess / headroom).toDouble()).toFloat()
+            if (norm < 0f) -compressed else compressed
+        }
+        return (limited * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+    }
+
+    /**
+     * Applies tabletop speech conditioning in-place on a 16 kHz capture frame:
+     * 1. When [noiseCancelEnabled] is true: 1st-order ~110 Hz high-pass rumble cut + gentle
+     *    downward noise expander for room fan/hum suppression.
+     * 2. User-controlled [micBoost] (`0.5x..3.0x`) + soft-knee limiter so loud bursts never clip.
+     */
+    fun processMicFrame(
+        pcm: ShortArray,
+        sampleCount: Int = pcm.size,
+        micBoost: Float = WalkieUiState.DEFAULT_MIC_BOOST,
+        noiseCancelEnabled: Boolean = WalkieUiState.DEFAULT_NOISE_CANCEL_ENABLED,
+        filterState: MicFilterState = MicFilterState(),
+    ) {
+        if (sampleCount <= 0) return
+        val boost = micBoost.coerceIn(WalkieUiState.MIN_MIC_BOOST, WalkieUiState.MAX_MIC_BOOST)
+
+        if (noiseCancelEnabled) {
+            // 1st-order high-pass (~110 Hz @ 16 kHz) removes DC offset, breath pops, and table thumps
+            val alpha = 0.9586f
+            var prevIn = filterState.prevInput
+            var prevOut = filterState.prevOutput
+            var sumSq = 0.0
+
+            for (i in 0 until sampleCount) {
+                val x = pcm[i].toFloat()
+                val y = alpha * (prevOut + x - prevIn)
+                prevIn = x
+                prevOut = y
+                pcm[i] = y.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                val norm = y / 32768.0
+                sumSq += norm * norm
+            }
+            filterState.prevInput = prevIn
+            filterState.prevOutput = prevOut
+
+            // Gentle downward expander: suppresses quiet ambient hiss without cutting soft syllables
+            val rms = sqrt(sumSq / sampleCount).toFloat()
+            val targetGate = if (rms < 0.0085f) 0.18f else 1.0f
+            val smoothCoeff = if (targetGate > filterState.gateGain) 0.75f else 0.30f
+            filterState.gateGain = filterState.gateGain + (targetGate - filterState.gateGain) * smoothCoeff
+        } else {
+            filterState.gateGain = 1.0f
+        }
+
+        val totalGain = boost * filterState.gateGain
+        for (i in 0 until sampleCount) {
+            pcm[i] = softLimitSample(pcm[i].toFloat() * totalGain)
+        }
+    }
+
+    /**
+     * Applies user-controlled incoming [voiceVolume] (`0.0x..2.0x`) to a mixed playback slice
+     * with soft-knee limiting so loudspeaker output is loud, clear, and distortion-free.
+     */
+    fun applyPlaybackGain(
+        pcm: ShortArray,
+        voiceVolume: Float,
+        sampleCount: Int = pcm.size,
+    ): ShortArray {
+        val gain = voiceVolume.coerceIn(WalkieUiState.MIN_VOICE_VOLUME, WalkieUiState.MAX_VOICE_VOLUME)
+        if (sampleCount <= 0) return ShortArray(0)
+        if (gain <= 0.001f) return ShortArray(sampleCount)
+        if (abs(gain - 1.0f) < 0.005f && sampleCount == pcm.size) return pcm
+
+        val out = ShortArray(sampleCount)
+        for (i in 0 until sampleCount) {
+            out[i] = softLimitSample(pcm[i].toFloat() * gain)
+        }
+        return out
     }
 
     /**

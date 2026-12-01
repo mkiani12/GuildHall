@@ -114,6 +114,7 @@ fun RiskMatchWorkspaceScreen(
     onSelectAttackDice: (Int) -> Unit,
     onRollAttack: () -> Unit,
     onAutoBlitz: (Int) -> Unit,
+    onAutoBlitzWithRounds: (stopAtArmies: Int, maxRounds: Int?) -> Unit = { stopAt, _ -> onAutoBlitz(stopAt) },
     onConfirmOccupy: (Int) -> Unit,
     onEndAttack: () -> Unit,
     onConfirmFortify: (Int) -> Unit,
@@ -132,6 +133,8 @@ fun RiskMatchWorkspaceScreen(
     onKickPlayerToBot: (String) -> Unit = {},
     onReclaimLocalSeat: () -> Unit = {},
     onToggleBattleLog: () -> Unit,
+    onToggleMapAutoZoom: () -> Unit = {},
+    onToggleOtherPlayersDiceRolls: () -> Unit = {},
     onRevealPrivacyCurtain: () -> Unit,
     onClearSelection: () -> Unit,
     onSendRoomChat: (String) -> Unit,
@@ -189,14 +192,54 @@ fun RiskMatchWorkspaceScreen(
         }
 
     var isCommandDockExpanded by rememberSaveable { mutableStateOf(true) }
-    // Two-stage combat choreography: 3D dice tumble & show values in center FIRST,
-    // then hand off to resolvedMapBattleEvent to launch on-map cannon & shield FX cleanly.
+    // Two-stage combat choreography: 3D dice tumble & show values in center FIRST while the map
+    // remains on the pre-battle snapshot, then hand off to resolvedMapBattleEvent once the dice
+    // simulation finishes so the map updates to the battle outcome alongside cannon & shield FX.
     var resolvedMapBattleEvent by remember(state.sessionId) { mutableStateOf<RiskBattleAnimationEvent?>(null) }
 
+    val activeBattle = uiState.activeBattleAnimation
+    val isLocalAttackersBattle = activeBattle != null && when (state.modeEnum()) {
+        GameMode.PASS_AND_PLAY -> state.playerById(activeBattle.report.attackerId)?.isBot == false
+        GameMode.NEARBY_LOCAL -> activeBattle.report.attackerId == uiState.localPlayerId
+        GameMode.ONLINE -> activeBattle.report.attackerId == currentOnlineUid
+    }
+    val shouldShowDiceOverlay = activeBattle != null &&
+        (isLocalAttackersBattle || uiState.showOtherPlayersDiceRolls)
+
+    LaunchedEffect(activeBattle?.eventId, shouldShowDiceOverlay) {
+        if (activeBattle != null && !shouldShowDiceOverlay) {
+            resolvedMapBattleEvent = activeBattle
+            onDismissBattleAnimation()
+        }
+    }
+
+    val isDiceSimulationPending = shouldShowDiceOverlay &&
+        activeBattle != null &&
+        resolvedMapBattleEvent?.eventId != activeBattle.eventId
+
+    val displayState = if (isDiceSimulationPending && activeBattle?.preBattleState != null) {
+        activeBattle.preBattleState
+    } else {
+        state
+    }
+    val displayPhase = displayState.phaseEnum()
+    val displayActivePlayer = displayState.activePlayer()
+    val displayViewingPlayer = displayState.playerById(uiState.viewingPlayerId) ?: displayActivePlayer
+    val displayUiState = if (isDiceSimulationPending) {
+        uiState.copy(
+            gameState = displayState,
+            selectedOriginId = activeBattle?.report?.fromTerritoryId ?: uiState.selectedOriginId,
+            selectedTargetId = activeBattle?.report?.toTerritoryId ?: uiState.selectedTargetId,
+            lastConqueredTerritoryId = null,
+        )
+    } else {
+        uiState
+    }
+
     // Auto-expand the side command dock whenever tactical input is immediately needed
-    LaunchedEffect(phase, uiState.selectedTargetId, activePlayer?.cards?.size) {
-        val mustTrade = !state.isRevisedMode() && (activePlayer?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
-        if (phase == RiskPhase.OCCUPY || phase == RiskPhase.SETUP_CAPITALS || phase == RiskPhase.PLACE_AIRFIELD || uiState.selectedTargetId != null || mustTrade) {
+    LaunchedEffect(displayPhase, displayUiState.selectedTargetId, displayActivePlayer?.cards?.size) {
+        val mustTrade = !displayState.isRevisedMode() && (displayActivePlayer?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+        if (displayPhase == RiskPhase.OCCUPY || displayPhase == RiskPhase.SETUP_CAPITALS || displayPhase == RiskPhase.PLACE_AIRFIELD || displayUiState.selectedTargetId != null || mustTrade) {
             isCommandDockExpanded = true
         }
     }
@@ -229,14 +272,16 @@ fun RiskMatchWorkspaceScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // 1. Slim Single-Row Landscape Top War HUD
             RiskTopWarHud(
-                state = state,
+                state = displayState,
                 strings = strings,
-                viewingPlayer = viewingPlayer,
+                viewingPlayer = displayViewingPlayer,
                 soundEnabled = soundEnabled,
                 isOnlineMatch = isOnlineMatch,
                 unreadChatCount = roomChatState.unreadCount,
                 compactLandscape = true,
                 isBattleLogExpanded = uiState.showBattleLogSheet,
+                showOtherPlayersDiceRolls = uiState.showOtherPlayersDiceRolls,
+                onToggleOtherPlayersDiceRolls = onToggleOtherPlayersDiceRolls,
                 onToggleSound = onToggleSound,
                 onOpenCards = { onSetCardsSheetOpen(true) },
                 onOpenMission = { onSetMissionDialogOpen(true) },
@@ -260,12 +305,14 @@ fun RiskMatchWorkspaceScreen(
                         .fillMaxHeight(),
                 ) {
                     RiskWorldMapCanvas(
-                        state = state,
+                        state = displayState,
                         strings = strings,
-                        selectedOriginId = uiState.selectedOriginId,
-                        selectedTargetId = uiState.selectedTargetId,
-                        lastConqueredTerritoryId = uiState.lastConqueredTerritoryId,
+                        selectedOriginId = displayUiState.selectedOriginId,
+                        selectedTargetId = displayUiState.selectedTargetId,
+                        lastConqueredTerritoryId = displayUiState.lastConqueredTerritoryId,
                         activeBattleAnimation = resolvedMapBattleEvent,
+                        autoZoomEnabled = uiState.mapAutoZoomEnabled,
+                        onToggleAutoZoom = onToggleMapAutoZoom,
                         onTerritoryTapped = onTerritoryTapped,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -312,9 +359,9 @@ fun RiskMatchWorkspaceScreen(
                     }
 
                     // Center-of-Board 3D Tumbling Dice Overlay: tumbles & reveals rolled dice values FIRST,
-                    // then hands off to RiskWorldMapCanvas to animate cannons, shields, and casualties.
+                    // then hands off to RiskWorldMapCanvas to reveal the battle outcome with cannons & shields.
                     RiskBattleAnimationOverlay(
-                        event = uiState.activeBattleAnimation,
+                        event = if (shouldShowDiceOverlay) activeBattle else null,
                         strings = strings,
                         onDiceResolved = { resolved -> resolvedMapBattleEvent = resolved },
                         onDismiss = onDismissBattleAnimation,
@@ -322,8 +369,8 @@ fun RiskMatchWorkspaceScreen(
                     )
 
                     // Gilded Edge Pull-Tab to re-open the Right Command Dock when collapsed
-                    if (!isCommandDockExpanded && phase != RiskPhase.GAME_OVER) {
-                        val indicatorColor = activePlayer?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
+                    if (!isCommandDockExpanded && displayPhase != RiskPhase.GAME_OVER) {
+                        val indicatorColor = displayActivePlayer?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
                         Surface(
                             onClick = {
                                 haptics.cardTap()
@@ -346,7 +393,7 @@ fun RiskMatchWorkspaceScreen(
                                     modifier = Modifier
                                         .size(8.dp)
                                         .clip(CircleShape)
-                                        .background(if (phase == RiskPhase.ATTACK) LacquerRed else indicatorColor),
+                                        .background(if (displayPhase == RiskPhase.ATTACK) LacquerRed else indicatorColor),
                                 )
                                 Icon(
                                     imageVector = Icons.Default.ChevronLeft,
@@ -360,7 +407,7 @@ fun RiskMatchWorkspaceScreen(
                 }
 
                 // Collapsible Right-Hand Tactical Command Dock
-                if (phase != RiskPhase.GAME_OVER) {
+                if (displayPhase != RiskPhase.GAME_OVER) {
                     AnimatedVisibility(
                         visible = isCommandDockExpanded,
                         enter = slideInHorizontally(
@@ -373,10 +420,10 @@ fun RiskMatchWorkspaceScreen(
                         ) + shrinkHorizontally(shrinkTowards = Alignment.End),
                     ) {
                         RiskSideCommandDock(
-                            uiState = uiState,
-                            state = state,
+                            uiState = displayUiState,
+                            state = displayState,
                             strings = strings,
-                            canLocalAct = canLocalAct,
+                            canLocalAct = canLocalAct && !isDiceSimulationPending,
                             onCollapseDock = {
                                 haptics.cardTap()
                                 isCommandDockExpanded = false
@@ -389,6 +436,7 @@ fun RiskMatchWorkspaceScreen(
                             onSelectAttackDice = onSelectAttackDice,
                             onRollAttack = onRollAttack,
                             onAutoBlitz = onAutoBlitz,
+                            onAutoBlitzWithRounds = onAutoBlitzWithRounds,
                             onConfirmOccupy = onConfirmOccupy,
                             onEndAttack = onEndAttack,
                             onConfirmFortify = onConfirmFortify,
@@ -404,7 +452,7 @@ fun RiskMatchWorkspaceScreen(
 
         // Pass-and-Play Privacy Curtain
         val curtainPlayer = uiState.privacyCurtainForPlayerId?.let { state.playerById(it) }
-        if (curtainPlayer != null && phase != RiskPhase.GAME_OVER) {
+        if (curtainPlayer != null && displayPhase != RiskPhase.GAME_OVER) {
             RiskPrivacyCurtainOverlay(
                 player = curtainPlayer,
                 strings = strings,
@@ -414,7 +462,7 @@ fun RiskMatchWorkspaceScreen(
 
         // Hidden Reward 3D Card-Flip Reveal Overlay (Revised Edition 2008)
         val revealedObj = uiState.newlyRevealedObjective
-        if (revealedObj != null && state.isRevisedMode() && phase != RiskPhase.GAME_OVER && curtainPlayer == null) {
+        if (revealedObj != null && state.isRevisedMode() && displayPhase != RiskPhase.GAME_OVER && curtainPlayer == null) {
             RiskRewardRevealOverlay(
                 state = state,
                 objective = revealedObj,
@@ -423,8 +471,8 @@ fun RiskMatchWorkspaceScreen(
             )
         }
 
-        // Global Victory Ceremony Overlay
-        if (phase == RiskPhase.GAME_OVER) {
+        // Global Victory Ceremony Overlay (waits until decisive dice simulation finishes)
+        if (displayPhase == RiskPhase.GAME_OVER) {
             RiskVictoryCeremonyOverlay(
                 state = state,
                 strings = strings,

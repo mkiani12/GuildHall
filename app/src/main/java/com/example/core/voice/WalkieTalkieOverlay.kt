@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -126,6 +127,9 @@ fun WalkieTalkieFloatingOverlay(
     onToggleMutePeer: (String) -> Unit,
     onToggleDeafen: () -> Unit,
     onToggleRadioSfx: () -> Unit,
+    onChangeVoiceVolume: (Float) -> Unit = {},
+    onChangeMicBoost: (Float) -> Unit = {},
+    onToggleNoiseCancel: (Boolean) -> Unit = {},
 ) {
     if (!uiState.isSessionActive) return
 
@@ -181,11 +185,11 @@ fun WalkieTalkieFloatingOverlay(
         val minX = edgeMarginPx
         val maxX = (maxWidthPx - buttonSizePx - edgeMarginPx).coerceAtLeast(minX)
         val minY = edgeMarginPx + with(density) { 44.dp.toPx() }
-        val maxY = (maxHeightPx - buttonSizePx - edgeMarginPx - with(density) { 64.dp.toPx() }).coerceAtLeast(minY)
+        val maxY = (maxHeightPx - buttonSizePx - with(density) { 18.dp.toPx() }).coerceAtLeast(minY)
 
-        // Persisted snapped side & vertical ratio so button survives screen rotation / lobby->match transition
+        // Default position: bottom-right corner; survives rotation & lobby->match transition
         var snappedToRight by remember { mutableStateOf(true) }
-        var verticalFraction by remember { mutableFloatStateOf(0.42f) }
+        var verticalFraction by remember { mutableFloatStateOf(1.0f) }
         var isDragging by remember { mutableStateOf(false) }
 
         val offsetX = remember { Animatable(maxX) }
@@ -247,20 +251,30 @@ fun WalkieTalkieFloatingOverlay(
         val showAttachmentOnLeft = snappedToRight
 
         // ===== INWARD-FACING CALL / SPEAKER / STATUS PILLS =====
-        // Anchored next to the medallion toward the interior of the screen so they never clip off-edge!
+        // Anchored next to the medallion toward the interior of the screen and aligned upward
+        // when docked in the bottom half so signal pills and incoming call cards never clip off-edge!
         val attachmentWidthPx = with(density) { 216.dp.toPx() }
         val gapPx = with(density) { 10.dp.toPx() }
+        var attachmentHeightPx by remember { mutableFloatStateOf(0f) }
         val attachmentX = if (showAttachmentOnLeft) {
             (offsetX.value - attachmentWidthPx - gapPx).coerceAtLeast(edgeMarginPx)
         } else {
             (offsetX.value + buttonSizePx + gapPx).coerceAtMost((maxWidthPx - attachmentWidthPx - edgeMarginPx).coerceAtLeast(edgeMarginPx))
         }
-        val attachmentY = (buttonCenterY - with(density) { 44.dp.toPx() }).coerceIn(minY, maxY)
+        val maxAttachmentY = (maxHeightPx - attachmentHeightPx - edgeMarginPx).coerceAtLeast(minY)
+        val isInLowerHalf = buttonCenterY > (minY + maxY) / 2f
+        val desiredAttachmentY = if (isInLowerHalf && attachmentHeightPx > 0f) {
+            offsetY.value + buttonSizePx - attachmentHeightPx
+        } else {
+            buttonCenterY - with(density) { 36.dp.toPx() }
+        }
+        val attachmentY = desiredAttachmentY.coerceIn(minY, maxAttachmentY)
 
         Column(
             modifier = Modifier
                 .offset { IntOffset(attachmentX.roundToInt(), attachmentY.roundToInt()) }
-                .width(216.dp),
+                .width(216.dp)
+                .onSizeChanged { attachmentHeightPx = it.height.toFloat() },
             horizontalAlignment = if (showAttachmentOnLeft) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -688,7 +702,7 @@ fun WalkieTalkieFloatingOverlay(
                                 val clampedY = offsetY.value.coerceIn(minY, maxY)
                                 verticalFraction = if (maxY > minY) {
                                     ((clampedY - minY) / (maxY - minY)).coerceIn(0f, 1f)
-                                } else 0.42f
+                                } else 1.0f
                                 scope.launch {
                                     offsetX.animateTo(
                                         targetValue = targetX,
@@ -864,6 +878,9 @@ fun WalkieTalkieFloatingOverlay(
             onToggleMutePeer = onToggleMutePeer,
             onToggleDeafen = onToggleDeafen,
             onToggleRadioSfx = onToggleRadioSfx,
+            onChangeVoiceVolume = onChangeVoiceVolume,
+            onChangeMicBoost = onChangeMicBoost,
+            onToggleNoiseCancel = onToggleNoiseCancel,
         )
     }
 }

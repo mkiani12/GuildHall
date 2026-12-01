@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.CenterFocusWeak
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
@@ -263,6 +264,173 @@ object RiskMapViewportMath {
         }
         return inside
     }
+
+    private const val WORLD_EDGE_MARGIN_X = 120f
+    private const val WORLD_EDGE_POLYGON_X = 52f
+    const val ATTACK_AUTO_ZOOM_MIN_SCALE = 1.25f
+    const val ATTACK_AUTO_ZOOM_MAX_SCALE = 2.35f
+
+    data class AttackAutoZoomTarget(
+        val scale: Float,
+        val pan: Offset,
+    )
+
+    /**
+     * Returns true when [territoryId] lies along the far-west ("start") or far-east ("end")
+     * edge of the 2D world map (e.g. Alaska on the edge of North America, or Japan, Kamchatka,
+     * New Guinea, and Eastern Australia on the eastern edge).
+     */
+    fun isWorldEdgeTerritory(territoryId: String): Boolean {
+        val def = RiskWorldAtlas.byId[territoryId] ?: return false
+        if (def.center.x <= WORLD_EDGE_MARGIN_X || def.center.x >= RiskWorldAtlas.MAP_WIDTH - WORLD_EDGE_MARGIN_X) {
+            return true
+        }
+        val minPolyX = def.polygon.minOfOrNull { it.x } ?: def.center.x
+        val maxPolyX = def.polygon.maxOfOrNull { it.x } ?: def.center.x
+        return minPolyX <= WORLD_EDGE_POLYGON_X || maxPolyX >= RiskWorldAtlas.MAP_WIDTH - WORLD_EDGE_POLYGON_X
+    }
+
+    /**
+     * Computes a smooth camera target framing [originId] together with all [validTargetIds]
+     * during Attack selection.
+     *
+     * Returns null (no auto-zoom) when:
+     * - [validTargetIds] is empty or viewport dimensions are not laid out yet
+     * - [originId] lies on the start/end edges of the world map (e.g. Alaska, Japan, Kamchatka,
+     *   New Guinea, Eastern Australia)
+     * - Any valid attack crosses the Pacific wrap-around sea lane (Alaska <-> Kamchatka)
+     * - Framing origin + targets spans more than 55% of the world map width
+     */
+    fun computeAttackAutoZoom(
+        originId: String,
+        validTargetIds: Set<String>,
+        viewportWidth: Float,
+        viewportHeight: Float,
+    ): AttackAutoZoomTarget? {
+        if (validTargetIds.isEmpty() || viewportWidth <= 0f || viewportHeight <= 0f) return null
+        val originDef = RiskWorldAtlas.byId[originId] ?: return null
+        if (isWorldEdgeTerritory(originId)) return null
+
+        val hasWrapAroundTarget = validTargetIds.any { targetId ->
+            (originId == "alaska" && targetId == "kamchatka") ||
+                (originId == "kamchatka" && targetId == "alaska")
+        }
+        if (hasWrapAroundTarget) return null
+
+        val involvedDefs = buildList {
+            add(originDef)
+            validTargetIds.forEach { tid -> RiskWorldAtlas.byId[tid]?.let(::add) }
+        }
+        if (involvedDefs.size < 2) return null
+
+        var minX = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+
+        for (def in involvedDefs) {
+            if (def.center.x < minX) minX = def.center.x
+            if (def.center.x > maxX) maxX = def.center.x
+            if (def.center.y < minY) minY = def.center.y
+            if (def.center.y > maxY) maxY = def.center.y
+            for (pt in def.polygon) {
+                if (pt.x < minX) minX = pt.x
+                if (pt.x > maxX) maxX = pt.x
+                if (pt.y < minY) minY = pt.y
+                if (pt.y > maxY) maxY = pt.y
+            }
+        }
+
+        if (maxX - minX > RiskWorldAtlas.MAP_WIDTH * 0.55f) return null
+
+        val padX = 56f
+        val padY = 54f
+        val paddedMinX = (minX - padX).coerceAtLeast(0f)
+        val paddedMaxX = (maxX + padX).coerceAtMost(RiskWorldAtlas.MAP_WIDTH)
+        val paddedMinY = (minY - padY).coerceAtLeast(0f)
+        val paddedMaxY = (maxY + padY).coerceAtMost(RiskWorldAtlas.MAP_HEIGHT)
+
+        val boxW = (paddedMaxX - paddedMinX).coerceAtLeast(140f)
+        val boxH = (paddedMaxY - paddedMinY).coerceAtLeast(110f)
+        val focusCenter = MapPoint(
+            x = (paddedMinX + paddedMaxX) * 0.5f,
+            y = (paddedMinY + paddedMaxY) * 0.5f,
+        )
+
+        val base = computeBaseTransform(viewportWidth, viewportHeight)
+        if (base.baseScale <= 0f) return null
+
+        val scaleX = (viewportWidth * 0.82f) / (boxW * base.baseScale)
+        val scaleY = (viewportHeight * 0.74f) / (boxH * base.baseScale)
+        val targetScale = min(scaleX, scaleY)
+            .coerceIn(ATTACK_AUTO_ZOOM_MIN_SCALE, ATTACK_AUTO_ZOOM_MAX_SCALE)
+
+        val targetPan = panToCenterMapPoint(
+            mapTarget = focusCenter,
+            targetScale = targetScale,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+        )
+        return AttackAutoZoomTarget(scale = targetScale, pan = targetPan)
+    }
+}
+
+/**
+ * Pure, mathematically guaranteed zero-overlap satellite layout for territory badges
+ * (Army Medallion at center, Capital Crown at 12:00, +N Deployment at 9:30, City Citadel at 7:30,
+ * Airfield at 4:30, Owner Flag Pennant at 2:30).
+ */
+object RiskMapBadgeLayout {
+    data class BadgeCircle(
+        val center: Offset,
+        val radius: Float,
+    )
+
+    fun medallionRadius(effectiveScale: Float, isSelected: Boolean): Float {
+        val base = (11.6f * effectiveScale).coerceIn(10.5f, 22f)
+        return if (isSelected) base * 1.18f else base
+    }
+
+    /** 12:00 (-90 deg) — Home Capital Crown directly above the army medallion. */
+    fun capitalCrownBadge(center: Offset, medallionRadius: Float): BadgeCircle {
+        val r = (medallionRadius * 0.56f).coerceIn(6.5f, 12.0f)
+        val dist = medallionRadius + r + 2.8f
+        return BadgeCircle(center = center + Offset(0f, -dist), radius = r)
+    }
+
+    /** 9:30 (-160 deg) — Staged +N troop deployment badge cleanly clear of medallion, crown, and city. */
+    fun stagedReinforceBadge(center: Offset, medallionRadius: Float): BadgeCircle {
+        val r = (medallionRadius * 0.56f).coerceIn(7.2f, 12.2f)
+        val dist = medallionRadius + r + 2.6f
+        return BadgeCircle(
+            center = center + Offset(-dist * 0.9397f, -dist * 0.3420f),
+            radius = r,
+        )
+    }
+
+    /** 7:30 (+140 deg) — Revised City Citadel emblem (mutually exclusive with Capital). */
+    fun cityCitadelBadge(center: Offset, medallionRadius: Float): BadgeCircle {
+        val r = (medallionRadius * 0.52f).coerceIn(6.0f, 11.0f)
+        val dist = medallionRadius + r + 2.4f
+        return BadgeCircle(
+            center = center + Offset(-dist * 0.7660f, dist * 0.6428f),
+            radius = r,
+        )
+    }
+
+    /** 4:30 (+40 deg) — Revised Airfield emblem. */
+    fun airfieldBadge(center: Offset, medallionRadius: Float): BadgeCircle {
+        val r = (medallionRadius * 0.52f).coerceIn(6.0f, 11.0f)
+        val dist = medallionRadius + r + 2.4f
+        return BadgeCircle(
+            center = center + Offset(dist * 0.7660f, dist * 0.6428f),
+            radius = r,
+        )
+    }
+
+    /** 2:30 — Owner faction pennant flagpole base cleanly right of the medallion and crown. */
+    fun ownerFlagAnchor(center: Offset, medallionRadius: Float): Offset =
+        center + Offset(medallionRadius + 2.2f, -medallionRadius * 0.10f)
 }
 
 private val ContinentFocusCenters = mapOf(
@@ -282,7 +450,7 @@ private val ContinentFocusCenters = mapOf(
  * - Focal-point pinch-to-zoom (1.0x–3.5x), smooth pan, double-tap focus, and Continent Quick-Jump bar
  * - Live On-Map Attack & Defense Animations (curved cannonball salvo arcs, muzzle flash, defender
  *   cobalt shield deflection ripple, impact shockwave, rising -N casualty markers, conquest starburst)
- * - Native bundled Persian (Lalezar/Vazirmatn) and English typography on Canvas
+ * - Native bundled Persian (Changa/Baloo Bhaijaan 2) and English typography on Canvas
  * - Zero-overlap top & bottom corner overlays with 48.dp accessible controls.
  */
 @Composable
@@ -295,6 +463,8 @@ fun RiskWorldMapCanvas(
     onTerritoryTapped: (String) -> Unit,
     modifier: Modifier = Modifier,
     activeBattleAnimation: RiskBattleAnimationEvent? = null,
+    autoZoomEnabled: Boolean = true,
+    onToggleAutoZoom: (() -> Unit)? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
     val haptics = rememberBoardHaptics()
@@ -327,10 +497,15 @@ fun RiskWorldMapCanvas(
 
     val activePlayer = state.activePlayer()
     val phase = state.phaseEnum()
+    val effectiveOriginId = selectedOriginId ?: state.activeAttackOriginId?.takeIf { phase == RiskPhase.ATTACK }
+    val effectiveTargetId = selectedTargetId ?: state.activeAttackTargetId?.takeIf { phase == RiskPhase.ATTACK }
 
-    val validAttackTargets = remember(state.revision, selectedOriginId, phase, activePlayer?.id) {
-        if (phase == RiskPhase.ATTACK && selectedOriginId != null && activePlayer != null) {
-            RiskEngine.validAttackTargets(state, activePlayer.id, selectedOriginId).toSet()
+    var localAutoZoomEnabled by rememberSaveable { mutableStateOf(autoZoomEnabled) }
+    val isAutoZoomOn = if (onToggleAutoZoom != null) autoZoomEnabled else localAutoZoomEnabled
+
+    val validAttackTargets = remember(state.revision, effectiveOriginId, phase, activePlayer?.id) {
+        if (phase == RiskPhase.ATTACK && effectiveOriginId != null && activePlayer != null) {
+            RiskEngine.validAttackTargets(state, activePlayer.id, effectiveOriginId).toSet()
         } else emptySet()
     }
 
@@ -431,6 +606,45 @@ fun RiskWorldMapCanvas(
         val clampedScale = targetScale.coerceIn(RiskMapViewportMath.MIN_SCALE, RiskMapViewportMath.MAX_SCALE)
         val targetPan = RiskMapViewportMath.panToCenterMapPoint(mapPoint, clampedScale, w, h)
         animateCameraTo(clampedScale, targetPan)
+    }
+
+    // Smart Attack Auto-Zoom & Remote Follow-Camera: smoothly frame the active attacking origin
+    // (whether clicked locally or by a remote commander) together with its valid enemy targets,
+    // while honoring the Auto-Zoom toggle and skipping world-map edge territories (e.g. Alaska, Japan).
+    var lastAutoZoomSelection by remember { mutableStateOf<Pair<RiskPhase, String?>?>(null) }
+    val hasValidCanvasSize = canvasSize.width > 0 && canvasSize.height > 0
+    LaunchedEffect(isAutoZoomOn, phase, effectiveOriginId, hasValidCanvasSize) {
+        val key = phase to effectiveOriginId
+        if (!hasValidCanvasSize) return@LaunchedEffect
+        if (!isAutoZoomOn || phase != RiskPhase.ATTACK || effectiveOriginId == null) {
+            lastAutoZoomSelection = key
+            return@LaunchedEffect
+        }
+        if (lastAutoZoomSelection == key) return@LaunchedEffect
+        lastAutoZoomSelection = key
+
+        val autoTarget = RiskMapViewportMath.computeAttackAutoZoom(
+            originId = effectiveOriginId,
+            validTargetIds = validAttackTargets,
+            viewportWidth = canvasSize.width.toFloat(),
+            viewportHeight = canvasSize.height.toFloat(),
+        )
+        if (autoTarget != null) {
+            animateCameraTo(autoTarget.scale, autoTarget.pan)
+        }
+    }
+
+    LaunchedEffect(isAutoZoomOn, activeBattleAnimation?.eventId, hasValidCanvasSize) {
+        if (!isAutoZoomOn || !hasValidCanvasSize || activeBattleAnimation == null) return@LaunchedEffect
+        val autoTarget = RiskMapViewportMath.computeAttackAutoZoom(
+            originId = activeBattleAnimation.report.fromTerritoryId,
+            validTargetIds = setOf(activeBattleAnimation.report.toTerritoryId),
+            viewportWidth = canvasSize.width.toFloat(),
+            viewportHeight = canvasSize.height.toFloat(),
+        )
+        if (autoTarget != null) {
+            animateCameraTo(autoTarget.scale, autoTarget.pan)
+        }
     }
 
     // Classic Vintage Risk Parchment Tabletop Palette (Light antique vellum & Dark candlelit atlas)
@@ -597,32 +811,6 @@ fun RiskWorldMapCanvas(
                 accentColor = if (isDark) LacquerRed.copy(alpha = 0.55f) else Color(0x999C2A24),
             )
 
-            // 4. Sea-Lane Dashed Maritime Routes (including Alaska <-> Kamchatka Pacific wrap-around)
-            val seaDash = PathEffect.dashPathEffect(floatArrayOf(7f, 5f), 0f)
-            for (lane in RiskWorldAtlas.seaLanes) {
-                val fromDef = RiskWorldAtlas.byId[lane.fromId] ?: continue
-                val toDef = RiskWorldAtlas.byId[lane.toId] ?: continue
-                if (lane.isWrapAround) {
-                    val leftFrom = toScreen(fromDef.center)
-                    val leftEdge = toScreen(MapPoint(8f, fromDef.center.y))
-                    drawLine(seaLaneColor, leftFrom, leftEdge, strokeWidth = 2.4f, pathEffect = seaDash)
-                    drawArrowChevron(leftEdge, Offset(-1f, 0f), 6.5f * effectiveScale, seaLaneColor)
-
-                    val rightTo = toScreen(toDef.center)
-                    val rightEdge = toScreen(MapPoint(RiskWorldAtlas.MAP_WIDTH - 8f, toDef.center.y))
-                    drawLine(seaLaneColor, rightTo, rightEdge, strokeWidth = 2.4f, pathEffect = seaDash)
-                    drawArrowChevron(rightEdge, Offset(1f, 0f), 6.5f * effectiveScale, seaLaneColor)
-                } else {
-                    drawLine(
-                        color = seaLaneColor,
-                        start = toScreen(fromDef.center),
-                        end = toScreen(toDef.center),
-                        strokeWidth = 2f,
-                        pathEffect = seaDash,
-                    )
-                }
-            }
-
             // Build all 42 territory screen paths once per frame for crisp multi-pass parchment rendering
             val territoryPaths = RiskWorldAtlas.territories.map { def ->
                 val path = Path().apply {
@@ -693,7 +881,7 @@ fun RiskWorldMapCanvas(
                         // Keep ~85% pure continent terrain fill so Europe, Asia, Africa, Americas, and Australia
                         // remain unmistakably distinct, with only a subtle 15% faction wash.
                         val subtleFactionWash = lerpColor(continentFill, ownerColor, if (isDark) 0.16f else 0.14f)
-                        if (def.id == selectedOriginId || def.id == selectedTargetId) {
+                        if (def.id == effectiveOriginId || def.id == effectiveTargetId) {
                             lerpColor(subtleFactionWash, BurnishedGoldBright, 0.14f)
                         } else {
                             subtleFactionWash
@@ -722,8 +910,8 @@ fun RiskWorldMapCanvas(
                     drawPath(path = path, color = flashColor)
                 }
 
-                val isOrigin = def.id == selectedOriginId
-                val isTarget = def.id == selectedTargetId
+                val isOrigin = def.id == effectiveOriginId
+                val isTarget = def.id == effectiveTargetId
                 val isAttackable = def.id in validAttackTargets
                 val isFortifiable = def.id in validFortifyTargets
                 val isCapitalPick = def.id in validCapitalTargets
@@ -787,20 +975,70 @@ fun RiskWorldMapCanvas(
                 )
             }
 
+            // 5E. Sea-Lane & Strait Connection Bridges (drawn ABOVE coastlines & bathymetry so narrow
+            //     crossings like Egypt <-> Middle East, East Africa <-> Middle East, Baltic, and
+            //     Okhotsk are never hidden beneath shallow-water halos or landmass drop shadows).
+            val seaDash = PathEffect.dashPathEffect(floatArrayOf(6.5f, 4.5f), 0f)
+            val seaLaneHalo = if (isDark) Color(0xCC120D0A) else Color(0xDDFBF4E2)
+            val portDotRadius = (2.6f * effectiveScale).coerceIn(1.8f, 4.2f)
+            for (route in RiskSeaLaneRoutes) {
+                if (route.isWrapAround) {
+                    val leftFrom = toScreen(route.start)
+                    val leftEdge = toScreen(MapPoint(8f, route.start.y))
+                    drawLine(seaLaneHalo, leftFrom, leftEdge, strokeWidth = 4.6f, cap = StrokeCap.Round)
+                    drawLine(seaLaneColor, leftFrom, leftEdge, strokeWidth = 2.4f, pathEffect = seaDash, cap = StrokeCap.Round)
+                    drawArrowChevron(leftEdge, Offset(-1f, 0f), 6.5f * effectiveScale, seaLaneColor)
+
+                    val rightTo = toScreen(route.end)
+                    val rightEdge = toScreen(MapPoint(RiskWorldAtlas.MAP_WIDTH - 8f, route.end.y))
+                    drawLine(seaLaneHalo, rightTo, rightEdge, strokeWidth = 4.6f, cap = StrokeCap.Round)
+                    drawLine(seaLaneColor, rightTo, rightEdge, strokeWidth = 2.4f, pathEffect = seaDash, cap = StrokeCap.Round)
+                    drawArrowChevron(rightEdge, Offset(1f, 0f), 6.5f * effectiveScale, seaLaneColor)
+                } else {
+                    val pFrom = toScreen(route.start)
+                    val pTo = toScreen(route.end)
+                    val routePath = Path().apply {
+                        moveTo(pFrom.x, pFrom.y)
+                        val ctrl = route.control
+                        if (ctrl != null) {
+                            val pCtrl = toScreen(ctrl)
+                            quadraticTo(pCtrl.x, pCtrl.y, pTo.x, pTo.y)
+                        } else {
+                            lineTo(pTo.x, pTo.y)
+                        }
+                    }
+                    drawPath(
+                        path = routePath,
+                        color = seaLaneHalo,
+                        style = Stroke(width = 4.2f, cap = StrokeCap.Round),
+                    )
+                    drawPath(
+                        path = routePath,
+                        color = seaLaneColor,
+                        style = Stroke(width = 2.2f, cap = StrokeCap.Round, pathEffect = seaDash),
+                    )
+                    // Coastal port anchor pins at both shores so every crossing reads unmistakably
+                    drawCircle(color = seaLaneHalo, radius = portDotRadius + 1.0f, center = pFrom)
+                    drawCircle(color = seaLaneColor, radius = portDotRadius, center = pFrom)
+                    drawCircle(color = seaLaneHalo, radius = portDotRadius + 1.0f, center = pTo)
+                    drawCircle(color = seaLaneColor, radius = portDotRadius, center = pTo)
+                }
+            }
+
             // 6. Tactical Aiming Vectors (Selected Attack & Fortify Arrows)
-            if (selectedOriginId != null) {
-                val originDef = RiskWorldAtlas.byId[selectedOriginId]
+            if (effectiveOriginId != null) {
+                val originDef = RiskWorldAtlas.byId[effectiveOriginId]
                 if (originDef != null) {
                     val pFrom = toScreen(originDef.center)
                     if (phase == RiskPhase.ATTACK) {
-                        val targetsToDraw = if (selectedTargetId != null) listOf(selectedTargetId) else validAttackTargets.toList()
+                        val targetsToDraw = if (effectiveTargetId != null) listOf(effectiveTargetId) else validAttackTargets.toList()
                         for (tId in targetsToDraw) {
                             val tDef = RiskWorldAtlas.byId[tId] ?: continue
-                            val isWrap = (selectedOriginId == "alaska" && tId == "kamchatka") ||
-                                (selectedOriginId == "kamchatka" && tId == "alaska")
+                            val isWrap = (effectiveOriginId == "alaska" && tId == "kamchatka") ||
+                                (effectiveOriginId == "kamchatka" && tId == "alaska")
                             if (!isWrap) {
                                 val pTo = toScreen(tDef.center)
-                                val isChosen = tId == selectedTargetId
+                                val isChosen = tId == effectiveTargetId
                                 drawCurvedTacticalArrow(
                                     start = pFrom,
                                     end = pTo,
@@ -882,9 +1120,9 @@ fun RiskWorldMapCanvas(
                 val ownerColor = owner?.let { playerColorMap[it.id] } ?: Color(0xFF6B5D4D)
                 val center = toScreen(def.center)
 
-                val isSelected = def.id == selectedOriginId || def.id == selectedTargetId
+                val isSelected = def.id == effectiveOriginId || def.id == effectiveTargetId
                 val stagedAdded = stagedReinforceTotals[def.id] ?: 0
-                val r = if (isSelected) badgeRadius * 1.18f else badgeRadius
+                val r = RiskMapBadgeLayout.medallionRadius(effectiveScale, isSelected)
 
                 // Distinct Faction Ownership Beacon Ring surrounding the army medallion so player control pops
                 // cleanly over every continent fill without muddying continent borders.
@@ -902,11 +1140,11 @@ fun RiskWorldMapCanvas(
                     )
                 }
 
-                // Owner Flag Pennant anchored neatly at top-right of the troop medallion
+                // Owner Flag Pennant anchored cleanly at 2:30 right of the troop medallion (zero overlap with 12:00 Crown)
                 if (showOwnerFlagsLayer && owner != null) {
                     drawOwnerFlagPennant(
-                        anchor = center + Offset(r * 0.78f, -r * 0.14f),
-                        scale = (effectiveScale * 0.98f).coerceIn(0.72f, 1.62f),
+                        anchor = RiskMapBadgeLayout.ownerFlagAnchor(center, r),
+                        scale = (effectiveScale * 0.94f).coerceIn(0.68f, 1.50f),
                         factionColor = ownerColor,
                         colorIndex = owner.colorIndex,
                         highlighted = isSelected || stagedAdded > 0,
@@ -945,51 +1183,87 @@ fun RiskWorldMapCanvas(
                 val textY = center.y - (armyCountPaint.descent() + armyCountPaint.ascent()) / 2f
                 drawContext.canvas.nativeCanvas.drawText(countText, center.x, textY, armyCountPaint)
 
-                // Staged reinforcement delta badge (+N) in Imperial Jade during Reinforce phase
-                if (stagedAdded > 0) {
-                    val deltaCenter = center + Offset(-r * 0.92f, -r * 0.86f)
-                    val deltaR = (r * 0.62f).coerceIn(7.5f, 13f)
-                    drawCircle(color = ImperialJade, radius = deltaR, center = deltaCenter)
-                    drawCircle(color = BurnishedGoldBright, radius = deltaR, center = deltaCenter, style = Stroke(width = 1.2f))
-                    fxBadgePaint.textSize = (deltaR * 1.12f).coerceIn(8f, 13f)
-                    fxBadgePaint.color = IvoryCardSurface.toArgb()
-                    val deltaY = deltaCenter.y - (fxBadgePaint.descent() + fxBadgePaint.ascent()) / 2f
-                    drawContext.canvas.nativeCanvas.drawText("+${strings.digits(stagedAdded)}", deltaCenter.x, deltaY, fxBadgePaint)
-                }
-
-                // Revised Edition (2008) Landmarks: City Citadel, Home Capital Crown, and Airfield Wings
+                // Revised Edition (2008) Landmarks: Capital Crown (12:00), City Citadel (7:30), Airfield (4:30)
                 if (state.isRevisedMode()) {
                     val capitalOriginalOwnerId = state.capitalOriginalOwnerOf(def.id)
                     if (capitalOriginalOwnerId != null) {
                         val capOwner = playerByIdMap[capitalOriginalOwnerId]
                         val capFactionColor = capOwner?.let { playerColorMap[it.id] } ?: BurnishedGold
                         val isCaptured = tState?.ownerId != capitalOriginalOwnerId
+                        val capBadge = RiskMapBadgeLayout.capitalCrownBadge(center, r)
                         drawRevisedCapitalCrownBadge(
-                            anchor = center + Offset(0f, -r * 1.28f),
-                            badgeScale = (effectiveScale * 0.95f).coerceIn(0.70f, 1.55f),
+                            anchor = capBadge.center,
+                            bgR = capBadge.radius,
                             factionColor = capFactionColor,
                             isCaptured = isCaptured,
                         )
                     } else if (state.isCityTerritory(def.id)) {
+                        val cityBadge = RiskMapBadgeLayout.cityCitadelBadge(center, r)
                         drawRevisedCityCitadelBadge(
-                            anchor = center + Offset(-r * 1.08f, r * 0.62f),
-                            badgeScale = (effectiveScale * 0.92f).coerceIn(0.68f, 1.50f),
+                            anchor = cityBadge.center,
+                            bgR = cityBadge.radius,
                         )
                     }
 
                     val airfield = state.airfieldAt(def.id)
                     if (airfield != null) {
+                        val airBadge = RiskMapBadgeLayout.airfieldBadge(center, r)
                         drawRevisedAirfieldBadge(
-                            anchor = center + Offset(r * 1.10f, r * 0.72f),
-                            badgeScale = (effectiveScale * 0.92f).coerceIn(0.68f, 1.50f),
+                            anchor = airBadge.center,
+                            bgR = airBadge.radius,
                             isMajor = airfield.isMajorCommandAirfield,
                         )
                     }
                 }
 
+                // Staged reinforcement delta badge (+N) at 9:30 — drawn AFTER landmarks so troop deployment
+                // count is always crisp, unobstructed, and mathematically separate from the 12:00 Capital Crown.
+                if (stagedAdded > 0) {
+                    val deltaBadge = RiskMapBadgeLayout.stagedReinforceBadge(center, r)
+                    val deltaR = deltaBadge.radius
+                    val deltaText = "+${strings.digits(stagedAdded)}"
+                    fxBadgePaint.textSize = (deltaR * 1.08f).coerceIn(8.2f, 13f)
+                    fxBadgePaint.color = IvoryCardSurface.toArgb()
+                    val textW = fxBadgePaint.measureText(deltaText)
+                    val textBaselineY = deltaBadge.center.y - (fxBadgePaint.descent() + fxBadgePaint.ascent()) / 2f
+
+                    if (textW + 6f <= deltaR * 2f) {
+                        drawCircle(
+                            color = Color.Black.copy(alpha = 0.45f),
+                            radius = deltaR + 1.1f,
+                            center = deltaBadge.center + Offset(0f, 1.0f),
+                        )
+                        drawCircle(color = ImperialJade, radius = deltaR, center = deltaBadge.center)
+                        drawCircle(color = BurnishedGoldBright, radius = deltaR, center = deltaBadge.center, style = Stroke(width = 1.3f))
+                        drawContext.canvas.nativeCanvas.drawText(deltaText, deltaBadge.center.x, textBaselineY, fxBadgePaint)
+                    } else {
+                        // Expand pill leftward only so right edge never creeps toward the medallion or Capital Crown
+                        val pillH = deltaR * 2f
+                        val pillW = (textW + 8f).coerceAtLeast(pillH)
+                        val rightEdge = deltaBadge.center.x + deltaR
+                        val pillTopLeft = Offset(rightEdge - pillW, deltaBadge.center.y - deltaR)
+                        val corner = CornerRadius(deltaR, deltaR)
+                        drawRoundRect(
+                            color = Color.Black.copy(alpha = 0.45f),
+                            topLeft = pillTopLeft + Offset(0f, 1.0f),
+                            size = Size(pillW, pillH),
+                            cornerRadius = corner,
+                        )
+                        drawRoundRect(color = ImperialJade, topLeft = pillTopLeft, size = Size(pillW, pillH), cornerRadius = corner)
+                        drawRoundRect(
+                            color = BurnishedGoldBright,
+                            topLeft = pillTopLeft,
+                            size = Size(pillW, pillH),
+                            cornerRadius = corner,
+                            style = Stroke(width = 1.3f),
+                        )
+                        drawContext.canvas.nativeCanvas.drawText(deltaText, rightEdge - pillW * 0.5f, textBaselineY, fxBadgePaint)
+                    }
+                }
+
                 if (scale >= 1.32f || isSelected) {
                     val label = def.name(strings.isPersian)
-                    val labelY = center.y + r + territoryLabelPaint.textSize * 1.05f
+                    val labelY = center.y + r + territoryLabelPaint.textSize * 1.18f
                     territoryLabelPaint.setShadowLayer(3.5f, 0f, 1f, labelHaloArgb)
                     drawContext.canvas.nativeCanvas.drawText(label, center.x, labelY, territoryLabelPaint)
                 }
@@ -1083,6 +1357,47 @@ fun RiskWorldMapCanvas(
                     }
                 }
 
+                // Smart Auto-Zoom Toggle Chip (Default = ON; follows local & remote commanders' attacks)
+                Surface(
+                    onClick = {
+                        haptics.cardTap()
+                        if (onToggleAutoZoom != null) {
+                            onToggleAutoZoom()
+                        } else {
+                            localAutoZoomEnabled = !localAutoZoomEnabled
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isAutoZoomOn) ImperialJade.copy(alpha = 0.88f) else MahoganyInk.copy(alpha = 0.66f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isAutoZoomOn) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.45f),
+                    ),
+                    modifier = Modifier.testTag("risk_map_auto_zoom_toggle"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isAutoZoomOn) Icons.Default.CenterFocusStrong else Icons.Default.CenterFocusWeak,
+                            contentDescription = if (isAutoZoomOn) strings.autoZoomOnContentDesc else strings.autoZoomOffContentDesc,
+                            tint = if (isAutoZoomOn) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.68f),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = strings.autoZoomLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (isAutoZoomOn) IvoryCardSurface else IvoryCardSurface.copy(alpha = 0.72f),
+                            maxLines = 1,
+                        )
+                    }
+                }
+
                 // Visual Data Layer Toggle Chip anchored safely at end of the same Row
                 Surface(
                     onClick = {
@@ -1122,7 +1437,7 @@ fun RiskWorldMapCanvas(
             }
 
             // Inspected / Focused Territory Pill (placed safely below the unified top bar)
-            val focusId = selectedTargetId ?: selectedOriginId ?: lastConqueredTerritoryId
+            val focusId = effectiveTargetId ?: effectiveOriginId ?: lastConqueredTerritoryId
             if (focusId != null) {
                 val def = RiskWorldAtlas.byId[focusId]
                 val tState = state.territories[focusId]
@@ -2033,25 +2348,113 @@ private val RiskInterContinentalEdges: List<Pair<MapPoint, MapPoint>> by lazy {
     edges
 }
 
+private data class RiskSeaLaneRoute(
+    val fromId: String,
+    val toId: String,
+    val start: MapPoint,
+    val end: MapPoint,
+    val control: MapPoint? = null,
+    val isWrapAround: Boolean = false,
+)
+
+private fun closestPointOnSegment(p: MapPoint, a: MapPoint, b: MapPoint): Pair<Float, MapPoint> {
+    val dx = b.x - a.x
+    val dy = b.y - a.y
+    val lenSq = dx * dx + dy * dy
+    if (lenSq <= 0.0001f) return hypot(p.x - a.x, p.y - a.y) to a
+    val t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq).coerceIn(0f, 1f)
+    val proj = MapPoint(a.x + t * dx, a.y + t * dy)
+    return hypot(p.x - proj.x, p.y - proj.y) to proj
+}
+
+private fun closestShorePoints(polyA: List<MapPoint>, polyB: List<MapPoint>): Pair<MapPoint, MapPoint> {
+    var bestDist = Float.MAX_VALUE
+    var bestA = polyA.first()
+    var bestB = polyB.first()
+    for (i in polyA.indices) {
+        val a1 = polyA[i]
+        val a2 = polyA[(i + 1) % polyA.size]
+        for (step in 0..4) {
+            val f = step / 4f
+            val pt = MapPoint(a1.x + (a2.x - a1.x) * f, a1.y + (a2.y - a1.y) * f)
+            for (j in polyB.indices) {
+                val b1 = polyB[j]
+                val b2 = polyB[(j + 1) % polyB.size]
+                val (d, q) = closestPointOnSegment(pt, b1, b2)
+                if (d < bestDist) {
+                    bestDist = d
+                    bestA = pt
+                    bestB = q
+                }
+            }
+        }
+    }
+    return bestA to bestB
+}
+
+/**
+ * Precomputed shore-to-shore maritime bridge paths for all sea-lane & strait connections in
+ * [RiskWorldAtlas.seaLanes], including open-water curves through Hudson Bay and the Sea of Okhotsk.
+ */
+private val RiskSeaLaneRoutes: List<RiskSeaLaneRoute> by lazy {
+    RiskWorldAtlas.seaLanes.mapNotNull { lane ->
+        val fromDef = RiskWorldAtlas.byId[lane.fromId] ?: return@mapNotNull null
+        val toDef = RiskWorldAtlas.byId[lane.toId] ?: return@mapNotNull null
+        val pair = setOf(lane.fromId, lane.toId)
+        when {
+            lane.isWrapAround -> RiskSeaLaneRoute(
+                fromId = lane.fromId,
+                toId = lane.toId,
+                start = fromDef.center,
+                end = toDef.center,
+                isWrapAround = true,
+            )
+            pair == setOf("greenland", "ontario") -> RiskSeaLaneRoute(
+                fromId = lane.fromId,
+                toId = lane.toId,
+                start = MapPoint(278f, 88f),
+                end = MapPoint(238f, 136f),
+                control = MapPoint(254f, 108f),
+            )
+            pair == setOf("kamchatka", "mongolia") -> RiskSeaLaneRoute(
+                fromId = lane.fromId,
+                toId = lane.toId,
+                start = MapPoint(906f, 138f),
+                end = MapPoint(884f, 194f),
+                control = MapPoint(908f, 174f),
+            )
+            else -> {
+                val (pFrom, pTo) = closestShorePoints(fromDef.polygon, toDef.polygon)
+                RiskSeaLaneRoute(
+                    fromId = lane.fromId,
+                    toId = lane.toId,
+                    start = pFrom,
+                    end = pTo,
+                )
+            }
+        }
+    }
+}
+
 /**
  * Draws a crisp golden Home Capital Crown emblem above a territory's army medallion.
  * If the Capital has been captured by an enemy, adds a pulsing crimson alert halo.
  */
 private fun DrawScope.drawRevisedCapitalCrownBadge(
     anchor: Offset,
-    badgeScale: Float,
+    bgR: Float,
     factionColor: Color,
     isCaptured: Boolean,
 ) {
+    val badgeScale = bgR / 9.5f
     val w = 16f * badgeScale
     val h = 11f * badgeScale
-    val bgR = 9.5f * badgeScale
 
     // Dark backing plate for crisp legibility over any continent
     drawCircle(
         color = Color.Black.copy(alpha = 0.55f),
-        radius = bgR + 1.4f,
-        center = anchor + Offset(0f, 1.2f),
+        radius = bgR + 1.2f,
+        center = anchor + Offset(0f, 1.1f),
     )
     drawCircle(
         color = if (isCaptured) LacquerRed else MahoganyInk,
@@ -2062,7 +2465,7 @@ private fun DrawScope.drawRevisedCapitalCrownBadge(
         color = if (isCaptured) Color(0xFFFF8A80) else BurnishedGoldBright,
         radius = bgR,
         center = anchor,
-        style = Stroke(width = 1.6f * badgeScale.coerceAtMost(1.3f)),
+        style = Stroke(width = (1.5f * badgeScale).coerceIn(1.1f, 2.0f)),
     )
 
     // 3-point royal crown silhouette
@@ -2080,7 +2483,7 @@ private fun DrawScope.drawRevisedCapitalCrownBadge(
     drawPath(
         path = crown,
         color = factionColor,
-        style = Stroke(width = 0.9f * badgeScale, join = StrokeJoin.Round),
+        style = Stroke(width = (0.9f * badgeScale).coerceAtLeast(0.65f), join = StrokeJoin.Round),
     )
 }
 
@@ -2089,13 +2492,13 @@ private fun DrawScope.drawRevisedCapitalCrownBadge(
  */
 private fun DrawScope.drawRevisedCityCitadelBadge(
     anchor: Offset,
-    badgeScale: Float,
+    bgR: Float,
 ) {
-    val bgR = 7.4f * badgeScale
+    val badgeScale = bgR / 7.4f
     drawCircle(
         color = Color.Black.copy(alpha = 0.48f),
-        radius = bgR + 1.1f,
-        center = anchor + Offset(0f, 1.0f),
+        radius = bgR + 1.0f,
+        center = anchor + Offset(0f, 0.9f),
     )
     drawCircle(
         color = Color(0xFF2B221C),
@@ -2133,17 +2536,17 @@ private fun DrawScope.drawRevisedCityCitadelBadge(
  */
 private fun DrawScope.drawRevisedAirfieldBadge(
     anchor: Offset,
-    badgeScale: Float,
+    bgR: Float,
     isMajor: Boolean,
 ) {
-    val bgR = 7.8f * badgeScale
+    val badgeScale = bgR / 7.8f
     val fillBg = if (isMajor) LacquerRed else Color(0xFF1A5276)
     val rimColor = if (isMajor) BurnishedGoldBright else Color(0xFF81D4FA)
 
     drawCircle(
         color = Color.Black.copy(alpha = 0.50f),
-        radius = bgR + 1.2f,
-        center = anchor + Offset(0f, 1.0f),
+        radius = bgR + 1.1f,
+        center = anchor + Offset(0f, 0.9f),
     )
     drawCircle(color = fillBg, radius = bgR, center = anchor)
     drawCircle(color = rimColor, radius = bgR, center = anchor, style = Stroke(width = 1.35f))

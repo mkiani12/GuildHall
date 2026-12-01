@@ -207,9 +207,15 @@ data class RiskStringBundle(
     val finalizeReinforceBtn: String get() = if (isPersian) "تأیید و حمله" else "Confirm & Attack"
     val readyToFinalizePrompt: String get() = if (isPersian) "همه نیروها مستقر شدند — بازبینی، واگرد یا آغاز حمله!" else "All armies deployed — review, Undo, or confirm to Attack!"
 
-    // Map Visual Data Layer
+    // Map Visual Data Layer & Auto-Zoom
     val dataLayerFlagsLabel: String get() = if (isPersian) "پرچم‌ها" else "Flags"
     val dataLayerCompactLabel: String get() = if (isPersian) "ساده" else "Clean"
+    val autoZoomLabel: String get() = if (isPersian) "زوم خودکار" else "Auto-Zoom"
+    val autoZoomOnContentDesc: String get() = if (isPersian) "زوم خودکار فعال" else "Auto-Zoom On"
+    val autoZoomOffContentDesc: String get() = if (isPersian) "زوم خودکار غیرفعال" else "Auto-Zoom Off"
+    val rivalDiceLabel: String get() = if (isPersian) "تاس حریف" else "Rival Dice"
+    val rivalDiceOnDesc: String get() = if (isPersian) "نمایش تاس سایر بازیکنان فعال" else "Show Other Players' Dice: On"
+    val rivalDiceOffDesc: String get() = if (isPersian) "نمایش تاس سایر بازیکنان غیرفعال" else "Show Other Players' Dice: Off"
 
     // Battle Animation Overlay
     val battleManualBadge: String get() = if (isPersian) "تاس دستی" else "MANUAL DICE"
@@ -220,6 +226,27 @@ data class RiskStringBundle(
     val diceRollingStatus: String get() = if (isPersian) "در حال پرتاب تاس‌ها..." else "Rolling dice..."
     val diceResolvingBattleStatus: String get() = if (isPersian) "اجرای نبرد روی نقشه..." else "Resolving battle..."
     val diceTapToResolveHint: String get() = if (isPersian) "لمس برای اجرای فوری" else "Tap to resolve now"
+
+    // Revised Edition Quick-Roll Simulation
+    val quickRollSimTitle: String get() = if (isPersian) "شبیه‌سازی پرتاب سریع" else "Quick-Roll Simulation"
+    val quickRollUntilEndLabel: String get() = if (isPersian) "تا فتح یا اتمام نیرو" else "Until Dominate / Out"
+    val quickRollCustomLabel: String get() = if (isPersian) "تعداد پرتاب دلخواه" else "Roll Count"
+    val quickRollUnlimitedShort: String get() = if (isPersian) "تا پایان" else "∞"
+    fun quickRollCtaLabel(maxRounds: Int?): String = when {
+        maxRounds == null -> if (isPersian) "سریع · تا پایان" else "Quick · ∞"
+        else -> if (isPersian) "سریع · ${digits(maxRounds)}×" else "Quick · ${digits(maxRounds)}×"
+    }
+    fun quickRollVolleyProgress(current: Int, total: Int, isUnlimited: Boolean): String = if (isPersian) {
+        if (isUnlimited) "دور ${digits(current)} از ${digits(total)}" else "پرتاب ${digits(current)} از ${digits(total)}"
+    } else {
+        if (isUnlimited) "Roll ${digits(current)} / ${digits(total)}" else "Roll ${digits(current)} / ${digits(total)}"
+    }
+    val quickRollOutOfTroopsBanner: String get() = if (isPersian) "نیروی مهاجم تمام شد" else "No Attacking Troops Left"
+    val quickRollGarrisonFloorBanner: String get() = if (isPersian) "توقف در حد نصاب پادگان" else "Garrison Floor Reached"
+    fun quickRollCompletedRollsBanner(rounds: Int, target: Int): String =
+        if (isPersian) "${digits(rounds)} از ${digits(target)} پرتاب شبیه‌سازی شد"
+        else "Simulated ${digits(rounds)} of ${digits(target)} Rolls"
+    val quickRollTapSkipHint: String get() = if (isPersian) "لمس برای رد کردن" else "Tap to skip"
 
     // Attack primary CTA
     val attackPrimaryBtn: String get() = if (isPersian) "حمله (پرتاب تاس)" else "Attack · Roll Volley"

@@ -7,6 +7,7 @@ import com.example.games.risk.model.RiskActionOutcome
 import com.example.games.risk.model.RiskActionTypes
 import com.example.games.risk.model.RiskAirfieldToken
 import com.example.games.risk.model.RiskBattleReport
+import com.example.games.risk.model.RiskBattleRoundRoll
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskCardType
@@ -586,6 +587,7 @@ object RiskEngine {
             RiskActionTypes.CONFIRM_REINFORCE -> handleConfirmReinforce(state, active)
             RiskActionTypes.TRADE_CARDS -> handleTradeCards(state, active, action.cardIds)
             RiskActionTypes.SKIP_STARTING_MANEUVER -> handleSkipStartingManeuver(state, active)
+            RiskActionTypes.SELECT_ATTACK_FOCUS -> handleSelectAttackFocus(state, active, action.fromId, action.toId)
             RiskActionTypes.ATTACK -> handleAttack(
                 state = state,
                 active = active,
@@ -606,6 +608,7 @@ object RiskEngine {
                 requestedDice = action.attackDice,
                 blitz = true,
                 stopAt = action.stopAtArmies,
+                maxRounds = action.maxRounds,
                 random = random,
             )
             RiskActionTypes.OCCUPY -> handleOccupy(state, active, action.count)
@@ -1112,6 +1115,7 @@ object RiskEngine {
         blitz: Boolean,
         stopAt: Int,
         random: Random,
+        maxRounds: Int? = null,
         manualAttackerDice: List<Int> = emptyList(),
         manualDefenderDice: List<Int> = emptyList(),
     ): RiskActionOutcome {
@@ -1183,6 +1187,8 @@ object RiskEngine {
         var lastDefDice = emptyList<Int>()
         var rounds = 0
         val minKeep = stopAt.coerceIn(1, atkArmies - 1)
+        val rollLimit = if (blitz) maxRounds?.takeIf { it > 0 } else null
+        val allRounds = mutableListOf<RiskBattleRoundRoll>()
 
         do {
             val atkRoll: List<Int>
@@ -1212,17 +1218,48 @@ object RiskEngine {
             lastDefDice = defRoll
             rounds++
 
+            var roundAtkLosses = 0
+            var roundDefLosses = 0
             val pairs = minOf(atkRoll.size, defRoll.size)
             for (i in 0 until pairs) {
                 if (atkRoll[i] > defRoll[i]) {
                     defArmies--
                     totalDefLosses++
+                    roundDefLosses++
                 } else {
                     atkArmies--
                     totalAtkLosses++
+                    roundAtkLosses++
                 }
             }
-        } while (blitz && defArmies > 0 && atkArmies > minKeep)
+            allRounds.add(
+                RiskBattleRoundRoll(
+                    round = rounds,
+                    attackerDice = atkRoll,
+                    defenderDice = defRoll,
+                    attackerLosses = roundAtkLosses,
+                    defenderLosses = roundDefLosses,
+                    attackerArmiesAfter = atkArmies,
+                    defenderArmiesAfter = defArmies,
+                )
+            )
+        } while (blitz && defArmies > 0 && atkArmies > minKeep && (rollLimit == null || rounds < rollLimit))
+
+        val compactRoundRolls = if (allRounds.size <= 40) {
+            allRounds.toList()
+        } else {
+            // Preserve first round, evenly sampled intermediate volleys, and final decisive volley
+            val sampled = mutableListOf<RiskBattleRoundRoll>()
+            val lastIdx = allRounds.lastIndex
+            for (slot in 0 until 40) {
+                val idx = ((slot.toLong() * lastIdx) / 39L).toInt().coerceIn(0, lastIdx)
+                val item = allRounds[idx]
+                if (sampled.lastOrNull()?.round != item.round) {
+                    sampled.add(item)
+                }
+            }
+            sampled
+        }
 
         val conquered = defArmies <= 0
         val battleReport = RiskBattleReport(
@@ -1239,6 +1276,8 @@ object RiskEngine {
             roundsFought = rounds,
             attackerModifiers = attackerModifiers,
             defenderModifiers = defenderModifiers,
+            requestedMaxRounds = rollLimit,
+            roundRolls = compactRoundRolls,
         )
 
         val fromName = RiskWorldAtlas.byId[fId]?.nameEn ?: fId
@@ -1251,6 +1290,7 @@ object RiskEngine {
                 tId to toState.copy(armies = defArmies),
             )
             val summary = when {
+                blitz && rollLimit != null -> "${active.name} Quick-Rolled $toName from $fromName ($rounds/$rollLimit rolls, last $diceSummary): -$totalAtkLosses atk, -$totalDefLosses def."
                 blitz -> "${active.name} Quick-Blitzed $toName from $fromName ($rounds rounds, last $diceSummary): -$totalAtkLosses atk, -$totalDefLosses def."
                 usingManualDice -> "${active.name} attacked $toName from $fromName (Manual $diceSummary): -$totalAtkLosses atk, -$totalDefLosses def."
                 else -> "${active.name} attacked $toName from $fromName ($diceSummary): -$totalAtkLosses atk, -$totalDefLosses def."
@@ -1258,6 +1298,8 @@ object RiskEngine {
             val nextState = state.copy(
                 territories = updatedTerritories,
                 lastBattleReport = battleReport,
+                activeAttackOriginId = if (atkArmies >= 2) fId else null,
+                activeAttackTargetId = if (atkArmies >= 2) tId else null,
                 revision = state.revision + 1,
                 battleLog = appendLog(state.battleLog, state.turnNumber, summary, "BATTLE"),
             )
@@ -1268,8 +1310,11 @@ object RiskEngine {
         val minAdvance = lastAtkDice.size.coerceAtMost((atkArmies - 1).coerceAtLeast(1))
         val maxAdvance = (atkArmies - 1).coerceAtLeast(1)
 
+        // Revised Edition always advances the minimum required troops automatically (no occupy choice);
+        // Classic World Domination & Secret Missions retain the interactive OCCUPY slider when min < max.
         val autoMoveAll = minAdvance == maxAdvance
-        val movedNow = if (autoMoveAll) maxAdvance else minAdvance
+        val autoResolveOccupy = isRevised || autoMoveAll
+        val movedNow = if (isRevised) minAdvance else if (autoMoveAll) maxAdvance else minAdvance
         val tempTerritories = state.territories + mapOf(
             fId to fromState.copy(armies = atkArmies - movedNow),
             tId to toState.copy(ownerId = active.id, armies = movedNow),
@@ -1330,6 +1375,8 @@ object RiskEngine {
             val wonState = baseConquestState.copy(
                 phase = RiskPhase.GAME_OVER.name,
                 pendingOccupy = null,
+                activeAttackOriginId = null,
+                activeAttackTargetId = null,
                 winnerId = victory.winnerId,
                 winReasonEn = victory.reasonEn,
                 winReasonFa = victory.reasonFa,
@@ -1343,10 +1390,17 @@ object RiskEngine {
             )
         }
 
-        val finalState = if (autoMoveAll) {
+        val finalState = if (autoResolveOccupy) {
+            val nextFocusOrigin = when {
+                movedNow >= 2 -> tId
+                (atkArmies - movedNow) >= 2 -> fId
+                else -> null
+            }
             baseConquestState.copy(
                 phase = RiskPhase.ATTACK.name,
                 pendingOccupy = null,
+                activeAttackOriginId = nextFocusOrigin,
+                activeAttackTargetId = null,
             )
         } else {
             val preOccupyTerritories = state.territories + mapOf(
@@ -1356,6 +1410,8 @@ object RiskEngine {
             baseConquestState.copy(
                 territories = preOccupyTerritories,
                 phase = RiskPhase.OCCUPY.name,
+                activeAttackOriginId = fId,
+                activeAttackTargetId = tId,
                 pendingOccupy = RiskPendingOccupy(
                     fromTerritoryId = fId,
                     toTerritoryId = tId,
@@ -1551,6 +1607,38 @@ object RiskEngine {
         )
     }
 
+    private fun handleSelectAttackFocus(
+        state: RiskGameState,
+        active: RiskPlayerState,
+        fromId: String?,
+        toId: String?,
+    ): RiskActionOutcome {
+        if (state.phaseEnum() != RiskPhase.ATTACK) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Attack phase.")
+        }
+        if (fromId == null) {
+            return RiskActionOutcome(
+                state.copy(
+                    activeAttackOriginId = null,
+                    activeAttackTargetId = null,
+                    revision = state.revision + 1,
+                )
+            )
+        }
+        val fromState = state.territories[fromId]
+        if (fromState == null || fromState.ownerId != active.id || fromState.armies < 2) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Invalid attack origin.")
+        }
+        val sanitizedTarget = toId?.takeIf { it in validAttackTargets(state, active.id, fromId) }
+        return RiskActionOutcome(
+            state.copy(
+                activeAttackOriginId = fromId,
+                activeAttackTargetId = sanitizedTarget,
+                revision = state.revision + 1,
+            )
+        )
+    }
+
     private fun handleEndAttack(
         state: RiskGameState,
         active: RiskPlayerState,
@@ -1564,6 +1652,8 @@ object RiskEngine {
         return RiskActionOutcome(
             state.copy(
                 phase = RiskPhase.FORTIFY.name,
+                activeAttackOriginId = null,
+                activeAttackTargetId = null,
                 revision = state.revision + 1,
             )
         )
@@ -1720,6 +1810,8 @@ object RiskEngine {
             turnNumber = nextTurn,
             activePlayerIndex = nextIdx,
             phase = RiskPhase.REINFORCE.name,
+            activeAttackOriginId = null,
+            activeAttackTargetId = null,
             players = playersForNextTurn,
             cardDeck = deck,
             discardPile = discard,

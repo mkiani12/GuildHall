@@ -28,6 +28,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.dp
 import com.example.games.risk.model.RiskPendingOccupy
 import com.example.games.risk.model.RiskBattleReport
+import com.example.games.risk.model.RiskBattleRoundRoll
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskBattleAnimationEvent
 import com.example.games.risk.ui.components.RiskBattleAnimationOverlay
@@ -485,6 +486,139 @@ class RiskHistoryAndDiceRollerTest {
         composeTestRule.onNodeWithTag("risk_confirm_occupy_btn").performClick()
         composeTestRule.waitForIdle()
         assertEquals(6, confirmedCount)
+    }
+
+    @Test
+    fun revisedDiceRollerSupportsCustomRollCountPresetsAndUntilDominateMode() {
+        val strings = RiskStringBundle(isPersian = false)
+        var capturedKeep = -1
+        var capturedMaxRounds: Int? = -999
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                RiskDiceRollerPanel(
+                    originArmies = 15,
+                    targetArmies = 8,
+                    selectedAttackDice = 3,
+                    lastBattleReport = null,
+                    strings = strings,
+                    onSelectAttackDice = {},
+                    onRollDigital = {},
+                    onQuickBlitz = { keep -> capturedKeep = keep },
+                    isRevisedMode = true,
+                    onQuickBlitzWithRounds = { keep, maxRounds ->
+                        capturedKeep = keep
+                        capturedMaxRounds = maxRounds
+                    },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_revised_quick_roll_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_blitz_mode_until_end").assertIsSelected()
+
+        // Default mode is Until Dominate / Out (maxRounds = null)
+        composeTestRule.onNodeWithTag("risk_auto_blitz_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, capturedKeep)
+        assertEquals(null, capturedMaxRounds)
+
+        // Pick 5x preset and trigger Quick Roll
+        composeTestRule.onNodeWithTag("risk_blitz_rounds_5").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_blitz_rounds_5").assertIsSelected()
+        composeTestRule.onNodeWithTag("risk_blitz_mode_until_end").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("risk_auto_blitz_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(5, capturedMaxRounds)
+
+        // Dial custom roll count up to 7x then down to 6x via stepper
+        composeTestRule.onNodeWithTag("risk_blitz_rounds_inc").performClick()
+        composeTestRule.onNodeWithTag("risk_blitz_rounds_inc").performClick()
+        composeTestRule.onNodeWithTag("risk_blitz_rounds_dec").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_auto_blitz_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(6, capturedMaxRounds)
+
+        // Switch back to Until Dominate / Out
+        composeTestRule.onNodeWithTag("risk_blitz_mode_until_end").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_blitz_mode_until_end").assertIsSelected()
+        composeTestRule.onNodeWithTag("risk_auto_blitz_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(null, capturedMaxRounds)
+    }
+
+    @Test
+    fun battleAnimationOverlaySimulatesMultiVolleyQuickRollAndAllowsSkipOrDismiss() {
+        val strings = RiskStringBundle(isPersian = false)
+        var dismissCount = 0
+        val multiEvent = RiskBattleAnimationEvent(
+            eventId = "blitz_multi_1",
+            report = RiskBattleReport(
+                attackerId = "p1",
+                defenderId = "p2",
+                fromTerritoryId = "alaska",
+                toTerritoryId = "kamchatka",
+                attackerDice = listOf(6, 5, 3),
+                defenderDice = listOf(4, 2),
+                attackerLosses = 1,
+                defenderLosses = 3,
+                conquered = false,
+                wasBlitz = true,
+                roundsFought = 2,
+                requestedMaxRounds = 2,
+                roundRolls = listOf(
+                    RiskBattleRoundRoll(
+                        round = 1,
+                        attackerDice = listOf(5, 4, 2),
+                        defenderDice = listOf(5, 1),
+                        attackerLosses = 1,
+                        defenderLosses = 1,
+                        attackerArmiesAfter = 9,
+                        defenderArmiesAfter = 6,
+                    ),
+                    RiskBattleRoundRoll(
+                        round = 2,
+                        attackerDice = listOf(6, 5, 3),
+                        defenderDice = listOf(4, 2),
+                        attackerLosses = 0,
+                        defenderLosses = 2,
+                        attackerArmiesAfter = 9,
+                        defenderArmiesAfter = 4,
+                    ),
+                ),
+            ),
+            attackerName = "Commander A",
+            attackerColorIndex = 0,
+            defenderName = "Commander B",
+            defenderColorIndex = 1,
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                Box(modifier = Modifier.size(width = 400.dp, height = 380.dp)) {
+                    RiskBattleAnimationOverlay(
+                        event = multiEvent,
+                        strings = strings,
+                        autoDismissEnabled = false,
+                        onDismiss = { dismissCount++ },
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_battle_animation_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_battle_overlay_mode_badge")
+            .assertIsDisplayed()
+            .assertTextContains("QUICK-BLITZ", substring = true)
+        composeTestRule.onNodeWithTag("risk_battle_overlay_outcome").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_battle_overlay_dismiss").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, dismissCount)
     }
 }
 

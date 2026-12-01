@@ -7,7 +7,9 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Process
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -26,19 +28,26 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Real-time Android voice audio engine for Local Network Walkie-Talkie chat.
  *
- * - Capture: 16 kHz mono 16-bit PCM via [AudioRecord] with hardware Echo Cancellation
- *   & Noise Suppression when supported, dynamically scaling between 16 kHz / 40ms HD (64 kbps),
- *   8 kHz / 40ms Balanced (32 kbps), and 8 kHz / 60ms Eco with VAD silence suppression (~20 kbps).
- * - Playback: Multi-speaker 20ms-slice jitter-buffered PCM mixer feeding a low-latency [AudioTrack],
- *   seamlessly mixing peers transmitting at different bitrate tiers simultaneously.
+ * - Capture: 16 kHz mono 16-bit PCM via [AudioRecord] using tabletop-friendly
+ *   `VOICE_RECOGNITION` (with `MIC` fallback) so Android doesn't hijack speaker routing
+ *   or crush distant speech. Supports hardware AGC, optional per-user Noise Canceling
+ *   (hardware NS/AEC + software 110 Hz high-pass & gentle noise expander), user Mic Boost
+ *   with soft-knee anti-clipping limiter, and adaptive bitrate tiers (64 / 32 / 20 kbps).
+ * - Playback: Self-healing multi-speaker 20ms-slice jitter-buffered PCM mixer feeding a
+ *   low-latency [AudioTrack] configured with `USAGE_MEDIA` + `CONTENT_TYPE_SPEECH` so voices
+ *   play loudly through the loudspeaker by default and automatically switch to wired, USB-C,
+ *   or Bluetooth headphones. Automatically recovers from `ERROR_DEAD_OBJECT` route changes.
  */
 class WalkieTalkieAudioEngine {
 
     companion object {
         private const val TAG = "WalkieAudioEngine"
-        private const val MAX_QUEUED_SLICES_PER_PEER = 14 // 14 x 20ms = 280ms max jitter buffer
-        private const val VAD_SPEECH_RMS_THRESHOLD = 0.065f
-        private const val VAD_HANGOVER_FRAMES = 3 // ~180ms tail preservation in 60ms Eco mode
+        private const val MAX_QUEUED_SLICES_PER_PEER = 16 // 16 x 20ms = 320ms max jitter buffer
+        private const val MIN_PREROLL_SLICES = 2 // 40ms pre-roll from idle prevents HAL underruns
+        private const val IDLE_DRAIN_SILENCE_SLICES = 2
+        private const val IDLE_PAUSE_TICKS = 50 // ~600ms quiet tail before pausing track
+        private const val VAD_SPEECH_RMS_THRESHOLD = 0.055f
+        private const val VAD_HANGOVER_FRAMES = 4 // ~240ms tail preservation in 60ms Eco mode
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -57,8 +66,29 @@ class WalkieTalkieAudioEngine {
     @Volatile
     private var bitrateProfile: WalkieBitrateProfile = WalkieBitrateProfile.HIGH
 
+    @Volatile
+    private var voiceVolume: Float = WalkieUiState.DEFAULT_VOICE_VOLUME
+
+    @Volatile
+    private var micBoost: Float = WalkieUiState.DEFAULT_MIC_BOOST
+
+    @Volatile
+    private var noiseCancelEnabled: Boolean = WalkieUiState.DEFAULT_NOISE_CANCEL_ENABLED
+
     fun setBitrateProfile(profile: WalkieBitrateProfile) {
         bitrateProfile = profile
+    }
+
+    fun setVoiceVolume(volume: Float) {
+        voiceVolume = volume.coerceIn(WalkieUiState.MIN_VOICE_VOLUME, WalkieUiState.MAX_VOICE_VOLUME)
+    }
+
+    fun setMicBoost(boost: Float) {
+        micBoost = boost.coerceIn(WalkieUiState.MIN_MIC_BOOST, WalkieUiState.MAX_MIC_BOOST)
+    }
+
+    fun setNoiseCancelEnabled(enabled: Boolean) {
+        noiseCancelEnabled = enabled
     }
 
     fun setDeafened(isDeafened: Boolean) {
@@ -129,6 +159,35 @@ class WalkieTalkieAudioEngine {
             queue.offer(slice)
             offset += sliceSize
         }
+
+        // Self-heal: if playback loop previously exited or wasn't running yet, restart immediately
+        if (!playbackRunning.get()) {
+            ensurePlaybackStarted()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun createAudioRecord(bufferSize: Int): AudioRecord? {
+        val preferredSources = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
+        )
+        for (source in preferredSources) {
+            val candidate = runCatching {
+                AudioRecord(
+                    source,
+                    WalkieTalkieCodec.SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferSize,
+                )
+            }.getOrNull()
+            if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                return candidate
+            }
+            runCatching { candidate?.release() }
+        }
+        return null
     }
 
     @SuppressLint("MissingPermission")
@@ -146,6 +205,7 @@ class WalkieTalkieAudioEngine {
         captureJob = scope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             var record: AudioRecord? = null
+            var agc: AutomaticGainControl? = null
             var echoCanceler: AcousticEchoCanceler? = null
             var noiseSuppressor: NoiseSuppressor? = null
 
@@ -162,31 +222,33 @@ class WalkieTalkieAudioEngine {
                 val maxFrameSamples = WalkieTalkieCodec.SAMPLE_RATE * WalkieTalkieCodec.LOW_POWER_FRAME_DURATION_MS / 1000
                 val bufferSize = maxOf(minBuf, maxFrameSamples * 2 * 4)
 
-                record = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    WalkieTalkieCodec.SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    bufferSize,
-                )
-                if (record.state != AudioRecord.STATE_INITIALIZED) {
+                record = createAudioRecord(bufferSize)
+                if (record == null) {
                     onError("Could not initialize microphone.")
                     return@launch
                 }
 
                 val sessionId = record.audioSessionId
+                var appliedNoiseCancel = noiseCancelEnabled
+
+                if (AutomaticGainControl.isAvailable()) {
+                    agc = runCatching {
+                        AutomaticGainControl.create(sessionId)?.apply { enabled = true }
+                    }.getOrNull()
+                }
                 if (AcousticEchoCanceler.isAvailable()) {
                     echoCanceler = runCatching {
-                        AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
+                        AcousticEchoCanceler.create(sessionId)?.apply { enabled = appliedNoiseCancel }
                     }.getOrNull()
                 }
                 if (NoiseSuppressor.isAvailable()) {
                     noiseSuppressor = runCatching {
-                        NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+                        NoiseSuppressor.create(sessionId)?.apply { enabled = appliedNoiseCancel }
                     }.getOrNull()
                 }
 
                 val pcmBuf = ShortArray(maxFrameSamples)
+                val micFilterState = WalkieTalkieCodec.MicFilterState()
                 var firstFrame = true
                 var vadHangoverFrames = VAD_HANGOVER_FRAMES
                 record.startRecording()
@@ -195,6 +257,14 @@ class WalkieTalkieAudioEngine {
                     val profile = bitrateProfile
                     val target16kSamples = (WalkieTalkieCodec.SAMPLE_RATE * profile.frameDurationMs / 1000)
                         .coerceAtMost(pcmBuf.size)
+
+                    val desiredNoiseCancel = noiseCancelEnabled
+                    if (desiredNoiseCancel != appliedNoiseCancel) {
+                        appliedNoiseCancel = desiredNoiseCancel
+                        runCatching { noiseSuppressor?.enabled = desiredNoiseCancel }
+                        runCatching { echoCanceler?.enabled = desiredNoiseCancel }
+                        micFilterState.reset()
+                    }
 
                     var offset = 0
                     while (offset < target16kSamples && captureRunning.get() && isActive) {
@@ -206,6 +276,15 @@ class WalkieTalkieAudioEngine {
                     if (offset < target16kSamples) {
                         pcmBuf.fill(0, offset, target16kSamples)
                     }
+
+                    // Apply tabletop noise-canceling filter + user Mic Boost + soft-knee limiter BEFORE RMS/VAD
+                    WalkieTalkieCodec.processMicFrame(
+                        pcm = pcmBuf,
+                        sampleCount = target16kSamples,
+                        micBoost = micBoost,
+                        noiseCancelEnabled = desiredNoiseCancel,
+                        filterState = micFilterState,
+                    )
 
                     val level = WalkieTalkieCodec.computeNormalizedRms(pcmBuf, target16kSamples)
                     onMicLevel(level)
@@ -251,6 +330,7 @@ class WalkieTalkieAudioEngine {
             } finally {
                 captureRunning.set(false)
                 onMicLevel(0f)
+                runCatching { agc?.release() }
                 runCatching { echoCanceler?.release() }
                 runCatching { noiseSuppressor?.release() }
                 runCatching {
@@ -269,6 +349,52 @@ class WalkieTalkieAudioEngine {
         captureJob = null
     }
 
+    /**
+     * Builds a loudspeaker-default, auto-headphone-switching [AudioTrack] using `USAGE_MEDIA`
+     * + `CONTENT_TYPE_SPEECH` so incoming friends play loudly on speaker by default, respond
+     * to normal media volume buttons, and switch automatically to wired/USB-C/Bluetooth headsets.
+     */
+    private fun createPlaybackTrack(bufferSize: Int): AudioTrack? {
+        return runCatching {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val format = AudioFormat.Builder()
+                .setSampleRate(WalkieTalkieCodec.SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .build()
+
+            val builder = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(bufferSize)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            }
+            val track = builder.build()
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                runCatching { track.release() }
+                null
+            } else {
+                runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
+                track
+            }
+        }.getOrNull()
+    }
+
+    private fun releaseTrackQuietly(track: AudioTrack?) {
+        if (track == null) return
+        runCatching {
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                track.stop()
+            }
+        }
+        runCatching { track.release() }
+    }
+
     private suspend fun runPlaybackLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         var track: AudioTrack? = null
@@ -284,29 +410,27 @@ class WalkieTalkieAudioEngine {
             val frameBytes = WalkieTalkieCodec.FRAME_SAMPLES * 2
             val bufferSize = maxOf(minBuf, frameBytes * 4)
 
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            val format = AudioFormat.Builder()
-                .setSampleRate(WalkieTalkieCodec.SAMPLE_RATE)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .build()
-
-            track = AudioTrack.Builder()
-                .setAudioAttributes(attrs)
-                .setAudioFormat(format)
-                .setBufferSizeInBytes(bufferSize)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-
-            if (track.state != AudioTrack.STATE_INITIALIZED) return
+            track = createPlaybackTrack(bufferSize)
+            val silenceSlice = ShortArray(WalkieTalkieCodec.PLAYBACK_SLICE_SAMPLES)
 
             var isPlaying = false
             var idleTicks = 0
+            var preRollWaitTicks = 0
 
             while (playbackRunning.get()) {
+                // When starting a fresh speech burst from idle, allow 1 short pre-roll window
+                // (up to ~40ms buffered) so strict Android audio HALs never underrun on slice 1
+                if (!isPlaying && !deafened) {
+                    val hasAny = peerQueues.values.any { it.isNotEmpty() }
+                    val hasPreRoll = peerQueues.values.any { it.size >= MIN_PREROLL_SLICES }
+                    if (hasAny && !hasPreRoll && preRollWaitTicks < 2) {
+                        preRollWaitTicks++
+                        delay(12L)
+                        continue
+                    }
+                    preRollWaitTicks = 0
+                }
+
                 val activeFrames = mutableListOf<ShortArray>()
                 if (!deafened) {
                     val iterator = peerQueues.entries.iterator()
@@ -321,20 +445,83 @@ class WalkieTalkieAudioEngine {
 
                 if (activeFrames.isNotEmpty()) {
                     idleTicks = 0
-                    if (!isPlaying) {
-                        runCatching { track.play() }
-                        isPlaying = true
+                    if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+                        releaseTrackQuietly(track)
+                        track = createPlaybackTrack(bufferSize)
+                        isPlaying = false
                     }
+                    val activeTrack = track
+                    if (activeTrack == null) {
+                        delay(40L)
+                        continue
+                    }
+
+                    if (!isPlaying || activeTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                        val started = runCatching {
+                            activeTrack.play()
+                            activeTrack.playState == AudioTrack.PLAYSTATE_PLAYING
+                        }.getOrDefault(false)
+                        if (!started) {
+                            Log.w(TAG, "AudioTrack failed to start; recreating track")
+                            releaseTrackQuietly(activeTrack)
+                            track = createPlaybackTrack(bufferSize)
+                            isPlaying = false
+                            track?.let { fresh ->
+                                runCatching {
+                                    fresh.play()
+                                    isPlaying = fresh.playState == AudioTrack.PLAYSTATE_PLAYING
+                                }
+                            }
+                        } else {
+                            isPlaying = true
+                        }
+                    }
+
                     val mixed = WalkieTalkieCodec.mixPcmFrames(activeFrames, WalkieTalkieCodec.PLAYBACK_SLICE_SAMPLES)
-                    track.write(mixed, 0, mixed.size, AudioTrack.WRITE_BLOCKING)
+                    val amplified = WalkieTalkieCodec.applyPlaybackGain(mixed, voiceVolume)
+
+                    val currentTrack = track
+                    if (currentTrack != null) {
+                        val written = runCatching {
+                            currentTrack.write(amplified, 0, amplified.size, AudioTrack.WRITE_BLOCKING)
+                        }.getOrDefault(AudioTrack.ERROR_DEAD_OBJECT)
+
+                        if (written < 0) {
+                            // Self-heal route-change / Bluetooth / audio-focus track invalidation immediately
+                            Log.w(TAG, "AudioTrack write error ($written); recreating playback track")
+                            releaseTrackQuietly(currentTrack)
+                            val recovered = createPlaybackTrack(bufferSize)
+                            track = recovered
+                            isPlaying = false
+                            if (recovered != null) {
+                                runCatching {
+                                    recovered.play()
+                                    isPlaying = recovered.playState == AudioTrack.PLAYSTATE_PLAYING
+                                    recovered.write(amplified, 0, amplified.size, AudioTrack.WRITE_BLOCKING)
+                                }
+                            }
+                        }
+                    }
                 } else {
                     idleTicks++
-                    if (isPlaying && idleTicks > 25) {
-                        runCatching {
-                            track.pause()
-                            track.flush()
+                    if (isPlaying) {
+                        if (idleTicks <= IDLE_DRAIN_SILENCE_SLICES) {
+                            // Smooth trailing silence drains DMA cleanly without pops or premature stalls
+                            track?.let { t ->
+                                val w = runCatching {
+                                    t.write(silenceSlice, 0, silenceSlice.size, AudioTrack.WRITE_BLOCKING)
+                                }.getOrDefault(-1)
+                                if (w < 0) {
+                                    releaseTrackQuietly(t)
+                                    track = null
+                                    isPlaying = false
+                                }
+                            }
+                        } else if (idleTicks >= IDLE_PAUSE_TICKS) {
+                            runCatching { track?.pause() }
+                            isPlaying = false
+                            preRollWaitTicks = 0
                         }
-                        isPlaying = false
                     }
                     delay(12L)
                 }
@@ -343,12 +530,7 @@ class WalkieTalkieAudioEngine {
             Log.w(TAG, "Audio playback loop stopped: ${e.message}")
         } finally {
             playbackRunning.set(false)
-            runCatching {
-                if (track?.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.stop()
-                }
-            }
-            runCatching { track?.release() }
+            releaseTrackQuietly(track)
         }
     }
 

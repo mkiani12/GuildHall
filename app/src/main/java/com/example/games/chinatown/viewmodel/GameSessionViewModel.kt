@@ -41,6 +41,7 @@ import com.example.core.storage.room.LocalMatchHistoryEntity
 import com.example.core.storage.room.LocalProfileEntity
 import com.example.core.storage.room.LocalProfileHistoryRepository
 import com.example.core.theme.AppThemeMode
+import com.example.core.voice.WalkieUiState
 import com.example.games.chinatown.engine.ChinatownBoardLayout
 import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.engine.ChinatownSmartBotEngine
@@ -115,6 +116,9 @@ data class SessionUiState(
     val hapticsEnabled: Boolean = true,
     val musicTrack: GuildMusicTrack = GuildMusicTrack.OFF,
     val musicVolume: Float = 0.55f,
+    val walkieVoiceVolume: Float = WalkieUiState.DEFAULT_VOICE_VOLUME,
+    val walkieMicBoost: Float = WalkieUiState.DEFAULT_MIC_BOOST,
+    val walkieNoiseCancelEnabled: Boolean = WalkieUiState.DEFAULT_NOISE_CANCEL_ENABLED,
     val currentAppVersion: String = BuildConfig.VERSION_NAME,
     val skippedUpdateTag: String? = null,
     val updateCheckState: UpdateCheckState = UpdateCheckState.Idle,
@@ -132,6 +136,7 @@ data class SessionUiState(
     ),
     // Nearby Local setup
     val nearbyRoster: List<LobbySeat> = emptyList(),
+    val nearbyVoiceChatEnabled: Boolean = true,
     // Active match
     val gameState: GameState? = null,
     val viewingPlayerId: String? = null,
@@ -299,6 +304,21 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             prefs.musicVolume.collect { volume ->
                 soundManager.setMusicVolume(volume)
                 _uiState.update { it.copy(musicVolume = volume) }
+            }
+        }
+        viewModelScope.launch {
+            prefs.walkieVoiceVolume.collect { volume ->
+                _uiState.update { it.copy(walkieVoiceVolume = volume) }
+            }
+        }
+        viewModelScope.launch {
+            prefs.walkieMicBoost.collect { boost ->
+                _uiState.update { it.copy(walkieMicBoost = boost) }
+            }
+        }
+        viewModelScope.launch {
+            prefs.walkieNoiseCancelEnabled.collect { enabled ->
+                _uiState.update { it.copy(walkieNoiseCancelEnabled = enabled) }
             }
         }
         viewModelScope.launch {
@@ -860,6 +880,23 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { prefs.saveMusicVolume(clamped) }
     }
 
+    fun setWalkieVoiceVolume(volume: Float) {
+        val clamped = volume.coerceIn(WalkieUiState.MIN_VOICE_VOLUME, WalkieUiState.MAX_VOICE_VOLUME)
+        _uiState.update { it.copy(walkieVoiceVolume = clamped) }
+        viewModelScope.launch { prefs.saveWalkieVoiceVolume(clamped) }
+    }
+
+    fun setWalkieMicBoost(boost: Float) {
+        val clamped = boost.coerceIn(WalkieUiState.MIN_MIC_BOOST, WalkieUiState.MAX_MIC_BOOST)
+        _uiState.update { it.copy(walkieMicBoost = clamped) }
+        viewModelScope.launch { prefs.saveWalkieMicBoost(clamped) }
+    }
+
+    fun setWalkieNoiseCancelEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(walkieNoiseCancelEnabled = enabled) }
+        viewModelScope.launch { prefs.saveWalkieNoiseCancelEnabled(enabled) }
+    }
+
     fun checkForAppUpdates(manual: Boolean = true) {
         val currentVersion = _uiState.value.currentAppVersion
         if (manual) {
@@ -1087,7 +1124,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         )
         nearbyRawSeats.clear()
         nearbyRawSeats.add(hostSeat)
-        _uiState.update { it.copy(nearbyRoster = listOf(hostSeat), gameState = null) }
+        _uiState.update { it.copy(nearbyRoster = listOf(hostSeat), nearbyVoiceChatEnabled = true, gameState = null) }
         nearbyManager.startHosting(name, localId, avatarId, gameId = GameCatalog.CHINATOWN_ID)
     }
 
@@ -1095,8 +1132,20 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val name = _uiState.value.localDisplayName.ifBlank { "Player" }
         val localId = _uiState.value.localPlayerId
         val avatarId = _uiState.value.localAvatarId
-        _uiState.update { it.copy(nearbyRoster = emptyList(), gameState = null) }
+        _uiState.update { it.copy(nearbyRoster = emptyList(), nearbyVoiceChatEnabled = true, gameState = null) }
         nearbyManager.startScanning(name, localId, avatarId, gameId = GameCatalog.CHINATOWN_ID)
+    }
+
+    fun setNearbyVoiceChatEnabled(enabled: Boolean) {
+        // Host-only policy configurable strictly in the Nearby lobby before the match begins
+        if (nearbyManager.state.value.role != NearbyRole.HOST || _uiState.value.gameState != null) return
+        _uiState.update { it.copy(nearbyVoiceChatEnabled = enabled) }
+        val roster = if (nearbyRawSeats.isNotEmpty()) {
+            ChinatownEngine.deduplicateSeatNames(nearbyRawSeats)
+        } else {
+            _uiState.value.nearbyRoster
+        }
+        nearbyManager.broadcastRoster(roster, voiceChatEnabled = enabled)
     }
 
     fun connectToNearbyTable(endpointId: String, tableName: String) {
@@ -1107,7 +1156,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         nearbyManager.stopAll()
         nearbyEndpointToPlayerId.clear()
         nearbyRawSeats.clear()
-        _uiState.update { it.copy(nearbyRoster = emptyList()) }
+        _uiState.update { it.copy(nearbyRoster = emptyList(), nearbyVoiceChatEnabled = true) }
     }
 
     fun startNearbyMatchAsHost() {
@@ -1132,7 +1181,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 tradeDraft = TradeDraft(),
             )
         }
-        nearbyManager.broadcastGameState(state)
+        nearbyManager.broadcastGameState(state, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
     }
 
     private fun observeNearbyPackets() {
@@ -1167,23 +1216,27 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 )
                             }
                             val dedupRoster = ChinatownEngine.deduplicateSeatNames(nearbyRawSeats)
+                            val voiceEnabled = _uiState.value.nearbyVoiceChatEnabled
                             _uiState.update { it.copy(nearbyRoster = dedupRoster) }
-                            nearbyManager.broadcastRoster(dedupRoster)
+                            nearbyManager.broadcastRoster(dedupRoster, voiceChatEnabled = voiceEnabled)
                             // If match already running (reconnecting guest), restore human control & re-sync state
                             _uiState.value.gameState?.let { active ->
                                 val restored = ChinatownEngine.restoreHumanPlayer(active, pid)
                                 if (restored.revision != active.revision) {
                                     _uiState.update { it.copy(gameState = restored) }
-                                    nearbyManager.broadcastGameState(restored)
+                                    nearbyManager.broadcastGameState(restored, voiceChatEnabled = voiceEnabled)
                                 } else {
-                                    nearbyManager.broadcastGameState(active)
+                                    nearbyManager.broadcastGameState(active, voiceChatEnabled = voiceEnabled)
                                 }
                             }
                         }
                     }
                     "ROSTER_SYNC" -> {
-                        packet.roster?.let { roster ->
-                            _uiState.update { it.copy(nearbyRoster = roster) }
+                        _uiState.update { current ->
+                            current.copy(
+                                nearbyRoster = packet.roster ?: current.nearbyRoster,
+                                nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: current.nearbyVoiceChatEnabled,
+                            )
                         }
                     }
                     "STATE_SYNC" -> {
@@ -1192,6 +1245,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 if (current.gameState == null || incomingState.revision >= current.gameState.revision) {
                                     current.copy(
                                         gameState = incomingState,
+                                        nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: current.nearbyVoiceChatEnabled,
                                         viewingPlayerId = current.localPlayerId,
                                         privacyCurtainForPlayerId = null,
                                     )
@@ -1206,7 +1260,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             ChinatownEngine.applyAction(current, action)
                                 .onSuccess { updated ->
                                     _uiState.update { it.copy(gameState = updated) }
-                                    nearbyManager.broadcastGameState(updated)
+                                    nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                                 }
                                 .onFailure { err ->
                                     postBanner(err.message ?: "Invalid player move ignored.")
@@ -1229,7 +1283,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     if (replaced.revision != active.revision) {
                         val pName = active.playerById(pid)?.name ?: "Player"
                         _uiState.update { it.copy(gameState = replaced) }
-                        nearbyManager.broadcastGameState(replaced)
+                        nearbyManager.broadcastGameState(replaced, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                         postBanner("$pName left — Smart Bot took over!")
                     }
                 } else {
@@ -1237,7 +1291,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     nearbyRawSeats.removeAll { it.id == pid }
                     val dedupRoster = ChinatownEngine.deduplicateSeatNames(nearbyRawSeats)
                     _uiState.update { it.copy(nearbyRoster = dedupRoster) }
-                    nearbyManager.broadcastRoster(dedupRoster)
+                    nearbyManager.broadcastRoster(dedupRoster, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                 }
             }
         }
