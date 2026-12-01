@@ -184,7 +184,7 @@ class RiskHistoryAndDiceRollerTest {
 
         // 2. Primary Attack CTA is positioned ABOVE the dice count & blitz options
         val attackBounds = composeTestRule.onNodeWithTag("risk_roll_volley_btn").getBoundsInRoot()
-        val diceOptBounds = composeTestRule.onNodeWithTag("risk_dice_opt_3").getBoundsInRoot()
+        val diceOptBounds = composeTestRule.onNodeWithTag("risk_dice_chip_3").getBoundsInRoot()
         assertTrue(
             "Expected Roll Volley button (${attackBounds.top}) above dice options (${diceOptBounds.top})",
             attackBounds.top < diceOptBounds.top,
