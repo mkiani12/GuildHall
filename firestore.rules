@@ -39,7 +39,8 @@ service cloud.firestore {
     function isValidPhase(phase) {
       return phase in [
         'DEAL_LOTS', 'DRAW_SHOPS', 'TRADE', 'BUILD', 'INCOME', 'GAME_OVER',
-        'SETUP_CLAIM', 'SETUP_REINFORCE', 'REINFORCE', 'ATTACK', 'OCCUPY', 'FORTIFY'
+        'SETUP_CLAIM', 'SETUP_REINFORCE', 'SETUP_CAPITALS',
+        'REINFORCE', 'STARTING_MANEUVER', 'ATTACK', 'OCCUPY', 'PLACE_AIRFIELD', 'FORTIFY'
       ];
     }
 
@@ -55,14 +56,18 @@ service cloud.firestore {
         'TOGGLE_DONE_BUILDING',
         'ADVANCE_INCOME',
         'RISK_CLAIM_TERRITORY',
+        'RISK_PLACE_CAPITAL',
         'RISK_PLACE_TROOPS',
         'RISK_UNDO_REINFORCE',
         'RISK_CONFIRM_REINFORCE',
         'RISK_TRADE_CARDS',
+        'RISK_SKIP_STARTING_MANEUVER',
         'RISK_ATTACK',
         'RISK_BLITZ',
         'RISK_OCCUPY',
         'RISK_END_ATTACK',
+        'RISK_CLAIM_OBJECTIVE',
+        'RISK_PLACE_AIRFIELD',
         'RISK_FORTIFY',
         'RISK_SKIP_FORTIFY',
         'RISK_END_TURN',

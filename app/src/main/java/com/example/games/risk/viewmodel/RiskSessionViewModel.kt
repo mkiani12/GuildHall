@@ -24,6 +24,7 @@ import com.example.games.risk.model.RiskActionOutcome
 import com.example.games.risk.model.RiskActionTypes
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskGameState
+import com.example.games.risk.model.RiskObjectiveCard
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskVictoryMode
@@ -93,9 +94,11 @@ data class RiskUiState(
     val selectedCardIds: Set<String> = emptySet(),
     val showCardsSheet: Boolean = false,
     val showMissionDialog: Boolean = false,
+    val showObjectivesSheet: Boolean = false,
     val showRulesDialog: Boolean = false,
     val showBattleLogSheet: Boolean = false,
     val showCommandersSheet: Boolean = false,
+    val newlyRevealedObjective: RiskObjectiveCard? = null,
     val lastConqueredTerritoryId: String? = null,
     val activeBattleAnimation: RiskBattleAnimationEvent? = null,
     val isBotThinking: Boolean = false,
@@ -842,15 +845,52 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     postBanner("Tap one of your own territories.")
                 }
             }
+            RiskPhase.SETUP_CAPITALS -> {
+                if (tState.ownerId != active.id) {
+                    postBanner("Tap one of your own territories to establish your Home Capital.")
+                    return
+                }
+                if (state.isAnyCapital(territoryId)) {
+                    postBanner("A Capital is already placed there.")
+                    return
+                }
+                val hasNonCityOption = state.territories.values.any {
+                    it.ownerId == active.id && !state.isCityTerritory(it.territoryId) && !state.isAnyCapital(it.territoryId)
+                }
+                if (hasNonCityOption && state.isCityTerritory(territoryId)) {
+                    postBanner("Choose a non-city territory for your Home Capital.")
+                    return
+                }
+                dispatchAction(
+                    RiskAction(
+                        senderId = active.id,
+                        actionType = RiskActionTypes.PLACE_CAPITAL,
+                        territoryId = territoryId,
+                    )
+                )
+            }
+            RiskPhase.PLACE_AIRFIELD -> {
+                if (tState.ownerId != active.id) {
+                    postBanner("Tap one of your own territories to deploy the Airfield.")
+                    return
+                }
+                dispatchAction(
+                    RiskAction(
+                        senderId = active.id,
+                        actionType = RiskActionTypes.PLACE_AIRFIELD,
+                        territoryId = territoryId,
+                    )
+                )
+            }
             RiskPhase.REINFORCE -> {
-                if (active.cards.size >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE) {
+                if (!state.isRevisedMode() && active.cards.size >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE) {
                     _uiState.update { it.copy(showCardsSheet = true) }
                     postBanner("5+ War Cards held — trade a set first!")
                     return
                 }
                 if (tState.ownerId == active.id) {
                     if (active.reinforcementsRemaining <= 0) {
-                        postBanner("All armies placed — tap Confirm & Attack or Undo to adjust.")
+                        postBanner("All armies placed — tap Confirm or Undo to adjust.")
                         return
                     }
                     val count = when {
@@ -871,7 +911,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             RiskPhase.ATTACK -> {
-                if (active.cards.size >= 6) {
+                if (!state.isRevisedMode() && active.cards.size >= 6) {
                     _uiState.update { it.copy(showCardsSheet = true) }
                     return
                 }
@@ -897,10 +937,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     postBanner("Select one of your territories (2+ armies), then an adjacent enemy.")
                 }
             }
-            RiskPhase.FORTIFY -> {
+            RiskPhase.STARTING_MANEUVER, RiskPhase.FORTIFY -> {
                 val origin = cur.selectedOriginId
                 if (tState.ownerId != active.id) {
-                    postBanner("Fortify moves armies between your own connected territories.")
+                    postBanner("Maneuver moves armies between your own connected territories.")
                     return
                 }
                 if (origin == null) {
@@ -1053,6 +1093,30 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
+    fun skipStartingManeuver() {
+        val state = _uiState.value.gameState ?: return
+        val active = state.activePlayer() ?: return
+        _uiState.update { it.copy(selectedOriginId = null, selectedTargetId = null) }
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.SKIP_STARTING_MANEUVER,
+            )
+        )
+    }
+
+    fun claimObjective(objectiveId: String) {
+        val state = _uiState.value.gameState ?: return
+        val active = state.activePlayer() ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = active.id,
+                actionType = RiskActionTypes.CLAIM_OBJECTIVE,
+                objectiveId = objectiveId,
+            )
+        )
+    }
+
     fun skipFortifyAndEndTurn() {
         val state = _uiState.value.gameState ?: return
         val active = state.activePlayer() ?: return
@@ -1067,9 +1131,17 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun toggleCardSelection(cardId: String) {
         _uiState.update { cur ->
+            val state = cur.gameState
             val next = cur.selectedCardIds.toMutableSet()
             if (cardId in next) {
                 next.remove(cardId)
+            } else if (state?.isRevisedMode() == true) {
+                val player = state.playerById(cur.viewingPlayerId) ?: state.activePlayer()
+                val currentStars = player?.cards?.filter { it.id in next }?.sumOf { it.stars } ?: 0
+                val addedStars = player?.cards?.firstOrNull { it.id == cardId }?.stars ?: 1
+                if (currentStars + addedStars <= 10) {
+                    next.add(cardId)
+                }
             } else if (next.size < 3) {
                 next.add(cardId)
             }
@@ -1080,6 +1152,16 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun autoSelectBestCardSet() {
         val state = _uiState.value.gameState ?: return
         val player = state.playerById(_uiState.value.viewingPlayerId) ?: state.activePlayer() ?: return
+        if (state.isRevisedMode()) {
+            val bestStars = RiskEngine.findBestRevisedStarCards(player.cards)
+            if (bestStars != null) {
+                playSfx(BoardSfx.BUTTON_CLICK)
+                _uiState.update { it.copy(selectedCardIds = bestStars.map { c -> c.id }.toSet()) }
+            } else {
+                postBanner("Need at least 2★ total across your War Cards to trade.")
+            }
+            return
+        }
         val owned = state.territories.values.filter { it.ownerId == player.id }.map { it.territoryId }.toSet()
         val best = RiskEngine.findBestTradeableSet(player.cards, owned)
         if (best != null) {
@@ -1094,7 +1176,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val cur = _uiState.value
         val state = cur.gameState ?: return
         val active = state.activePlayer() ?: return
-        if (cur.selectedCardIds.size != 3) return
+        if (state.isRevisedMode()) {
+            val chosen = active.cards.filter { it.id in cur.selectedCardIds }
+            val stars = chosen.sumOf { it.stars }
+            if (stars !in 2..10) return
+        } else if (cur.selectedCardIds.size != 3) {
+            return
+        }
         dispatchAction(
             RiskAction(
                 senderId = active.id,
@@ -1110,6 +1198,14 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setMissionDialogOpen(open: Boolean) {
         _uiState.update { it.copy(showMissionDialog = open) }
+    }
+
+    fun setObjectivesSheetOpen(open: Boolean) {
+        _uiState.update { it.copy(showObjectivesSheet = open) }
+    }
+
+    fun dismissRevealedObjective() {
+        _uiState.update { it.copy(newlyRevealedObjective = null) }
     }
 
     fun setRulesDialogOpen(open: Boolean) {
@@ -1270,9 +1366,11 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 selectedCardIds = emptySet(),
                 showCardsSheet = false,
                 showMissionDialog = false,
+                showObjectivesSheet = false,
                 showRulesDialog = false,
                 showBattleLogSheet = false,
                 showCommandersSheet = false,
+                newlyRevealedObjective = null,
                 activeBattleAnimation = null,
                 bannerMessage = null,
             )
@@ -1357,7 +1455,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         // Sound effects
         when {
-            outcome.newlyFinished -> playSfx(BoardSfx.MILESTONE_FANFARE)
+            outcome.newlyFinished || outcome.claimedObjective != null -> playSfx(BoardSfx.MILESTONE_FANFARE)
             outcome.territoryConqueredId != null -> playSfx(BoardSfx.TRADE_ACCEPTED)
             outcome.cardSetTraded -> playSfx(BoardSfx.DRAW_TILES)
             outcome.battleReport != null -> playSfx(BoardSfx.TILE_PLACE)
@@ -1430,7 +1528,9 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 selectedTargetId = if (stillAttackingSamePair) cur.selectedTargetId else null,
                 selectedAttackDice = cur.selectedAttackDice.coerceAtMost(maxDice),
                 selectedCardIds = if (outcome.cardSetTraded) emptySet() else it.selectedCardIds,
-                showCardsSheet = if (outcome.cardSetTraded && (activeAfter?.cards?.size ?: 0) < 5) false else it.showCardsSheet,
+                showCardsSheet = if (outcome.cardSetTraded && (next.isRevisedMode() || (activeAfter?.cards?.size ?: 0) < 5)) false else it.showCardsSheet,
+                showObjectivesSheet = if (outcome.claimedObjective != null) false else it.showObjectivesSheet,
+                newlyRevealedObjective = outcome.claimedObjective ?: it.newlyRevealedObjective,
                 lastConqueredTerritoryId = outcome.territoryConqueredId,
                 activeBattleAnimation = nextBattleAnim ?: if (turnChanged) null else it.activeBattleAnimation,
                 bannerMessage = null,
@@ -1526,6 +1626,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     isManualDice = isManual,
                 )
             }
+        val prevClaimedIds = prev?.objectives?.filter { it.claimedByPlayerId != null }?.map { it.id }?.toSet().orEmpty()
+        val newlyClaimedRemoteObj = remoteState.objectives.firstOrNull {
+            it.claimedByPlayerId != null && it.id !in prevClaimedIds
+        }
+        if (newlyClaimedRemoteObj != null) {
+            playSfx(BoardSfx.MILESTONE_FANFARE)
+        }
         _uiState.update {
             it.copy(
                 gameState = remoteState,
@@ -1533,6 +1640,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 privacyCurtainForPlayerId = null,
                 lastConqueredTerritoryId = newConquered,
                 activeBattleAnimation = syncedBattleAnim ?: it.activeBattleAnimation,
+                newlyRevealedObjective = newlyClaimedRemoteObj ?: it.newlyRevealedObjective,
                 selectedOriginId = if (activeAfter?.id != viewingId) null else it.selectedOriginId,
                 selectedTargetId = if (activeAfter?.id != viewingId) null else it.selectedTargetId,
             )

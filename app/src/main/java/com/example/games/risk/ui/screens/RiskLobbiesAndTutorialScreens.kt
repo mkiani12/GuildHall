@@ -231,7 +231,7 @@ fun RiskPassAndPlayLobbyScreen(
                     }
                 }
 
-                // Victory Mode Selector
+                // Victory Mode Selector (Classic, Secret Missions, & Revised Edition 2008)
                 RiskModeOptionSection(
                     header = strings.victoryModeHeader,
                     options = listOf(
@@ -245,6 +245,11 @@ fun RiskPassAndPlayLobbyScreen(
                             strings.victoryModeTitle(RiskVictoryMode.SECRET_MISSIONS),
                             strings.victoryModeDesc(RiskVictoryMode.SECRET_MISSIONS),
                         ),
+                        Triple(
+                            RiskVictoryMode.REVISED_COMMAND_ROOM,
+                            strings.victoryModeTitle(RiskVictoryMode.REVISED_COMMAND_ROOM),
+                            strings.victoryModeDesc(RiskVictoryMode.REVISED_COMMAND_ROOM),
+                        ),
                     ),
                     selected = victoryMode,
                     onSelect = {
@@ -254,28 +259,44 @@ fun RiskPassAndPlayLobbyScreen(
                     tagPrefix = "risk_victory_mode",
                 )
 
-                // Setup Style Selector
-                RiskModeOptionSection(
-                    header = strings.setupStyleHeader,
-                    options = listOf(
-                        Triple(
-                            RiskSetupStyle.AUTO_DEAL,
-                            strings.setupStyleTitle(RiskSetupStyle.AUTO_DEAL),
-                            strings.setupStyleDesc(RiskSetupStyle.AUTO_DEAL),
+                // Setup Style Selector (Classic/Missions) OR Revised Edition Setup Briefing
+                if (victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = BurnishedGold.copy(alpha = 0.14f),
+                        border = BorderStroke(1.2.dp, BurnishedGold),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "👑 ${strings.revisedSetupNote}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                } else {
+                    RiskModeOptionSection(
+                        header = strings.setupStyleHeader,
+                        options = listOf(
+                            Triple(
+                                RiskSetupStyle.AUTO_DEAL,
+                                strings.setupStyleTitle(RiskSetupStyle.AUTO_DEAL),
+                                strings.setupStyleDesc(RiskSetupStyle.AUTO_DEAL),
+                            ),
+                            Triple(
+                                RiskSetupStyle.MANUAL_DRAFT,
+                                strings.setupStyleTitle(RiskSetupStyle.MANUAL_DRAFT),
+                                strings.setupStyleDesc(RiskSetupStyle.MANUAL_DRAFT),
+                            ),
                         ),
-                        Triple(
-                            RiskSetupStyle.MANUAL_DRAFT,
-                            strings.setupStyleTitle(RiskSetupStyle.MANUAL_DRAFT),
-                            strings.setupStyleDesc(RiskSetupStyle.MANUAL_DRAFT),
-                        ),
-                    ),
-                    selected = setupStyle,
-                    onSelect = {
-                        haptics.cardTap()
-                        onSelectSetupStyle(it)
-                    },
-                    tagPrefix = "risk_setup_style",
-                )
+                        selected = setupStyle,
+                        onSelect = {
+                            haptics.cardTap()
+                            onSelectSetupStyle(it)
+                        },
+                        tagPrefix = "risk_setup_style",
+                    )
+                }
 
                 // Global Bot Intelligence Selector (Easy / Medium / Hard)
                 RiskBotDifficultySelectorSection(
@@ -400,62 +421,122 @@ private fun <T> RiskModeOptionSection(
             ),
             color = MaterialTheme.colorScheme.primary,
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            options.forEachIndexed { idx, (value, title, desc) ->
-                val isSelected = value == selected
-                Card(
-                    onClick = { onSelect(value) },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    ),
-                    border = BorderStroke(
-                        width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) BurnishedGold else MaterialTheme.colorScheme.outline,
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .testTag("${tagPrefix}_$idx"),
-                ) {
-                    Column(
+        if (options.size <= 2) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                options.forEachIndexed { idx, (value, title, desc) ->
+                    val isSelected = value == selected
+                    Card(
+                        onClick = { onSelect(value) },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                        ),
+                        border = BorderStroke(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) BurnishedGold else MaterialTheme.colorScheme.outline,
+                        ),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .testTag("${tagPrefix}_$idx"),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
+                                text = desc,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 4,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            text = desc,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                options.forEachIndexed { idx, (value, title, desc) ->
+                    val isSelected = value == selected
+                    Card(
+                        onClick = { onSelect(value) },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                        ),
+                        border = BorderStroke(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) BurnishedGold else MaterialTheme.colorScheme.outline,
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("${tagPrefix}_$idx"),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -893,21 +974,38 @@ fun RiskNearbyLobbyScreen(
                         options = listOf(
                             Triple(RiskVictoryMode.WORLD_DOMINATION, strings.victoryModeTitle(RiskVictoryMode.WORLD_DOMINATION), strings.victoryModeDesc(RiskVictoryMode.WORLD_DOMINATION)),
                             Triple(RiskVictoryMode.SECRET_MISSIONS, strings.victoryModeTitle(RiskVictoryMode.SECRET_MISSIONS), strings.victoryModeDesc(RiskVictoryMode.SECRET_MISSIONS)),
+                            Triple(RiskVictoryMode.REVISED_COMMAND_ROOM, strings.victoryModeTitle(RiskVictoryMode.REVISED_COMMAND_ROOM), strings.victoryModeDesc(RiskVictoryMode.REVISED_COMMAND_ROOM)),
                         ),
                         selected = victoryMode,
                         onSelect = onSelectVictoryMode,
                         tagPrefix = "risk_nearby_victory",
                     )
-                    RiskModeOptionSection(
-                        header = strings.setupStyleHeader,
-                        options = listOf(
-                            Triple(RiskSetupStyle.AUTO_DEAL, strings.setupStyleTitle(RiskSetupStyle.AUTO_DEAL), strings.setupStyleDesc(RiskSetupStyle.AUTO_DEAL)),
-                            Triple(RiskSetupStyle.MANUAL_DRAFT, strings.setupStyleTitle(RiskSetupStyle.MANUAL_DRAFT), strings.setupStyleDesc(RiskSetupStyle.MANUAL_DRAFT)),
-                        ),
-                        selected = setupStyle,
-                        onSelect = onSelectSetupStyle,
-                        tagPrefix = "risk_nearby_setup",
-                    )
+                    if (victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = BurnishedGold.copy(alpha = 0.14f),
+                            border = BorderStroke(1.2.dp, BurnishedGold),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "👑 ${strings.revisedSetupNote}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    } else {
+                        RiskModeOptionSection(
+                            header = strings.setupStyleHeader,
+                            options = listOf(
+                                Triple(RiskSetupStyle.AUTO_DEAL, strings.setupStyleTitle(RiskSetupStyle.AUTO_DEAL), strings.setupStyleDesc(RiskSetupStyle.AUTO_DEAL)),
+                                Triple(RiskSetupStyle.MANUAL_DRAFT, strings.setupStyleTitle(RiskSetupStyle.MANUAL_DRAFT), strings.setupStyleDesc(RiskSetupStyle.MANUAL_DRAFT)),
+                            ),
+                            selected = setupStyle,
+                            onSelect = onSelectSetupStyle,
+                            tagPrefix = "risk_nearby_setup",
+                        )
+                    }
                     RiskBotDifficultySelectorSection(
                         header = strings.botDifficultyHeader,
                         selected = botDifficulty,

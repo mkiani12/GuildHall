@@ -335,8 +335,22 @@ fun RiskWorldMapCanvas(
     }
 
     val validFortifyTargets = remember(state.revision, selectedOriginId, phase, activePlayer?.id) {
-        if (phase == RiskPhase.FORTIFY && selectedOriginId != null && activePlayer != null) {
+        if ((phase == RiskPhase.FORTIFY || phase == RiskPhase.STARTING_MANEUVER) && selectedOriginId != null && activePlayer != null) {
             RiskEngine.reachableFortifyTargets(state, activePlayer.id, selectedOriginId)
+        } else emptySet()
+    }
+
+    val validCapitalTargets = remember(state.revision, phase, activePlayer?.id) {
+        if (phase == RiskPhase.SETUP_CAPITALS && activePlayer != null && !activePlayer.isBot) {
+            val owned = state.territories.values.filter { it.ownerId == activePlayer.id && !state.isAnyCapital(it.territoryId) }
+            val nonCity = owned.filter { !state.isCityTerritory(it.territoryId) }
+            (nonCity.ifEmpty { owned }).map { it.territoryId }.toSet()
+        } else emptySet()
+    }
+
+    val validAirfieldTargets = remember(state.revision, phase, activePlayer?.id) {
+        if (phase == RiskPhase.PLACE_AIRFIELD && activePlayer != null && !activePlayer.isBot) {
+            state.territories.values.filter { it.ownerId == activePlayer.id }.map { it.territoryId }.toSet()
         } else emptySet()
     }
 
@@ -353,6 +367,8 @@ fun RiskWorldMapCanvas(
 
     val needsPulse = validAttackTargets.isNotEmpty() ||
         validFortifyTargets.isNotEmpty() ||
+        validCapitalTargets.isNotEmpty() ||
+        validAirfieldTargets.isNotEmpty() ||
         lastConqueredTerritoryId != null ||
         phase == RiskPhase.SETUP_CLAIM
 
@@ -710,12 +726,14 @@ fun RiskWorldMapCanvas(
                 val isTarget = def.id == selectedTargetId
                 val isAttackable = def.id in validAttackTargets
                 val isFortifiable = def.id in validFortifyTargets
+                val isCapitalPick = def.id in validCapitalTargets
+                val isAirfieldPick = def.id in validAirfieldTargets
                 val isJustConquered = def.id == lastConqueredTerritoryId
                 val isClaimable = phase == RiskPhase.SETUP_CLAIM && tState?.ownerId == null
                 val isReinforceable = (phase == RiskPhase.REINFORCE || phase == RiskPhase.SETUP_REINFORCE) &&
                     tState?.ownerId == activePlayer?.id && activePlayer?.isBot == false
 
-                val pulseVal = if (isAttackable || isFortifiable || isJustConquered || isClaimable) {
+                val pulseVal = if (isAttackable || isFortifiable || isCapitalPick || isAirfieldPick || isJustConquered || isClaimable) {
                     pulseState.value
                 } else 0.5f
 
@@ -724,6 +742,8 @@ fun RiskWorldMapCanvas(
                     isTarget -> Color(0xFFE53935)
                     isAttackable -> Color(0xFFE53935).copy(alpha = 0.65f + 0.35f * pulseVal)
                     isFortifiable -> Color(0xFF1E9B72).copy(alpha = 0.70f + 0.30f * pulseVal)
+                    isCapitalPick -> BurnishedGoldBright.copy(alpha = 0.65f + 0.35f * pulseVal)
+                    isAirfieldPick -> Color(0xFF29B6F6).copy(alpha = 0.65f + 0.35f * pulseVal)
                     isJustConquered -> BurnishedGoldBright.copy(alpha = 0.75f + 0.25f * pulseVal)
                     isClaimable -> BurnishedGold.copy(alpha = 0.55f + 0.35f * pulseVal)
                     isReinforceable -> BurnishedGold.copy(alpha = 0.62f)
@@ -731,7 +751,7 @@ fun RiskWorldMapCanvas(
                 }
                 val strokeWidth = when {
                     isOrigin || isTarget -> 3.6f * scale.coerceAtMost(1.8f)
-                    isAttackable || isFortifiable || isJustConquered -> 2.8f
+                    isAttackable || isFortifiable || isCapitalPick || isAirfieldPick || isJustConquered -> 2.8f
                     else -> 1.35f
                 }
 
@@ -791,7 +811,7 @@ fun RiskWorldMapCanvas(
                                 )
                             }
                         }
-                    } else if (phase == RiskPhase.FORTIFY && selectedTargetId != null) {
+                    } else if ((phase == RiskPhase.FORTIFY || phase == RiskPhase.STARTING_MANEUVER) && selectedTargetId != null) {
                         val tDef = RiskWorldAtlas.byId[selectedTargetId]
                         if (tDef != null) {
                             drawCurvedTacticalArrow(
@@ -935,6 +955,36 @@ fun RiskWorldMapCanvas(
                     fxBadgePaint.color = IvoryCardSurface.toArgb()
                     val deltaY = deltaCenter.y - (fxBadgePaint.descent() + fxBadgePaint.ascent()) / 2f
                     drawContext.canvas.nativeCanvas.drawText("+${strings.digits(stagedAdded)}", deltaCenter.x, deltaY, fxBadgePaint)
+                }
+
+                // Revised Edition (2008) Landmarks: City Citadel, Home Capital Crown, and Airfield Wings
+                if (state.isRevisedMode()) {
+                    val capitalOriginalOwnerId = state.capitalOriginalOwnerOf(def.id)
+                    if (capitalOriginalOwnerId != null) {
+                        val capOwner = playerByIdMap[capitalOriginalOwnerId]
+                        val capFactionColor = capOwner?.let { playerColorMap[it.id] } ?: BurnishedGold
+                        val isCaptured = tState?.ownerId != capitalOriginalOwnerId
+                        drawRevisedCapitalCrownBadge(
+                            anchor = center + Offset(0f, -r * 1.28f),
+                            badgeScale = (effectiveScale * 0.95f).coerceIn(0.70f, 1.55f),
+                            factionColor = capFactionColor,
+                            isCaptured = isCaptured,
+                        )
+                    } else if (state.isCityTerritory(def.id)) {
+                        drawRevisedCityCitadelBadge(
+                            anchor = center + Offset(-r * 1.08f, r * 0.62f),
+                            badgeScale = (effectiveScale * 0.92f).coerceIn(0.68f, 1.50f),
+                        )
+                    }
+
+                    val airfield = state.airfieldAt(def.id)
+                    if (airfield != null) {
+                        drawRevisedAirfieldBadge(
+                            anchor = center + Offset(r * 1.10f, r * 0.72f),
+                            badgeScale = (effectiveScale * 0.92f).coerceIn(0.68f, 1.50f),
+                            isMajor = airfield.isMajorCommandAirfield,
+                        )
+                    }
                 }
 
                 if (scale >= 1.32f || isSelected) {
@@ -1098,6 +1148,15 @@ fun RiskWorldMapCanvas(
                                     )
                             )
                             Column {
+                                val landmarkSuffix = if (state.isRevisedMode()) {
+                                    buildList {
+                                        if (state.isAnyCapital(focusId)) add("👑 ${strings.capitalBadgeLabel}")
+                                        else if (state.isCityTerritory(focusId)) add("🏛 ${strings.cityBadgeLabel}")
+                                        state.airfieldAt(focusId)?.let { af ->
+                                            add(if (af.isMajorCommandAirfield) "✈ ${strings.majorAirfieldBadgeLabel}" else "✈ ${strings.minorAirfieldBadgeLabel}")
+                                        }
+                                    }.joinToString(" · ")
+                                } else ""
                                 Text(
                                     text = def.name(strings.isPersian),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -1112,6 +1171,15 @@ fun RiskWorldMapCanvas(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (landmarkSuffix.isNotEmpty()) {
+                                    Text(
+                                        text = landmarkSuffix,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                        color = Color(0xFF90E0EF),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1964,4 +2032,134 @@ private val RiskInterContinentalEdges: List<Pair<MapPoint, MapPoint>> by lazy {
     }
     edges
 }
+
+/**
+ * Draws a crisp golden Home Capital Crown emblem above a territory's army medallion.
+ * If the Capital has been captured by an enemy, adds a pulsing crimson alert halo.
+ */
+private fun DrawScope.drawRevisedCapitalCrownBadge(
+    anchor: Offset,
+    badgeScale: Float,
+    factionColor: Color,
+    isCaptured: Boolean,
+) {
+    val w = 16f * badgeScale
+    val h = 11f * badgeScale
+    val bgR = 9.5f * badgeScale
+
+    // Dark backing plate for crisp legibility over any continent
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.55f),
+        radius = bgR + 1.4f,
+        center = anchor + Offset(0f, 1.2f),
+    )
+    drawCircle(
+        color = if (isCaptured) LacquerRed else MahoganyInk,
+        radius = bgR,
+        center = anchor,
+    )
+    drawCircle(
+        color = if (isCaptured) Color(0xFFFF8A80) else BurnishedGoldBright,
+        radius = bgR,
+        center = anchor,
+        style = Stroke(width = 1.6f * badgeScale.coerceAtMost(1.3f)),
+    )
+
+    // 3-point royal crown silhouette
+    val crown = Path().apply {
+        moveTo(anchor.x - w * 0.44f, anchor.y + h * 0.34f)
+        lineTo(anchor.x - w * 0.48f, anchor.y - h * 0.24f)
+        lineTo(anchor.x - w * 0.20f, anchor.y + h * 0.04f)
+        lineTo(anchor.x, anchor.y - h * 0.42f)
+        lineTo(anchor.x + w * 0.20f, anchor.y + h * 0.04f)
+        lineTo(anchor.x + w * 0.48f, anchor.y - h * 0.24f)
+        lineTo(anchor.x + w * 0.44f, anchor.y + h * 0.34f)
+        close()
+    }
+    drawPath(path = crown, color = BurnishedGoldBright)
+    drawPath(
+        path = crown,
+        color = factionColor,
+        style = Stroke(width = 0.9f * badgeScale, join = StrokeJoin.Round),
+    )
+}
+
+/**
+ * Draws an architectural 3-tower City Citadel emblem on the 12 Revised Edition Cities.
+ */
+private fun DrawScope.drawRevisedCityCitadelBadge(
+    anchor: Offset,
+    badgeScale: Float,
+) {
+    val bgR = 7.4f * badgeScale
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.48f),
+        radius = bgR + 1.1f,
+        center = anchor + Offset(0f, 1.0f),
+    )
+    drawCircle(
+        color = Color(0xFF2B221C),
+        radius = bgR,
+        center = anchor,
+    )
+    drawCircle(
+        color = BurnishedGold,
+        radius = bgR,
+        center = anchor,
+        style = Stroke(width = 1.25f),
+    )
+    // 3 mini towers skyline
+    val towerW = 2.5f * badgeScale
+    val baseY = anchor.y + 3.2f * badgeScale
+    drawRect(
+        color = IvoryCardSurface,
+        topLeft = Offset(anchor.x - towerW * 1.6f, baseY - 5.2f * badgeScale),
+        size = Size(towerW, 5.2f * badgeScale),
+    )
+    drawRect(
+        color = BurnishedGoldBright,
+        topLeft = Offset(anchor.x - towerW * 0.5f, baseY - 7.4f * badgeScale),
+        size = Size(towerW, 7.4f * badgeScale),
+    )
+    drawRect(
+        color = IvoryCardSurface,
+        topLeft = Offset(anchor.x + towerW * 0.6f, baseY - 4.6f * badgeScale),
+        size = Size(towerW, 4.6f * badgeScale),
+    )
+}
+
+/**
+ * Draws a winged Airfield emblem (Gold/Crimson for Major Command Airfield; Cobalt/Sky for Minor Defense Airfield).
+ */
+private fun DrawScope.drawRevisedAirfieldBadge(
+    anchor: Offset,
+    badgeScale: Float,
+    isMajor: Boolean,
+) {
+    val bgR = 7.8f * badgeScale
+    val fillBg = if (isMajor) LacquerRed else Color(0xFF1A5276)
+    val rimColor = if (isMajor) BurnishedGoldBright else Color(0xFF81D4FA)
+
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.50f),
+        radius = bgR + 1.2f,
+        center = anchor + Offset(0f, 1.0f),
+    )
+    drawCircle(color = fillBg, radius = bgR, center = anchor)
+    drawCircle(color = rimColor, radius = bgR, center = anchor, style = Stroke(width = 1.35f))
+
+    // Sleek delta aircraft wings icon
+    val wing = Path().apply {
+        moveTo(anchor.x, anchor.y - 4.6f * badgeScale)
+        lineTo(anchor.x + 4.8f * badgeScale, anchor.y + 2.2f * badgeScale)
+        lineTo(anchor.x + 1.2f * badgeScale, anchor.y + 1.4f * badgeScale)
+        lineTo(anchor.x + 1.2f * badgeScale, anchor.y + 4.2f * badgeScale)
+        lineTo(anchor.x - 1.2f * badgeScale, anchor.y + 4.2f * badgeScale)
+        lineTo(anchor.x - 1.2f * badgeScale, anchor.y + 1.4f * badgeScale)
+        lineTo(anchor.x - 4.8f * badgeScale, anchor.y + 2.2f * badgeScale)
+        close()
+    }
+    drawPath(path = wing, color = IvoryCardSurface)
+}
+
 

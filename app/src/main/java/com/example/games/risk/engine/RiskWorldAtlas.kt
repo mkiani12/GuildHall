@@ -606,13 +606,70 @@ object RiskWorldAtlas {
                 id = "card_${t.id}",
                 territoryId = t.id,
                 type = types[idx % types.size].name,
+                stars = 1,
             )
         }
         val wilds = listOf(
-            RiskCard(id = "card_wild_1", territoryId = null, type = RiskCardType.WILD.name),
-            RiskCard(id = "card_wild_2", territoryId = null, type = RiskCardType.WILD.name),
+            RiskCard(id = "card_wild_1", territoryId = null, type = RiskCardType.WILD.name, stars = 1),
+            RiskCard(id = "card_wild_2", territoryId = null, type = RiskCardType.WILD.name, stars = 1),
         )
         return territoryCards + wilds
+    }
+
+    /**
+     * 14 iconic territories across all 6 continents that carry 2 Stars in the official
+     * 2008 Risk Revised Edition 42-card deck (remaining 28 territories carry 1 Star).
+     */
+    val revisedTwoStarTerritoryIds: Set<String> = setOf(
+        // North America (3)
+        "eastern_us", "western_us", "ontario",
+        // South America (1)
+        "brazil",
+        // Europe (3)
+        "great_britain", "western_europe", "ukraine",
+        // Africa (2)
+        "egypt", "south_africa",
+        // Asia (4)
+        "china", "india", "japan", "middle_east",
+        // Australia (1)
+        "eastern_australia",
+    )
+
+    /**
+     * Official 2008 Risk Revised Edition 42-card Star deck:
+     * 14 territories with 2★ and 28 territories with 1★ (no Wild cards).
+     */
+    fun buildRevisedStarCardDeck(): List<RiskCard> {
+        val types = listOf(RiskCardType.INFANTRY, RiskCardType.CAVALRY, RiskCardType.ARTILLERY)
+        return territories.mapIndexed { idx, t ->
+            RiskCard(
+                id = "star_${t.id}",
+                territoryId = t.id,
+                type = types[idx % types.size].name,
+                stars = if (t.id in revisedTwoStarTerritoryIds) 2 else 1,
+            )
+        }
+    }
+
+    /**
+     * Places 12 balanced Cities across all 6 continents (3 NA, 1 SA, 2 EU, 2 AF, 3 AS, 1 AU)
+     * matching the 2008 Risk Revised Edition board setup.
+     */
+    fun pickBalancedRevisedCities(random: kotlin.random.Random = kotlin.random.Random.Default): List<String> {
+        val countsByContinent = mapOf(
+            RiskContinent.NORTH_AMERICA to 3,
+            RiskContinent.SOUTH_AMERICA to 1,
+            RiskContinent.EUROPE to 2,
+            RiskContinent.AFRICA to 2,
+            RiskContinent.ASIA to 3,
+            RiskContinent.AUSTRALIA to 1,
+        )
+        val picked = mutableListOf<String>()
+        for ((continent, count) in countsByContinent) {
+            val pool = territoriesByContinent[continent].orEmpty().map { it.id }.shuffled(random)
+            picked.addAll(pool.take(count))
+        }
+        return picked
     }
 
     /**

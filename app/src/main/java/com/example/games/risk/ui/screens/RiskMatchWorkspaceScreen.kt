@@ -65,9 +65,11 @@ import com.example.games.risk.ui.components.RiskBattleAnimationEvent
 import com.example.games.risk.ui.components.RiskBattleAnimationOverlay
 import com.example.games.risk.ui.components.RiskCollapsibleHistoryLog
 import com.example.games.risk.ui.components.RiskCommandersRosterSheet
+import com.example.games.risk.ui.components.RiskObjectivesBoardSheet
 import com.example.games.risk.ui.components.RiskPrivacyCurtainOverlay
 import com.example.games.risk.ui.components.RiskReclaimSeatBanner
 import com.example.games.risk.ui.components.RiskReconnectCountdownStrip
+import com.example.games.risk.ui.components.RiskRewardRevealOverlay
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
 import com.example.games.risk.ui.components.RiskSecretMissionDialog
 import com.example.games.risk.ui.components.RiskSideCommandDock
@@ -121,6 +123,10 @@ fun RiskMatchWorkspaceScreen(
     onConfirmTradeCards: () -> Unit,
     onSetCardsSheetOpen: (Boolean) -> Unit,
     onSetMissionDialogOpen: (Boolean) -> Unit,
+    onSetObjectivesSheetOpen: (Boolean) -> Unit = {},
+    onClaimObjective: (String) -> Unit = {},
+    onDismissRevealedObjective: () -> Unit = {},
+    onSkipStartingManeuver: () -> Unit = {},
     onSetRulesDialogOpen: (Boolean) -> Unit,
     onSetCommandersSheetOpen: (Boolean) -> Unit = {},
     onKickPlayerToBot: (String) -> Unit = {},
@@ -189,8 +195,8 @@ fun RiskMatchWorkspaceScreen(
 
     // Auto-expand the side command dock whenever tactical input is immediately needed
     LaunchedEffect(phase, uiState.selectedTargetId, activePlayer?.cards?.size) {
-        val mustTrade = (activePlayer?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
-        if (phase == RiskPhase.OCCUPY || uiState.selectedTargetId != null || mustTrade) {
+        val mustTrade = !state.isRevisedMode() && (activePlayer?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+        if (phase == RiskPhase.OCCUPY || phase == RiskPhase.SETUP_CAPITALS || phase == RiskPhase.PLACE_AIRFIELD || uiState.selectedTargetId != null || mustTrade) {
             isCommandDockExpanded = true
         }
     }
@@ -238,6 +244,7 @@ fun RiskMatchWorkspaceScreen(
                 onOpenBattleLog = onToggleBattleLog,
                 onOpenRoomChat = { onSetRoomChatOpen(true) },
                 onOpenCommanders = { onSetCommandersSheetOpen(true) },
+                onOpenObjectives = { onSetObjectivesSheetOpen(true) },
                 onExitMatch = onExitToHub,
             )
 
@@ -387,6 +394,8 @@ fun RiskMatchWorkspaceScreen(
                             onConfirmFortify = onConfirmFortify,
                             onSkipFortify = onSkipFortify,
                             onClearSelection = onClearSelection,
+                            onOpenObjectives = { onSetObjectivesSheetOpen(true) },
+                            onSkipStartingManeuver = onSkipStartingManeuver,
                         )
                     }
                 }
@@ -403,6 +412,17 @@ fun RiskMatchWorkspaceScreen(
             )
         }
 
+        // Hidden Reward 3D Card-Flip Reveal Overlay (Revised Edition 2008)
+        val revealedObj = uiState.newlyRevealedObjective
+        if (revealedObj != null && state.isRevisedMode() && phase != RiskPhase.GAME_OVER && curtainPlayer == null) {
+            RiskRewardRevealOverlay(
+                state = state,
+                objective = revealedObj,
+                strings = strings,
+                onDismiss = onDismissRevealedObjective,
+            )
+        }
+
         // Global Victory Ceremony Overlay
         if (phase == RiskPhase.GAME_OVER) {
             RiskVictoryCeremonyOverlay(
@@ -415,9 +435,9 @@ fun RiskMatchWorkspaceScreen(
         }
     }
 
-    // War Cards Trade Drawer
+    // War Cards Trade Drawer (Classic 3-card sets OR Revised 2★–10★ Star Cards)
     if (uiState.showCardsSheet && viewingPlayer != null) {
-        val canTrade = canLocalAct && (phase == RiskPhase.REINFORCE || (phase == RiskPhase.ATTACK && viewingPlayer.cards.size >= 6))
+        val canTrade = canLocalAct && (phase == RiskPhase.REINFORCE || (!state.isRevisedMode() && phase == RiskPhase.ATTACK && viewingPlayer.cards.size >= 6))
         RiskWarCardsSheet(
             state = state,
             player = viewingPlayer,
@@ -428,6 +448,18 @@ fun RiskMatchWorkspaceScreen(
             onAutoPickSet = onAutoPickCardSet,
             onConfirmTrade = onConfirmTradeCards,
             onDismiss = { onSetCardsSheetOpen(false) },
+        )
+    }
+
+    // Command Room Objectives & Hidden Rewards Sheet (Revised Edition 2008)
+    if (uiState.showObjectivesSheet && viewingPlayer != null && state.isRevisedMode()) {
+        RiskObjectivesBoardSheet(
+            state = state,
+            viewingPlayer = viewingPlayer,
+            canLocalAct = canLocalAct,
+            strings = strings,
+            onClaimObjective = onClaimObjective,
+            onDismiss = { onSetObjectivesSheetOpen(false) },
         )
     }
 

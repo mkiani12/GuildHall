@@ -1,11 +1,13 @@
 package com.example.games.risk.engine
 
 import com.example.games.risk.model.RiskAction
+import com.example.games.risk.model.RiskAirfieldToken
 import com.example.games.risk.model.RiskBattleReport
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskLogEntry
+import com.example.games.risk.model.RiskObjectiveCard
 import com.example.games.risk.model.RiskPendingOccupy
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskPlayerState
@@ -44,6 +46,7 @@ object RiskStateCodec {
             "attackDice" to action.attackDice,
             "stopAtArmies" to action.stopAtArmies,
             "cardIds" to action.cardIds,
+            "objectiveId" to action.objectiveId,
             "manualAttackerDice" to action.manualAttackerDice.takeIf { it.isNotEmpty() },
             "manualDefenderDice" to action.manualDefenderDice.takeIf { it.isNotEmpty() },
             "autoFinalize" to action.autoFinalize,
@@ -63,6 +66,7 @@ object RiskStateCodec {
             attackDice = (payload["attackDice"] as? Number)?.toInt() ?: 3,
             stopAtArmies = (payload["stopAtArmies"] as? Number)?.toInt() ?: 1,
             cardIds = (payload["cardIds"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            objectiveId = payload["objectiveId"] as? String,
             manualAttackerDice = (payload["manualAttackerDice"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
             manualDefenderDice = (payload["manualDefenderDice"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
             autoFinalize = payload["autoFinalize"] as? Boolean ?: true,
@@ -90,6 +94,13 @@ object RiskStateCodec {
                 "battlesWon" to p.battlesWon,
                 "continentsHeldPeak" to p.continentsHeldPeak,
                 "cardSetsTraded" to p.cardSetsTraded,
+                "claimedObjectiveIds" to p.claimedObjectiveIds,
+                "activeRewards" to p.activeRewards,
+                "fortifiesRemainingThisTurn" to p.fortifiesRemainingThisTurn,
+                "citiesConqueredThisTurn" to p.citiesConqueredThisTurn,
+                "territoriesConqueredThisTurn" to p.territoriesConqueredThisTurn,
+                "startingZeroContinents" to p.startingZeroContinents,
+                "hasClaimedObjectiveThisTurn" to p.hasClaimedObjectiveThisTurn,
             ).filterValues { it != null }.mapValues { it.value!! }
         }
 
@@ -133,6 +144,8 @@ object RiskStateCodec {
                     "conquered" to it.conquered,
                     "wasBlitz" to it.wasBlitz,
                     "roundsFought" to it.roundsFought,
+                    "attackerModifiers" to it.attackerModifiers,
+                    "defenderModifiers" to it.defenderModifiers,
                 )
             },
             "winnerId" to state.winnerId,
@@ -145,6 +158,27 @@ object RiskStateCodec {
                 mapOf("territoryId" to it.territoryId, "count" to it.count)
             },
             "defaultBotDifficulty" to state.defaultBotDifficulty,
+            "cityTerritoryIds" to state.cityTerritoryIds,
+            "capitals" to state.capitals,
+            "airfields" to state.airfields.map {
+                mapOf(
+                    "territoryId" to it.territoryId,
+                    "ownerId" to it.ownerId,
+                    "isMajorCommandAirfield" to it.isMajorCommandAirfield,
+                )
+            },
+            "objectives" to state.objectives.map { obj ->
+                mutableMapOf<String, Any?>(
+                    "id" to obj.id,
+                    "tier" to obj.tier,
+                    "type" to obj.type,
+                    "rewardType" to obj.rewardType,
+                    "claimedByPlayerId" to obj.claimedByPlayerId,
+                    "claimedTurn" to obj.claimedTurn,
+                ).filterValues { it != null }.mapValues { it.value!! }
+            },
+            "pendingAirfieldIsMajor" to state.pendingAirfieldIsMajor,
+            "phaseBeforeAirfield" to state.phaseBeforeAirfield,
         )
         return raw.filterValues { it != null }.mapValues { it.value!! }
     }
@@ -180,6 +214,13 @@ object RiskStateCodec {
                 battlesWon = (m["battlesWon"] as? Number)?.toInt() ?: 0,
                 continentsHeldPeak = (m["continentsHeldPeak"] as? Number)?.toInt() ?: 0,
                 cardSetsTraded = (m["cardSetsTraded"] as? Number)?.toInt() ?: 0,
+                claimedObjectiveIds = (m["claimedObjectiveIds"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+                activeRewards = (m["activeRewards"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+                fortifiesRemainingThisTurn = (m["fortifiesRemainingThisTurn"] as? Number)?.toInt() ?: 1,
+                citiesConqueredThisTurn = (m["citiesConqueredThisTurn"] as? Number)?.toInt() ?: 0,
+                territoriesConqueredThisTurn = (m["territoriesConqueredThisTurn"] as? Number)?.toInt() ?: 0,
+                startingZeroContinents = (m["startingZeroContinents"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+                hasClaimedObjectiveThisTurn = m["hasClaimedObjectiveThisTurn"] as? Boolean ?: false,
             )
         } ?: emptyList()
 
@@ -217,6 +258,8 @@ object RiskStateCodec {
                 conquered = it["conquered"] as? Boolean ?: false,
                 wasBlitz = it["wasBlitz"] as? Boolean ?: false,
                 roundsFought = (it["roundsFought"] as? Number)?.toInt() ?: 1,
+                attackerModifiers = (it["attackerModifiers"] as? List<*>)?.mapNotNull { s -> s as? String } ?: emptyList(),
+                defenderModifiers = (it["defenderModifiers"] as? List<*>)?.mapNotNull { s -> s as? String } ?: emptyList(),
             )
         }
 
@@ -235,6 +278,40 @@ object RiskStateCodec {
             val tid = m["territoryId"] as? String ?: return@mapNotNull null
             val cnt = (m["count"] as? Number)?.toInt() ?: return@mapNotNull null
             RiskReinforcementPlacement(territoryId = tid, count = cnt)
+        } ?: emptyList()
+
+        val cityTerritoryIds = (map["cityTerritoryIds"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        val rawCapitals = map["capitals"] as? Map<String, Any?> ?: emptyMap()
+        val capitals = rawCapitals.entries.mapNotNull { (k, v) ->
+            val tid = v as? String ?: return@mapNotNull null
+            k to tid
+        }.toMap()
+
+        val airfields = (map["airfields"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val tid = m["territoryId"] as? String ?: return@mapNotNull null
+            val ownerId = m["ownerId"] as? String ?: return@mapNotNull null
+            RiskAirfieldToken(
+                territoryId = tid,
+                ownerId = ownerId,
+                isMajorCommandAirfield = m["isMajorCommandAirfield"] as? Boolean ?: false,
+            )
+        } ?: emptyList()
+
+        val objectives = (map["objectives"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val id = m["id"] as? String ?: return@mapNotNull null
+            val tier = m["tier"] as? String ?: "MINOR"
+            val type = m["type"] as? String ?: return@mapNotNull null
+            val rewardType = m["rewardType"] as? String ?: return@mapNotNull null
+            RiskObjectiveCard(
+                id = id,
+                tier = tier,
+                type = type,
+                rewardType = rewardType,
+                claimedByPlayerId = m["claimedByPlayerId"] as? String,
+                claimedTurn = (m["claimedTurn"] as? Number)?.toInt(),
+            )
         } ?: emptyList()
 
         return RiskGameState(
@@ -261,6 +338,12 @@ object RiskStateCodec {
             battleLog = log,
             turnReinforcements = turnReinforcements,
             defaultBotDifficulty = map["defaultBotDifficulty"] as? String ?: RiskBotDifficulty.MEDIUM.name,
+            cityTerritoryIds = cityTerritoryIds,
+            capitals = capitals,
+            airfields = airfields,
+            objectives = objectives,
+            pendingAirfieldIsMajor = map["pendingAirfieldIsMajor"] as? Boolean,
+            phaseBeforeAirfield = map["phaseBeforeAirfield"] as? String,
         )
     }
 
@@ -268,12 +351,14 @@ object RiskStateCodec {
         "id" to card.id,
         "territoryId" to card.territoryId,
         "type" to card.type,
+        "stars" to card.stars,
     ).filterValues { it != null }.mapValues { it.value!! }
 
     private fun decodeCard(m: Map<String, Any?>?): RiskCard? {
         if (m == null) return null
         val id = m["id"] as? String ?: return null
         val type = m["type"] as? String ?: "INFANTRY"
-        return RiskCard(id = id, territoryId = m["territoryId"] as? String, type = type)
+        val stars = (m["stars"] as? Number)?.toInt() ?: 1
+        return RiskCard(id = id, territoryId = m["territoryId"] as? String, type = type, stars = stars)
     }
 }

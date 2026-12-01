@@ -19,6 +19,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -146,6 +148,7 @@ fun RiskBattleAnimationOverlay(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Tumbling3DDiceCenterStage(
     event: RiskBattleAnimationEvent,
@@ -429,15 +432,16 @@ private fun Tumbling3DDiceCenterStage(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             // 3D Tumbling Dice Arena Row: Attacker 3D Crimson Dice | VS | Defender 3D Cobalt Dice
+                            val dieSize = if (report.attackerDice.size >= 4 || report.defenderDice.size >= 3) 31.dp else 38.dp
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                // Attacker 3D Dice Cluster (up to 3 dice)
+                                // Attacker 3D Dice Cluster (up to 4 dice with Revised Bonus Attack Die)
                                 Row(
                                     modifier = Modifier.weight(1.26f),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     report.attackerDice.forEachIndexed { idx, finalVal ->
@@ -463,7 +467,7 @@ private fun Tumbling3DDiceCenterStage(
                                                 isWinner = isWinner,
                                                 isLoser = isLoser,
                                                 isManualDrop = event.isManualDice,
-                                                size = 38.dp,
+                                                size = dieSize,
                                                 modifier = Modifier.testTag("risk_3d_atk_die_$idx"),
                                             )
                                             // Crisp rolled numeric face badge under each die once landed
@@ -502,10 +506,10 @@ private fun Tumbling3DDiceCenterStage(
                                     }
                                 }
 
-                                // Defender 3D Dice Cluster (up to 2 dice)
+                                // Defender 3D Dice Cluster (up to 3 dice on Capital or Bonus Defense Die)
                                 Row(
-                                    modifier = Modifier.weight(0.90f),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                    modifier = Modifier.weight(0.95f),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     report.defenderDice.forEachIndexed { idx, finalVal ->
@@ -531,7 +535,7 @@ private fun Tumbling3DDiceCenterStage(
                                                 isWinner = defWon,
                                                 isLoser = defLost,
                                                 isManualDrop = event.isManualDice,
-                                                size = 38.dp,
+                                                size = dieSize,
                                                 modifier = Modifier.testTag("risk_3d_def_die_$idx"),
                                             )
                                             DiceFaceValueChip(
@@ -540,6 +544,52 @@ private fun Tumbling3DDiceCenterStage(
                                                 isLoser = defLost,
                                                 isAttacker = false,
                                                 revealAlpha = resultReveal.value,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Active Revised Edition Combat Modifiers (Capital 3-Die, Bonus Dice, Airfield +1)
+                            if (report.attackerModifiers.isNotEmpty() || report.defenderModifiers.isNotEmpty()) {
+                                fun formatModifierLabel(code: String): String = when (code) {
+                                    "BONUS_ATK_DIE" -> if (strings.isPersian) "۱+ تاس حمله" else "+1 Atk Die"
+                                    "CMD_AIRFIELD_PLUS_1" -> if (strings.isPersian) "فرودگاه فرماندهی ۱+" else "Cmd Airfield +1"
+                                    "CAPITAL_3D" -> if (strings.isPersian) "پایتخت (۳ تاس)" else "Capital 3-Die"
+                                    "BONUS_DEF_DIE" -> if (strings.isPersian) "۱+ تاس دفاع" else "+1 Def Die"
+                                    "AIRFIELD_PLUS_1" -> if (strings.isPersian) "فرودگاه دفاع ۱+" else "Airfield +1"
+                                    else -> code
+                                }
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    report.attackerModifiers.forEach { mod ->
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = LacquerRed.copy(alpha = 0.55f),
+                                            border = BorderStroke(0.8.dp, BurnishedGoldBright),
+                                        ) {
+                                            Text(
+                                                text = "⚔ ${formatModifierLabel(mod)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                color = IvoryCardSurface,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                    report.defenderModifiers.forEach { mod ->
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color(0xFF1D4E89).copy(alpha = 0.65f),
+                                            border = BorderStroke(0.8.dp, Color(0xFF90CAF9)),
+                                        ) {
+                                            Text(
+                                                text = "🛡 ${formatModifierLabel(mod)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                color = IvoryCardSurface,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                             )
                                         }
                                     }

@@ -92,6 +92,7 @@ import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskVictoryMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -116,6 +117,8 @@ fun OnlineLoungeScreen(
     onSendRoomChat: (String) -> Unit = {},
     onSetRoomChatOpen: (Boolean) -> Unit = {},
     onClearRoomChatError: () -> Unit = {},
+    riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit = {},
     riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit = {},
     onBack: () -> Unit,
@@ -307,6 +310,8 @@ fun OnlineLoungeScreen(
                             currentUid = currentUser?.uid ?: "",
                             friendsState = uiState.friendsState,
                             roomChatState = uiState.roomChatState,
+                            riskVictoryMode = riskVictoryMode,
+                            onSelectRiskVictoryMode = onSelectRiskVictoryMode,
                             riskBotDifficulty = riskBotDifficulty,
                             onSelectRiskBotDifficulty = onSelectRiskBotDifficulty,
                             onInviteFriend = onInviteFriendToActiveRoom,
@@ -636,6 +641,8 @@ private fun OnlineWaitingRoomCard(
     currentUid: String,
     friendsState: FriendsUiSnapshot,
     roomChatState: RoomChatUiState,
+    riskVictoryMode: RiskVictoryMode,
+    onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit,
     riskBotDifficulty: RiskBotDifficulty,
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit,
     onInviteFriend: (friendUid: String, friendName: String) -> Unit,
@@ -812,6 +819,60 @@ private fun OnlineWaitingRoomCard(
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Text(
+                            text = if (strings.isPersian) "حالت بازی ریسک" else "Risk Game Mode",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            RiskVictoryMode.entries.forEach { mode ->
+                                val selected = mode == riskVictoryMode
+                                val label = when (mode) {
+                                    RiskVictoryMode.WORLD_DOMINATION -> if (strings.isPersian) "فتح جهان" else "Classic"
+                                    RiskVictoryMode.SECRET_MISSIONS -> if (strings.isPersian) "مأموریت" else "Missions"
+                                    RiskVictoryMode.REVISED_COMMAND_ROOM -> if (strings.isPersian) "ویرایش ۲۰۰۸" else "Revised 2008"
+                                }
+                                val accent = when (mode) {
+                                    RiskVictoryMode.WORLD_DOMINATION -> LacquerRed
+                                    RiskVictoryMode.SECRET_MISSIONS -> ImperialJade
+                                    RiskVictoryMode.REVISED_COMMAND_ROOM -> BurnishedGold
+                                }
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectRiskVictoryMode(mode)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) accent else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("risk_online_victory_mode_${mode.name}"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Text(
                             text = if (strings.isPersian) "هوش ربات جایگزین (در صورت خروج)" else "Replacement Bot Difficulty",
                             style = MaterialTheme.typography.labelSmall.copy(

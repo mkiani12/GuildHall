@@ -6,6 +6,8 @@ import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskContinent
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskMissionKind
+import com.example.games.risk.model.RiskObjectiveTier
+import com.example.games.risk.model.RiskObjectiveType
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskPlayerState
 import com.example.games.risk.model.RiskSecretMissionDef
@@ -14,18 +16,7 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
- * 3-tier Tactical AI Commander for Risk: Global Conquest.
- *
- * - [RiskBotDifficulty.EASY]: Casual & forgiving. Adds randomized noise, waits until forced 5-card
- *   trade-ins, attacks cautiously without deep strategic focus, and spreads garrisons loosely.
- * - [RiskBotDifficulty.MEDIUM]: Solid Risk fundamentals. Pursues continent bonuses, trades sets at
- *   4+ cards, breaks rival continents, and shifts interior surplus to front lines.
- * - [RiskBotDifficulty.HARD]: Grand-strategy commander.
- *   * Secret Mission aware (focuses target continents, 18x2 garrisons, or target-color eliminations)
- *   * Continent Chokepoint defense (reinforces & fortifies critical inter-continental borders)
- *   * Targeted elimination hunting (hunts weakened rivals holding 3+ War Cards to trigger card cascades)
- *   * Probabilistic expected-value combat evaluation (exploits 3v2/3v1 edge, avoids overextending)
- *   * Threat-weighted occupy garrison splits & optimal front-line fortification.
+ * 3-tier Tactical AI Commander for Risk: Global Conquest (Classic, Secret Missions, & Revised Edition 2008).
  */
 object RiskBotAi {
 
@@ -59,12 +50,134 @@ object RiskBotAi {
         return when (state.phaseEnum()) {
             RiskPhase.SETUP_CLAIM -> pickSetupClaim(state, active, difficulty, random)
             RiskPhase.SETUP_REINFORCE -> pickReinforceAction(state, active, difficulty, singleArmy = true, random = random)
+            RiskPhase.SETUP_CAPITALS -> pickCapitalPlacement(state, active, difficulty, random)
             RiskPhase.REINFORCE -> pickReinforceOrTrade(state, active, difficulty, random)
+            RiskPhase.STARTING_MANEUVER -> pickStartingManeuver(state, active, difficulty, random)
             RiskPhase.OCCUPY -> pickOccupyAction(state, active, difficulty, random)
             RiskPhase.ATTACK -> pickAttackOrAdvance(state, active, difficulty, random)
+            RiskPhase.PLACE_AIRFIELD -> pickAirfieldPlacement(state, active, difficulty, random)
             RiskPhase.FORTIFY -> pickFortifyOrEndTurn(state, active, difficulty, random)
             RiskPhase.GAME_OVER -> null
         }
+    }
+
+    // ==================== REVISED EDITION: CAPITAL & AIRFIELD PLACEMENT ====================
+
+    private fun pickCapitalPlacement(
+        state: RiskGameState,
+        bot: RiskPlayerState,
+        difficulty: RiskBotDifficulty,
+        random: Random,
+    ): RiskAction? {
+        val owned = state.territories.values.filter { it.ownerId == bot.id }
+        if (owned.isEmpty()) return null
+        val nonCities = owned.filter { !state.isCityTerritory(it.territoryId) && it.territoryId !in state.capitals.values }
+        val candidates = if (nonCities.isNotEmpty()) nonCities else owned.filter { it.territoryId !in state.capitals.values }
+        if (candidates.isEmpty()) return null
+
+        val chosen = when (difficulty) {
+            RiskBotDifficulty.EASY -> candidates[random.nextInt(candidates.size)]
+            RiskBotDifficulty.MEDIUM -> candidates.maxByOrNull { t ->
+                val def = RiskWorldAtlas.byId[t.territoryId]
+                val friendlyNeighbors = def?.neighbors?.count { state.territories[it]?.ownerId == bot.id } ?: 0
+                t.armies * 3 + friendlyNeighbors * 4 + random.nextInt(4)
+            } ?: candidates.first()
+            RiskBotDifficulty.HARD -> candidates.maxByOrNull { t ->
+                val def = RiskWorldAtlas.byId[t.territoryId]
+                val friendlyNeighbors = def?.neighbors?.count { state.territories[it]?.ownerId == bot.id } ?: 0
+                val enemyThreat = enemyThreatAround(state, bot.id, t.territoryId)
+                val continentOwned = def?.let { d ->
+                    RiskWorldAtlas.territoriesByContinent[d.continent].orEmpty().count { state.territories[it.id]?.ownerId == bot.id }
+                } ?: 0
+                val interiorBonus = if (enemyThreat == 0) 14 else 0
+                val nearbyCities = def?.neighbors?.count { state.isCityTerritory(it) } ?: 0
+                t.armies * 5 + friendlyNeighbors * 6 + continentOwned * 3 + interiorBonus + nearbyCities * 2 - enemyThreat * 2
+            } ?: candidates.first()
+        }
+
+        return RiskAction(
+            senderId = bot.id,
+            actionType = RiskActionTypes.PLACE_CAPITAL,
+            territoryId = chosen.territoryId,
+        )
+    }
+
+    private fun pickAirfieldPlacement(
+        state: RiskGameState,
+        bot: RiskPlayerState,
+        difficulty: RiskBotDifficulty,
+        random: Random,
+    ): RiskAction? {
+        val owned = state.territories.values.filter { it.ownerId == bot.id }
+        if (owned.isEmpty()) return null
+        val isMajor = state.pendingAirfieldIsMajor == true
+        val homeCapitalId = state.capitals[bot.id]
+
+        val chosen = when (difficulty) {
+            RiskBotDifficulty.EASY -> owned[random.nextInt(owned.size)]
+            else -> owned.maxByOrNull { t ->
+                val def = RiskWorldAtlas.byId[t.territoryId] ?: return@maxByOrNull Int.MIN_VALUE
+                val enemyThreat = enemyThreatAround(state, bot.id, t.territoryId)
+                val adjacentEnemyTargets = def.neighbors.count { n ->
+                    val o = state.territories[n]?.ownerId
+                    o != null && o != bot.id
+                }
+                val adjacentEnemyCitiesOrCaps = def.neighbors.count { n ->
+                    val o = state.territories[n]?.ownerId
+                    o != null && o != bot.id && state.isCityOrCapital(n)
+                }
+                val homeCapBonus = if (!isMajor && (t.territoryId == homeCapitalId || (homeCapitalId != null && RiskWorldAtlas.areNeighbors(t.territoryId, homeCapitalId)))) 30 else 0
+                val cityBonus = if (state.isCityOrCapital(t.territoryId)) 14 else 0
+                val chokeBonus = if (t.territoryId in chokepointIds) 12 else 0
+                val existingPenalty = if (state.airfieldAt(t.territoryId)?.ownerId == bot.id) -40 else 0
+                if (isMajor) {
+                    // Command Airfield (+1 Atk & Def): put on strongest frontline staging hub
+                    t.armies * 3 + adjacentEnemyTargets * 10 + adjacentEnemyCitiesOrCaps * 14 + cityBonus + chokeBonus + existingPenalty
+                } else {
+                    // Defense Airfield (+1 Def): protect Home Capital, threatened Cities, and chokepoints
+                    homeCapBonus + enemyThreat * 3 + cityBonus + chokeBonus + (if (adjacentEnemyTargets > 0) 10 else 0) + existingPenalty
+                }
+            } ?: owned.first()
+        }
+
+        return RiskAction(
+            senderId = bot.id,
+            actionType = RiskActionTypes.PLACE_AIRFIELD,
+            territoryId = chosen.territoryId,
+        )
+    }
+
+    private fun pickStartingManeuver(
+        state: RiskGameState,
+        bot: RiskPlayerState,
+        difficulty: RiskBotDifficulty,
+        random: Random,
+    ): RiskAction {
+        val move = chooseBestFortifyMove(state, bot, difficulty, random)
+        return if (move != null) {
+            RiskAction(
+                senderId = bot.id,
+                actionType = RiskActionTypes.FORTIFY,
+                fromId = move.first,
+                toId = move.second,
+                count = move.third,
+            )
+        } else {
+            RiskAction(senderId = bot.id, actionType = RiskActionTypes.SKIP_STARTING_MANEUVER)
+        }
+    }
+
+    private fun pickBestClaimableObjective(state: RiskGameState, bot: RiskPlayerState): RiskAction? {
+        if (!state.isRevisedMode() || bot.hasClaimedObjectiveThisTurn) return null
+        val claimable = RiskEngine.claimableObjectivesFor(state, bot.id)
+        if (claimable.isEmpty()) return null
+        // Prefer Major Objectives first (stronger hidden rewards)
+        val pick = claimable.sortedByDescending { if (it.tierEnum() == RiskObjectiveTier.MAJOR) 2 else 1 }.first()
+        return RiskAction(
+            senderId = bot.id,
+            actionType = RiskActionTypes.CLAIM_OBJECTIVE,
+            objectiveId = pick.id,
+        )
     }
 
     // ==================== SETUP CLAIM ====================
@@ -118,7 +231,6 @@ object RiskBotAi {
                     }
                     val missionBonus = if (def.continent in missionContinents) 14 else 0
                     val chokeBonus = if (tid in chokepointIds) 4 else 0
-                    // Block rival who is about to lock down a small continent uncontested
                     val rivalLockThreat = continentDefs
                         .mapNotNull { state.territories[it.id]?.ownerId }
                         .filter { it != bot.id }
@@ -155,33 +267,59 @@ object RiskBotAi {
         difficulty: RiskBotDifficulty,
         random: Random,
     ): RiskAction? {
-        val ownedIds = state.territories.values
-            .filter { it.ownerId == bot.id }
-            .map { it.territoryId }
-            .toSet()
+        // Claim an already-fulfilled Revised Objective immediately if eligible
+        pickBestClaimableObjective(state, bot)?.let { return it }
 
-        val shouldConsiderTrade = when (difficulty) {
-            // Easy waits until forced at 5+ cards
-            RiskBotDifficulty.EASY -> bot.cards.size >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
-            // Medium trades proactively at 4+ cards
-            RiskBotDifficulty.MEDIUM -> bot.cards.size >= 4
-            // Hard trades at 4+, or at 3 cards when the escalating ladder is high or a matching +2 owned card exists
-            RiskBotDifficulty.HARD -> {
-                val nextBonus = RiskEngine.nextCardSetBonus(state.setsTradedCount)
-                val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)
-                val hasOwnedBonus = bestSet?.any { it.territoryId != null && it.territoryId in ownedIds } == true
-                bot.cards.size >= 4 || (bestSet != null && (nextBonus >= 8 || hasOwnedBonus))
+        if (state.isRevisedMode()) {
+            val totalStars = bot.cards.sumOf { it.stars.coerceIn(1, 2) }
+            val homeCapLost = !RiskEngine.controlsHomeCapital(state, bot.id)
+            val closeToWin = bot.claimedObjectiveIds.size >= 2
+            val shouldTradeStars = when (difficulty) {
+                RiskBotDifficulty.EASY -> totalStars >= 4
+                RiskBotDifficulty.MEDIUM -> totalStars >= 6 || (totalStars >= 4 && (homeCapLost || closeToWin))
+                RiskBotDifficulty.HARD -> totalStars >= 8 || (totalStars >= 5 && (homeCapLost || closeToWin)) || totalStars >= 10
             }
-        }
+            if (shouldTradeStars) {
+                val maxCap = when (difficulty) {
+                    RiskBotDifficulty.EASY -> 5
+                    RiskBotDifficulty.MEDIUM -> 8
+                    RiskBotDifficulty.HARD -> RiskEngine.REVISED_MAX_TRADE_STARS
+                }
+                val bestStarCards = RiskEngine.findBestRevisedStarCards(bot.cards, maxStars = maxCap)
+                if (bestStarCards != null) {
+                    return RiskAction(
+                        senderId = bot.id,
+                        actionType = RiskActionTypes.TRADE_CARDS,
+                        cardIds = bestStarCards.map { it.id },
+                    )
+                }
+            }
+        } else {
+            val ownedIds = state.territories.values
+                .filter { it.ownerId == bot.id }
+                .map { it.territoryId }
+                .toSet()
 
-        if (shouldConsiderTrade) {
-            val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)
-            if (bestSet != null) {
-                return RiskAction(
-                    senderId = bot.id,
-                    actionType = RiskActionTypes.TRADE_CARDS,
-                    cardIds = bestSet.map { it.id },
-                )
+            val shouldConsiderTrade = when (difficulty) {
+                RiskBotDifficulty.EASY -> bot.cards.size >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+                RiskBotDifficulty.MEDIUM -> bot.cards.size >= 4
+                RiskBotDifficulty.HARD -> {
+                    val nextBonus = RiskEngine.nextCardSetBonus(state.setsTradedCount)
+                    val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)
+                    val hasOwnedBonus = bestSet?.any { it.territoryId != null && it.territoryId in ownedIds } == true
+                    bot.cards.size >= 4 || (bestSet != null && (nextBonus >= 8 || hasOwnedBonus))
+                }
+            }
+
+            if (shouldConsiderTrade) {
+                val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)
+                if (bestSet != null) {
+                    return RiskAction(
+                        senderId = bot.id,
+                        actionType = RiskActionTypes.TRADE_CARDS,
+                        cardIds = bestSet.map { it.id },
+                    )
+                }
             }
         }
 
@@ -206,8 +344,26 @@ object RiskBotAi {
         val owned = state.territories.values.filter { it.ownerId == bot.id }
         if (owned.isEmpty()) return null
 
+        val isRevised = state.isRevisedMode()
+        val homeCapitalId = if (isRevised) state.capitals[bot.id] else null
+        val objectiveContinents = if (isRevised) revisedObjectiveContinents(state) else emptySet()
+        val wantsCities = isRevised && state.objectives.any {
+            !it.isClaimed && it.typeEnum() in setOf(
+                RiskObjectiveType.CONTROL_8_CITIES,
+                RiskObjectiveType.CONTROL_11_CITIES,
+                RiskObjectiveType.CONQUER_4_CITIES_IN_TURN,
+            )
+        }
+        val wantsEnemyCaps = isRevised && state.objectives.any {
+            !it.isClaimed && it.typeEnum() in setOf(
+                RiskObjectiveType.CONTROL_1_ENEMY_CAPITAL,
+                RiskObjectiveType.CONTROL_2_ENEMY_CAPITALS,
+                RiskObjectiveType.CONTROL_ENEMY_CAPITAL_AND_14_TERRITORIES,
+            )
+        }
+
         val mission = activeSecretMission(state, bot)
-        val missionContinents = mission?.requiredContinents.orEmpty().toSet()
+        val missionContinents = mission?.requiredContinents.orEmpty().toSet() + objectiveContinents
         val missionTargetPlayerId = missionTargetPlayerId(state, bot, mission)
         val controlledContinents = RiskEngine.controlledContinentsFor(state.territories, bot.id).toSet()
         val lucrativeElimTargets = lucrativeEliminationTargetIds(state, bot.id)
@@ -219,7 +375,6 @@ object RiskBotAi {
                 .filter { it.ownerId != null && it.ownerId != bot.id }
 
             if (enemyNeighbors.isEmpty()) {
-                // Interior territory: only relevant in Hard if Secret Mission needs 18 territories with 2+ armies
                 return@maxByOrNull if (
                     difficulty == RiskBotDifficulty.HARD &&
                     mission?.kind == RiskMissionKind.CONTROL_18_WITH_TWO_ARMIES &&
@@ -238,19 +393,46 @@ object RiskBotAi {
 
             when (difficulty) {
                 RiskBotDifficulty.EASY -> {
-                    enemyNeighbors.size * 2 + random.nextInt(14)
+                    val capBonus = if (t.territoryId == homeCapitalId && totalEnemyArmies > t.armies) 8 else 0
+                    enemyNeighbors.size * 2 + capBonus + random.nextInt(14)
                 }
 
                 RiskBotDifficulty.MEDIUM -> {
                     val continentUrgency = if (myInContinent >= continentDefs.size - 2) 15 else 0
+                    val homeCapDefense = if (t.territoryId == homeCapitalId && totalEnemyArmies >= t.armies) 22 else 0
+                    val bordersCityOrCap = if (isRevised && enemyNeighbors.any { state.isCityOrCapital(it.territoryId) }) 14 else 0
                     (t.armies - weakestEnemy).coerceIn(-6, 10) +
                         enemyNeighbors.size * 2 +
                         continentUrgency +
+                        homeCapDefense +
+                        bordersCityOrCap +
                         random.nextInt(3)
                 }
 
                 RiskBotDifficulty.HARD -> {
                     var score = 0
+
+                    // 0. Revised Edition: Protect own Home Capital (especially critical near 3 Objectives!)
+                    if (isRevised && t.territoryId == homeCapitalId) {
+                        val urgency = if (bot.claimedObjectiveIds.size >= 2) 48 else 26
+                        val deficit = (totalEnemyArmies - t.armies).coerceAtLeast(0)
+                        score += urgency + deficit * 5
+                    }
+                    // Revised Edition: Stage armies adjacent to stolen Home Capital or Enemy Capitals/Cities
+                    if (isRevised) {
+                        if (homeCapitalId != null && enemyNeighbors.any { it.territoryId == homeCapitalId }) {
+                            score += 56
+                        }
+                        if (enemyNeighbors.any { state.isAnyCapital(it.territoryId) }) {
+                            score += if (wantsEnemyCaps) 38 else 20
+                        }
+                        if (enemyNeighbors.any { state.isCityTerritory(it.territoryId) }) {
+                            score += if (wantsCities) 26 else 14
+                        }
+                        if (state.isCityTerritory(t.territoryId) && totalEnemyArmies > t.armies) {
+                            score += 16
+                        }
+                    }
 
                     // 1. Defend borders/chokepoints of continents we ALREADY control!
                     if (def.continent in controlledContinents) {
@@ -258,7 +440,7 @@ object RiskBotAi {
                         score += 24 + deficit * 4 + (if (def.id in chokepointIds) 12 else 0)
                     }
 
-                    // 2. Build spearhead to complete our best target continent (or Secret Mission continent)
+                    // 2. Build spearhead to complete our best target continent (or Mission/Objective continent)
                     val neighborsInTargetContinent = enemyNeighbors.filter {
                         RiskWorldAtlas.byId[it.territoryId]?.continent == targetContinent
                     }
@@ -272,7 +454,7 @@ object RiskBotAi {
                         }
                     }
                     if (def.continent in missionContinents && myInContinent < continentDefs.size) {
-                        score += 22
+                        score += 24
                     }
 
                     // 3. Stage armies next to a weakened rival for card-looting elimination or Secret Mission kill
@@ -298,7 +480,6 @@ object RiskBotAi {
                         score += 28
                     }
 
-                    // 6. Prefer concentrating into a viable strike stack rather than scattering 1-army fronts
                     val strikeMomentum = (t.armies - weakestEnemy).coerceIn(-4, 14) * 2
                     val threatPressure = (totalEnemyArmies - t.armies).coerceIn(-6, 12)
                     score + strikeMomentum + threatPressure + (if (def.id in chokepointIds) 6 else 0)
@@ -311,7 +492,6 @@ object RiskBotAi {
             difficulty == RiskBotDifficulty.EASY -> bot.reinforcementsRemaining.coerceAtMost(2)
             difficulty == RiskBotDifficulty.MEDIUM -> bot.reinforcementsRemaining.coerceAtMost(3)
             else -> {
-                // Hard concentrates reinforcements cleanly into key spearheads (up to 5 per click, or 1 for 18x2 mission)
                 if (mission?.kind == RiskMissionKind.CONTROL_18_WITH_TWO_ARMIES && target.armies == 1) {
                     1
                 } else {
@@ -336,26 +516,48 @@ object RiskBotAi {
         difficulty: RiskBotDifficulty,
         random: Random,
     ): RiskAction {
+        // Revised Edition: claim any fulfilled Objective immediately!
+        pickBestClaimableObjective(state, bot)?.let { return it }
+
         val ownedIds = state.territories.values
             .filter { it.ownerId == bot.id }
             .map { it.territoryId }
             .toSet()
 
-        // Mid-turn forced spoils trade at 6+ cards (or 5+ on Hard so bot snowballs immediately!)
-        val midTurnTradeThreshold = if (difficulty == RiskBotDifficulty.HARD) 5 else 6
-        if (bot.cards.size >= midTurnTradeThreshold) {
-            val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)
-            if (bestSet != null) {
-                return RiskAction(
-                    senderId = bot.id,
-                    actionType = RiskActionTypes.TRADE_CARDS,
-                    cardIds = bestSet.map { it.id },
-                )
+        if (!state.isRevisedMode()) {
+            val midTurnTradeThreshold = if (difficulty == RiskBotDifficulty.HARD) 5 else 6
+            if (bot.cards.size >= midTurnTradeThreshold) {
+                val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)
+                if (bestSet != null) {
+                    return RiskAction(
+                        senderId = bot.id,
+                        actionType = RiskActionTypes.TRADE_CARDS,
+                        cardIds = bestSet.map { it.id },
+                    )
+                }
             }
         }
 
+        val isRevised = state.isRevisedMode()
+        val homeCapitalId = if (isRevised) state.capitals[bot.id] else null
+        val objectiveContinents = if (isRevised) revisedObjectiveContinents(state) else emptySet()
+        val wantsCities = isRevised && state.objectives.any {
+            !it.isClaimed && it.typeEnum() in setOf(
+                RiskObjectiveType.CONTROL_8_CITIES,
+                RiskObjectiveType.CONTROL_11_CITIES,
+                RiskObjectiveType.CONQUER_4_CITIES_IN_TURN,
+            )
+        }
+        val wantsEnemyCaps = isRevised && state.objectives.any {
+            !it.isClaimed && it.typeEnum() in setOf(
+                RiskObjectiveType.CONTROL_1_ENEMY_CAPITAL,
+                RiskObjectiveType.CONTROL_2_ENEMY_CAPITALS,
+                RiskObjectiveType.CONTROL_ENEMY_CAPITAL_AND_14_TERRITORIES,
+            )
+        }
+
         val mission = activeSecretMission(state, bot)
-        val missionContinents = mission?.requiredContinents.orEmpty().toSet()
+        val missionContinents = mission?.requiredContinents.orEmpty().toSet() + objectiveContinents
         val missionTargetPlayerId = missionTargetPlayerId(state, bot, mission)
         val controlledContinents = RiskEngine.controlledContinentsFor(state.territories, bot.id).toSet()
         val lucrativeElimTargets = lucrativeEliminationTargetIds(state, bot.id)
@@ -372,9 +574,9 @@ object RiskBotAi {
             val targets = RiskEngine.validAttackTargets(state, bot.id, origin.territoryId)
             if (targets.isEmpty()) continue
 
-            // On Hard, don't empty a vital chokepoint defending a controlled continent unless huge surplus
             val isDefendingHeldContinent = originDef.continent in controlledContinents &&
                 originDef.id in chokepointIds
+            val isHomeCapitalOrigin = isRevised && origin.territoryId == homeCapitalId
 
             for (targetId in targets) {
                 val enemy = state.territories[targetId] ?: continue
@@ -393,9 +595,20 @@ object RiskBotAi {
                 val myInTargetContinent = continentDefs.count { state.territories[it.id]?.ownerId == bot.id }
                 val finishesContinent = myInTargetContinent == continentDefs.size - 1
 
+                val isTargetOwnStolenCap = isRevised && targetId == homeCapitalId
+                val isTargetEnemyCap = isRevised && state.isAnyCapital(targetId) && !isTargetOwnStolenCap
+                val isTargetCity = isRevised && state.isCityTerritory(targetId)
+
+                // Account for Capital 3-die defense & enemy Airfield +1 defense when evaluating effective enemy strength
+                val defHardnessExtra = if (isRevised) {
+                    (if (state.isAnyCapital(targetId) && enemy.armies >= 3) 2 else 0) +
+                        (if (enemyOwner != null && RiskEngine.hasDefenseAirfieldSupport(state, enemyOwner, targetId)) 2 else 0) -
+                        (if (RiskEngine.hasAttackAirfieldSupport(state, bot.id, targetId)) 1 else 0)
+                } else 0
+                val effectiveEnemyStrength = (enemy.armies + defHardnessExtra).coerceAtLeast(1)
+
                 val attackAllowed = when (difficulty) {
                     RiskBotDifficulty.EASY -> {
-                        // Easy is hesitant & stops early after earning 1 card, or attacks only with +3 surplus
                         if (state.conqueredTerritoryThisTurn && random.nextInt(100) < 40) {
                             false
                         } else {
@@ -405,25 +618,32 @@ object RiskBotAi {
 
                     RiskBotDifficulty.MEDIUM -> {
                         origin.armies >= 3 && (
-                            origin.armies >= enemy.armies + 2 ||
-                                (!state.conqueredTerritoryThisTurn && origin.armies >= enemy.armies + 1 && origin.armies >= 4)
+                            origin.armies >= effectiveEnemyStrength + 2 ||
+                                (!state.conqueredTerritoryThisTurn && origin.armies >= enemy.armies + 1 && origin.armies >= 4) ||
+                                (isTargetOwnStolenCap && origin.armies >= enemy.armies + 1)
                             )
                     }
 
                     RiskBotDifficulty.HARD -> {
                         val effectiveAttackers = origin.armies - 1
                         val strongRatio = when {
-                            enemy.armies == 1 -> effectiveAttackers >= 2 // 2v1 or 3v1 strongly favors attacker
-                            enemy.armies == 2 -> effectiveAttackers >= 4
-                            else -> effectiveAttackers.toFloat() >= enemy.armies * 1.25f + 1.2f
+                            effectiveEnemyStrength == 1 -> effectiveAttackers >= 2
+                            effectiveEnemyStrength == 2 -> effectiveAttackers >= 4
+                            else -> effectiveAttackers.toFloat() >= effectiveEnemyStrength * 1.25f + 1.2f
                         }
                         val highValueStrike = finishesContinent ||
                             breaksEnemyContinent ||
                             isEliminationStrike ||
-                            enemyOwner == missionTargetPlayerId
-                        val cardGrab = !state.conqueredTerritoryThisTurn && effectiveAttackers >= enemy.armies + 1
-                        (strongRatio || (highValueStrike && effectiveAttackers >= enemy.armies + 1) || cardGrab) &&
-                            (!isDefendingHeldContinent || origin.armies >= enemy.armies + 4 || finishesContinent)
+                            enemyOwner == missionTargetPlayerId ||
+                            isTargetOwnStolenCap ||
+                            (isTargetEnemyCap && wantsEnemyCaps) ||
+                            (isTargetCity && wantsCities)
+                        val cardGrab = !state.conqueredTerritoryThisTurn && effectiveAttackers >= effectiveEnemyStrength + 1
+                        val guardOriginOk = (!isDefendingHeldContinent && !isHomeCapitalOrigin) ||
+                            origin.armies >= effectiveEnemyStrength + 4 ||
+                            finishesContinent ||
+                            isTargetOwnStolenCap
+                        (strongRatio || (highValueStrike && effectiveAttackers >= effectiveEnemyStrength + 1) || cardGrab) && guardOriginOk
                     }
                 }
 
@@ -431,24 +651,35 @@ object RiskBotAi {
 
                 val score = when (difficulty) {
                     RiskBotDifficulty.EASY -> {
-                        (origin.armies - enemy.armies) * 2 + random.nextInt(12)
+                        (origin.armies - enemy.armies) * 2 + (if (isTargetCity) 4 else 0) + random.nextInt(12)
                     }
 
                     RiskBotDifficulty.MEDIUM -> {
-                        (origin.armies - enemy.armies) * 3 +
+                        (origin.armies - effectiveEnemyStrength) * 3 +
                             (if (finishesContinent) 25 else 0) +
                             (if (breaksEnemyContinent) 18 else 0) +
+                            (if (isTargetOwnStolenCap) 45 else 0) +
+                            (if (isTargetEnemyCap) 22 else 0) +
+                            (if (isTargetCity) 14 else 0) +
                             (if (enemy.armies == 1) 5 else 0)
                     }
 
                     RiskBotDifficulty.HARD -> {
-                        val oddsEdge = ((origin.armies - 1) - enemy.armies) * 4
+                        val oddsEdge = ((origin.armies - 1) - effectiveEnemyStrength) * 4
                         val finishBonus = if (finishesContinent) 55 + targetDef.continent.bonusArmies * 6 else 0
                         val targetContBonus = if (targetDef.continent == targetContinent) {
                             16 + myInTargetContinent * 3
                         } else 0
                         val missionContBonus = if (targetDef.continent in missionContinents) 30 else 0
                         val breakBonus = if (breaksEnemyContinent) 34 + targetDef.continent.bonusArmies * 5 else 0
+                        val revisedTargetBonus = when {
+                            isTargetOwnStolenCap -> 85
+                            isTargetEnemyCap && wantsEnemyCaps -> 52
+                            isTargetEnemyCap -> 26
+                            isTargetCity && wantsCities -> 30
+                            isTargetCity -> 16
+                            else -> 0
+                        }
                         val elimBonus = when {
                             enemyOwner == missionTargetPlayerId -> 50
                             isEliminationStrike && enemyCardsCount >= 3 -> 48 + enemyCardsCount * 8
@@ -456,8 +687,8 @@ object RiskBotAi {
                             else -> 0
                         }
                         val firstCardBonus = if (!state.conqueredTerritoryThisTurn && enemy.armies <= 2) 18 else 0
-                        val overextendPenalty = if (isDefendingHeldContinent && origin.armies < enemy.armies + 6) -16 else 0
-                        oddsEdge + finishBonus + targetContBonus + missionContBonus + breakBonus + elimBonus + firstCardBonus + overextendPenalty
+                        val overextendPenalty = if ((isDefendingHeldContinent || isHomeCapitalOrigin) && origin.armies < effectiveEnemyStrength + 6) -16 else 0
+                        oddsEdge + finishBonus + targetContBonus + missionContBonus + breakBonus + revisedTargetBonus + elimBonus + firstCardBonus + overextendPenalty
                     }
                 }
 
@@ -466,7 +697,7 @@ object RiskBotAi {
                     bestOriginId = origin.territoryId
                     bestTargetId = targetId
                     bestKeepFloor = when {
-                        difficulty == RiskBotDifficulty.HARD && isDefendingHeldContinent ->
+                        difficulty == RiskBotDifficulty.HARD && (isDefendingHeldContinent || isHomeCapitalOrigin) ->
                             ((origin.armies - enemy.armies - 1).coerceIn(1, 3))
                         else -> 1
                     }
@@ -520,12 +751,10 @@ object RiskBotAi {
 
             RiskBotDifficulty.HARD -> {
                 val mission = activeSecretMission(state, bot)
-                val originIsChokepoint = pending.fromTerritoryId in chokepointIds
-                val destIsChokepoint = pending.toTerritoryId in chokepointIds
+                val originIsChokepoint = pending.fromTerritoryId in chokepointIds || state.isAnyCapital(pending.fromTerritoryId)
+                val destIsChokepoint = pending.toTerritoryId in chokepointIds || state.isAnyCapital(pending.toTerritoryId)
 
                 when {
-                    // Origin is now completely safe interior — push entire spearhead forward!
-                    // (Except leave 2 if Secret Mission requires 18 territories with 2+ armies.)
                     fromThreat == 0 -> {
                         if (mission?.kind == RiskMissionKind.CONTROL_18_WITH_TWO_ARMIES) {
                             (pending.maxArmies - 1).coerceIn(pending.minArmies, pending.maxArmies)
@@ -533,14 +762,12 @@ object RiskBotAi {
                             pending.maxArmies
                         }
                     }
-                    // Destination is safe interior — keep minimal garrison there and hold the frontier at origin
                     toThreat == 0 -> pending.minArmies
-                    // Both territories face enemies: split proportionally to threat + chokepoint weight
                     else -> {
-                        val weightedFrom = fromThreat + (if (originIsChokepoint) 4 else 0)
-                        val weightedTo = toThreat + (if (destIsChokepoint) 4 else 0)
+                        val weightedFrom = fromThreat + (if (originIsChokepoint) 5 else 0)
+                        val weightedTo = toThreat + (if (destIsChokepoint) 5 else 0)
                         val toShare = weightedTo.toFloat() / (weightedFrom + weightedTo).coerceAtLeast(1)
-                        val totalMovable = pending.maxArmies + 1 // total armies available across both minus 1
+                        val totalMovable = pending.maxArmies + 1
                         val desiredMove = (totalMovable * toShare).roundToInt()
                         desiredMove.coerceIn(pending.minArmies, pending.maxArmies)
                     }
@@ -563,23 +790,47 @@ object RiskBotAi {
         difficulty: RiskBotDifficulty,
         random: Random,
     ): RiskAction {
+        // Revised Edition: claim any fulfilled Objective before ending turn!
+        pickBestClaimableObjective(state, bot)?.let { return it }
+
         if (difficulty == RiskBotDifficulty.EASY && random.nextInt(100) < 45) {
             return RiskAction(senderId = bot.id, actionType = RiskActionTypes.SKIP_FORTIFY)
         }
 
+        val move = chooseBestFortifyMove(state, bot, difficulty, random)
+        return if (move != null) {
+            RiskAction(
+                senderId = bot.id,
+                actionType = RiskActionTypes.FORTIFY,
+                fromId = move.first,
+                toId = move.second,
+                count = move.third,
+            )
+        } else {
+            RiskAction(senderId = bot.id, actionType = RiskActionTypes.SKIP_FORTIFY)
+        }
+    }
+
+    private fun chooseBestFortifyMove(
+        state: RiskGameState,
+        bot: RiskPlayerState,
+        difficulty: RiskBotDifficulty,
+        random: Random,
+    ): Triple<String, String, Int>? {
         val owned = state.territories.values.filter { it.ownerId == bot.id }
         val controlledContinents = RiskEngine.controlledContinentsFor(state.territories, bot.id).toSet()
+        val homeCapitalId = if (state.isRevisedMode()) state.capitals[bot.id] else null
 
         if (difficulty != RiskBotDifficulty.HARD) {
-            // Easy & Medium: move surplus from safe interior to any bordering front territory
             val safeOrigins = owned.filter { t ->
-                t.armies >= 2 && enemyThreatAround(state, bot.id, t.territoryId) == 0
+                t.armies >= 2 && enemyThreatAround(state, bot.id, t.territoryId) == 0 && t.territoryId != homeCapitalId
             }.sortedByDescending { it.armies }
 
             for (origin in safeOrigins) {
                 val reachable = RiskEngine.reachableFortifyTargets(state, bot.id, origin.territoryId)
                 val frontTarget = reachable.maxByOrNull { destId ->
-                    enemyThreatAround(state, bot.id, destId)
+                    val threat = enemyThreatAround(state, bot.id, destId)
+                    threat + (if (destId == homeCapitalId && threat > 0) 20 else 0)
                 }?.takeIf { enemyThreatAround(state, bot.id, it) > 0 }
 
                 if (frontTarget != null) {
@@ -588,24 +839,17 @@ object RiskBotAi {
                     } else {
                         origin.armies - 1
                     }
-                    return RiskAction(
-                        senderId = bot.id,
-                        actionType = RiskActionTypes.FORTIFY,
-                        fromId = origin.territoryId,
-                        toId = frontTarget,
-                        count = moveCount,
-                    )
+                    return Triple(origin.territoryId, frontTarget, moveCount)
                 }
             }
-            return RiskAction(senderId = bot.id, actionType = RiskActionTypes.SKIP_FORTIFY)
+            return null
         }
 
-        // HARD: Evaluate every reachable fortify pair (safe interior -> most exposed chokepoint/front)
         var bestMove: Triple<String, String, Int>? = null
         var bestValue = 0
 
         val candidateOrigins = owned.filter { t ->
-            t.armies >= 2 && enemyThreatAround(state, bot.id, t.territoryId) == 0
+            t.armies >= 2 && enemyThreatAround(state, bot.id, t.territoryId) == 0 && t.territoryId != homeCapitalId
         }.sortedByDescending { it.armies }
 
         for (origin in candidateOrigins) {
@@ -621,29 +865,30 @@ object RiskBotAi {
 
                 val deficit = (destThreat - destState.armies).coerceAtLeast(0)
                 val heldChokepointBonus = if (destDef.continent in controlledContinents && destId in chokepointIds) 28 else 0
+                val homeCapBonus = if (destId == homeCapitalId) 36 else 0
+                val cityBonus = if (state.isRevisedMode() && state.isCityOrCapital(destId)) 14 else 0
                 val chokeBonus = if (destId in chokepointIds) 10 else 0
-                val value = movable * 4 + deficit * 3 + heldChokepointBonus + chokeBonus
+                val value = movable * 4 + deficit * 3 + heldChokepointBonus + homeCapBonus + cityBonus + chokeBonus
                 if (value > bestValue) {
                     bestValue = value
                     bestMove = Triple(origin.territoryId, destId, movable)
                 }
             }
         }
-
-        return if (bestMove != null) {
-            RiskAction(
-                senderId = bot.id,
-                actionType = RiskActionTypes.FORTIFY,
-                fromId = bestMove.first,
-                toId = bestMove.second,
-                count = bestMove.third,
-            )
-        } else {
-            RiskAction(senderId = bot.id, actionType = RiskActionTypes.SKIP_FORTIFY)
-        }
+        return bestMove
     }
 
     // ==================== STRATEGIC HELPERS ====================
+
+    private fun revisedObjectiveContinents(state: RiskGameState): Set<RiskContinent> =
+        state.objectives.filter { !it.isClaimed }.mapNotNull { obj ->
+            when (obj.typeEnum()) {
+                RiskObjectiveType.CONTROL_NORTH_AMERICA -> RiskContinent.NORTH_AMERICA
+                RiskObjectiveType.CONTROL_EUROPE -> RiskContinent.EUROPE
+                RiskObjectiveType.CONTROL_ASIA -> RiskContinent.ASIA
+                else -> null
+            }
+        }.toSet()
 
     private fun enemyThreatAround(state: RiskGameState, botId: String, territoryId: String): Int {
         val def = RiskWorldAtlas.byId[territoryId] ?: return 0
@@ -692,7 +937,7 @@ object RiskBotAi {
         return RiskContinent.entries.maxByOrNull { cont ->
             val defs = RiskWorldAtlas.territoriesByContinent[cont].orEmpty()
             val owned = defs.count { state.territories[it.id]?.ownerId == botId }
-            if (owned == defs.size) return@maxByOrNull -1000 // already controlled
+            if (owned == defs.size) return@maxByOrNull -1000
             val missing = defs.size - owned
             val ratio = (owned.toFloat() / defs.size.coerceAtLeast(1) * 40f).roundToInt()
             val enemyArmiesInCont = defs
@@ -700,7 +945,10 @@ object RiskBotAi {
                 .filter { it.ownerId != botId }
                 .sumOf { it.armies }
             val missionBonus = if (cont in missionContinents) 35 else 0
-            ratio + cont.bonusArmies * 4 + missionBonus - missing * 4 - (enemyArmiesInCont / 3)
+            val citiesInCont = if (state.isRevisedMode()) {
+                defs.count { state.isCityOrCapital(it.id) } * 3
+            } else 0
+            ratio + cont.bonusArmies * 4 + missionBonus + citiesInCont - missing * 4 - (enemyArmiesInCont / 3)
         } ?: RiskContinent.AUSTRALIA
     }
 }

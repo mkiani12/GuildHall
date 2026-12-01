@@ -7,9 +7,12 @@ import com.squareup.moshi.JsonClass
 enum class RiskPhase {
     SETUP_CLAIM,
     SETUP_REINFORCE,
+    SETUP_CAPITALS,
     REINFORCE,
+    STARTING_MANEUVER,
     ATTACK,
     OCCUPY,
+    PLACE_AIRFIELD,
     FORTIFY,
     GAME_OVER,
 }
@@ -17,12 +20,272 @@ enum class RiskPhase {
 enum class RiskVictoryMode {
     WORLD_DOMINATION,
     SECRET_MISSIONS,
+    REVISED_COMMAND_ROOM,
 }
 
 enum class RiskSetupStyle {
     AUTO_DEAL,
     MANUAL_DRAFT,
 }
+
+enum class RiskObjectiveTier(val titleEn: String, val titleFa: String) {
+    MINOR("Minor Objective", "هدف فرعی"),
+    MAJOR("Major Objective", "هدف اصلی");
+
+    fun title(isPersian: Boolean): String = if (isPersian) titleFa else titleEn
+}
+
+enum class RiskObjectiveType(
+    val tier: RiskObjectiveTier,
+    val titleEn: String,
+    val titleFa: String,
+    val descEn: String,
+    val descFa: String,
+) {
+    // --- 6 Official Minor Objectives ---
+    CONTROL_NORTH_AMERICA(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Control North America",
+        titleFa = "کنترل آمریکای شمالی",
+        descEn = "Control all 9 territories of North America.",
+        descFa = "هر ۹ سرزمین آمریکای شمالی را تحت کنترل بگیرید.",
+    ),
+    CONTROL_EUROPE(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Control Europe",
+        titleFa = "کنترل اروپا",
+        descEn = "Control all 7 territories of Europe.",
+        descFa = "هر ۷ سرزمین اروپا را تحت کنترل بگیرید.",
+    ),
+    CONTROL_ASIA(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Control Asia",
+        titleFa = "کنترل آسیا",
+        descEn = "Control all 12 territories of Asia.",
+        descFa = "هر ۱۲ سرزمین آسیا را تحت کنترل بگیرید.",
+    ),
+    CONTROL_8_CITIES(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Control 8 Cities",
+        titleFa = "کنترل ۸ شهر",
+        descEn = "Control at least 8 Cities or Capitals on the world map.",
+        descFa = "حداقل ۸ شهر یا پایتخت را در نقشه جهان در اختیار بگیرید.",
+    ),
+    CONTROL_1_ENEMY_CAPITAL(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Capture 1 Enemy Capital",
+        titleFa = "تصرف ۱ پایتخت دشمن",
+        descEn = "Control at least 1 enemy commander's Home Capital.",
+        descFa = "حداقل ۱ پایتخت متعلق به فرماندهان حریف را تصرف کنید.",
+    ),
+    CONQUER_4_CITIES_IN_TURN(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Blitz 4 Cities in 1 Turn",
+        titleFa = "فتح ۴ شهر در ۱ نوبت",
+        descEn = "Conquer 4 Cities or Capitals during a single turn.",
+        descFa = "در طول یک نوبت ۴ شهر یا پایتخت را فتح کنید.",
+    ),
+
+    // --- 6 Official Major Objectives (+ 2-player balanced substitute) ---
+    CONTROL_18_TERRITORIES(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Control 18 Territories",
+        titleFa = "کنترل ۱۸ سرزمین",
+        descEn = "Control at least 18 territories across the globe.",
+        descFa = "حداقل ۱۸ سرزمین را در سراسر جهان تحت کنترل بگیرید.",
+    ),
+    CONTROL_2_CONTINENTS(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Control 2 Continents",
+        titleFa = "کنترل ۲ قاره",
+        descEn = "Control at least 2 complete continents simultaneously.",
+        descFa = "به‌طور هم‌زمان حداقل ۲ قاره کامل را کنترل کنید.",
+    ),
+    CONTROL_2_ENEMY_CAPITALS(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Capture 2 Enemy Capitals",
+        titleFa = "تصرف ۲ پایتخت دشمن",
+        descEn = "Control at least 2 enemy commanders' Home Capitals.",
+        descFa = "حداقل ۲ پایتخت متعلق به فرماندهان حریف را تصرف کنید.",
+    ),
+    CONTROL_ENEMY_CAPITAL_AND_14_TERRITORIES(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Capital & 14 Territories",
+        titleFa = "پایتخت دشمن و ۱۴ سرزمین",
+        descEn = "Control the enemy Capital and at least 14 territories.",
+        descFa = "پایتخت دشمن و حداقل ۱۴ سرزمین را هم‌زمان در اختیار بگیرید.",
+    ),
+    CONQUER_10_TERRITORIES_IN_TURN(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Conquer 10 Territories in 1 Turn",
+        titleFa = "فتح ۱۰ سرزمین در ۱ نوبت",
+        descEn = "Conquer at least 10 territories during a single turn.",
+        descFa = "در طول یک نوبت حداقل ۱۰ سرزمین جدید فتح کنید.",
+    ),
+    CONQUER_CONTINENT_IN_TURN(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Sweep a Continent in 1 Turn",
+        titleFa = "فتح یک قاره در ۱ نوبت",
+        descEn = "Conquer an entire continent that you had 0 territories in at turn start.",
+        descFa = "قاره‌ای را که در شروع نوبت هیچ سرزمینی در آن نداشتید به‌طور کامل فتح کنید.",
+    ),
+    CONTROL_11_CITIES(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Control 11 Cities",
+        titleFa = "کنترل ۱۱ شهر",
+        descEn = "Control at least 11 Cities or Capitals on the world map.",
+        descFa = "حداقل ۱۱ شهر یا پایتخت را در نقشه جهان تحت کنترل بگیرید.",
+    );
+
+    fun title(isPersian: Boolean): String = if (isPersian) titleFa else titleEn
+    fun description(isPersian: Boolean): String = if (isPersian) descFa else descEn
+
+    companion object {
+        val minorPool: List<RiskObjectiveType> = entries.filter { it.tier == RiskObjectiveTier.MINOR }
+        val majorPoolMulti: List<RiskObjectiveType> = listOf(
+            CONTROL_18_TERRITORIES,
+            CONTROL_2_CONTINENTS,
+            CONTROL_2_ENEMY_CAPITALS,
+            CONQUER_10_TERRITORIES_IN_TURN,
+            CONQUER_CONTINENT_IN_TURN,
+            CONTROL_11_CITIES,
+        )
+        val majorPoolTwoPlayer: List<RiskObjectiveType> = listOf(
+            CONTROL_18_TERRITORIES,
+            CONTROL_2_CONTINENTS,
+            CONTROL_ENEMY_CAPITAL_AND_14_TERRITORIES,
+            CONQUER_10_TERRITORIES_IN_TURN,
+            CONQUER_CONTINENT_IN_TURN,
+            CONTROL_11_CITIES,
+        )
+
+        fun fromNameSafe(raw: String?): RiskObjectiveType =
+            entries.firstOrNull { it.name == raw } ?: CONTROL_18_TERRITORIES
+    }
+}
+
+enum class RiskRewardType(
+    val tier: RiskObjectiveTier,
+    val titleEn: String,
+    val titleFa: String,
+    val shortBadgeEn: String,
+    val shortBadgeFa: String,
+    val descEn: String,
+    val descFa: String,
+) {
+    // --- 4 Official Minor Rewards ---
+    MINOR_AIRFIELD(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Defense Airfield",
+        titleFa = "فرودگاه دفاعی",
+        shortBadgeEn = "Def Airfield +1",
+        shortBadgeFa = "فرودگاه دفاع +۱",
+        descEn = "Place an Airfield on an owned territory: +1 to your highest Defense die there & in adjacent territories.",
+        descFa = "یک فرودگاه در سرزمین خود بسازید: ۱+ به بالاترین تاس دفاع در آنجا و سرزمین‌های مجاور.",
+    ),
+    GUARANTEED_CARD(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Guaranteed Supply Card",
+        titleFa = "کارت تدارکاتی تضمینی",
+        shortBadgeEn = "Free Card/Turn",
+        shortBadgeFa = "کارت رایگان/نوبت",
+        descEn = "Draw 1 Star Risk Card at the end of every turn, even without conquering a territory.",
+        descFa = "در پایان هر نوبت حتی بدون فتح سرزمین جدید، ۱ کارت ستاره‌دار دریافت کنید.",
+    ),
+    STARTING_MANEUVER(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Starting Maneuver",
+        titleFa = "مانور آغازین",
+        shortBadgeEn = "Pre-Attack Move",
+        shortBadgeFa = "مانور پیش از حمله",
+        descEn = "Perform a free connected troop maneuver right after Reinforce, before your Attacks begin.",
+        descFa = "بلافاصله پس از تقویت و پیش از شروع حملات، یک جابه‌جایی رایگان بین سرزمین‌های متصل انجام دهید.",
+    ),
+    ADDITIONAL_MANEUVER(
+        tier = RiskObjectiveTier.MINOR,
+        titleEn = "Additional Maneuver",
+        titleFa = "مانور اضافی",
+        shortBadgeEn = "2× Fortify",
+        shortBadgeFa = "۲× استحکامات",
+        descEn = "Perform up to 2 Fortify troop maneuvers at the end of every turn instead of 1.",
+        descFa = "در پایان هر نوبت به‌جای ۱ حرکت، تا ۲ مانور استحکامات انجام دهید.",
+    ),
+
+    // --- 4 Official Major Rewards ---
+    MAJOR_COMMAND_AIRFIELD(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Command Airfield",
+        titleFa = "فرودگاه فرماندهی",
+        shortBadgeEn = "Cmd Airfield +1",
+        shortBadgeFa = "فرودگاه فرماندهی +۱",
+        descEn = "Place a Command Airfield on an owned territory: +1 to your highest Attack AND Defense die there & in adjacent territories.",
+        descFa = "فرودگاه فرماندهی بسازید: ۱+ به بالاترین تاس حمله و دفاع در آنجا و سرزمین‌های مجاور.",
+    ),
+    BONUS_ATTACK_DIE(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Bonus Attack Die",
+        titleFa = "تاس حمله اضافی",
+        shortBadgeEn = "+1 Atk Die",
+        shortBadgeFa = "۱+ تاس حمله",
+        descEn = "Roll 1 extra Attack die on every combat volley and keep your highest dice.",
+        descFa = "در هر راند حمله یک تاس اضافه بریزید و بالاترین اعداد را نگه دارید.",
+    ),
+    BONUS_DEFENSE_DIE(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "Bonus Defense Die",
+        titleFa = "تاس دفاع اضافی",
+        shortBadgeEn = "+1 Def Die",
+        shortBadgeFa = "۱+ تاس دفاع",
+        descEn = "Roll 1 extra Defense die whenever attacked and keep your highest dice.",
+        descFa = "در هر دفاع یک تاس اضافه بریزید و بالاترین اعداد را نگه دارید.",
+    ),
+    EXTRA_TWO_TROOPS(
+        tier = RiskObjectiveTier.MAJOR,
+        titleEn = "+2 Troops Every Turn",
+        titleFa = "۲+ سرباز در هر نوبت",
+        shortBadgeEn = "+2 Troops/Turn",
+        shortBadgeFa = "۲+ سرباز/نوبت",
+        descEn = "Permanently receive +2 bonus reinforcement troops at the start of every turn.",
+        descFa = "در شروع هر نوبت به‌طور دائمی ۲ سرباز تقویتی اضافی دریافت کنید.",
+    );
+
+    fun title(isPersian: Boolean): String = if (isPersian) titleFa else titleEn
+    fun shortBadge(isPersian: Boolean): String = if (isPersian) shortBadgeFa else shortBadgeEn
+    fun description(isPersian: Boolean): String = if (isPersian) descFa else descEn
+
+    companion object {
+        val minorRewards: List<RiskRewardType> = entries.filter { it.tier == RiskObjectiveTier.MINOR }
+        val majorRewards: List<RiskRewardType> = entries.filter { it.tier == RiskObjectiveTier.MAJOR }
+
+        fun fromNameSafe(raw: String?): RiskRewardType =
+            entries.firstOrNull { it.name == raw } ?: EXTRA_TWO_TROOPS
+    }
+}
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class RiskObjectiveCard(
+    val id: String,
+    val tier: String, // RiskObjectiveTier.name
+    val type: String, // RiskObjectiveType.name
+    val rewardType: String, // RiskRewardType.name (hidden in UI until claimedByPlayerId != null)
+    val claimedByPlayerId: String? = null,
+    val claimedTurn: Int? = null,
+) {
+    val isClaimed: Boolean get() = claimedByPlayerId != null
+    fun tierEnum(): RiskObjectiveTier =
+        RiskObjectiveTier.entries.firstOrNull { it.name == tier } ?: RiskObjectiveTier.MINOR
+    fun typeEnum(): RiskObjectiveType = RiskObjectiveType.fromNameSafe(type)
+    fun rewardEnum(): RiskRewardType = RiskRewardType.fromNameSafe(rewardType)
+}
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class RiskAirfieldToken(
+    val territoryId: String,
+    val ownerId: String,
+    val isMajorCommandAirfield: Boolean,
+)
 
 enum class RiskBotDifficulty(
     val titleEn: String,
@@ -113,6 +376,7 @@ data class RiskCard(
     val id: String,
     val territoryId: String?, // null for WILD cards
     val type: String, // RiskCardType.name
+    val stars: Int = 1, // 1 or 2 stars in Revised Edition (2008)
 ) {
     fun typeEnum(): RiskCardType =
         RiskCardType.entries.firstOrNull { it.name == type } ?: RiskCardType.INFANTRY
@@ -162,8 +426,18 @@ data class RiskPlayerState(
     val battlesWon: Int = 0,
     val continentsHeldPeak: Int = 0,
     val cardSetsTraded: Int = 0,
+    // Revised Edition (2008) per-player progression & per-turn tracking
+    val claimedObjectiveIds: List<String> = emptyList(),
+    val activeRewards: List<String> = emptyList(), // List<RiskRewardType.name>
+    val fortifiesRemainingThisTurn: Int = 1,
+    val citiesConqueredThisTurn: Int = 0,
+    val territoriesConqueredThisTurn: Int = 0,
+    val startingZeroContinents: List<String> = emptyList(), // RiskContinent.name list with 0 territories at turn start
+    val hasClaimedObjectiveThisTurn: Boolean = false,
 ) {
     fun botDifficultyEnum(): RiskBotDifficulty = RiskBotDifficulty.fromNameSafe(botDifficulty)
+    fun hasReward(reward: RiskRewardType): Boolean = reward.name in activeRewards
+    fun rewardEnums(): List<RiskRewardType> = activeRewards.map { RiskRewardType.fromNameSafe(it) }
 }
 
 @Immutable
@@ -188,6 +462,8 @@ data class RiskBattleReport(
     val conquered: Boolean,
     val wasBlitz: Boolean = false,
     val roundsFought: Int = 1,
+    val attackerModifiers: List<String> = emptyList(),
+    val defenderModifiers: List<String> = emptyList(),
 )
 
 @Immutable
@@ -205,7 +481,7 @@ data class RiskLogEntry(
     val id: String,
     val turn: Int,
     val summary: String,
-    val category: String = "INFO", // INFO, REINFORCE, BATTLE, CONQUEST, MOVE, CARD, VICTORY
+    val category: String = "INFO", // INFO, REINFORCE, BATTLE, CONQUEST, MOVE, CARD, OBJECTIVE, VICTORY
 )
 
 @Immutable
@@ -241,6 +517,13 @@ data class RiskGameState(
     val battleLog: List<RiskLogEntry> = emptyList(),
     val turnReinforcements: List<RiskReinforcementPlacement> = emptyList(),
     val defaultBotDifficulty: String = RiskBotDifficulty.MEDIUM.name,
+    // Revised Edition (2008) world features & objectives
+    val cityTerritoryIds: List<String> = emptyList(),
+    val capitals: Map<String, String> = emptyMap(), // originalOwnerPlayerId -> territoryId
+    val airfields: List<RiskAirfieldToken> = emptyList(),
+    val objectives: List<RiskObjectiveCard> = emptyList(),
+    val pendingAirfieldIsMajor: Boolean? = null,
+    val phaseBeforeAirfield: String? = null,
 ) {
     fun phaseEnum(): RiskPhase =
         RiskPhase.entries.firstOrNull { it.name == phase } ?: RiskPhase.REINFORCE
@@ -251,6 +534,8 @@ data class RiskGameState(
     fun victoryModeEnum(): RiskVictoryMode =
         RiskVictoryMode.entries.firstOrNull { it.name == victoryMode } ?: RiskVictoryMode.WORLD_DOMINATION
 
+    fun isRevisedMode(): Boolean = victoryModeEnum() == RiskVictoryMode.REVISED_COMMAND_ROOM
+
     fun setupStyleEnum(): RiskSetupStyle =
         RiskSetupStyle.entries.firstOrNull { it.name == setupStyle } ?: RiskSetupStyle.AUTO_DEAL
 
@@ -260,18 +545,35 @@ data class RiskGameState(
     fun activePlayer(): RiskPlayerState? = players.getOrNull(activePlayerIndex)
 
     fun playerById(id: String?): RiskPlayerState? = players.firstOrNull { it.id == id }
+
+    fun isCityTerritory(territoryId: String): Boolean = territoryId in cityTerritoryIds
+
+    fun capitalOriginalOwnerOf(territoryId: String): String? =
+        capitals.entries.firstOrNull { it.value == territoryId }?.key
+
+    fun isAnyCapital(territoryId: String): Boolean = capitals.values.contains(territoryId)
+
+    fun isCityOrCapital(territoryId: String): Boolean =
+        isCityTerritory(territoryId) || isAnyCapital(territoryId)
+
+    fun airfieldAt(territoryId: String): RiskAirfieldToken? =
+        airfields.firstOrNull { it.territoryId == territoryId }
 }
 
 object RiskActionTypes {
     const val CLAIM_TERRITORY = "RISK_CLAIM_TERRITORY"
+    const val PLACE_CAPITAL = "RISK_PLACE_CAPITAL"
     const val PLACE_TROOPS = "RISK_PLACE_TROOPS"
     const val UNDO_REINFORCE = "RISK_UNDO_REINFORCE"
     const val CONFIRM_REINFORCE = "RISK_CONFIRM_REINFORCE"
     const val TRADE_CARDS = "RISK_TRADE_CARDS"
+    const val SKIP_STARTING_MANEUVER = "RISK_SKIP_STARTING_MANEUVER"
     const val ATTACK = "RISK_ATTACK"
     const val BLITZ = "RISK_BLITZ"
     const val OCCUPY = "RISK_OCCUPY"
     const val END_ATTACK = "RISK_END_ATTACK"
+    const val CLAIM_OBJECTIVE = "RISK_CLAIM_OBJECTIVE"
+    const val PLACE_AIRFIELD = "RISK_PLACE_AIRFIELD"
     const val FORTIFY = "RISK_FORTIFY"
     const val SKIP_FORTIFY = "RISK_SKIP_FORTIFY"
     const val END_TURN = "RISK_END_TURN"
@@ -293,6 +595,7 @@ data class RiskAction(
     val attackDice: Int = 3,
     val stopAtArmies: Int = 1,
     val cardIds: List<String> = emptyList(),
+    val objectiveId: String? = null,
     val manualAttackerDice: List<Int> = emptyList(),
     val manualDefenderDice: List<Int> = emptyList(),
     val autoFinalize: Boolean = true,
@@ -300,7 +603,7 @@ data class RiskAction(
 
 /**
  * Side-effect summary emitted by RiskEngine after applying an action so ViewModels can
- * update Daily Missions, sound effects, and battle visual cues accurately.
+ * update Daily Missions, sound effects, objective reveals, and battle visual cues accurately.
  */
 data class RiskActionOutcome(
     val state: RiskGameState,
@@ -310,5 +613,6 @@ data class RiskActionOutcome(
     val territoryConqueredId: String? = null,
     val cardSetTraded: Boolean = false,
     val continentsBonusEarnedCount: Int = 0,
+    val claimedObjective: RiskObjectiveCard? = null,
     val newlyFinished: Boolean = false,
 )

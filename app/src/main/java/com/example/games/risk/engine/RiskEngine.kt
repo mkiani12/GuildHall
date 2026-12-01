@@ -5,6 +5,7 @@ import com.example.games.chinatown.model.LobbySeat
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionOutcome
 import com.example.games.risk.model.RiskActionTypes
+import com.example.games.risk.model.RiskAirfieldToken
 import com.example.games.risk.model.RiskBattleReport
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskCard
@@ -13,10 +14,14 @@ import com.example.games.risk.model.RiskContinent
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskLogEntry
 import com.example.games.risk.model.RiskMissionKind
+import com.example.games.risk.model.RiskObjectiveCard
+import com.example.games.risk.model.RiskObjectiveTier
+import com.example.games.risk.model.RiskObjectiveType
 import com.example.games.risk.model.RiskPendingOccupy
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskPlayerState
 import com.example.games.risk.model.RiskReinforcementPlacement
+import com.example.games.risk.model.RiskRewardType
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskTerritoryState
 import com.example.games.risk.model.RiskVictoryMode
@@ -25,15 +30,8 @@ import kotlin.random.Random
 
 /**
  * Pure, deterministic Risk: Global Conquest rules engine.
- * Covers:
- * - 2-6 player setup (Auto-Deal or Classic Manual Claim Draft)
- * - Classic reinforcement formula (max(3, territories / 3) + controlled Continent bonuses)
- * - Classic escalating Territory Card trade-ins (4, 6, 8, 10, 12, 15, 20, 25...) + matching +2 bonus
- * - Mandatory trade-in at 5+ cards & mid-turn spoils trade-in at 6+ cards
- * - Manual dice volley combat (1-3 atk vs 1-2 def, ties go to defender) + Auto-Blitz
- * - Post-conquest troop occupation + elimination spoils
- * - Contiguous-empire BFS Fortify
- * - World Domination and Secret Missions victory evaluation
+ * Covers Classic World Domination, Secret Missions, and the official 2008 Risk: Revised Edition
+ * (Command Room: Star-only cards, Cities & Capitals, 8 Shared Objectives, 8 Hidden Rewards, Airfields).
  */
 object RiskEngine {
 
@@ -42,6 +40,24 @@ object RiskEngine {
     const val RECONNECT_GRACE_MS = 90_000L // 1 minute 30 seconds
     const val BOT_REASON_DISCONNECT_TIMEOUT = "DISCONNECT_TIMEOUT"
     const val BOT_REASON_HOST_KICKED = "HOST_KICKED"
+    const val REVISED_OBJECTIVES_TO_WIN = 3
+    const val REVISED_MIN_TRADE_STARS = 2
+    const val REVISED_MAX_TRADE_STARS = 10
+
+    /** Official 2008 Risk Revised Edition Star-to-Troop payout ladder (2★ to 10★). */
+    val REVISED_STAR_PAYOUT: Map<Int, Int> = mapOf(
+        2 to 2,
+        3 to 4,
+        4 to 7,
+        5 to 10,
+        6 to 13,
+        7 to 17,
+        8 to 21,
+        9 to 25,
+        10 to 30,
+    )
+
+    fun revisedStarTradeBonus(stars: Int): Int = REVISED_STAR_PAYOUT[stars] ?: 0
 
     fun startingArmiesPerPlayer(playerCount: Int): Int = when (playerCount.coerceIn(2, 6)) {
         2 -> 40
@@ -77,9 +93,14 @@ object RiskEngine {
         random: Random = Random.Default,
     ): RiskGameState {
         require(seats.size in 2..6) { "Risk supports 2 to 6 players." }
+        val isRevised = victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM
         val startArmies = startingArmiesPerPlayer(seats.size)
         val shuffledMissions = RiskWorldAtlas.secretMissions.shuffled(random)
-        val cardDeck = RiskWorldAtlas.buildStandardCardDeck().shuffled(random)
+        val cardDeck = if (isRevised) {
+            RiskWorldAtlas.buildRevisedStarCardDeck().shuffled(random)
+        } else {
+            RiskWorldAtlas.buildStandardCardDeck().shuffled(random)
+        }
 
         val basePlayers = seats.mapIndexed { idx, seat ->
             val resolvedDifficulty = seat.botDifficulty?.let { RiskBotDifficulty.fromNameSafe(it).name }
@@ -99,7 +120,7 @@ object RiskEngine {
             )
         }
 
-        if (setupStyle == RiskSetupStyle.MANUAL_DRAFT) {
+        if (!isRevised && setupStyle == RiskSetupStyle.MANUAL_DRAFT) {
             val emptyTerritories = RiskWorldAtlas.territories.associate { t ->
                 t.id to RiskTerritoryState(territoryId = t.id, ownerId = null, armies = 0)
             }
@@ -127,8 +148,7 @@ object RiskEngine {
             )
         }
 
-        // AUTO_DEAL: deal all 42 territories round-robin with 1 army each, then distribute
-        // remaining starting armies evenly across each player's territories so Turn 1 opens directly in REINFORCE!
+        // AUTO_DEAL (also used as base deal for Revised Edition before SETUP_CAPITALS):
         val shuffledTerritoryIds = RiskWorldAtlas.territories.map { it.id }.shuffled(random)
         val territoriesMap = mutableMapOf<String, RiskTerritoryState>()
         val remainingPool = basePlayers.associate { it.id to startArmies }.toMutableMap()
@@ -148,6 +168,69 @@ object RiskEngine {
                 territoriesMap[pickId] = cur.copy(armies = cur.armies + 1)
                 left--
             }
+        }
+
+        if (isRevised) {
+            val cities = RiskWorldAtlas.pickBalancedRevisedCities(random)
+            val minorObjectives = RiskObjectiveType.minorPool.shuffled(random).take(4)
+            val minorRewards = RiskRewardType.minorRewards.shuffled(random)
+            val majorPool = if (seats.size == 2) {
+                RiskObjectiveType.majorPoolTwoPlayer
+            } else {
+                RiskObjectiveType.majorPoolMulti
+            }
+            val majorObjectives = majorPool.shuffled(random).take(4)
+            val majorRewards = RiskRewardType.majorRewards.shuffled(random)
+
+            val dealtObjectives = minorObjectives.mapIndexed { idx, objType ->
+                RiskObjectiveCard(
+                    id = "obj_minor_${idx + 1}",
+                    tier = RiskObjectiveTier.MINOR.name,
+                    type = objType.name,
+                    rewardType = minorRewards[idx % minorRewards.size].name,
+                )
+            } + majorObjectives.mapIndexed { idx, objType ->
+                RiskObjectiveCard(
+                    id = "obj_major_${idx + 1}",
+                    tier = RiskObjectiveTier.MAJOR.name,
+                    type = objType.name,
+                    rewardType = majorRewards[idx % majorRewards.size].name,
+                )
+            }
+
+            val setupPlayers = basePlayers.map { p ->
+                p.copy(
+                    reinforcementsRemaining = 0,
+                    continentsHeldPeak = controlledContinentsFor(territoriesMap, p.id).size,
+                )
+            }
+
+            return RiskGameState(
+                sessionId = sessionId,
+                mode = mode.name,
+                victoryMode = victoryMode.name,
+                setupStyle = RiskSetupStyle.AUTO_DEAL.name,
+                turnNumber = 1,
+                activePlayerIndex = 0,
+                phase = RiskPhase.SETUP_CAPITALS.name,
+                revision = 1,
+                players = setupPlayers,
+                territories = territoriesMap,
+                cardDeck = cardDeck,
+                defaultBotDifficulty = defaultBotDifficulty.name,
+                cityTerritoryIds = cities,
+                capitals = emptyMap(),
+                airfields = emptyList(),
+                objectives = dealtObjectives,
+                battleLog = listOf(
+                    RiskLogEntry(
+                        id = "log_start",
+                        turn = 1,
+                        summary = "Revised Edition (2008) — 12 Cities & 8 Objectives dealt. ${setupPlayers.first().name}, choose your Home Capital!",
+                        category = "INFO",
+                    )
+                ),
+            )
         }
 
         val initialPlayers = basePlayers.mapIndexed { idx, p ->
@@ -188,9 +271,12 @@ object RiskEngine {
     data class ReinforcementBreakdown(
         val baseFromTerritories: Int,
         val continentBonuses: Map<RiskContinent, Int>,
+        val territoryCount: Int = 0,
+        val cityAndCapitalCount: Int = 0,
+        val rewardBonus: Int = 0,
     ) {
         val continentTotal: Int get() = continentBonuses.values.sum()
-        val total: Int get() = baseFromTerritories + continentTotal
+        val total: Int get() = baseFromTerritories + continentTotal + rewardBonus
     }
 
     fun calculateTurnReinforcements(
@@ -201,7 +287,83 @@ object RiskEngine {
         val base = (ownedCount / 3).coerceAtLeast(3)
         val continents = controlledContinentsFor(territories, playerId)
             .associateWith { it.bonusArmies }
-        return ReinforcementBreakdown(baseFromTerritories = base, continentBonuses = continents)
+        return ReinforcementBreakdown(
+            baseFromTerritories = base,
+            continentBonuses = continents,
+            territoryCount = ownedCount,
+        )
+    }
+
+    /**
+     * Full state-aware reinforcement calculation.
+     * In Revised Edition (2008), Cities & Capitals weigh equally with Territories:
+     * `max(3, (Territories + Cities + Capitals) / 3) + Continent Bonuses + (+2 if EXTRA_TWO_TROOPS)`.
+     */
+    fun calculateTurnReinforcements(
+        state: RiskGameState,
+        playerId: String,
+    ): ReinforcementBreakdown {
+        val ownedCount = state.territories.values.count { it.ownerId == playerId }
+        val continents = controlledContinentsFor(state.territories, playerId)
+            .associateWith { it.bonusArmies }
+        if (!state.isRevisedMode()) {
+            return ReinforcementBreakdown(
+                baseFromTerritories = (ownedCount / 3).coerceAtLeast(3),
+                continentBonuses = continents,
+                territoryCount = ownedCount,
+            )
+        }
+        val citiesAndCapitals = countCitiesAndCapitalsFor(state, playerId)
+        val base = ((ownedCount + citiesAndCapitals) / 3).coerceAtLeast(3)
+        val rewardBonus = if (state.playerById(playerId)?.hasReward(RiskRewardType.EXTRA_TWO_TROOPS) == true) 2 else 0
+        return ReinforcementBreakdown(
+            baseFromTerritories = base,
+            continentBonuses = continents,
+            territoryCount = ownedCount,
+            cityAndCapitalCount = citiesAndCapitals,
+            rewardBonus = rewardBonus,
+        )
+    }
+
+    fun countCitiesAndCapitalsFor(state: RiskGameState, playerId: String): Int {
+        val cityCount = state.cityTerritoryIds.count { tid -> state.territories[tid]?.ownerId == playerId }
+        val capitalCount = state.capitals.values.count { tid -> state.territories[tid]?.ownerId == playerId }
+        return cityCount + capitalCount
+    }
+
+    fun countEnemyCapitalsControlled(state: RiskGameState, playerId: String): Int =
+        state.capitals.entries.count { (originalOwnerId, tid) ->
+            originalOwnerId != playerId && state.territories[tid]?.ownerId == playerId
+        }
+
+    fun controlsHomeCapital(state: RiskGameState, playerId: String): Boolean {
+        val homeTid = state.capitals[playerId] ?: return true
+        return state.territories[homeTid]?.ownerId == playerId
+    }
+
+    fun zeroContinentsFor(
+        territories: Map<String, RiskTerritoryState>,
+        playerId: String,
+    ): List<String> = RiskContinent.entries.filter { continent ->
+        val defs = RiskWorldAtlas.territoriesByContinent[continent].orEmpty()
+        defs.isNotEmpty() && defs.none { def -> territories[def.id]?.ownerId == playerId }
+    }.map { it.name }
+
+    fun hasAttackAirfieldSupport(state: RiskGameState, playerId: String, targetTerritoryId: String): Boolean {
+        if (!state.isRevisedMode()) return false
+        return state.airfields.any { token ->
+            token.ownerId == playerId &&
+                token.isMajorCommandAirfield &&
+                (token.territoryId == targetTerritoryId || RiskWorldAtlas.areNeighbors(token.territoryId, targetTerritoryId))
+        }
+    }
+
+    fun hasDefenseAirfieldSupport(state: RiskGameState, playerId: String, targetTerritoryId: String): Boolean {
+        if (!state.isRevisedMode()) return false
+        return state.airfields.any { token ->
+            token.ownerId == playerId &&
+                (token.territoryId == targetTerritoryId || RiskWorldAtlas.areNeighbors(token.territoryId, targetTerritoryId))
+        }
     }
 
     fun controlledContinentsFor(
@@ -251,6 +413,118 @@ object RiskEngine {
             }
         }
         return bestSet
+    }
+
+    /**
+     * Finds the highest-payout subset of Star Risk Cards summing to at most [maxStars] (default 10★).
+     * Returns null if total available stars are below [REVISED_MIN_TRADE_STARS] (2★).
+     */
+    fun findBestRevisedStarCards(
+        cards: List<RiskCard>,
+        maxStars: Int = REVISED_MAX_TRADE_STARS,
+    ): List<RiskCard>? {
+        val cap = maxStars.coerceIn(REVISED_MIN_TRADE_STARS, REVISED_MAX_TRADE_STARS)
+        val totalAvailable = cards.sumOf { it.stars.coerceIn(1, 2) }
+        if (totalAvailable < REVISED_MIN_TRADE_STARS) return null
+
+        // DP over star sums 0..cap keeping the shortest card subset achieving each sum
+        val dp = arrayOfNulls<List<RiskCard>>(cap + 1)
+        dp[0] = emptyList()
+        // Sort 2-star cards first so fewer cards are consumed when hitting a target sum
+        val sorted = cards.sortedByDescending { it.stars }
+        for (card in sorted) {
+            val w = card.stars.coerceIn(1, 2)
+            for (s in cap downTo w) {
+                val prev = dp[s - w] ?: continue
+                val candidate = prev + card
+                val cur = dp[s]
+                if (cur == null || candidate.size < cur.size) {
+                    dp[s] = candidate
+                }
+            }
+        }
+        for (s in cap downTo REVISED_MIN_TRADE_STARS) {
+            val hit = dp[s]
+            if (hit != null && hit.isNotEmpty()) return hit
+        }
+        return null
+    }
+
+    fun isObjectiveFulfilled(
+        state: RiskGameState,
+        playerId: String,
+        objective: RiskObjectiveCard,
+    ): Boolean {
+        if (objective.isClaimed) return false
+        val player = state.playerById(playerId) ?: return false
+        if (player.isEliminated) return false
+        val controlledContinents = controlledContinentsFor(state.territories, playerId)
+
+        return when (objective.typeEnum()) {
+            RiskObjectiveType.CONTROL_NORTH_AMERICA -> RiskContinent.NORTH_AMERICA in controlledContinents
+            RiskObjectiveType.CONTROL_EUROPE -> RiskContinent.EUROPE in controlledContinents
+            RiskObjectiveType.CONTROL_ASIA -> RiskContinent.ASIA in controlledContinents
+            RiskObjectiveType.CONTROL_8_CITIES -> countCitiesAndCapitalsFor(state, playerId) >= 8
+            RiskObjectiveType.CONTROL_1_ENEMY_CAPITAL -> countEnemyCapitalsControlled(state, playerId) >= 1
+            RiskObjectiveType.CONQUER_4_CITIES_IN_TURN -> player.citiesConqueredThisTurn >= 4
+            RiskObjectiveType.CONTROL_18_TERRITORIES -> territoryCountFor(state, playerId) >= 18
+            RiskObjectiveType.CONTROL_2_CONTINENTS -> controlledContinents.size >= 2
+            RiskObjectiveType.CONTROL_2_ENEMY_CAPITALS -> countEnemyCapitalsControlled(state, playerId) >= 2
+            RiskObjectiveType.CONTROL_ENEMY_CAPITAL_AND_14_TERRITORIES ->
+                countEnemyCapitalsControlled(state, playerId) >= 1 && territoryCountFor(state, playerId) >= 14
+            RiskObjectiveType.CONQUER_10_TERRITORIES_IN_TURN -> player.territoriesConqueredThisTurn >= 10
+            RiskObjectiveType.CONQUER_CONTINENT_IN_TURN ->
+                controlledContinents.any { it.name in player.startingZeroContinents }
+            RiskObjectiveType.CONTROL_11_CITIES -> countCitiesAndCapitalsFor(state, playerId) >= 11
+        }
+    }
+
+    /** Returns `(current, target)` progress integers for UI progress bars & counters. */
+    fun objectiveProgress(
+        state: RiskGameState,
+        playerId: String,
+        objective: RiskObjectiveCard,
+    ): Pair<Int, Int> {
+        val player = state.playerById(playerId) ?: return 0 to 1
+        val controlledContinents = controlledContinentsFor(state.territories, playerId)
+        return when (objective.typeEnum()) {
+            RiskObjectiveType.CONTROL_NORTH_AMERICA -> {
+                val defs = RiskWorldAtlas.territoriesByContinent[RiskContinent.NORTH_AMERICA].orEmpty()
+                defs.count { state.territories[it.id]?.ownerId == playerId } to defs.size
+            }
+            RiskObjectiveType.CONTROL_EUROPE -> {
+                val defs = RiskWorldAtlas.territoriesByContinent[RiskContinent.EUROPE].orEmpty()
+                defs.count { state.territories[it.id]?.ownerId == playerId } to defs.size
+            }
+            RiskObjectiveType.CONTROL_ASIA -> {
+                val defs = RiskWorldAtlas.territoriesByContinent[RiskContinent.ASIA].orEmpty()
+                defs.count { state.territories[it.id]?.ownerId == playerId } to defs.size
+            }
+            RiskObjectiveType.CONTROL_8_CITIES -> countCitiesAndCapitalsFor(state, playerId).coerceAtMost(8) to 8
+            RiskObjectiveType.CONTROL_1_ENEMY_CAPITAL -> countEnemyCapitalsControlled(state, playerId).coerceAtMost(1) to 1
+            RiskObjectiveType.CONQUER_4_CITIES_IN_TURN -> player.citiesConqueredThisTurn.coerceAtMost(4) to 4
+            RiskObjectiveType.CONTROL_18_TERRITORIES -> territoryCountFor(state, playerId).coerceAtMost(18) to 18
+            RiskObjectiveType.CONTROL_2_CONTINENTS -> controlledContinents.size.coerceAtMost(2) to 2
+            RiskObjectiveType.CONTROL_2_ENEMY_CAPITALS -> countEnemyCapitalsControlled(state, playerId).coerceAtMost(2) to 2
+            RiskObjectiveType.CONTROL_ENEMY_CAPITAL_AND_14_TERRITORIES -> {
+                val cap = countEnemyCapitalsControlled(state, playerId).coerceAtMost(1)
+                val terr = territoryCountFor(state, playerId).coerceAtMost(14)
+                (cap + terr) to 15
+            }
+            RiskObjectiveType.CONQUER_10_TERRITORIES_IN_TURN -> player.territoriesConqueredThisTurn.coerceAtMost(10) to 10
+            RiskObjectiveType.CONQUER_CONTINENT_IN_TURN -> {
+                val hit = controlledContinents.any { it.name in player.startingZeroContinents }
+                (if (hit) 1 else 0) to 1
+            }
+            RiskObjectiveType.CONTROL_11_CITIES -> countCitiesAndCapitalsFor(state, playerId).coerceAtMost(11) to 11
+        }
+    }
+
+    fun claimableObjectivesFor(state: RiskGameState, playerId: String): List<RiskObjectiveCard> {
+        if (!state.isRevisedMode()) return emptyList()
+        val player = state.playerById(playerId) ?: return emptyList()
+        if (player.hasClaimedObjectiveThisTurn || player.isEliminated) return emptyList()
+        return state.objectives.filter { !it.isClaimed && isObjectiveFulfilled(state, playerId, it) }
     }
 
     /**
@@ -306,10 +580,12 @@ object RiskEngine {
 
         return when (action.actionType) {
             RiskActionTypes.CLAIM_TERRITORY -> handleClaimTerritory(state, active, action.territoryId)
+            RiskActionTypes.PLACE_CAPITAL -> handlePlaceCapital(state, active, action.territoryId)
             RiskActionTypes.PLACE_TROOPS -> handlePlaceTroops(state, active, action.territoryId, action.count, action.autoFinalize)
             RiskActionTypes.UNDO_REINFORCE -> handleUndoReinforce(state, active, undoAll = action.count < 0)
             RiskActionTypes.CONFIRM_REINFORCE -> handleConfirmReinforce(state, active)
             RiskActionTypes.TRADE_CARDS -> handleTradeCards(state, active, action.cardIds)
+            RiskActionTypes.SKIP_STARTING_MANEUVER -> handleSkipStartingManeuver(state, active)
             RiskActionTypes.ATTACK -> handleAttack(
                 state = state,
                 active = active,
@@ -334,10 +610,104 @@ object RiskEngine {
             )
             RiskActionTypes.OCCUPY -> handleOccupy(state, active, action.count)
             RiskActionTypes.END_ATTACK -> handleEndAttack(state, active)
-            RiskActionTypes.FORTIFY -> handleFortify(state, active, action.fromId, action.toId, action.count)
+            RiskActionTypes.CLAIM_OBJECTIVE -> handleClaimObjective(state, active, action.objectiveId)
+            RiskActionTypes.PLACE_AIRFIELD -> handlePlaceAirfield(state, active, action.territoryId)
+            RiskActionTypes.FORTIFY -> handleFortify(state, active, action.fromId, action.toId, action.count, random)
             RiskActionTypes.SKIP_FORTIFY, RiskActionTypes.END_TURN -> handleEndTurn(state, active, random)
             else -> RiskActionOutcome(state, accepted = false, errorMessage = "Unknown Risk action: ${action.actionType}")
         }
+    }
+
+    private fun handlePlaceCapital(
+        state: RiskGameState,
+        active: RiskPlayerState,
+        territoryId: String?,
+    ): RiskActionOutcome {
+        if (state.phaseEnum() != RiskPhase.SETUP_CAPITALS) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Capital placement phase.")
+        }
+        val tId = territoryId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Select an owned territory for your Home Capital.")
+        val tState = state.territories[tId] ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Unknown territory.")
+        if (tState.ownerId != active.id) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Your Home Capital must be placed on a territory you control.")
+        }
+        if (state.capitals.containsKey(active.id)) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "You have already placed your Home Capital.")
+        }
+        if (tId in state.capitals.values) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Another Capital already stands there.")
+        }
+        val ownsNonCity = state.territories.values.any { it.ownerId == active.id && !state.isCityTerritory(it.territoryId) }
+        if (state.isCityTerritory(tId) && ownsNonCity) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Choose a territory without an existing City for your Capital.")
+        }
+
+        val updatedCapitals = state.capitals + (active.id to tId)
+        val tName = RiskWorldAtlas.byId[tId]?.nameEn ?: tId
+        val placeLog = appendLog(
+            state.battleLog,
+            state.turnNumber,
+            "${active.name} established their Home Capital in $tName.",
+            "INFO",
+        )
+
+        // Check if all living players now have Capitals
+        val nextWithoutCapitalIdx = run {
+            var idx = (state.activePlayerIndex + 1) % state.players.size
+            var found: Int? = null
+            repeat(state.players.size) {
+                val candidate = state.players[idx]
+                if (!candidate.isEliminated && !updatedCapitals.containsKey(candidate.id)) {
+                    if (found == null) found = idx
+                }
+                idx = (idx + 1) % state.players.size
+            }
+            found
+        }
+
+        if (nextWithoutCapitalIdx != null) {
+            return RiskActionOutcome(
+                state.copy(
+                    capitals = updatedCapitals,
+                    activePlayerIndex = nextWithoutCapitalIdx,
+                    revision = state.revision + 1,
+                    battleLog = placeLog,
+                )
+            )
+        }
+
+        // All Capitals placed -> start Turn 1 REINFORCE for Player 0!
+        val baseWithCapitals = state.copy(capitals = updatedCapitals)
+        val firstIdx = state.players.indexOfFirst { !it.isEliminated }.coerceAtLeast(0)
+        val firstPlayer = state.players[firstIdx]
+        val firstBreakdown = calculateTurnReinforcements(baseWithCapitals, firstPlayer.id)
+        val firstZeroContinents = zeroContinentsFor(state.territories, firstPlayer.id)
+        val readyPlayers = state.players.mapIndexed { idx, p ->
+            if (idx == firstIdx) {
+                p.copy(
+                    reinforcementsRemaining = firstBreakdown.total,
+                    startingZeroContinents = firstZeroContinents,
+                    fortifiesRemainingThisTurn = 1,
+                    citiesConqueredThisTurn = 0,
+                    territoriesConqueredThisTurn = 0,
+                    hasClaimedObjectiveThisTurn = false,
+                )
+            } else p
+        }
+        return RiskActionOutcome(
+            baseWithCapitals.copy(
+                players = readyPlayers,
+                activePlayerIndex = firstIdx,
+                phase = RiskPhase.REINFORCE.name,
+                revision = state.revision + 1,
+                battleLog = appendLog(
+                    placeLog,
+                    state.turnNumber,
+                    "All Capitals established! ${firstPlayer.name} opens Turn 1 with +${firstBreakdown.total} troops (${firstBreakdown.territoryCount} territories + ${firstBreakdown.cityAndCapitalCount} cities/capitals).",
+                    "INFO",
+                ),
+            )
+        )
     }
 
     private fun handleClaimTerritory(
@@ -404,7 +774,7 @@ object RiskEngine {
         if (phase != RiskPhase.REINFORCE && phase != RiskPhase.SETUP_REINFORCE) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Cannot deploy troops during $phase.")
         }
-        if (phase == RiskPhase.REINFORCE && active.cards.size >= MAX_HAND_BEFORE_FORCED_TRADE) {
+        if (phase == RiskPhase.REINFORCE && !state.isRevisedMode() && active.cards.size >= MAX_HAND_BEFORE_FORCED_TRADE) {
             return RiskActionOutcome(
                 state,
                 accepted = false,
@@ -481,7 +851,11 @@ object RiskEngine {
 
         // Standard REINFORCE phase
         val shouldAdvance = remaining == 0 && autoFinalize
-        val nextPhase = if (shouldAdvance) RiskPhase.ATTACK else RiskPhase.REINFORCE
+        val nextPhase = when {
+            !shouldAdvance -> RiskPhase.REINFORCE
+            state.isRevisedMode() && active.hasReward(RiskRewardType.STARTING_MANEUVER) -> RiskPhase.STARTING_MANEUVER
+            else -> RiskPhase.ATTACK
+        }
         val updatedHistory = if (shouldAdvance) {
             emptyList()
         } else {
@@ -558,7 +932,7 @@ object RiskEngine {
         if (state.phaseEnum() != RiskPhase.REINFORCE) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Reinforce phase.")
         }
-        if (active.cards.size >= MAX_HAND_BEFORE_FORCED_TRADE) {
+        if (!state.isRevisedMode() && active.cards.size >= MAX_HAND_BEFORE_FORCED_TRADE) {
             return RiskActionOutcome(
                 state,
                 accepted = false,
@@ -572,15 +946,41 @@ object RiskEngine {
                 errorMessage = "Deploy all ${active.reinforcementsRemaining} remaining armies before attacking.",
             )
         }
+        val nextPhase = if (state.isRevisedMode() && active.hasReward(RiskRewardType.STARTING_MANEUVER)) {
+            RiskPhase.STARTING_MANEUVER
+        } else {
+            RiskPhase.ATTACK
+        }
+        val logText = if (nextPhase == RiskPhase.STARTING_MANEUVER) {
+            "${active.name} finalized reinforcements and unlocked Starting Maneuver."
+        } else {
+            "${active.name} finalized reinforcements and opened Attack phase."
+        }
+        return RiskActionOutcome(
+            state.copy(
+                phase = nextPhase.name,
+                turnReinforcements = emptyList(),
+                revision = state.revision + 1,
+                battleLog = appendLog(state.battleLog, state.turnNumber, logText, "INFO"),
+            )
+        )
+    }
+
+    private fun handleSkipStartingManeuver(
+        state: RiskGameState,
+        active: RiskPlayerState,
+    ): RiskActionOutcome {
+        if (state.phaseEnum() != RiskPhase.STARTING_MANEUVER) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Starting Maneuver phase.")
+        }
         return RiskActionOutcome(
             state.copy(
                 phase = RiskPhase.ATTACK.name,
-                turnReinforcements = emptyList(),
                 revision = state.revision + 1,
                 battleLog = appendLog(
                     state.battleLog,
                     state.turnNumber,
-                    "${active.name} finalized reinforcements and opened Attack phase.",
+                    "${active.name} skipped Starting Maneuver and entered Attack phase.",
                     "INFO",
                 ),
             )
@@ -593,6 +993,55 @@ object RiskEngine {
         cardIds: List<String>,
     ): RiskActionOutcome {
         val phase = state.phaseEnum()
+
+        // Official 2008 Risk Revised Edition: Star-count trade-in (2★..10★ -> 2..30 troops, no 3-card or 5-card limit!)
+        if (state.isRevisedMode()) {
+            if (phase != RiskPhase.REINFORCE) {
+                return RiskActionOutcome(state, accepted = false, errorMessage = "Trade Star Cards during Reinforce phase.")
+            }
+            val distinctIds = cardIds.distinct()
+            if (distinctIds.isEmpty()) {
+                return RiskActionOutcome(state, accepted = false, errorMessage = "Select Star Cards totaling 2★ to 10★.")
+            }
+            val chosen = distinctIds.mapNotNull { id -> active.cards.firstOrNull { it.id == id } }
+            if (chosen.size != distinctIds.size) {
+                return RiskActionOutcome(state, accepted = false, errorMessage = "Invalid Star Card selection.")
+            }
+            val totalStars = chosen.sumOf { it.stars.coerceIn(1, 2) }
+            if (totalStars !in REVISED_MIN_TRADE_STARS..REVISED_MAX_TRADE_STARS) {
+                return RiskActionOutcome(
+                    state,
+                    accepted = false,
+                    errorMessage = "Selected cards total $totalStars★ — trade between 2★ and 10★.",
+                )
+            }
+            val starBonus = revisedStarTradeBonus(totalStars)
+            val remainingHand = active.cards.filterNot { it.id in distinctIds }
+            val updatedPlayers = state.players.map { p ->
+                if (p.id == active.id) {
+                    p.copy(
+                        cards = remainingHand,
+                        reinforcementsRemaining = p.reinforcementsRemaining + starBonus,
+                        cardSetsTraded = p.cardSetsTraded + 1,
+                    )
+                } else p
+            }
+            val nextState = state.copy(
+                players = updatedPlayers,
+                discardPile = state.discardPile + chosen,
+                setsTradedCount = state.setsTradedCount + 1,
+                revision = state.revision + 1,
+                battleLog = appendLog(
+                    state.battleLog,
+                    state.turnNumber,
+                    "${active.name} traded $totalStars★ (${chosen.size} cards) for +$starBonus armies.",
+                    "CARD",
+                ),
+            )
+            return RiskActionOutcome(nextState, cardSetTraded = true)
+        }
+
+        // Classic / Secret Missions trade-in
         val midTurnForcedTrade = phase == RiskPhase.ATTACK && active.cards.size >= 6
         if (phase != RiskPhase.REINFORCE && !midTurnForcedTrade) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Trade cards during Reinforce phase.")
@@ -607,7 +1056,6 @@ object RiskEngine {
         }
 
         val setBonus = nextCardSetBonus(state.setsTradedCount)
-        // Classic rule: if player owns a territory depicted on one of the traded cards, +2 armies on that territory
         val matchingTerritoryId = chosen.firstOrNull { c ->
             c.territoryId != null && state.territories[c.territoryId]?.ownerId == active.id
         }?.territoryId
@@ -634,7 +1082,6 @@ object RiskEngine {
             " (+$MATCHING_CARD_TERRITORY_BONUS on ${RiskWorldAtlas.byId[matchingTerritoryId]?.nameEn})"
         } else ""
 
-        // If this was a mid-turn forced spoils trade during ATTACK, temporarily step to REINFORCE to place spoils
         val nextPhase = if (midTurnForcedTrade && remainingHand.size < MAX_HAND_BEFORE_FORCED_TRADE) {
             RiskPhase.REINFORCE
         } else phase
@@ -671,7 +1118,7 @@ object RiskEngine {
         if (state.phaseEnum() != RiskPhase.ATTACK) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Attacks are only allowed in Attack phase.")
         }
-        if (active.cards.size >= 6) {
+        if (!state.isRevisedMode() && active.cards.size >= 6) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "You hold ${active.cards.size} War Cards — trade a set first!")
         }
         val fId = fromId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Select attacking territory.")
@@ -688,6 +1135,24 @@ object RiskEngine {
         val defenderId = toState.ownerId
         if (defenderId == null || defenderId == active.id) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Target must be an enemy territory.")
+        }
+
+        val isRevised = state.isRevisedMode()
+        val defenderState = state.playerById(defenderId)
+        val isCapitalDefense = isRevised && state.isAnyCapital(tId)
+        val atkHasBonusDie = isRevised && active.hasReward(RiskRewardType.BONUS_ATTACK_DIE)
+        val defHasBonusDie = isRevised && defenderState?.hasReward(RiskRewardType.BONUS_DEFENSE_DIE) == true
+        val atkAirfieldBonus = isRevised && hasAttackAirfieldSupport(state, active.id, tId)
+        val defAirfieldBonus = isRevised && hasDefenseAirfieldSupport(state, defenderId, tId)
+
+        val attackerModifiers = buildList {
+            if (atkHasBonusDie) add("BONUS_ATK_DIE")
+            if (atkAirfieldBonus) add("CMD_AIRFIELD_PLUS_1")
+        }
+        val defenderModifiers = buildList {
+            if (isCapitalDefense && toState.armies >= 3) add("CAPITAL_3D")
+            if (defHasBonusDie) add("BONUS_DEF_DIE")
+            if (defAirfieldBonus) add("AIRFIELD_PLUS_1")
         }
 
         val usingManualDice = !blitz && (manualAttackerDice.isNotEmpty() || manualDefenderDice.isNotEmpty())
@@ -723,17 +1188,25 @@ object RiskEngine {
             val atkRoll: List<Int>
             val defRoll: List<Int>
             if (usingManualDice) {
-                atkRoll = manualAttackerDice.sortedDescending()
-                defRoll = manualDefenderDice.sortedDescending()
+                val baseAtk = manualAttackerDice.sortedDescending()
+                val baseDef = manualDefenderDice.sortedDescending()
+                atkRoll = if (atkAirfieldBonus && baseAtk.isNotEmpty()) listOf(baseAtk[0] + 1) + baseAtk.drop(1) else baseAtk
+                defRoll = if (defAirfieldBonus && baseDef.isNotEmpty()) listOf(baseDef[0] + 1) + baseDef.drop(1) else baseDef
             } else {
-                val atkDiceCount = if (blitz) {
+                val atkCompareCount = if (blitz) {
                     (atkArmies - minKeep).coerceIn(1, 3)
                 } else {
                     requestedDice.coerceIn(1, (atkArmies - 1).coerceAtMost(3))
                 }
-                val defDiceCount = defArmies.coerceIn(1, 2)
-                atkRoll = List(atkDiceCount) { random.nextInt(1, 7) }.sortedDescending()
-                defRoll = List(defDiceCount) { random.nextInt(1, 7) }.sortedDescending()
+                val atkRollCount = atkCompareCount + (if (atkHasBonusDie) 1 else 0)
+                val rawAtk = List(atkRollCount) { random.nextInt(1, 7) }.sortedDescending().take(atkCompareCount)
+                atkRoll = if (atkAirfieldBonus && rawAtk.isNotEmpty()) listOf(rawAtk[0] + 1) + rawAtk.drop(1) else rawAtk
+
+                val defCompareCount = defArmies.coerceIn(1, 2)
+                val capitalExtra = if (isCapitalDefense && defArmies >= 3) 1 else 0
+                val defRollCount = defCompareCount + capitalExtra + (if (defHasBonusDie) 1 else 0)
+                val rawDef = List(defRollCount) { random.nextInt(1, 7) }.sortedDescending().take(defCompareCount)
+                defRoll = if (defAirfieldBonus && rawDef.isNotEmpty()) listOf(rawDef[0] + 1) + rawDef.drop(1) else rawDef
             }
             lastAtkDice = atkRoll
             lastDefDice = defRoll
@@ -764,6 +1237,8 @@ object RiskEngine {
             conquered = conquered,
             wasBlitz = blitz,
             roundsFought = rounds,
+            attackerModifiers = attackerModifiers,
+            defenderModifiers = defenderModifiers,
         )
 
         val fromName = RiskWorldAtlas.byId[fId]?.nameEn ?: fId
@@ -793,8 +1268,6 @@ object RiskEngine {
         val minAdvance = lastAtkDice.size.coerceAtMost((atkArmies - 1).coerceAtLeast(1))
         val maxAdvance = (atkArmies - 1).coerceAtLeast(1)
 
-        // Update territories immediately to new owner with 0 pending occupation if choice exists,
-        // or auto-move if minAdvance == maxAdvance!
         val autoMoveAll = minAdvance == maxAdvance
         val movedNow = if (autoMoveAll) maxAdvance else minAdvance
         val tempTerritories = state.territories + mapOf(
@@ -802,9 +1275,13 @@ object RiskEngine {
             tId to toState.copy(ownerId = active.id, armies = movedNow),
         )
 
+        // Destroy defender's Airfield token on the conquered territory (official 2008 rule)
+        val destroyedAirfield = state.airfields.any { it.territoryId == tId && it.ownerId == defenderId }
+        val updatedAirfields = state.airfields.filterNot { it.territoryId == tId && it.ownerId == defenderId }
+        val capturedCityOrCapital = isRevised && state.isCityOrCapital(tId)
+
         // Check if defender was eliminated!
         val defenderStillAlive = tempTerritories.values.any { it.ownerId == defenderId }
-        val defenderState = state.playerById(defenderId)
         val spoilsCards = if (!defenderStillAlive && defenderState != null) defenderState.cards else emptyList()
 
         val controlledNow = controlledContinentsFor(tempTerritories, active.id).size
@@ -813,6 +1290,8 @@ object RiskEngine {
                 active.id -> p.copy(
                     cards = p.cards + spoilsCards,
                     territoriesConquered = p.territoriesConquered + 1,
+                    territoriesConqueredThisTurn = p.territoriesConqueredThisTurn + 1,
+                    citiesConqueredThisTurn = p.citiesConqueredThisTurn + (if (capturedCityOrCapital) 1 else 0),
                     battlesWon = p.battlesWon + 1,
                     continentsHeldPeak = maxOf(p.continentsHeldPeak, controlledNow),
                 )
@@ -827,6 +1306,7 @@ object RiskEngine {
             append("${active.name} conquered $toName from $fromName")
             if (blitz && rounds > 1) append(" in a $rounds-round Quick-Blitz")
             append(" ($diceSummary, -$totalAtkLosses atk, -$totalDefLosses def)!")
+            if (destroyedAirfield) append(" Enemy Airfield destroyed!")
             if (!defenderStillAlive && defenderState != null) {
                 append(" ${defenderState.name} eliminated")
                 if (spoilsCards.isNotEmpty()) append(" (+${spoilsCards.size} War Cards)")
@@ -837,13 +1317,14 @@ object RiskEngine {
         val baseConquestState = state.copy(
             territories = tempTerritories,
             players = updatedPlayers,
+            airfields = updatedAirfields,
             conqueredTerritoryThisTurn = true,
             lastBattleReport = battleReport,
             revision = state.revision + 1,
             battleLog = appendLog(state.battleLog, state.turnNumber, logMsg, "CONQUEST"),
         )
 
-        // Check immediate Victory before asking for occupation slider!
+        // Check immediate Victory (including reclaiming own Home Capital when holding 3 Objectives!)
         val victory = checkVictory(baseConquestState, active.id)
         if (victory != null) {
             val wonState = baseConquestState.copy(
@@ -868,7 +1349,6 @@ object RiskEngine {
                 pendingOccupy = null,
             )
         } else {
-            // Revert temp movedNow back to hold in pendingOccupy until player slides
             val preOccupyTerritories = state.territories + mapOf(
                 fId to fromState.copy(armies = atkArmies),
                 tId to toState.copy(ownerId = active.id, armies = 0),
@@ -922,7 +1402,6 @@ object RiskEngine {
                 "MOVE",
             ),
         )
-        // Re-check victory (e.g., "18 territories with 2+ armies each" Secret Mission can trigger on occupy!)
         val victory = checkVictory(nextState, active.id)
         if (victory != null) {
             return RiskActionOutcome(
@@ -939,6 +1418,139 @@ object RiskEngine {
         return RiskActionOutcome(nextState)
     }
 
+    private fun handleClaimObjective(
+        state: RiskGameState,
+        active: RiskPlayerState,
+        objectiveId: String?,
+    ): RiskActionOutcome {
+        if (!state.isRevisedMode()) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Objectives are only active in Revised Edition.")
+        }
+        val phase = state.phaseEnum()
+        if (phase != RiskPhase.REINFORCE && phase != RiskPhase.STARTING_MANEUVER && phase != RiskPhase.ATTACK && phase != RiskPhase.FORTIFY) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Finish current step before claiming an Objective.")
+        }
+        if (active.hasClaimedObjectiveThisTurn) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "You may claim at most 1 Objective per turn.")
+        }
+        val targetId = objectiveId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Choose an Objective to claim.")
+        val objective = state.objectives.firstOrNull { it.id == targetId }
+            ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Objective not found.")
+        if (objective.isClaimed) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "That Objective has already been claimed.")
+        }
+        if (!isObjectiveFulfilled(state, active.id, objective)) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Objective requirements are not yet fulfilled.")
+        }
+
+        val claimedObjective = objective.copy(
+            claimedByPlayerId = active.id,
+            claimedTurn = state.turnNumber,
+        )
+        val reward = claimedObjective.rewardEnum()
+        val updatedObjectives = state.objectives.map { if (it.id == targetId) claimedObjective else it }
+        val updatedPlayers = state.players.map { p ->
+            if (p.id == active.id) {
+                val extraFortify = if (reward == RiskRewardType.ADDITIONAL_MANEUVER) 1 else 0
+                p.copy(
+                    claimedObjectiveIds = p.claimedObjectiveIds + targetId,
+                    activeRewards = (p.activeRewards + reward.name).distinct(),
+                    hasClaimedObjectiveThisTurn = true,
+                    fortifiesRemainingThisTurn = (p.fortifiesRemainingThisTurn + extraFortify).coerceAtMost(2),
+                )
+            } else p
+        }
+
+        val claimLog = appendLog(
+            state.battleLog,
+            state.turnNumber,
+            "${active.name} completed Objective \"${claimedObjective.typeEnum().titleEn}\" and revealed Hidden Reward: ${reward.titleEn}!",
+            "OBJECTIVE",
+        )
+
+        val baseClaimedState = state.copy(
+            players = updatedPlayers,
+            objectives = updatedObjectives,
+            revision = state.revision + 1,
+            battleLog = claimLog,
+        )
+
+        // Check immediate Victory: 3 Objectives + holding own Home Capital!
+        val victory = checkVictory(baseClaimedState, active.id)
+        if (victory != null) {
+            return RiskActionOutcome(
+                state = baseClaimedState.copy(
+                    phase = RiskPhase.GAME_OVER.name,
+                    winnerId = victory.winnerId,
+                    winReasonEn = victory.reasonEn,
+                    winReasonFa = victory.reasonFa,
+                    battleLog = appendLog(claimLog, state.turnNumber, victory.reasonEn, "VICTORY"),
+                ),
+                claimedObjective = claimedObjective,
+                newlyFinished = true,
+            )
+        }
+
+        // If Hidden Reward is an Airfield, transition cleanly to PLACE_AIRFIELD and remember return phase
+        if (reward == RiskRewardType.MINOR_AIRFIELD || reward == RiskRewardType.MAJOR_COMMAND_AIRFIELD) {
+            val isMajor = reward == RiskRewardType.MAJOR_COMMAND_AIRFIELD
+            return RiskActionOutcome(
+                state = baseClaimedState.copy(
+                    phase = RiskPhase.PLACE_AIRFIELD.name,
+                    pendingAirfieldIsMajor = isMajor,
+                    phaseBeforeAirfield = state.phase,
+                ),
+                claimedObjective = claimedObjective,
+            )
+        }
+
+        return RiskActionOutcome(
+            state = baseClaimedState,
+            claimedObjective = claimedObjective,
+        )
+    }
+
+    private fun handlePlaceAirfield(
+        state: RiskGameState,
+        active: RiskPlayerState,
+        territoryId: String?,
+    ): RiskActionOutcome {
+        if (state.phaseEnum() != RiskPhase.PLACE_AIRFIELD) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "No pending Airfield to place.")
+        }
+        val tId = territoryId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Select an owned territory for your Airfield.")
+        val tState = state.territories[tId] ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Unknown territory.")
+        if (tState.ownerId != active.id) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Airfields must be built on a territory you control.")
+        }
+        val isMajor = state.pendingAirfieldIsMajor == true
+        val token = RiskAirfieldToken(
+            territoryId = tId,
+            ownerId = active.id,
+            isMajorCommandAirfield = isMajor,
+        )
+        val updatedAirfields = state.airfields.filterNot { it.territoryId == tId } + token
+        val returnPhase = state.phaseBeforeAirfield ?: RiskPhase.ATTACK.name
+        val label = if (isMajor) "Command Airfield (+1 Atk & Def)" else "Defense Airfield (+1 Def)"
+        val tName = RiskWorldAtlas.byId[tId]?.nameEn ?: tId
+
+        return RiskActionOutcome(
+            state.copy(
+                airfields = updatedAirfields,
+                phase = returnPhase,
+                pendingAirfieldIsMajor = null,
+                phaseBeforeAirfield = null,
+                revision = state.revision + 1,
+                battleLog = appendLog(
+                    state.battleLog,
+                    state.turnNumber,
+                    "${active.name} deployed a $label in $tName.",
+                    "OBJECTIVE",
+                ),
+            )
+        )
+    }
+
     private fun handleEndAttack(
         state: RiskGameState,
         active: RiskPlayerState,
@@ -946,7 +1558,7 @@ object RiskEngine {
         if (state.phaseEnum() != RiskPhase.ATTACK) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Attack phase.")
         }
-        if (active.cards.size >= 6) {
+        if (!state.isRevisedMode() && active.cards.size >= 6) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Trade a War Card set before ending Attack.")
         }
         return RiskActionOutcome(
@@ -963,9 +1575,11 @@ object RiskEngine {
         fromId: String?,
         toId: String?,
         requestedCount: Int,
+        random: Random = Random.Default,
     ): RiskActionOutcome {
-        if (state.phaseEnum() != RiskPhase.FORTIFY) {
-            return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Fortify phase.")
+        val phase = state.phaseEnum()
+        if (phase != RiskPhase.FORTIFY && phase != RiskPhase.STARTING_MANEUVER) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Fortify or Starting Maneuver phase.")
         }
         val fId = fromId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Select source territory.")
         val tId = toId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Select destination territory.")
@@ -982,8 +1596,31 @@ object RiskEngine {
         )
         val fromName = RiskWorldAtlas.byId[fId]?.nameEn ?: fId
         val toName = RiskWorldAtlas.byId[tId]?.nameEn ?: tId
+
+        // Starting Maneuver (Revised Reward): move troops and enter ATTACK!
+        if (phase == RiskPhase.STARTING_MANEUVER) {
+            return RiskActionOutcome(
+                state.copy(
+                    territories = updatedTerritories,
+                    phase = RiskPhase.ATTACK.name,
+                    revision = state.revision + 1,
+                    battleLog = appendLog(
+                        state.battleLog,
+                        state.turnNumber,
+                        "${active.name} executed Starting Maneuver: $fromName → $toName (+$moveCount armies).",
+                        "MOVE",
+                    ),
+                )
+            )
+        }
+
+        val remainingFortifies = (active.fortifiesRemainingThisTurn - 1).coerceAtLeast(0)
+        val updatedPlayers = state.players.map { p ->
+            if (p.id == active.id) p.copy(fortifiesRemainingThisTurn = remainingFortifies) else p
+        }
         val fortifiedState = state.copy(
             territories = updatedTerritories,
+            players = updatedPlayers,
             fortifiedThisTurn = true,
             revision = state.revision + 1,
             battleLog = appendLog(
@@ -993,7 +1630,6 @@ object RiskEngine {
                 "MOVE",
             ),
         )
-        // Check Secret Mission victory (e.g. 18 territories with >= 2 armies)
         val victory = checkVictory(fortifiedState, active.id)
         if (victory != null) {
             return RiskActionOutcome(
@@ -1007,7 +1643,12 @@ object RiskEngine {
                 newlyFinished = true,
             )
         }
-        return handleEndTurn(fortifiedState, active, Random.Default)
+        // Additional Maneuver reward grants a 2nd Fortify move before ending turn!
+        if (state.isRevisedMode() && remainingFortifies > 0) {
+            return RiskActionOutcome(fortifiedState)
+        }
+        val refreshedActive = fortifiedState.playerById(active.id) ?: active
+        return handleEndTurn(fortifiedState, refreshedActive, random)
     }
 
     private fun handleEndTurn(
@@ -1019,11 +1660,12 @@ object RiskEngine {
         if (phase != RiskPhase.FORTIFY && phase != RiskPhase.ATTACK) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Finish reinforcing before ending turn.")
         }
-        // Award 1 War Card if at least 1 territory was conquered this turn
+        // Award 1 War Card if at least 1 territory was conquered this turn OR Guaranteed Card reward is active
         var deck = state.cardDeck
         var discard = state.discardPile
         var earnedCard: RiskCard? = null
-        if (state.conqueredTerritoryThisTurn) {
+        val guaranteedCard = state.isRevisedMode() && active.hasReward(RiskRewardType.GUARANTEED_CARD)
+        if (state.conqueredTerritoryThisTurn || guaranteedCard) {
             if (deck.isEmpty() && discard.isNotEmpty()) {
                 deck = discard.shuffled(random)
                 discard = emptyList()
@@ -1035,8 +1677,13 @@ object RiskEngine {
         }
 
         val playersAfterCard = state.players.map { p ->
-            if (p.id == active.id && earnedCard != null) {
-                p.copy(cards = p.cards + earnedCard)
+            if (p.id == active.id) {
+                p.copy(
+                    cards = if (earnedCard != null) p.cards + earnedCard else p.cards,
+                    citiesConqueredThisTurn = 0,
+                    territoriesConqueredThisTurn = 0,
+                    hasClaimedObjectiveThisTurn = false,
+                )
             } else p
         }
 
@@ -1044,19 +1691,31 @@ object RiskEngine {
         val wrapped = nextIdx <= state.activePlayerIndex
         val nextTurn = if (wrapped) state.turnNumber + 1 else state.turnNumber
         val nextPlayer = playersAfterCard[nextIdx]
-        val breakdown = calculateTurnReinforcements(state.territories, nextPlayer.id)
+        val stateForNextBreakdown = state.copy(players = playersAfterCard)
+        val breakdown = calculateTurnReinforcements(stateForNextBreakdown, nextPlayer.id)
         val controlledContinentsCount = breakdown.continentBonuses.size
+        val nextZeroContinents = zeroContinentsFor(state.territories, nextPlayer.id)
+        val nextFortifyAllowance = if (state.isRevisedMode() && nextPlayer.hasReward(RiskRewardType.ADDITIONAL_MANEUVER)) 2 else 1
 
         val playersForNextTurn = playersAfterCard.mapIndexed { idx, p ->
             if (idx == nextIdx) {
                 p.copy(
                     reinforcementsRemaining = breakdown.total,
                     continentsHeldPeak = maxOf(p.continentsHeldPeak, controlledContinentsCount),
+                    fortifiesRemainingThisTurn = nextFortifyAllowance,
+                    startingZeroContinents = nextZeroContinents,
+                    citiesConqueredThisTurn = 0,
+                    territoriesConqueredThisTurn = 0,
+                    hasClaimedObjectiveThisTurn = false,
                 )
             } else p
         }
 
-        val cardNote = if (earnedCard != null) " (${active.name} earned 1 War Card)" else ""
+        val cardNote = when {
+            earnedCard != null && state.isRevisedMode() -> " (${active.name} earned a ${earnedCard.stars}★ Card)"
+            earnedCard != null -> " (${active.name} earned 1 War Card)"
+            else -> ""
+        }
         val nextState = state.copy(
             turnNumber = nextTurn,
             activePlayerIndex = nextIdx,
@@ -1108,6 +1767,17 @@ object RiskEngine {
                 reasonEn = "${candidate.name} conquered all 42 territories!",
                 reasonFa = "${candidate.name} هر ۴۲ سرزمین جهان را فتح کرد!",
             )
+        }
+
+        if (state.isRevisedMode()) {
+            if (candidate.claimedObjectiveIds.size >= REVISED_OBJECTIVES_TO_WIN && controlsHomeCapital(state, candidate.id)) {
+                return VictoryCheckResult(
+                    winnerId = candidate.id,
+                    reasonEn = "${candidate.name} completed 3 Objectives while holding their Home Capital!",
+                    reasonFa = "${candidate.name} ۳ هدف را با حفظ پایتخت خود تکمیل کرد و پیروز شد!",
+                )
+            }
+            return null
         }
 
         if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {

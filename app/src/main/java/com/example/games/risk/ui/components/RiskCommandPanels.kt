@@ -138,12 +138,17 @@ fun RiskTopWarHud(
     compactLandscape: Boolean = false,
     isBattleLogExpanded: Boolean = false,
     onOpenCommanders: () -> Unit = {},
+    onOpenObjectives: () -> Unit = {},
 ) {
     val active = state.activePlayer()
     val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
     val myCardsCount = viewingPlayer?.cards?.size ?: active?.cards?.size ?: 0
-    val mustTradeCards = myCardsCount >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+    val mustTradeCards = !state.isRevisedMode() && myCardsCount >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
     val reconnectingCount = state.players.count { !it.isEliminated && !it.isBot && it.disconnectedAtEpochMs != null }
+    val claimableObjCount = if (state.isRevisedMode() && viewingPlayer != null && active?.id == viewingPlayer.id && !viewingPlayer.isBot) {
+        RiskEngine.claimableObjectivesFor(state, viewingPlayer.id).size
+    } else 0
+    val myObjectivesCount = viewingPlayer?.claimedObjectiveIds?.size ?: 0
 
     Surface(
         color = MahoganyInk,
@@ -233,7 +238,20 @@ fun RiskTopWarHud(
                         onClick = onOpenCards,
                         testTag = "risk_hud_cards_btn",
                     )
-                    if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
+                    if (state.isRevisedMode()) {
+                        HudPillChip(
+                            icon = Icons.Default.EmojiEvents,
+                            label = if (claimableObjCount > 0) {
+                                "${strings.objectivesLabel} (${strings.digits(myObjectivesCount)}/3 · +${strings.digits(claimableObjCount)}!)"
+                            } else {
+                                "${strings.objectivesLabel} (${strings.digits(myObjectivesCount)}/3)"
+                            },
+                            highlighted = claimableObjCount > 0,
+                            accent = if (claimableObjCount > 0) ImperialJade else BurnishedGoldBright,
+                            onClick = onOpenObjectives,
+                            testTag = "risk_hud_objectives_btn",
+                        )
+                    } else if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
                         HudPillChip(
                             icon = Icons.Default.MilitaryTech,
                             label = strings.missionLabel,
@@ -404,7 +422,16 @@ fun RiskTopWarHud(
                         onClick = onOpenCards,
                         testTag = "risk_hud_cards_btn",
                     )
-                    if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
+                    if (state.isRevisedMode()) {
+                        HudPillChip(
+                            icon = Icons.Default.EmojiEvents,
+                            label = "${strings.objectivesLabel} (${strings.digits(myObjectivesCount)}/3)",
+                            highlighted = claimableObjCount > 0,
+                            accent = if (claimableObjCount > 0) ImperialJade else BurnishedGoldBright,
+                            onClick = onOpenObjectives,
+                            testTag = "risk_hud_objectives_btn",
+                        )
+                    } else if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
                         HudPillChip(
                             icon = Icons.Default.MilitaryTech,
                             label = strings.missionLabel,
@@ -547,6 +574,8 @@ fun RiskSideCommandDock(
     onConfirmFortify: (Int) -> Unit,
     onSkipFortify: () -> Unit,
     onClearSelection: () -> Unit,
+    onOpenObjectives: () -> Unit = {},
+    onSkipStartingManeuver: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val phase = state.phaseEnum()
@@ -636,6 +665,8 @@ fun RiskSideCommandDock(
                     onConfirmFortify = onConfirmFortify,
                     onSkipFortify = onSkipFortify,
                     onClearSelection = onClearSelection,
+                    onOpenObjectives = onOpenObjectives,
+                    onSkipStartingManeuver = onSkipStartingManeuver,
                 )
             }
         }
@@ -664,6 +695,8 @@ fun RiskBottomCommandDock(
     onConfirmFortify: (Int) -> Unit,
     onSkipFortify: () -> Unit,
     onClearSelection: () -> Unit,
+    onOpenObjectives: () -> Unit = {},
+    onSkipStartingManeuver: () -> Unit = {},
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -699,6 +732,8 @@ fun RiskBottomCommandDock(
                 onConfirmFortify = onConfirmFortify,
                 onSkipFortify = onSkipFortify,
                 onClearSelection = onClearSelection,
+                onOpenObjectives = onOpenObjectives,
+                onSkipStartingManeuver = onSkipStartingManeuver,
             )
         }
     }
@@ -724,6 +759,8 @@ private fun RiskCommandPhaseBody(
     onConfirmFortify: (Int) -> Unit,
     onSkipFortify: () -> Unit,
     onClearSelection: () -> Unit,
+    onOpenObjectives: () -> Unit = {},
+    onSkipStartingManeuver: () -> Unit = {},
 ) {
     val haptics = rememberBoardHaptics()
     val active = state.activePlayer()
@@ -767,6 +804,39 @@ private fun RiskCommandPhaseBody(
         return
     }
 
+    // Proactive Revised Edition CTA whenever the active commander has a claimable Objective ready!
+    val claimableNow = if (state.isRevisedMode() && active != null && phase in setOf(RiskPhase.REINFORCE, RiskPhase.STARTING_MANEUVER, RiskPhase.ATTACK, RiskPhase.FORTIFY)) {
+        RiskEngine.claimableObjectivesFor(state, active.id)
+    } else emptyList()
+    if (claimableNow.isNotEmpty()) {
+        Button(
+            onClick = {
+                haptics.cardTap()
+                onOpenObjectives()
+            },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ImperialJade,
+                contentColor = IvoryCardSurface,
+            ),
+            border = BorderStroke(1.5.dp, BurnishedGoldBright),
+            shape = RoundedCornerShape(11.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .testTag("risk_dock_claim_objective_cta"),
+        ) {
+            Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "${strings.claimObjectiveBtn} (${strings.digits(claimableNow.size)})",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+
     when (phase) {
         RiskPhase.SETUP_CLAIM -> {
             Text(
@@ -803,11 +873,50 @@ private fun RiskCommandPhaseBody(
             }
         }
 
+        RiskPhase.SETUP_CAPITALS -> {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = BurnishedGold.copy(alpha = 0.16f),
+                border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "👑 ${strings.setupCapitalPrompt}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
+
+        RiskPhase.PLACE_AIRFIELD -> {
+            val isMajor = state.pendingAirfieldIsMajor == true
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = (if (isMajor) LacquerRed else Color(0xFF1A5276)).copy(alpha = 0.16f),
+                border = BorderStroke(1.5.dp, if (isMajor) BurnishedGoldBright else Color(0xFF4FC3F7)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "✈ ${if (isMajor) strings.placeMajorAirfieldPrompt else strings.placeMinorAirfieldPrompt}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
+
         RiskPhase.REINFORCE -> {
             val left = active?.reinforcementsRemaining ?: 0
-            val mustTrade = (active?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
-            val breakdown = active?.let { RiskEngine.calculateTurnReinforcements(state.territories, it.id) }
+            val mustTrade = !state.isRevisedMode() && (active?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+            val breakdown = active?.let { RiskEngine.calculateTurnReinforcements(state, it.id) }
             val stagedCount = state.turnReinforcements.size
+            val totalStarsHeld = active?.cards?.sumOf { it.stars } ?: 0
+            val canOfferTradeButton = if (state.isRevisedMode()) {
+                totalStarsHeld >= 2
+            } else {
+                (active?.cards?.size ?: 0) >= 3
+            }
 
             // Status & Remaining Troops Pill
             Row(
@@ -829,6 +938,17 @@ private fun RiskCommandPhaseBody(
                             else -> MaterialTheme.colorScheme.onSurface
                         },
                     )
+                    if (state.isRevisedMode() && active != null) {
+                        val citiesAndCaps = RiskEngine.countCitiesAndCapitalsFor(state, active.id)
+                        Text(
+                            text = "${strings.citiesAndCapitalsLabel}: ${strings.digits(citiesAndCaps)}" +
+                                if (active.hasReward(com.example.games.risk.model.RiskRewardType.EXTRA_TWO_TROOPS)) " · +${strings.digits(2)} ★" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (breakdown != null && breakdown.continentTotal > 0) {
                         Text(
                             text = "${strings.continentsLabel}: +${strings.digits(breakdown.continentTotal)} (${breakdown.continentBonuses.keys.joinToString { it.title(strings.isPersian) }})",
@@ -895,8 +1015,8 @@ private fun RiskCommandPhaseBody(
                 }
             }
 
-            // Dedicated Trade Cards CTA when holding 3+ cards (no longer crammed beside deploy chips!)
-            if ((active?.cards?.size ?: 0) >= 3) {
+            // Dedicated Trade Cards CTA
+            if (canOfferTradeButton) {
                 Button(
                     onClick = {
                         haptics.cardTap()
@@ -915,7 +1035,11 @@ private fun RiskCommandPhaseBody(
                     Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "${strings.tradeCardsAction} (${strings.digits(active?.cards?.size ?: 0)})",
+                        text = if (state.isRevisedMode()) {
+                            "${strings.tradeCardsAction} (${strings.digits(totalStarsHeld)}★)"
+                        } else {
+                            "${strings.tradeCardsAction} (${strings.digits(active?.cards?.size ?: 0)})"
+                        },
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1136,9 +1260,108 @@ private fun RiskCommandPhaseBody(
             }
         }
 
+        RiskPhase.STARTING_MANEUVER -> {
+            val originId = uiState.selectedOriginId
+            val targetId = uiState.selectedTargetId
+            if (originId != null && targetId != null) {
+                val maxMove = ((state.territories[originId]?.armies ?: 2) - 1).coerceAtLeast(1)
+                var moveCount by remember(originId, targetId, maxMove) { mutableIntStateOf(maxMove) }
+                val fromName = RiskWorldAtlas.byId[originId]?.name(strings.isPersian) ?: originId
+                val toName = RiskWorldAtlas.byId[targetId]?.name(strings.isPersian) ?: targetId
+
+                Text(
+                    text = "$fromName → $toName (+${strings.digits(moveCount)} ${strings.armiesLabel})",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+                if (maxMove > 1) {
+                    Slider(
+                        value = moveCount.toFloat(),
+                        onValueChange = { moveCount = it.roundToInt().coerceIn(1, maxMove) },
+                        valueRange = 1f..maxMove.toFloat(),
+                        colors = SliderDefaults.colors(thumbColor = BurnishedGold, activeTrackColor = ImperialJade),
+                        modifier = Modifier.testTag("risk_starting_maneuver_slider"),
+                    )
+                    RiskSliderPresetRow(
+                        minVal = 1,
+                        maxVal = maxMove,
+                        currentVal = moveCount,
+                        activeColor = ImperialJade,
+                        activeContentColor = IvoryCardSurface,
+                        testTagPrefix = "risk_starting_maneuver_preset",
+                        strings = strings,
+                        onSelect = {
+                            haptics.cardTap()
+                            moveCount = it
+                        },
+                    )
+                }
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        onConfirmFortify(moveCount)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("risk_confirm_starting_maneuver_btn"),
+                ) {
+                    Text(
+                        text = strings.confirmStartingManeuverBtn,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        haptics.cardTap()
+                        onSkipStartingManeuver()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag("risk_skip_starting_maneuver_btn"),
+                ) {
+                    Text(strings.skipStartingManeuverBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                Text(
+                    text = strings.startingManeuverPrompt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        onSkipStartingManeuver()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("risk_skip_starting_maneuver_btn"),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.skipStartingManeuverBtn,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
         RiskPhase.FORTIFY -> {
             val originId = uiState.selectedOriginId
             val targetId = uiState.selectedTargetId
+            val fortifiesLeft = active?.fortifiesRemainingThisTurn ?: 1
             if (originId != null && targetId != null) {
                 val maxMove = ((state.territories[originId]?.armies ?: 2) - 1).coerceAtLeast(1)
                 var moveCount by remember(originId, targetId, maxMove) { mutableIntStateOf(maxMove) }
@@ -1185,7 +1408,7 @@ private fun RiskCommandPhaseBody(
                         .testTag("risk_confirm_fortify_btn"),
                 ) {
                     Text(
-                        text = strings.fortifyConfirmBtn,
+                        text = if (fortifiesLeft > 1) strings.fortifyContinueBtn else strings.fortifyConfirmBtn,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1319,12 +1542,23 @@ fun RiskWarCardsSheet(
     onConfirmTrade: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isRevised = state.isRevisedMode()
     val ownedIds = remember(state.territories, player.id) {
         state.territories.values.filter { it.ownerId == player.id }.map { it.territoryId }.toSet()
     }
     val chosenCards = player.cards.filter { it.id in selectedCardIds }
-    val isValidSelection = RiskEngine.isValidCardSet(chosenCards)
-    val nextBonus = RiskEngine.nextCardSetBonus(state.setsTradedCount)
+    val selectedStars = chosenCards.sumOf { it.stars }
+    val totalHandStars = player.cards.sumOf { it.stars }
+    val isValidSelection = if (isRevised) {
+        selectedStars in 2..10
+    } else {
+        RiskEngine.isValidCardSet(chosenCards)
+    }
+    val nextBonus = if (isRevised) {
+        RiskEngine.revisedStarTradeBonus(selectedStars)
+    } else {
+        RiskEngine.nextCardSetBonus(state.setsTradedCount)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1345,19 +1579,27 @@ fun RiskWarCardsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${strings.cardsLabel} (${strings.digits(player.cards.size)})",
+                        text = if (isRevised) {
+                            "${strings.starCardsTitle} (${strings.digits(player.cards.size)} · ${strings.digits(totalHandStars)}★)"
+                        } else {
+                            "${strings.cardsLabel} (${strings.digits(player.cards.size)})"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${strings.nextSetBonusLabel}: +${strings.digits(nextBonus)} ${strings.armiesLabel}",
+                        text = if (isRevised) {
+                            strings.starPayoutChartLabel
+                        } else {
+                            "${strings.nextSetBonusLabel}: +${strings.digits(nextBonus)} ${strings.armiesLabel}"
+                        },
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                if (canTradeNow && player.cards.size >= 3) {
+                if (canTradeNow && ((isRevised && totalHandStars >= 2) || (!isRevised && player.cards.size >= 3))) {
                     OutlinedButton(
                         onClick = onAutoPickSet,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -1365,13 +1607,17 @@ fun RiskWarCardsSheet(
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(strings.autoPickSet, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(
+                            text = if (isRevised) strings.autoPickStarsBtn else strings.autoPickSet,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
 
             Text(
-                text = strings.matchingBonusNote,
+                text = if (isRevised) strings.starCardsRuleNote else strings.matchingBonusNote,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1394,7 +1640,8 @@ fun RiskWarCardsSheet(
                         WarCardTile(
                             card = card,
                             selected = card.id in selectedCardIds,
-                            ownsTerritory = card.territoryId != null && card.territoryId in ownedIds,
+                            ownsTerritory = !isRevised && card.territoryId != null && card.territoryId in ownedIds,
+                            isRevisedMode = isRevised,
                             strings = strings,
                             onClick = { onToggleCard(card.id) },
                         )
@@ -1413,7 +1660,16 @@ fun RiskWarCardsSheet(
                         .height(50.dp)
                         .testTag("risk_confirm_trade_cards_btn"),
                 ) {
-                    Text("${strings.confirmTrade} (+${strings.digits(nextBonus)})", fontWeight = FontWeight.Bold)
+                    val ctaLabel = if (isRevised) {
+                        if (isValidSelection) {
+                            strings.tradeStarsCta(selectedStars, nextBonus)
+                        } else {
+                            "${strings.confirmTrade} (2★–10★)"
+                        }
+                    } else {
+                        "${strings.confirmTrade} (+${strings.digits(nextBonus)})"
+                    }
+                    Text(ctaLabel, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1427,17 +1683,22 @@ private fun WarCardTile(
     card: RiskCard,
     selected: Boolean,
     ownsTerritory: Boolean,
+    isRevisedMode: Boolean = false,
     strings: RiskStringBundle,
     onClick: () -> Unit,
 ) {
     val type = card.typeEnum()
     val territoryName = card.territoryId?.let { RiskWorldAtlas.byId[it]?.name(strings.isPersian) }
         ?: type.title(strings.isPersian)
-    val badgeSymbol = when (type) {
-        RiskCardType.INFANTRY -> "⚔"
-        RiskCardType.CAVALRY -> "♞"
-        RiskCardType.ARTILLERY -> "✦"
-        RiskCardType.WILD -> "★"
+    val badgeSymbol = if (isRevisedMode) {
+        if (card.stars >= 2) "★★" else "★"
+    } else {
+        when (type) {
+            RiskCardType.INFANTRY -> "⚔"
+            RiskCardType.CAVALRY -> "♞"
+            RiskCardType.ARTILLERY -> "✦"
+            RiskCardType.WILD -> "★"
+        }
     }
 
     Card(
@@ -1456,9 +1717,17 @@ private fun WarCardTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(text = badgeSymbol, fontSize = 26.sp)
             Text(
-                text = type.title(strings.isPersian),
+                text = badgeSymbol,
+                fontSize = 26.sp,
+                color = if (isRevisedMode) BurnishedGold else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = if (isRevisedMode) {
+                    "${strings.digits(card.stars)} ★"
+                } else {
+                    type.title(strings.isPersian)
+                },
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
@@ -1594,6 +1863,9 @@ fun RiskRulesAndContinentsDialog(
                 HorizontalDivider()
                 Text(strings.combatRulesTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                 Text(strings.combatRulesBody, style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Text(strings.revisedRulesTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                Text(strings.revisedRulesBody, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
@@ -2221,12 +2493,25 @@ fun RiskCommandersRosterSheet(
                                 Text(
                                     text = if (player.isEliminated) {
                                         strings.eliminatedTag
+                                    } else if (state.isRevisedMode()) {
+                                        val objDone = player.claimedObjectiveIds.size
+                                        val capIcon = if (RiskEngine.controlsHomeCapital(state, player.id)) "👑" else "⚠"
+                                        "${strings.digits(terrCount)} ${strings.territoriesLabel} · ${strings.digits(armyCount)} ${strings.armiesLabel} · $capIcon ${strings.digits(objDone)}/3"
                                     } else {
                                         "${strings.digits(terrCount)} ${strings.territoriesLabel} · ${strings.digits(armyCount)} ${strings.armiesLabel}"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (state.isRevisedMode() && player.rewardEnums().isNotEmpty()) {
+                                    Text(
+                                        text = player.rewardEnums().joinToString(" · ") { it.shortBadge(strings.isPersian) },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        color = BurnishedGold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
 
                                 // Status badge row
                                 when {

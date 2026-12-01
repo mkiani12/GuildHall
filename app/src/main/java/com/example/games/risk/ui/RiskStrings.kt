@@ -78,11 +78,13 @@ data class RiskStringBundle(
     fun victoryModeTitle(mode: RiskVictoryMode): String = when (mode) {
         RiskVictoryMode.WORLD_DOMINATION -> if (isPersian) "سلطه جهانی" else "World Domination"
         RiskVictoryMode.SECRET_MISSIONS -> if (isPersian) "مأموریت‌های مخفی" else "Secret Missions"
+        RiskVictoryMode.REVISED_COMMAND_ROOM -> if (isPersian) "نسخه بازنگری‌شده (۲۰۰۸)" else "Revised Edition (2008)"
     }
 
     fun victoryModeDesc(mode: RiskVictoryMode): String = when (mode) {
         RiskVictoryMode.WORLD_DOMINATION -> if (isPersian) "همه ۴۲ سرزمین را فتح کنید یا آخرین فرمانده باشید." else "Conquer all 42 territories or be the last commander standing."
         RiskVictoryMode.SECRET_MISSIONS -> if (isPersian) "مأموریت محرمانه خود را پیش از رقیبان کامل کنید." else "Complete your private Secret Mission dossier first to win."
+        RiskVictoryMode.REVISED_COMMAND_ROOM -> if (isPersian) "کارت‌های ستاره‌دار (۲★ تا ۱۰★)، شهرها، پایتخت‌ها و ۳ هدف با پاداش مخفی." else "Star cards (2★–10★), Cities, Capitals & 3 Objectives with hidden rewards."
     }
 
     fun setupStyleTitle(style: RiskSetupStyle): String = when (style) {
@@ -99,10 +101,13 @@ data class RiskStringBundle(
     fun phaseLabel(phase: RiskPhase): String = when (phase) {
         RiskPhase.SETUP_CLAIM -> if (isPersian) "انتخاب سرزمین" else "Claim Map"
         RiskPhase.SETUP_REINFORCE -> if (isPersian) "استقرار اولیه" else "Setup Troops"
+        RiskPhase.SETUP_CAPITALS -> if (isPersian) "انتخاب پایتخت" else "Place Capital"
         RiskPhase.REINFORCE -> if (isPersian) "تقویت" else "Reinforce"
+        RiskPhase.STARTING_MANEUVER -> if (isPersian) "مانور آغازین" else "Starting Maneuver"
         RiskPhase.ATTACK -> if (isPersian) "حمله" else "Attack"
         RiskPhase.OCCUPY -> if (isPersian) "اشغال" else "Occupy"
         RiskPhase.FORTIFY -> if (isPersian) "تجدید آرایش" else "Fortify"
+        RiskPhase.PLACE_AIRFIELD -> if (isPersian) "استقرار پایگاه هوایی" else "Place Airfield"
         RiskPhase.GAME_OVER -> if (isPersian) "پایان نبرد" else "Victory"
     }
 
@@ -259,6 +264,43 @@ data class RiskStringBundle(
         val ss = digits(sec).padStart(2, if (isPersian) '۰' else '0')
         return "$mm:$ss"
     }
+
+    // Revised Edition (2008) — Objectives, Hidden Rewards, Cities, Capitals, Airfields & Star Cards
+    val objectivesLabel: String get() = if (isPersian) "اهداف" else "Objectives"
+    val objectivesBoardTitle: String get() = if (isPersian) "تابلوی اهداف و پاداش‌های مخفی" else "Command Room Objectives"
+    val minorObjectivesHeader: String get() = if (isPersian) "اهداف فرعی (۴)" else "MINOR OBJECTIVES (4)"
+    val majorObjectivesHeader: String get() = if (isPersian) "اهداف اصلی (۴)" else "MAJOR OBJECTIVES (4)"
+    val hiddenRewardLabel: String get() = if (isPersian) "پاداش مخفی — پس از تکمیل آشکار می‌شود" else "Hidden Reward — Revealed on Claim"
+    val claimObjectiveBtn: String get() = if (isPersian) "ثبت هدف و افشای پاداش" else "Claim & Reveal Reward"
+    val claimedByLabel: String get() = if (isPersian) "تصرف‌شده توسط" else "Claimed by"
+    val objectiveLimitPerTurnNote: String get() = if (isPersian) "در هر نوبت حداکثر ۱ هدف قابل ثبت است. برای پیروزی، ۳ هدف + کنترل پایتخت خود لازم است." else "Claim up to 1 Objective per turn. Win by claiming 3 Objectives while holding your Home Capital."
+    val homeCapitalHeldTag: String get() = if (isPersian) "پایتخت در کنترل شماست" else "Home Capital Held"
+    val homeCapitalLostTag: String get() = if (isPersian) "پایتخت سقوط کرده! برای پیروزی پس بگیرید" else "Home Capital Lost! Reclaim to Win"
+    val rewardRevealedTitle: String get() = if (isPersian) "پاداش مخفی آشکار شد!" else "Hidden Reward Revealed!"
+    val rewardContinueBtn: String get() = if (isPersian) "ادامه نبرد" else "Continue"
+    val setupCapitalPrompt: String get() = if (isPersian) "یکی از سرزمین‌های غیرشهری خود را به‌عنوان پایتخت (HQ) انتخاب کنید. پایتخت با حداکثر ۳ تاس دفاع می‌کند و معادل یک سرزمین اضافه نیرو می‌دهد." else "Tap one of your non-city territories to establish your Home Capital (HQ). Capitals defend with up to 3 dice and count double for reinforcements."
+    val placeMinorAirfieldPrompt: String get() = if (isPersian) "سرزمین خودی را برای استقرار پایگاه هوایی دفاعی لمس کنید (+۱ به بالاترین تاس دفاع در همان سرزمین و همسایه‌ها)." else "Tap one of your territories to deploy your Minor Defense Airfield (+1 to highest Defense die there & adjacent)."
+    val placeMajorAirfieldPrompt: String get() = if (isPersian) "سرزمین خودی را برای استقرار پایگاه هوایی فرماندهی لمس کنید (+۱ به بالاترین تاس حمله و دفاع در همان سرزمین و همسایه‌ها)." else "Tap one of your territories to deploy your Major Command Airfield (+1 to highest Attack & Defense die there & adjacent)."
+    val startingManeuverPrompt: String get() = if (isPersian) "پاداش مانور آغازین فعال است! پیش از حمله یک جابه‌جایی رایگان بین سرزمین‌های متصل انجام دهید یا رد کنید." else "Starting Maneuver active! Move troops along connected friendly territories before Attack, or skip."
+    val confirmStartingManeuverBtn: String get() = if (isPersian) "تأیید مانور و آغاز حمله" else "Move & Begin Attack"
+    val skipStartingManeuverBtn: String get() = if (isPersian) "رد کردن ← مرحله حمله" else "Skip → Attack"
+    val fortifyContinueBtn: String get() = if (isPersian) "جابه‌جایی (۱ باقی‌مانده)" else "Fortify (1 Move Left)"
+    val revisedSetupNote: String get() = if (isPersian) "در نسخه ۲۰۰۸، نقشه و ۱۲ شهر به‌طور متعادل توزیع می‌شوند و سپس هر فرمانده پایتخت خود را انتخاب می‌کند." else "Revised Edition auto-deals the map & 12 balanced Cities, then each commander picks their Home Capital."
+    val starCardsTitle: String get() = if (isPersian) "کارت‌های ستاره‌دار" else "Star War Cards"
+    val starCardsRuleNote: String get() = if (isPersian) "تعداد ستاره‌ها نیرو می‌دهد (بدون سقف ۵ کارت و بدون پاداش سرزمین). هر ترکیبی از ۲★ تا ۱۰★ را می‌توانید مبادله کنید." else "Only Star totals count (no 5-card limit, no territory match bonus). Trade any combination summing 2★ to 10★."
+    val starPayoutChartLabel: String get() = if (isPersian) "جدول ستاره: ۲★=۲ · ۳★=۴ · ۴★=۷ · ۵★=۱۰ · ۶★=۱۳ · ۷★=۱۷ · ۸★=۲۱ · ۹★=۲۵ · ۱۰★=۳۰" else "Stars: 2★=2 · 3★=4 · 4★=7 · 5★=10 · 6★=13 · 7★=17 · 8★=21 · 9★=25 · 10★=30"
+    val autoPickStarsBtn: String get() = if (isPersian) "بهترین ترکیب ستاره" else "Best Star Trade"
+    fun tradeStarsCta(stars: Int, troops: Int): String =
+        if (isPersian) "مبادله ${digits(stars)}★ ← +${digits(troops)} ارتش"
+        else "Trade ${digits(stars)}★ → +${digits(troops)} Armies"
+    val cityBadgeLabel: String get() = if (isPersian) "شهر" else "City"
+    val capitalBadgeLabel: String get() = if (isPersian) "پایتخت" else "Capital"
+    val majorAirfieldBadgeLabel: String get() = if (isPersian) "پایگاه فرماندهی (+۱ حمله/دفاع)" else "Command Airfield (+1 Atk/Def)"
+    val minorAirfieldBadgeLabel: String get() = if (isPersian) "پایگاه دفاعی (+۱ دفاع)" else "Defense Airfield (+1 Def)"
+    val citiesAndCapitalsLabel: String get() = if (isPersian) "شهرها و پایتخت‌ها" else "Cities & Capitals"
+    val activeRewardsLabel: String get() = if (isPersian) "پاداش‌های فعال" else "Active Rewards"
+    val revisedRulesTitle: String get() = if (isPersian) "قواعد نسخه بازنگری‌شده (۲۰۰۸)" else "Revised Edition (2008) Rules"
+    val revisedRulesBody: String get() = if (isPersian) "• تقویت نوبتی: حداکثر ۳ یا (تعداد سرزمین‌ها + شهرها + پایتخت‌ها) ÷ ۳ + پاداش قاره‌ها.\n• کارت‌های ستاره‌دار: ۱۴ کارت ۲★ و ۲۸ کارت ۱★ (بدون سقف ۵ کارت). مبادله ۲★ تا ۱۰★ بین ۲ تا ۳۰ ارتش می‌دهد.\n• پایتخت: با ۳+ ارتش، تا ۳ تاس دفاع می‌ریزد (۲ تاس بالاتر نگه داشته می‌شود).\n• اهداف و پاداش‌های مخفی: ۴ هدف فرعی و ۴ هدف اصلی مشترک؛ هر هدف یک پاداش مخفی دارد (پایگاه هوایی، تاس اضافه، مانور، کارت تضمینی یا +۲ نیرو). اولین فرمانده با ۳ هدف + حفظ پایتخت خود برنده است!" else "• Reinforcements: max(3, (Territories + Cities + Capitals) ÷ 3) + Continent Bonuses.\n• Star Cards: 14×2★ & 28×1★ deck (no 5-card cap). Trade any 2★–10★ combo for +2 to +30 armies.\n• Capitals: Defend with up to 3 dice when garrisoned by 3+ armies (keep highest 2).\n• Objectives & Hidden Rewards: 4 Minor + 4 Major shared objectives, each hiding a permanent Reward (Airfields, Bonus Dice, Extra Maneuvers, Guaranteed Card, or +2 Troops). First to 3 Objectives while holding their Home Capital wins!"
 
     // Tutorial
     val tutorialTitle: String get() = if (isPersian) "آموزش تعاملی ریسک" else "Risk Field Training"
