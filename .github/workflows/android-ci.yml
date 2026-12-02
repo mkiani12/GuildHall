@@ -129,24 +129,30 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
           fi
 
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            EFFECTIVE_STORE_PASS="${STORE_PASSWORD:-android}"
+            EFFECTIVE_KEY_PASS="${KEY_PASSWORD:-$EFFECTIVE_STORE_PASS}"
             printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
-            if ! keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
-              EXISTING_ALIAS="$(keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" 2>/dev/null | awk -F',' '/PrivateKeyEntry/{print $1; exit}' | xargs || true)"
+            if ! keytool -list -keystore my-upload-key.jks -storepass "$EFFECTIVE_STORE_PASS" >/dev/null 2>&1; then
+              echo "::error::Failed to open RELEASE_KEYSTORE_BASE64. Verify STORE_PASSWORD and KEY_PASSWORD secrets match the keystore." >&2
+              exit 1
+            fi
+            if ! keytool -list -keystore my-upload-key.jks -storepass "$EFFECTIVE_STORE_PASS" -alias upload >/dev/null 2>&1; then
+              EXISTING_ALIAS="$(keytool -list -keystore my-upload-key.jks -storepass "$EFFECTIVE_STORE_PASS" 2>/dev/null | awk -F',' '/PrivateKeyEntry/{print $1; exit}' | xargs || true)"
               if [ -n "$EXISTING_ALIAS" ] && [ "$EXISTING_ALIAS" != "upload" ]; then
                 keytool -changealias \
                   -keystore my-upload-key.jks \
-                  -storepass "$STORE_PASSWORD" \
-                  -keypass "$KEY_PASSWORD" \
+                  -storepass "$EFFECTIVE_STORE_PASS" \
+                  -keypass "$EFFECTIVE_KEY_PASS" \
                   -alias "$EXISTING_ALIAS" \
                   -destalias upload
               fi
             fi
-            EFFECTIVE_STORE_PASS="$STORE_PASSWORD"
-            echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$EFFECTIVE_STORE_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$EFFECTIVE_KEY_PASS" >> "$GITHUB_ENV"
+            SIGNING_MODE="release_secret"
           elif [ -f debug.keystore.base64 ] && [ -s debug.keystore ]; then
-            # Deterministic fallback using committed debug.keystore.base64 (never mint throwaway keys silently)
+            # Deterministic fallback using committed debug.keystore.base64
             cp debug.keystore my-upload-key.jks
             keytool -changealias \
               -keystore my-upload-key.jks \
@@ -157,14 +163,27 @@ jobs:
             EFFECTIVE_STORE_PASS="android"
             echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+            SIGNING_MODE="consistent_repo_key"
           else
-            echo "::error::Missing persistent signing keystore. Configure RELEASE_KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD secrets or commit debug.keystore.base64." >&2
-            exit 1
+            # CI-only ephemeral fallback so pushes & PRs never break before GitHub Release secrets are configured.
+            cp debug.keystore my-upload-key.jks
+            keytool -changealias \
+              -keystore my-upload-key.jks \
+              -storepass android \
+              -keypass android \
+              -alias androiddebugkey \
+              -destalias upload
+            EFFECTIVE_STORE_PASS="android"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+            SIGNING_MODE="ci_ephemeral"
+            echo "::warning::No RELEASE_KEYSTORE_BASE64 secret or debug.keystore.base64 found; using an ephemeral key for this CI run. Configure RELEASE_KEYSTORE_BASE64 in GitHub Secrets so GitHub Release APKs update cleanly in place."
           fi
 
           CERT_SHA256="$(keytool -list -v -keystore my-upload-key.jks -storepass "$EFFECTIVE_STORE_PASS" -alias upload | awk '/SHA256:/{print $2; exit}')"
+          echo "signing_mode=${SIGNING_MODE}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
-          echo "Using deterministic release signing certificate SHA-256: ${CERT_SHA256}"
+          echo "CI APK signing mode=${SIGNING_MODE} · certificate SHA-256: ${CERT_SHA256}"
           echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Run unit tests

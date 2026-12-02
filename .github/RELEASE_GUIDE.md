@@ -23,25 +23,27 @@ Android only allows updating an installed APK in-place (without uninstalling fir
 2. The new **`versionCode`** is strictly greater than or equal to the installed version (`release.yml` guarantees monotonic `100000`-scale version codes), and
 3. The **signing certificate SHA-256** is 100% identical to the previously installed APK.
 
-### Recommended One-Time Setup: Lock Your Signing Key in GitHub Secrets
+### One-Time Setup: Lock Your Signing Key in GitHub Secrets
 
-To ensure your signing key NEVER rotates even if the repo is pushed from a fresh AI Studio sandbox or remix, add a permanent upload keystore to **Settings -> Secrets and variables -> Actions**:
+Because AI Studio's Push to GitHub does not push `debug.keystore.base64` to GitHub, add a persistent signing key once in **GitHub Repo -> Settings -> Secrets and variables -> Actions**:
 
-1. Generate a permanent keystore once locally (or export the current `debug.keystore.base64` key):
-   ```bash
-   keytool -genkeypair -v -keystore my-upload-key.jks -alias upload \
-     -keyalg RSA -keysize 2048 -validity 10000 \
-     -storepass "<YOUR_STORE_PASS>" -keypass "<YOUR_KEY_PASS>" \
-     -dname "CN=GuildHall,O=GuildHall,C=US"
-   base64 -w0 my-upload-key.jks
-   ```
-2. Add these repository secrets:
+- **Fastest option (10 seconds, no tools needed):** Copy the entire contents of `debug.keystore.base64` from the AI Studio file explorer and save it as a single repository secret named **`RELEASE_KEYSTORE_BASE64`** (passwords default automatically to `android`).
+- **Custom upload keystore option (recommended for Play Store):** Generate a dedicated keystore once locally:
+  ```bash
+  keytool -genkeypair -v -keystore my-upload-key.jks -alias upload \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass "<YOUR_STORE_PASS>" -keypass "<YOUR_KEY_PASS>" \
+    -dname "CN=GuildHall,O=GuildHall,C=US"
+  base64 -w0 my-upload-key.jks
+  ```
+  Then add `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` to GitHub Secrets.
 
 | Secret Name | Purpose |
 | --- | --- |
-| `RELEASE_KEYSTORE_BASE64` | Base64-encoded upload keystore (`base64 -w0 my-upload-key.jks`) with key alias `upload` |
-| `STORE_PASSWORD` | Keystore password |
-| `KEY_PASSWORD` | Key password for alias `upload` |
+| `RELEASE_KEYSTORE_BASE64` | Base64-encoded keystore (custom upload keystore or contents of `debug.keystore.base64`) |
+| `STORE_PASSWORD` | Keystore password (optional if using `debug.keystore.base64`; defaults to `android`) |
+| `KEY_PASSWORD` | Key password (optional; defaults to `STORE_PASSWORD` / `android`) |
 | `GOOGLE_SERVICES_JSON_BASE64` | Optional base64-encoded `app/google-services.json` if excluded from Git |
 
-- **Fallback behavior**: If `RELEASE_KEYSTORE_BASE64` is not configured, `release.yml` deterministically signs using the committed `debug.keystore.base64` and **never silently mints a random throwaway key**. Every release records its signing certificate fingerprint in `SIGNING_CERT_SHA256.txt` and in the release notes so certificate consistency can always be verified.
+- **CI vs. Release behavior**: `android-ci.yml` runs cleanly even before secrets are added (with a warning), while `release.yml` requires a persistent keystore (`RELEASE_KEYSTORE_BASE64` or committed `debug.keystore.base64`) so GitHub Releases never silently publish APKs with random throwaway certificates that break Android in-place updates. Every release records its certificate fingerprint in `SIGNING_CERT_SHA256.txt`.
+
