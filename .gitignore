@@ -17,5 +17,9 @@ local.properties
 .env
 debug.keystore
 my-upload-key.jks
+*.jks
+*.keystore
+*.p12
+google-services.json
 /release-dist
 *-debug.log
