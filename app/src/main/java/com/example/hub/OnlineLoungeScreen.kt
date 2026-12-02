@@ -31,6 +31,8 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.Button
@@ -46,6 +48,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -106,6 +109,7 @@ import com.google.firebase.auth.auth
 fun OnlineLoungeScreen(
     uiState: SessionUiState,
     initialGameId: String? = null,
+    initialRoomCode: String? = null,
     onSignedIn: () -> Unit,
     onBeforeSignOut: suspend () -> Unit,
     onCreateRoom: (gameId: String) -> Unit,
@@ -113,6 +117,7 @@ fun OnlineLoungeScreen(
     onOpenRoom: (String) -> Unit,
     onStartOnlineMatch: () -> Unit,
     onLeaveLobby: () -> Unit,
+    onToggleOnlineVoiceChat: (Boolean) -> Unit = {},
     onInviteFriendToActiveRoom: (friendUid: String, friendName: String) -> Unit = { _, _ -> },
     onSendRoomChat: (String) -> Unit = {},
     onSetRoomChatOpen: (Boolean) -> Unit = {},
@@ -134,6 +139,7 @@ fun OnlineLoungeScreen(
     var authError by remember { mutableStateOf<String?>(null) }
     var joinCodeInput by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var autoOpenedCode by remember(initialRoomCode) { mutableStateOf<String?>(null) }
     var selectedCreateGameId by remember(initialGameId) {
         mutableStateOf(
             initialGameId?.takeIf { it in GameCatalog.registeredGameIds } ?: GameCatalog.defaultGame().gameId
@@ -155,6 +161,17 @@ fun OnlineLoungeScreen(
                 authCheckDone = true
             },
         )
+    }
+
+    // Directly open the invited or resumed room lobby without requiring an extra tap
+    LaunchedEffect(initialRoomCode, currentUser?.uid) {
+        val code = initialRoomCode?.trim()?.uppercase()?.takeIf { it.length == 6 } ?: return@LaunchedEffect
+        if (currentUser != null && autoOpenedCode != code) {
+            autoOpenedCode = code
+            if (uiState.activeOnlineRoom?.roomCode != code) {
+                onOpenRoom(code)
+            }
+        }
     }
 
     Scaffold(
@@ -304,12 +321,15 @@ fun OnlineLoungeScreen(
 
                     // Active Waiting Room Lobby
                     val activeRoom = uiState.activeOnlineRoom
+                    val targetInviteCode = initialRoomCode?.trim()?.uppercase()?.takeIf { it.length == 6 }
                     if (activeRoom != null && activeRoom.status == "LOBBY") {
                         OnlineWaitingRoomCard(
                             room = activeRoom,
                             currentUid = currentUser?.uid ?: "",
                             friendsState = uiState.friendsState,
                             roomChatState = uiState.roomChatState,
+                            onlineVoiceChatEnabled = uiState.onlineVoiceChatEnabled,
+                            onToggleOnlineVoiceChat = onToggleOnlineVoiceChat,
                             riskVictoryMode = riskVictoryMode,
                             onSelectRiskVictoryMode = onSelectRiskVictoryMode,
                             riskBotDifficulty = riskBotDifficulty,
@@ -321,6 +341,41 @@ fun OnlineLoungeScreen(
                             onStartOnlineMatch = onStartOnlineMatch,
                             onLeaveLobby = onLeaveLobby,
                         )
+                    } else if (targetInviteCode != null && activeRoom?.roomCode != targetInviteCode && uiState.isOnlineBusy) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.5.dp, BurnishedGold),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("online_entering_lobby_card"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    color = LacquerRed,
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 3.dp,
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = if (strings.isPersian) "در حال ورود به لابی $targetInviteCode..." else "Entering Room $targetInviteCode...",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = if (strings.isPersian) "همگام‌سازی بازیکنان و صدای اتاق" else "Syncing room roster and live lobby state",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
                     } else {
                         // Create or Join Room Card
                         Card(
@@ -641,6 +696,8 @@ private fun OnlineWaitingRoomCard(
     currentUid: String,
     friendsState: FriendsUiSnapshot,
     roomChatState: RoomChatUiState,
+    onlineVoiceChatEnabled: Boolean,
+    onToggleOnlineVoiceChat: (Boolean) -> Unit,
     riskVictoryMode: RiskVictoryMode,
     onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit,
     riskBotDifficulty: RiskBotDifficulty,
@@ -793,6 +850,53 @@ private fun OnlineWaitingRoomCard(
                             }
                         }
                     }
+                }
+            }
+
+            // Online Walkie-Talkie Voice Chat Toggle inside Waiting Room
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, if (onlineVoiceChatEnabled) ImperialJade.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = if (onlineVoiceChatEnabled) Icons.Default.Mic else Icons.Default.MicOff,
+                        contentDescription = null,
+                        tint = if (onlineVoiceChatEnabled) ImperialJade else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (strings.isPersian) "بی‌سیم صوتی آنلاین" else "Online Walkie-Talkie Voice",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (strings.isPersian) {
+                                "گفتگوی صوتی و تماس خصوصی با بازیکنان اتاق"
+                            } else {
+                                "Push-to-talk & private calls across online lobby & match"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = onlineVoiceChatEnabled,
+                        onCheckedChange = {
+                            haptics.cardTap()
+                            onToggleOnlineVoiceChat(it)
+                        },
+                        modifier = Modifier.testTag("online_voice_chat_toggle"),
+                    )
                 }
             }
 

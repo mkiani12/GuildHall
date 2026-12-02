@@ -116,6 +116,10 @@ fun DailyMissionsTabScreen(
     isCloudLoading: Boolean,
     cloudError: String?,
     rewardHistory: List<MissionRewardClaimRecord>,
+    dailyCoinStatus: DailyCoinStreakStatus = DailyCoinStreakStatus(),
+    isClaimingDailyCoin: Boolean = false,
+    dailyCoinError: String? = null,
+    onClaimDailyFreeCoins: () -> Unit = {},
     onSignedIn: (String) -> Unit,
     onRefreshFromCloud: () -> Unit,
     onClaimMission: (String) -> Unit,
@@ -187,38 +191,50 @@ fun DailyMissionsTabScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 2. Non-blocking Cloud Sync Sign-In Banner (when signed out)
+                val triggerGoogleSignIn: () -> Unit = {
+                    haptics.cardTap()
+                    isAuthLoading = true
+                    authError = null
+                    GoogleAuthHelper.onGoogleSignInClicked(
+                        context = context,
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        onAuthSuccess = {
+                            val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+                            currentUser = user
+                            isAuthLoading = false
+                            if (user != null) {
+                                onSignedIn(user.uid)
+                            }
+                        },
+                        onAuthError = { msg ->
+                            authError = msg
+                            isAuthLoading = false
+                        },
+                        onAuthCancelled = {
+                            isAuthLoading = false
+                        },
+                    )
+                }
+
+                // 2. Auth-Gated Cloud Sync Sign-In Banner (when signed out)
                 AnimatedVisibility(visible = currentUser == null) {
                     MissionsCloudSignInCard(
                         isLoading = isAuthLoading,
                         authError = authError,
-                        onSignInClick = {
-                            haptics.cardTap()
-                            isAuthLoading = true
-                            authError = null
-                            GoogleAuthHelper.onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                scope = scope,
-                                onAuthSuccess = {
-                                    val user = runCatching { Firebase.auth.currentUser }.getOrNull()
-                                    currentUser = user
-                                    isAuthLoading = false
-                                    if (user != null) {
-                                        onSignedIn(user.uid)
-                                    }
-                                },
-                                onAuthError = { msg ->
-                                    authError = msg
-                                    isAuthLoading = false
-                                },
-                                onAuthCancelled = {
-                                    isAuthLoading = false
-                                },
-                            )
-                        },
+                        onSignInClick = triggerGoogleSignIn,
                     )
                 }
+
+                // 2b. 7-Day Escalating UTC Daily Free Coin Vault Card
+                DailyFreeCoinCard(
+                    status = dailyCoinStatus,
+                    isSignedIn = currentUser != null,
+                    isClaiming = isClaimingDailyCoin,
+                    errorMessage = dailyCoinError,
+                    onClaimClick = onClaimDailyFreeCoins,
+                    onSignInClick = triggerGoogleSignIn,
+                )
 
                 // Friendly Cloud Sync error banner if Firestore returned an error
                 if (!cloudError.isNullOrBlank()) {
@@ -240,6 +256,7 @@ fun DailyMissionsTabScreen(
                 // 3. Daily Chest Bonus Milestone Card
                 DailyChestMilestoneCard(
                     state = state,
+                    isSignedIn = currentUser != null,
                     onClaimChest = {
                         haptics.milestoneConfirm()
                         onClaimDailyChest()
@@ -290,24 +307,25 @@ fun DailyMissionsTabScreen(
                         }
                     }
 
-                    // 1/day Shuffle Button
+                    // 1/day Shuffle Button (Google Sign-In required)
+                    val shuffleEnabled = state.canRerollToday && currentUser != null
                     Surface(
                         onClick = {
-                            if (state.canRerollToday) {
+                            if (shuffleEnabled) {
                                 haptics.cardTap()
                                 onShuffleMissions()
                             }
                         },
-                        enabled = state.canRerollToday,
+                        enabled = shuffleEnabled,
                         shape = RoundedCornerShape(10.dp),
-                        color = if (state.canRerollToday) {
+                        color = if (shuffleEnabled) {
                             MaterialTheme.colorScheme.tertiaryContainer
                         } else {
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                         },
                         border = BorderStroke(
                             width = 1.dp,
-                            color = if (state.canRerollToday) BurnishedGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            color = if (shuffleEnabled) BurnishedGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                         ),
                         modifier = Modifier.testTag("daily_missions_shuffle_btn"),
                     ) {
@@ -357,6 +375,7 @@ fun DailyMissionsTabScreen(
                             MissionObjectiveCard(
                                 template = template,
                                 entry = liveEntry,
+                                isSignedIn = currentUser != null,
                                 onClaim = {
                                     haptics.tradeAccepted()
                                     onClaimMission(template.id)
@@ -708,6 +727,7 @@ private fun MissionsCloudSignInCard(
 @Composable
 private fun DailyChestMilestoneCard(
     state: DailyMissionsState,
+    isSignedIn: Boolean,
     onClaimChest: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -837,7 +857,7 @@ private fun DailyChestMilestoneCard(
             }
 
             AnimatedVisibility(
-                visible = state.canClaimDailyChest,
+                visible = state.canClaimDailyChest && isSignedIn,
                 enter = fadeIn(tween(240)) + scaleIn(
                     initialScale = 0.85f,
                     animationSpec = spring(
@@ -880,6 +900,7 @@ private fun DailyChestMilestoneCard(
 private fun MissionObjectiveCard(
     template: DailyMissionTemplate,
     entry: DailyMissionProgress,
+    isSignedIn: Boolean,
     onClaim: () -> Unit,
     onPlayGame: () -> Unit,
 ) {
@@ -1171,6 +1192,7 @@ private fun MissionObjectiveCard(
                         1 -> {
                             Button(
                                 onClick = onClaim,
+                                enabled = isSignedIn,
                                 colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -1181,7 +1203,11 @@ private fun MissionObjectiveCard(
                                 GuildCoinGlyph(size = 15.dp)
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = String.format(strings.claimCoinsFormat, strings.digits(template.coinReward)),
+                                    text = if (isSignedIn) {
+                                        String.format(strings.claimCoinsFormat, strings.digits(template.coinReward))
+                                    } else {
+                                        if (strings.isPersian) "ورود لازم است" else "Sign In"
+                                    },
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                                     color = IvoryCardSurface,
                                 )
@@ -1288,10 +1314,11 @@ private fun CloudRewardLedgerSection(
                             ?: strings.allGuildHallGamesLabel
                     }
                     val isChest = record.rewardType == MissionRewardClaimRecord.REWARD_TYPE_CHEST
-                    val localizedTitle = if (isChest) {
-                        strings.dailyChestTitle
-                    } else {
-                        DailyMissionCatalog.byId(record.templateId)?.title(strings.isPersian)
+                    val isDailyFree = record.rewardType == MissionRewardClaimRecord.REWARD_TYPE_DAILY_FREE
+                    val localizedTitle = when {
+                        isChest -> strings.dailyChestTitle
+                        isDailyFree -> if (strings.isPersian) "سکه رایگان روزانه" else "Daily Free Coins (UTC)"
+                        else -> DailyMissionCatalog.byId(record.templateId)?.title(strings.isPersian)
                             ?: record.missionTitle.ifBlank { strings.dailyMissionsTitle }
                     }
 

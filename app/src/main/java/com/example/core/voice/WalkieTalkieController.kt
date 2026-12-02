@@ -57,6 +57,7 @@ class WalkieTalkieController(
     val uiState: StateFlow<WalkieUiState> = _uiState.asStateFlow()
 
     private var activeManager: NearbyConnectionsManager? = null
+    private var activeOnlineTransport: FirestoreWalkieTransport? = null
     private var transport: WalkieTransport? = null
     private var localAvatarId: Int = 0
     private var probeRoundRobinIndex: Int = 0
@@ -96,8 +97,10 @@ class WalkieTalkieController(
 
         this.localAvatarId = localAvatarId
 
-        val managerChanged = activeManager !== manager
+        val managerChanged = activeManager !== manager || activeOnlineTransport != null
         if (managerChanged) {
+            activeOnlineTransport?.close()
+            activeOnlineTransport = null
             cancelManagerCollectors()
             activeManager = manager
             transport = object : WalkieTransport {
@@ -117,6 +120,81 @@ class WalkieTalkieController(
         }
 
         // If our 1-to-1 partner disappeared from the roster, gracefully return to ALL mode
+        val currentMode = _uiState.value.channelMode
+        val validPeerIds = remotePeers.map { it.playerId }.toSet()
+        val partnerMissing = when (currentMode) {
+            is WalkieChannelMode.PrivateCall -> currentMode.partnerPeerId !in validPeerIds
+            is WalkieChannelMode.OutgoingRing -> currentMode.targetPeerId !in validPeerIds
+            is WalkieChannelMode.IncomingRing -> currentMode.callerPeerId !in validPeerIds
+            WalkieChannelMode.All -> false
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                isSessionActive = true,
+                localPlayerId = localPlayerId,
+                localDisplayName = localDisplayName.ifBlank { "Player" },
+                peers = remotePeers,
+                mutedPeerIds = state.mutedPeerIds.intersect(validPeerIds),
+                activeSpeakers = state.activeSpeakers.filter { it.playerId in validPeerIds },
+                channelMode = if (partnerMissing) WalkieChannelMode.All else state.channelMode,
+            )
+        }
+        if (partnerMissing) {
+            stopRingTimers()
+            stopTransmit(playRogerBeep = false)
+            postNotice(
+                en = "Partner left — returned to All channel.",
+                fa = "طرف مقابل خارج شد — بازگشت به کانال همگانی.",
+            )
+        }
+        refreshAdaptiveBitrate()
+    }
+
+    /**
+     * Attaches the exact same Walkie-Talkie PTT & 1-to-1 private call engine to a Live Online Room
+     * via [FirestoreWalkieTransport]. Blocked peers are filtered both from the peer list and incoming audio.
+     */
+    fun syncOnlineSession(
+        context: android.content.Context,
+        roomCode: String?,
+        localPlayerId: String,
+        localDisplayName: String,
+        localAvatarId: Int,
+        peers: List<WalkiePeer>,
+        blockedUidsProvider: () -> Set<String>,
+    ) {
+        val cleanCode = roomCode?.trim()?.uppercase().orEmpty()
+        val blocked = blockedUidsProvider()
+        val remotePeers = peers.filter { it.playerId != localPlayerId && it.playerId !in blocked }
+        if (cleanCode.isBlank() || localPlayerId.isBlank() || remotePeers.isEmpty()) {
+            detachSession()
+            return
+        }
+
+        this.localAvatarId = localAvatarId
+
+        val roomChanged = activeOnlineTransport?.roomCode != cleanCode || activeManager != null
+        if (roomChanged) {
+            cancelManagerCollectors()
+            activeManager = null
+            activeOnlineTransport?.close()
+            val onlineTransport = FirestoreWalkieTransport(
+                context = context,
+                roomCode = cleanCode,
+                localUid = localPlayerId,
+                blockedUidsProvider = blockedUidsProvider,
+                onIncomingFrame = ::handleIncomingFrame,
+                onIncomingSignal = ::handleIncomingSignal,
+            )
+            activeOnlineTransport = onlineTransport
+            transport = onlineTransport
+            onlineTransport.startListening()
+            audioEngine?.ensurePlaybackStarted()
+            ensureSpeakerSweepRunning()
+            ensurePingProbeRunning()
+        }
+
         val currentMode = _uiState.value.channelMode
         val validPeerIds = remotePeers.map { it.playerId }.toSet()
         val partnerMissing = when (currentMode) {
@@ -196,6 +274,8 @@ class WalkieTalkieController(
         pingProbeJob?.cancel()
         pingProbeJob = null
         activeManager = null
+        activeOnlineTransport?.close()
+        activeOnlineTransport = null
         transport = null
         audioEngine?.stopPlayback()
         updateVoiceDucking(isTransmitting = false, hasSpeakers = false)

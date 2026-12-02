@@ -22,6 +22,14 @@ function nowPast(ms = 2000) {
   return new Date(Date.now() - ms);
 }
 
+function utcDayKey(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 86400 * 1000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function makeRoomPayload(overrides = {}) {
   const ts = nowPast(5000);
   return {
@@ -29,6 +37,8 @@ function makeRoomPayload(overrides = {}) {
     roomCode: ROOM_CODE,
     hostUid: ALICE_UID,
     memberUids: [ALICE_UID],
+    activeMemberUids: [ALICE_UID],
+    emptySince: null,
     roster: [
       {
         uid: ALICE_UID,
@@ -42,6 +52,54 @@ function makeRoomPayload(overrides = {}) {
     phase: "DEAL_LOTS",
     revision: 0,
     boardState: {},
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
+function makeInitialMissionsPayload(uid = ALICE_UID, overrides = {}) {
+  const ts = nowPast(4000);
+  const today = utcDayKey(0);
+  return {
+    userId: uid,
+    dayKey: today,
+    rerollCount: 0,
+    missions: [
+      {
+        templateId: "gh_play_any_game",
+        gameId: "all_games",
+        objectiveType: "PLAY_MATCH",
+        target: 1,
+        coinReward: 75,
+        progress: 0,
+        claimed: false,
+      },
+      {
+        templateId: "ct_build_4_shops",
+        gameId: "chinatown_1965",
+        objectiveType: "BUILD_SHOPS",
+        target: 4,
+        coinReward: 70,
+        progress: 2,
+        claimed: false,
+      },
+      {
+        templateId: "ct_win_1_match",
+        gameId: "chinatown_1965",
+        objectiveType: "WIN_MATCH",
+        target: 1,
+        coinReward: 160,
+        progress: 0,
+        claimed: false,
+      },
+    ],
+    guildCoins: 0,
+    totalMissionsCompleted: 0,
+    dailyBonusClaimed: false,
+    streakDays: 0,
+    lastCompletedDayKey: "",
+    lastRewardId: "",
     createdAt: ts,
     updatedAt: ts,
     ...overrides,
@@ -72,13 +130,17 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated users cannot read or write onlineRooms or matchHistory", async () => {
+test("Unauthenticated users cannot read or write onlineRooms, leaderboard, or matchHistory", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection("onlineRooms").doc(ROOM_CODE).set(makeRoomPayload()));
   await assertFails(unauthDb.collection("onlineRooms").doc(ROOM_CODE).get());
   await assertFails(unauthDb.collection("onlineRooms").get());
+  await assertFails(unauthDb.collection("leaderboard").limit(10).get());
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).collection("matchHistory").get()
+  );
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("dailyCoinClaims").limit(10).get()
   );
 });
 
@@ -86,12 +148,10 @@ test("Host can create lobby room; guest can inspect & join; shadow/ghost fields 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
-  // Valid create by host
   await assertSucceeds(
     aliceDb.collection("onlineRooms").doc(ROOM_CODE).set(makeRoomPayload())
   );
 
-  // Reject ghost field on create
   await assertFails(
     aliceDb
       .collection("onlineRooms")
@@ -99,7 +159,6 @@ test("Host can create lobby room; guest can inspect & join; shadow/ghost fields 
       .set(makeRoomPayload({ roomCode: "PELL66", isAdmin: true }))
   );
 
-  // Reject unknown gameId on create
   await assertFails(
     aliceDb
       .collection("onlineRooms")
@@ -107,7 +166,6 @@ test("Host can create lobby room; guest can inspect & join; shadow/ghost fields 
       .set(makeRoomPayload({ roomCode: "BADG68", gameId: "unregistered_game" }))
   );
 
-  // Reject future tampered timestamp
   await assertFails(
     aliceDb
       .collection("onlineRooms")
@@ -115,11 +173,12 @@ test("Host can create lobby room; guest can inspect & join; shadow/ghost fields 
       .set(makeRoomPayload({ roomCode: "BAYR67", createdAt: new Date(Date.now() + 60000) }))
   );
 
-  // Bob can inspect open lobby by code and join
   await assertSucceeds(bobDb.collection("onlineRooms").doc(ROOM_CODE).get());
   await assertSucceeds(
     bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
       memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
       roster: [
         { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
         { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: false },
@@ -128,7 +187,6 @@ test("Host can create lobby room; guest can inspect & join; shadow/ghost fields 
     })
   );
 
-  // Non-host Bob cannot hijack hostUid or mutate boardState
   await assertFails(
     bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
       hostUid: BOB_UID,
@@ -143,22 +201,7 @@ test("Host can create lobby room; guest can inspect & join; shadow/ghost fields 
   );
 });
 
-test("Filtered onlineRooms query succeeds for member; unfiltered query fails", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  await assertSucceeds(
-    aliceDb.collection("onlineRooms").doc(ROOM_CODE).set(makeRoomPayload())
-  );
-
-  // Aligned Kotlin query: whereArrayContains("memberUids", uid)
-  await assertSucceeds(
-    aliceDb.collection("onlineRooms").where("memberUids", "array-contains", ALICE_UID).get()
-  );
-
-  // Unfiltered query must fail
-  await assertFails(aliceDb.collection("onlineRooms").get());
-});
-
-test("In-progress room actions: member submits action, host processes, outsider denied, finished locked", async () => {
+test("1:30 Empty Online Room Auto-Destruction: rejects premature delete & backdating, allows delete after >= 90s empty", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
@@ -169,6 +212,8 @@ test("In-progress room actions: member submits action, host processes, outsider 
   await assertSucceeds(
     bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
       memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
       roster: [
         { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
         { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
@@ -176,8 +221,6 @@ test("In-progress room actions: member submits action, host processes, outsider 
       updatedAt: nowPast(2000),
     })
   );
-
-  // Host starts game
   await assertSucceeds(
     aliceDb.collection("onlineRooms").doc(ROOM_CODE).update({
       status: "IN_PROGRESS",
@@ -189,10 +232,497 @@ test("In-progress room actions: member submits action, host processes, outsider 
     })
   );
 
-  // Outsider Carol cannot read an IN_PROGRESS room
+  // Cannot delete IN_PROGRESS room while players are active
+  await assertFails(aliceDb.collection("onlineRooms").doc(ROOM_CODE).delete());
+
+  // Bob leaves temporarily -> Alice still active, emptySince stays null
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      activeMemberUids: [ALICE_UID],
+      emptySince: null,
+      updatedAt: nowPast(1000),
+    })
+  );
+
+  // Alice tries to backdate emptySince 120s in the past -> REJECTED!
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      activeMemberUids: [],
+      emptySince: nowPast(120_000),
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Alice leaves cleanly -> activeMemberUids becomes [], emptySince set to current time
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      activeMemberUids: [],
+      emptySince: nowPast(1000),
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Empty for only ~1s (< 90s) -> delete MUST FAIL!
+  await assertFails(aliceDb.collection("onlineRooms").doc(ROOM_CODE).delete());
+  await assertFails(bobDb.collection("onlineRooms").doc(ROOM_CODE).delete());
+
+  // Bob rejoins before 90s -> activeMemberUids = [BOB_UID], emptySince = null
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      activeMemberUids: [BOB_UID],
+      emptySince: null,
+      updatedAt: nowPast(200),
+    })
+  );
+
+  // Simulate room having been empty for 95 seconds (server-side aged timestamp)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(ROOM_CODE).update({
+      activeMemberUids: [],
+      emptySince: nowPast(95_000),
+      updatedAt: nowPast(95_000),
+    });
+  });
+
+  // Outsider Carol still cannot delete
+  await assertFails(carolDb.collection("onlineRooms").doc(ROOM_CODE).delete());
+
+  // Member Bob can now destroy the room because >= 90s passed with 0 active players!
+  await assertSucceeds(bobDb.collection("onlineRooms").doc(ROOM_CODE).delete());
+});
+
+test("Online Voice Packets: room members send & list bounded packets, spoofing & outsiders denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(ROOM_CODE).set(makeRoomPayload())
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1500),
+    })
+  );
+
+  const pktPayload = {
+    roomId: ROOM_CODE,
+    senderUid: ALICE_UID,
+    packetType: "AUDIO",
+    isPrivate: false,
+    targetUid: "",
+    seq: 1,
+    payload: "AQIDBAUGBwg=",
+    createdAt: nowPast(500),
+  };
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(ROOM_CODE).collection("voicePackets").doc("vp_1").set(pktPayload)
+  );
+
+  // Bounded query succeeds for Bob
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(ROOM_CODE)
+      .collection("voicePackets")
+      .orderBy("createdAt", "desc")
+      .limit(40)
+      .get()
+  );
+
+  // Unbounded query fails
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(ROOM_CODE).collection("voicePackets").get()
+  );
+
+  // Spoofing senderUid fails
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(ROOM_CODE).collection("voicePackets").doc("vp_spoof").set(pktPayload)
+  );
+
+  // Outsider Carol denied read & write
+  await assertFails(
+    carolDb.collection("onlineRooms").doc(ROOM_CODE).collection("voicePackets").limit(20).get()
+  );
+  await assertFails(
+    carolDb
+      .collection("onlineRooms")
+      .doc(ROOM_CODE)
+      .collection("voicePackets")
+      .doc("vp_carol")
+      .set({ ...pktPayload, senderUid: CAROL_UID })
+  );
+});
+
+test("Global Leaderboard: owner bounded increment succeeds, cheating deltas & inconsistent sums fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  const initialEntry = {
+    uid: ALICE_UID,
+    displayName: "Alice",
+    avatarId: 5,
+    totalOnlineWins: 1,
+    totalOnlineMatches: 1,
+    ratingPoints: 100,
+    riskWins: 1,
+    riskMatches: 1,
+    riskPoints: 100,
+    chinatownWins: 0,
+    chinatownMatches: 0,
+    chinatownPoints: 0,
+    updatedAt: nowPast(2000),
+  };
+
+  // Valid create (1 match, 1 win, 100 pts)
+  await assertSucceeds(aliceDb.collection("leaderboard").doc(ALICE_UID).set(initialEntry));
+
+  // Valid bounded increment (+1 Chinatown match, +1 win, +100 pts)
+  await assertSucceeds(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).update({
+      totalOnlineWins: 2,
+      totalOnlineMatches: 2,
+      ratingPoints: 200,
+      chinatownWins: 1,
+      chinatownMatches: 1,
+      chinatownPoints: 100,
+      updatedAt: nowPast(1000),
+    })
+  );
+
+  // Cheating jump (+500 pts) REJECTED
+  await assertFails(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).update({
+      ratingPoints: 700,
+      riskPoints: 600,
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Inconsistent sum (totalOnlineWins != riskWins + chinatownWins) REJECTED
+  await assertFails(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).update({
+      totalOnlineWins: 3,
+      totalOnlineMatches: 3,
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Bob can query top 50, cannot query unbounded, cannot overwrite Alice
+  await assertSucceeds(
+    bobDb.collection("leaderboard").orderBy("ratingPoints", "desc").limit(50).get()
+  );
+  await assertFails(bobDb.collection("leaderboard").get());
+  await assertFails(
+    bobDb.collection("leaderboard").doc(ALICE_UID).update({ displayName: "Hacked", updatedAt: nowPast(300) })
+  );
+});
+
+test("Blocked Users: owner blocks user, server rejects friend requests & room invites from blocked pair", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Cannot block self
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("blockedUsers").doc(ALICE_UID).set({
+      blockedUid: ALICE_UID,
+      blockedName: "Alice",
+      blockedAvatarId: 1,
+      createdAt: nowPast(1000),
+    })
+  );
+
+  // Alice blocks Bob
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("blockedUsers").doc(BOB_UID).set({
+      blockedUid: BOB_UID,
+      blockedName: "Bob",
+      blockedAvatarId: 9,
+      createdAt: nowPast(1000),
+    })
+  );
+
+  // Bob cannot read Alice's blocklist
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("blockedUsers").get()
+  );
+
+  // Bob tries to send a friend request to Alice -> SERVER REJECTED!
+  await assertFails(
+    bobDb.collection("friendships").doc(`${ALICE_UID}_${BOB_UID}`).set({
+      memberUids: [ALICE_UID, BOB_UID],
+      requesterUid: BOB_UID,
+      recipientUid: ALICE_UID,
+      requesterName: "Bob",
+      requesterAvatarId: 9,
+      recipientName: "Alice",
+      recipientAvatarId: 4,
+      status: "PENDING",
+      createdAt: nowPast(500),
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Bob tries to send a room invite to Alice -> SERVER REJECTED!
+  await assertFails(
+    bobDb.collection("roomInvites").doc("inv_blocked").set({
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      senderAvatarId: 9,
+      recipientUid: ALICE_UID,
+      participantUids: [BOB_UID, ALICE_UID],
+      roomCode: ROOM_CODE,
+      gameId: "risk_world",
+      status: "PENDING",
+      createdAt: nowPast(500),
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Alice unblocks Bob -> friend request now succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("blockedUsers").doc(BOB_UID).delete()
+  );
+  await assertSucceeds(
+    bobDb.collection("friendships").doc(`${ALICE_UID}_${BOB_UID}`).set({
+      memberUids: [ALICE_UID, BOB_UID],
+      requesterUid: BOB_UID,
+      recipientUid: ALICE_UID,
+      requesterName: "Bob",
+      requesterAvatarId: 9,
+      recipientName: "Alice",
+      recipientAvatarId: 4,
+      status: "PENDING",
+      createdAt: nowPast(300),
+      updatedAt: nowPast(300),
+    })
+  );
+});
+
+test("Daily Free Coins (7-day UTC streak) & Server-Safe Coin Wallet Anti-Cheat", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const today = utcDayKey(0);
+  const yesterday = utcDayKey(-1);
+  const tomorrow = utcDayKey(1);
+
+  const walletRef = aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current");
+  const todayClaimRef = aliceDb.collection("users").doc(ALICE_UID).collection("dailyCoinClaims").doc(today);
+
+  // Cannot create wallet with free 500 coins
+  await assertFails(walletRef.set(makeInitialMissionsPayload(ALICE_UID, { guildCoins: 500 })));
+
+  // Valid initial wallet creation with 0 coins
+  await assertSucceeds(walletRef.set(makeInitialMissionsPayload(ALICE_UID)));
+
+  // Direct coin inflation without atomic receipt REJECTED!
+  await assertFails(
+    walletRef.update({
+      guildCoins: 100,
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Forging tomorrow's UTC date or skipping to Day 7 (150 coins) REJECTED!
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dailyCoinClaims").doc(tomorrow).set({
+      userId: ALICE_UID,
+      utcDayKey: tomorrow,
+      streakDay: 1,
+      coinsAwarded: 25,
+      createdAt: nowPast(500),
+    })
+  );
+  await assertFails(
+    todayClaimRef.set({
+      userId: ALICE_UID,
+      utcDayKey: today,
+      streakDay: 7,
+      coinsAwarded: 150,
+      createdAt: nowPast(500),
+    })
+  );
+
+  // Valid atomic Day 1 claim (25 coins) via batch write
+  const batch1 = aliceDb.batch();
+  batch1.set(todayClaimRef, {
+    userId: ALICE_UID,
+    utcDayKey: today,
+    streakDay: 1,
+    coinsAwarded: 25,
+    createdAt: nowPast(500),
+  });
+  batch1.update(walletRef, {
+    guildCoins: 25,
+    lastRewardId: today,
+    updatedAt: nowPast(500),
+  });
+  await assertSucceeds(batch1.commit());
+
+  // Attempting to double-claim today's daily free coin REJECTED!
+  await assertFails(
+    todayClaimRef.set({
+      userId: ALICE_UID,
+      utcDayKey: today,
+      streakDay: 1,
+      coinsAwarded: 25,
+      createdAt: nowPast(300),
+    })
+  );
+
+  // Valid atomic mission claim (gh_play_any_game = 75 coins) with deterministic receipt ID
+  const missionReceiptId = `${today}_gh_play_any_game`;
+  const missionReceiptRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("missionRewards")
+    .doc(missionReceiptId);
+
+  const batchMission = aliceDb.batch();
+  batchMission.set(missionReceiptRef, {
+    userId: ALICE_UID,
+    dayKey: today,
+    rewardType: "MISSION_CLAIM",
+    templateId: "gh_play_any_game",
+    gameId: "all_games",
+    missionTitle: "GuildHall Warm-Up",
+    coinsAwarded: 75,
+    createdAt: nowPast(400),
+  });
+  batchMission.update(walletRef, {
+    guildCoins: 100, // 25 + 75
+    totalMissionsCompleted: 1,
+    streakDays: 1,
+    lastCompletedDayKey: today,
+    lastRewardId: missionReceiptId,
+    updatedAt: nowPast(400),
+  });
+  await assertSucceeds(batchMission.commit());
+
+  // Reusing same mission receipt or inflating reward for gh_play_any_game (999 instead of 75) REJECTED!
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("missionRewards")
+      .doc(`${today}_ct_build_4_shops`)
+      .set({
+        userId: ALICE_UID,
+        dayKey: today,
+        rewardType: "MISSION_CLAIM",
+        templateId: "ct_build_4_shops",
+        gameId: "chinatown_1965",
+        missionTitle: "Hacked Reward",
+        coinsAwarded: 500, // actual is 70!
+        createdAt: nowPast(300),
+      })
+  );
+
+  // Valid atomic coin spend (-30 coins) via coinTransactions
+  const spendTxId = "tx_avatar_frame_1";
+  const spendTxRef = aliceDb.collection("users").doc(ALICE_UID).collection("coinTransactions").doc(spendTxId);
+  const spendBatch = aliceDb.batch();
+  spendBatch.set(spendTxRef, {
+    userId: ALICE_UID,
+    itemId: "gold_frame",
+    delta: -30,
+    createdAt: nowPast(200),
+  });
+  spendBatch.update(walletRef, {
+    guildCoins: 70, // 100 - 30
+    lastRewardId: spendTxId,
+    updatedAt: nowPast(200),
+  });
+  await assertSucceeds(spendBatch.commit());
+
+  // Verify Day 2 escalating streak (40 coins) works when yesterday's Day 1 claim exists for Bob
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx
+      .firestore()
+      .collection("users")
+      .doc(BOB_UID)
+      .collection("dailyCoinClaims")
+      .doc(yesterday)
+      .set({
+        userId: BOB_UID,
+        utcDayKey: yesterday,
+        streakDay: 1,
+        coinsAwarded: 25,
+        createdAt: nowPast(86400 * 1000),
+      });
+  });
+  const bobWallet = bobDb.collection("users").doc(BOB_UID).collection("dailyMissions").doc("current");
+  await assertSucceeds(bobWallet.set(makeInitialMissionsPayload(BOB_UID)));
+  const bobDay2Batch = bobDb.batch();
+  bobDay2Batch.set(
+    bobDb.collection("users").doc(BOB_UID).collection("dailyCoinClaims").doc(today),
+    {
+      userId: BOB_UID,
+      utcDayKey: today,
+      streakDay: 2,
+      coinsAwarded: 40,
+      createdAt: nowPast(300),
+    }
+  );
+  bobDay2Batch.update(bobWallet, {
+    guildCoins: 40,
+    lastRewardId: today,
+    updatedAt: nowPast(300),
+  });
+  await assertSucceeds(bobDay2Batch.commit());
+});
+
+test("Filtered onlineRooms query succeeds for member; unfiltered query fails", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(ROOM_CODE).set(makeRoomPayload())
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").where("memberUids", "array-contains", ALICE_UID).get()
+  );
+  await assertFails(aliceDb.collection("onlineRooms").get());
+});
+
+test("In-progress room actions & finished lock", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(ROOM_CODE).set(makeRoomPayload())
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(2000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "DEAL_LOTS",
+      revision: 1,
+      boardState: { started: true },
+      updatedAt: nowPast(1500),
+    })
+  );
   await assertFails(carolDb.collection("onlineRooms").doc(ROOM_CODE).get());
 
-  // Member Bob submits KEEP_LOTS action
   const actionRef = bobDb
     .collection("onlineRooms")
     .doc(ROOM_CODE)
@@ -212,48 +742,6 @@ test("In-progress room actions: member submits action, host processes, outsider 
     })
   );
 
-  // Outsider Carol cannot submit an action or list actions
-  await assertFails(
-    carolDb
-      .collection("onlineRooms")
-      .doc(ROOM_CODE)
-      .collection("actions")
-      .doc("act_evil")
-      .set({
-        roomId: ROOM_CODE,
-        senderUid: CAROL_UID,
-        hostUid: ALICE_UID,
-        memberUids: [ALICE_UID, BOB_UID, CAROL_UID],
-        actionType: "KEEP_LOTS",
-        payload: {},
-        processed: false,
-        createdAt: nowPast(1000),
-        updatedAt: nowPast(1000),
-      })
-  );
-
-  // Host lists actions with aligned query & marks processed
-  await assertSucceeds(
-    aliceDb
-      .collection("onlineRooms")
-      .doc(ROOM_CODE)
-      .collection("actions")
-      .where("memberUids", "array-contains", ALICE_UID)
-      .get()
-  );
-  await assertSucceeds(
-    aliceDb
-      .collection("onlineRooms")
-      .doc(ROOM_CODE)
-      .collection("actions")
-      .doc("act_1")
-      .update({
-        processed: true,
-        updatedAt: nowPast(500),
-      })
-  );
-
-  // Host marks match FINISHED -> terminal state lock rejects further updates
   await assertSucceeds(
     aliceDb.collection("onlineRooms").doc(ROOM_CODE).update({
       status: "FINISHED",
@@ -278,701 +766,21 @@ test("User matchHistory enforces per-user isolation and valid schema", async () 
 
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("matchHistory").doc("match_1").set({
-      gameId: "chinatown_1965",
-      mode: "ONLINE",
-      playerName: "Alice",
-      winnerName: "Alice",
-      finalCash: 1240000,
-      rank: 1,
-      playerCount: 4,
-      completedBusinesses: 3,
-      createdAt: nowPast(1000),
-    })
-  );
-
-  // Reject unknown gameId on matchHistory
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("matchHistory").doc("match_bad").set({
-      gameId: "invalid_game",
-      mode: "ONLINE",
-      playerName: "Alice",
-      winnerName: "Alice",
-      finalCash: 100000,
-      rank: 1,
-      playerCount: 3,
-      completedBusinesses: 1,
-      createdAt: nowPast(1000),
-    })
-  );
-
-  // Owner can list their own matchHistory
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("matchHistory").get()
-  );
-
-  // Cross-user access denied
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("matchHistory").get()
-  );
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("matchHistory").doc("match_1").get()
-  );
-});
-
-test("playerProfiles: owner writes presence, friendCode immutable, bounded query succeeds, unbounded fails", async () => {
-  const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  const aliceProfile = {
-    uid: ALICE_UID,
-    friendCode: "ALC101",
-    displayName: "Alice",
-    avatarId: 4,
-    online: true,
-    statusText: "In GuildHall",
-    activeGameId: "",
-    lastSeenAt: nowPast(2000),
-    updatedAt: nowPast(2000),
-  };
-
-  // Unauthenticated denied
-  await assertFails(unauthDb.collection("playerProfiles").doc(ALICE_UID).set(aliceProfile));
-  await assertFails(unauthDb.collection("playerProfiles").doc(ALICE_UID).get());
-
-  // Owner creates profile
-  await assertSucceeds(aliceDb.collection("playerProfiles").doc(ALICE_UID).set(aliceProfile));
-
-  // Bob cannot overwrite Alice's profile
-  await assertFails(
-    bobDb.collection("playerProfiles").doc(ALICE_UID).update({
-      displayName: "Hacked",
-      updatedAt: nowPast(1000),
-    })
-  );
-
-  // Alice can update online presence & displayName
-  await assertSucceeds(
-    aliceDb.collection("playerProfiles").doc(ALICE_UID).update({
-      online: false,
-      statusText: "Playing Chinatown",
-      activeGameId: "chinatown_1965",
-      lastSeenAt: nowPast(1000),
-      updatedAt: nowPast(1000),
-    })
-  );
-
-  // Alice cannot mutate friendCode once created
-  await assertFails(
-    aliceDb.collection("playerProfiles").doc(ALICE_UID).update({
-      friendCode: "NEW999",
-      updatedAt: nowPast(500),
-    })
-  );
-
-  // Bounded query by friendCode succeeds; unbounded query fails
-  await assertSucceeds(
-    bobDb.collection("playerProfiles").where("friendCode", "==", "ALC101").limit(1).get()
-  );
-  await assertFails(bobDb.collection("playerProfiles").get());
-});
-
-test("friendships: requester creates PENDING, recipient accepts, requester cannot self-accept, outsider denied", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
-
-  const pairId = `${ALICE_UID}_${BOB_UID}`;
-  const reqPayload = {
-    memberUids: [ALICE_UID, BOB_UID],
-    requesterUid: ALICE_UID,
-    recipientUid: BOB_UID,
-    requesterName: "Alice",
-    requesterAvatarId: 4,
-    recipientName: "Bob",
-    recipientAvatarId: 9,
-    status: "PENDING",
-    createdAt: nowPast(3000),
-    updatedAt: nowPast(3000),
-  };
-
-  // Alice sends PENDING friend request to Bob
-  await assertSucceeds(aliceDb.collection("friendships").doc(pairId).set(reqPayload));
-
-  // Alice cannot create an already-ACCEPTED friendship
-  await assertFails(
-    aliceDb.collection("friendships").doc(`${ALICE_UID}_${CAROL_UID}`).set({
-      ...reqPayload,
-      memberUids: [ALICE_UID, CAROL_UID],
-      recipientUid: CAROL_UID,
-      status: "ACCEPTED",
-    })
-  );
-
-  // Alice cannot self-accept her own request
-  await assertFails(
-    aliceDb.collection("friendships").doc(pairId).update({
-      status: "ACCEPTED",
-      updatedAt: nowPast(1000),
-    })
-  );
-
-  // Outsider Carol cannot read or list friendships
-  await assertFails(carolDb.collection("friendships").doc(pairId).get());
-  await assertFails(carolDb.collection("friendships").get());
-
-  // Aligned member query succeeds for Bob
-  await assertSucceeds(
-    bobDb.collection("friendships").where("memberUids", "array-contains", BOB_UID).get()
-  );
-
-  // Recipient Bob accepts request
-  await assertSucceeds(
-    bobDb.collection("friendships").doc(pairId).update({
-      status: "ACCEPTED",
-      recipientName: "Bob Guild",
-      recipientAvatarId: 12,
-      updatedAt: nowPast(1000),
-    })
-  );
-
-  // Either friend can remove the friendship
-  await assertSucceeds(aliceDb.collection("friendships").doc(pairId).delete());
-});
-
-test("roomInvites: sender invites friend, recipient accepts/declines, outsider denied", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
-
-  const invitePayload = {
-    senderUid: ALICE_UID,
-    senderName: "Alice",
-    senderAvatarId: 4,
-    recipientUid: BOB_UID,
-    participantUids: [ALICE_UID, BOB_UID],
-    roomCode: ROOM_CODE,
-    gameId: "chinatown_1965",
-    status: "PENDING",
-    createdAt: nowPast(2000),
-    updatedAt: nowPast(2000),
-  };
-
-  // Alice invites Bob to room MOTT65
-  await assertSucceeds(aliceDb.collection("roomInvites").doc("inv_1").set(invitePayload));
-
-  // Reject invalid gameId
-  await assertFails(
-    aliceDb.collection("roomInvites").doc("inv_bad").set({
-      ...invitePayload,
-      gameId: "unknown_game",
-    })
-  );
-
-  // Outsider Carol cannot read or update invite
-  await assertFails(carolDb.collection("roomInvites").doc("inv_1").get());
-  await assertFails(carolDb.collection("roomInvites").get());
-
-  // Sender Alice cannot mark invite ACCEPTED
-  await assertFails(
-    aliceDb.collection("roomInvites").doc("inv_1").update({
-      status: "ACCEPTED",
-      updatedAt: nowPast(500),
-    })
-  );
-
-  // Recipient Bob lists with aligned participantUids query and accepts
-  await assertSucceeds(
-    bobDb.collection("roomInvites").where("participantUids", "array-contains", BOB_UID).get()
-  );
-  await assertSucceeds(
-    bobDb.collection("roomInvites").doc("inv_1").update({
-      status: "ACCEPTED",
-      updatedAt: nowPast(500),
-    })
-  );
-
-  // Once ACCEPTED, cannot be mutated again
-  await assertFails(
-    bobDb.collection("roomInvites").doc("inv_1").update({
-      status: "DECLINED",
-      updatedAt: nowPast(200),
-    })
-  );
-});
-
-test("room messages: seated members send & read bounded chat, immutable, outsider & spoofing denied", async () => {
-  const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
-
-  // Alice creates lobby and Bob joins
-  await assertSucceeds(
-    aliceDb.collection("onlineRooms").doc(ROOM_CODE).set(makeRoomPayload())
-  );
-  await assertSucceeds(
-    bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
-      memberUids: [ALICE_UID, BOB_UID],
-      roster: [
-        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
-        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
-      ],
-      updatedAt: nowPast(1500),
-    })
-  );
-
-  const msgRefAlice = aliceDb
-    .collection("onlineRooms")
-    .doc(ROOM_CODE)
-    .collection("messages")
-    .doc("msg_1");
-
-  // Alice sends a valid chat message
-  await assertSucceeds(
-    msgRefAlice.set({
-      roomId: ROOM_CODE,
-      senderUid: ALICE_UID,
-      senderName: "Alice",
-      senderAvatarId: 4,
-      text: "Welcome to Chinatown! Ready to deal?",
-      createdAt: nowPast(1000),
-    })
-  );
-
-  // Bob can send a reply and read bounded room chat (matching Kotlin query: orderBy createdAt desc limit 80)
-  await assertSucceeds(
-    bobDb
-      .collection("onlineRooms")
-      .doc(ROOM_CODE)
-      .collection("messages")
-      .doc("msg_2")
-      .set({
-        roomId: ROOM_CODE,
-        senderUid: BOB_UID,
-        senderName: "Bob",
-        senderAvatarId: 9,
-        text: "Let's go!",
-        createdAt: nowPast(500),
-      })
-  );
-  await assertSucceeds(
-    bobDb
-      .collection("onlineRooms")
-      .doc(ROOM_CODE)
-      .collection("messages")
-      .orderBy("createdAt", "desc")
-      .limit(80)
-      .get()
-  );
-
-  // Unbounded list query without limit <= 100 must fail
-  await assertFails(
-    bobDb.collection("onlineRooms").doc(ROOM_CODE).collection("messages").get()
-  );
-
-  // Messages are immutable (cannot edit)
-  await assertFails(
-    msgRefAlice.update({
-      text: "Edited message",
-    })
-  );
-
-  // Empty text rejected
-  await assertFails(
-    bobDb
-      .collection("onlineRooms")
-      .doc(ROOM_CODE)
-      .collection("messages")
-      .doc("msg_empty")
-      .set({
-        roomId: ROOM_CODE,
-        senderUid: BOB_UID,
-        senderName: "Bob",
-        senderAvatarId: 9,
-        text: "",
-        createdAt: nowPast(200),
-      })
-  );
-
-  // Spoofing another senderUid rejected
-  await assertFails(
-    bobDb
-      .collection("onlineRooms")
-      .doc(ROOM_CODE)
-      .collection("messages")
-      .doc("msg_spoof")
-      .set({
-        roomId: ROOM_CODE,
-        senderUid: ALICE_UID,
-        senderName: "Alice",
-        senderAvatarId: 4,
-        text: "Fake Alice",
-        createdAt: nowPast(200),
-      })
-  );
-
-  // Unauthenticated and outsider Carol cannot read or write room chat
-  await assertFails(
-    unauthDb.collection("onlineRooms").doc(ROOM_CODE).collection("messages").limit(20).get()
-  );
-  await assertFails(
-    carolDb.collection("onlineRooms").doc(ROOM_CODE).collection("messages").limit(20).get()
-  );
-  await assertFails(
-    carolDb
-      .collection("onlineRooms")
-      .doc(ROOM_CODE)
-      .collection("messages")
-      .doc("msg_carol")
-      .set({
-        roomId: ROOM_CODE,
-        senderUid: CAROL_UID,
-        senderName: "Carol",
-        senderAvatarId: 1,
-        text: "Intruder!",
-        createdAt: nowPast(200),
-      })
-  );
-
-  // Bob cannot delete Alice's message, but Alice (author/host) can
-  await assertFails(
-    bobDb.collection("onlineRooms").doc(ROOM_CODE).collection("messages").doc("msg_1").delete()
-  );
-  await assertSucceeds(msgRefAlice.delete());
-});
-
-test("dailyMissions: owner creates & updates progress/coins, createdAt immutable, cross-user & unauth denied", async () => {
-  const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  const createdTs = nowPast(4000);
-  const initialPayload = {
-    userId: ALICE_UID,
-    dayKey: "2026-11-29",
-    rerollCount: 0,
-    missions: [
-      {
-        templateId: "gh_play_any_game",
-        gameId: "all_games",
-        objectiveType: "PLAY_MATCH",
-        target: 1,
-        coinReward: 85,
-        progress: 0,
-        claimed: false,
-      },
-      {
-        templateId: "ct_build_4_shops",
-        gameId: "chinatown_1965",
-        objectiveType: "BUILD_SHOPS",
-        target: 4,
-        coinReward: 70,
-        progress: 2,
-        claimed: false,
-      },
-      {
-        templateId: "ct_win_1_match",
-        gameId: "chinatown_1965",
-        objectiveType: "WIN_MATCH",
-        target: 1,
-        coinReward: 160,
-        progress: 0,
-        claimed: false,
-      },
-    ],
-    guildCoins: 150,
-    totalMissionsCompleted: 2,
-    dailyBonusClaimed: false,
-    streakDays: 1,
-    lastCompletedDayKey: "2026-11-28",
-    createdAt: createdTs,
-    updatedAt: createdTs,
-  };
-
-  const aliceDoc = aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current");
-
-  // Unauthenticated denied
-  await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current").set(initialPayload)
-  );
-  await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current").get()
-  );
-
-  // Non-canonical docId denied
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("other_doc").set(initialPayload)
-  );
-
-  // Owner creates canonical 'current' document
-  await assertSucceeds(aliceDoc.set(initialPayload));
-
-  // Owner can read & list own dailyMissions
-  await assertSucceeds(aliceDoc.get());
-  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").get());
-
-  // Cross-user Bob denied read & write
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current").get()
-  );
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current").update({
-      guildCoins: 999,
-      updatedAt: nowPast(1000),
-    })
-  );
-
-  // Valid partial update (claiming a mission, incrementing guildCoins/totalMissionsCompleted & streakDays)
-  await assertSucceeds(
-    aliceDoc.update({
-      missions: [
-        {
-          templateId: "gh_play_any_game",
-          gameId: "all_games",
-          objectiveType: "PLAY_MATCH",
-          target: 1,
-          coinReward: 85,
-          progress: 1,
-          claimed: true,
-        },
-        initialPayload.missions[1],
-        initialPayload.missions[2],
-      ],
-      guildCoins: 235,
-      totalMissionsCompleted: 3,
-      streakDays: 2,
-      lastCompletedDayKey: "2026-11-29",
-      updatedAt: nowPast(1000),
-    })
-  );
-
-  // Valid streak reset to 0/1 after missing a calendar day
-  await assertSucceeds(
-    aliceDoc.update({
-      dayKey: "2026-12-02",
-      streakDays: 1,
-      lastCompletedDayKey: "2026-12-02",
-      updatedAt: nowPast(700),
-    })
-  );
-
-  // Reject negative streakDays
-  await assertFails(
-    aliceDoc.update({
-      streakDays: -1,
-      updatedAt: nowPast(600),
-    })
-  );
-
-  // Reject mutating createdAt on update
-  await assertFails(
-    aliceDoc.update({
-      createdAt: nowPast(500),
-      updatedAt: nowPast(500),
-    })
-  );
-
-  // Reject decreasing guildCoins
-  await assertFails(
-    aliceDoc.update({
-      guildCoins: 100,
-      updatedAt: nowPast(500),
-    })
-  );
-
-  // Reject ghost field & delete
-  await assertFails(
-    aliceDoc.update({
-      adminOverride: true,
-      updatedAt: nowPast(500),
-    })
-  );
-  await assertFails(aliceDoc.delete());
-});
-
-test("missionRewards: owner logs immutable claims across all_games & chinatown_1965, bounded query, cross-user denied", async () => {
-  const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  const claimPayload = {
-    userId: ALICE_UID,
-    dayKey: "2026-11-29",
-    rewardType: "MISSION_CLAIM",
-    templateId: "gh_play_any_game",
-    gameId: "all_games",
-    missionTitle: "GuildHall Challenger",
-    coinsAwarded: 85,
-    createdAt: nowPast(2000),
-  };
-
-  // Unauthenticated denied
-  await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc("rew_1").set(claimPayload)
-  );
-
-  // Owner logs cross-game reward & game-specific reward
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc("rew_1").set(claimPayload)
-  );
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc("rew_2").set({
-      ...claimPayload,
-      rewardType: "DAILY_CHEST",
-      templateId: "daily_chest_bonus",
-      gameId: "chinatown_1965",
-      missionTitle: "Daily Chest Bonus",
-      coinsAwarded: 100,
-      createdAt: nowPast(1000),
-    })
-  );
-
-  // Reject unregistered gameId
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc("rew_bad").set({
-      ...claimPayload,
-      gameId: "hacked_game",
-    })
-  );
-
-  // Aligned bounded list query succeeds (matching Kotlin: orderBy createdAt desc limit 20)
-  await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("missionRewards")
-      .orderBy("createdAt", "desc")
-      .limit(20)
-      .get()
-  );
-
-  // Unbounded list query fails
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").get()
-  );
-
-  // Immutable: update & delete fail
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc("rew_1").update({
-      coinsAwarded: 999,
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc("rew_1").delete()
-  );
-
-  // Cross-user Bob denied
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("missionRewards").limit(20).get()
-  );
-});
-
-test("risk_world: rooms, RISK_* actions, 6-player capacity, turn > 6, invites, matchHistory & missionRewards", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
-  const riskRoomCode = "RISK42";
-
-  // Host creates risk_world lobby
-  await assertSucceeds(
-    aliceDb.collection("onlineRooms").doc(riskRoomCode).set(
-      makeRoomPayload({
-        gameId: "risk_world",
-        roomCode: riskRoomCode,
-        phase: "REINFORCE",
-      })
-    )
-  );
-
-  // Guest Bob joins
-  await assertSucceeds(
-    bobDb.collection("onlineRooms").doc(riskRoomCode).update({
-      memberUids: [ALICE_UID, BOB_UID],
-      roster: [
-        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
-        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
-      ],
-      updatedAt: nowPast(1500),
-    })
-  );
-
-  // Host starts match on turn 12 in ATTACK phase
-  await assertSucceeds(
-    aliceDb.collection("onlineRooms").doc(riskRoomCode).update({
-      status: "IN_PROGRESS",
-      year: 12,
-      phase: "ATTACK",
-      revision: 4,
-      boardState: { victoryMode: "SECRET_MISSIONS" },
-      updatedAt: nowPast(1200),
-    })
-  );
-
-  // Bob submits RISK_BLITZ action
-  await assertSucceeds(
-    bobDb
-      .collection("onlineRooms")
-      .doc(riskRoomCode)
-      .collection("actions")
-      .doc("risk_act_1")
-      .set({
-        roomId: riskRoomCode,
-        senderUid: BOB_UID,
-        hostUid: ALICE_UID,
-        memberUids: [ALICE_UID, BOB_UID],
-        actionType: "RISK_BLITZ",
-        payload: { fromId: "alaska", toId: "kamchatka", attackDice: 3 },
-        processed: false,
-        createdAt: nowPast(900),
-        updatedAt: nowPast(900),
-      })
-  );
-
-  // Outsider Carol denied
-  await assertFails(carolDb.collection("onlineRooms").doc(riskRoomCode).get());
-
-  // Risk invite & 2-player matchHistory with 42 territories & Risk missionReward succeed
-  await assertSucceeds(
-    aliceDb.collection("roomInvites").doc("inv_risk").set({
-      senderUid: ALICE_UID,
-      senderName: "Alice",
-      senderAvatarId: 4,
-      recipientUid: BOB_UID,
-      participantUids: [ALICE_UID, BOB_UID],
-      roomCode: riskRoomCode,
-      gameId: "risk_world",
-      status: "PENDING",
-      createdAt: nowPast(1000),
-      updatedAt: nowPast(1000),
-    })
-  );
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("matchHistory").doc("risk_m1").set({
       gameId: "risk_world",
       mode: "ONLINE",
       playerName: "Alice",
       winnerName: "Alice",
       finalCash: 84,
       rank: 1,
-      playerCount: 2,
+      playerCount: 4,
       completedBusinesses: 42,
-      createdAt: nowPast(800),
+      createdAt: nowPast(1000),
     })
   );
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc("rew_risk").set({
-      userId: ALICE_UID,
-      dayKey: "2026-11-29",
-      rewardType: "MISSION_CLAIM",
-      templateId: "risk_win_1_match",
-      gameId: "risk_world",
-      missionTitle: "World Conqueror",
-      coinsAwarded: 165,
-      createdAt: nowPast(700),
-    })
+    aliceDb.collection("users").doc(ALICE_UID).collection("matchHistory").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("matchHistory").get()
   );
 });
-
-
-

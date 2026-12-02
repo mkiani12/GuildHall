@@ -50,6 +50,7 @@ import com.example.games.chinatown.ui.screens.MatchWorkspaceScreen
 import com.example.games.chinatown.ui.screens.NearbyLocalLobbyScreen
 import com.example.games.chinatown.ui.screens.PassAndPlayLobbyScreen
 import com.example.games.chinatown.viewmodel.GameSessionViewModel
+import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.example.games.risk.ui.screens.RiskInteractiveTutorialScreen
 import com.example.games.risk.ui.screens.RiskMatchWorkspaceScreen
 import com.example.games.risk.ui.screens.RiskNearbyLobbyScreen
@@ -58,6 +59,7 @@ import com.example.games.risk.viewmodel.RiskSessionViewModel
 import com.example.hub.GameLauncherScreen
 import com.example.hub.GuildHallHomeScreen
 import com.example.hub.OnlineLoungeScreen
+import com.example.hub.PlayerProfileScreen
 import com.example.hub.SettingsScreen
 import com.example.hub.UpdateAvailableDialog
 import com.google.firebase.Firebase
@@ -67,8 +69,9 @@ import java.util.Locale
 object GuildHallRoutes {
     const val HOME_HUB = "guildhall_home"
     const val SETTINGS = "guildhall_settings"
+    const val PLAYER_PROFILE_PATTERN = "player_profile?uid={uid}"
     const val GAME_LAUNCHER_PATTERN = "game_launcher/{gameId}"
-    const val ONLINE_LOUNGE_PATTERN = "online_lounge?gameId={gameId}"
+    const val ONLINE_LOUNGE_PATTERN = "online_lounge?gameId={gameId}&roomCode={roomCode}"
     const val CHINATOWN_TUTORIAL = "chinatown_tutorial"
     const val CHINATOWN_PASS_AND_PLAY = "chinatown_pass_and_play"
     const val CHINATOWN_NEARBY = "chinatown_nearby"
@@ -79,8 +82,16 @@ object GuildHallRoutes {
     const val RISK_MATCH = "risk_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
-    fun onlineLounge(gameId: String? = null): String =
-        if (gameId.isNullOrBlank()) "online_lounge" else "online_lounge?gameId=$gameId"
+    fun playerProfile(uid: String? = null): String =
+        if (uid.isNullOrBlank()) "player_profile" else "player_profile?uid=$uid"
+
+    fun onlineLounge(gameId: String? = null, roomCode: String? = null): String {
+        val params = buildList {
+            if (!gameId.isNullOrBlank()) add("gameId=$gameId")
+            if (!roomCode.isNullOrBlank()) add("roomCode=${roomCode.trim().uppercase()}")
+        }
+        return if (params.isEmpty()) "online_lounge" else "online_lounge?${params.joinToString("&")}"
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -231,11 +242,26 @@ fun GuildHallApp(
         )
     }
 
+    val signedInUid = uiState.signedInUid ?: runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+    val friendshipsList = (uiState.friendsState.friendshipsState as? OnlineUiState.Success)?.data.orEmpty()
+    val friendUids = remember(friendshipsList, signedInUid) {
+        if (signedInUid == null) emptySet()
+        else friendshipsList.filter { it.status == "ACCEPTED" }.map { it.otherUid(signedInUid) }.toSet()
+    }
+    val pendingFriendUids = remember(friendshipsList, signedInUid) {
+        if (signedInUid == null) emptySet()
+        else friendshipsList.filter { it.status == "PENDING" }.map { it.otherUid(signedInUid) }.toSet()
+    }
+
     LaunchedEffect(
         currentRoute,
         nearbyState.connectedEndpoints,
         uiState.nearbyRoster,
         uiState.nearbyVoiceChatEnabled,
+        uiState.onlineVoiceChatEnabled,
+        uiState.activeOnlineRoom,
+        uiState.blockedUids,
+        signedInUid,
         uiState.gameState?.mode,
         uiState.gameState?.players,
         uiState.localPlayerId,
@@ -259,6 +285,15 @@ fun GuildHallApp(
             riskNearbyState.connectedEndpoints.isNotEmpty() && (
                 currentRoute == GuildHallRoutes.RISK_NEARBY ||
                     (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.NEARBY_LOCAL)
+                )
+        val activeOnlineRoom = uiState.activeOnlineRoom
+        val onlineVoiceActive = uiState.onlineVoiceChatEnabled &&
+            signedInUid != null &&
+            activeOnlineRoom != null &&
+            activeOnlineRoom.status != "FINISHED" && (
+                (currentRoute == GuildHallRoutes.ONLINE_LOUNGE_PATTERN && activeOnlineRoom.status == "LOBBY") ||
+                    (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.ONLINE) ||
+                    (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.ONLINE)
                 )
 
         when {
@@ -342,11 +377,64 @@ fun GuildHallApp(
                     peers = peers,
                 )
             }
+            onlineVoiceActive && activeOnlineRoom != null && signedInUid != null -> {
+                val blocked = uiState.blockedUids
+                val chinatownOnlinePlayers = uiState.gameState
+                    ?.takeIf { it.modeEnum() == GameMode.ONLINE }
+                    ?.players
+                    ?.filter { !it.isBot && it.id !in blocked }
+                    ?.map { p ->
+                        WalkiePeer(
+                            playerId = p.id,
+                            displayName = p.name,
+                            avatarId = p.avatarId,
+                            isHost = p.id == activeOnlineRoom.hostUid,
+                        )
+                    }
+                    .orEmpty()
+                val riskOnlinePlayers = riskUiState.gameState
+                    ?.takeIf { it.modeEnum() == GameMode.ONLINE }
+                    ?.players
+                    ?.filter { !it.isBot && it.id !in blocked }
+                    ?.map { p ->
+                        WalkiePeer(
+                            playerId = p.id,
+                            displayName = p.name,
+                            avatarId = p.avatarId,
+                            isHost = p.id == activeOnlineRoom.hostUid,
+                        )
+                    }
+                    .orEmpty()
+                val rosterPeers = activeOnlineRoom.roster
+                    .filter { !it.isBot && it.id !in blocked }
+                    .map { seat ->
+                        WalkiePeer(
+                            playerId = seat.id,
+                            displayName = seat.name,
+                            avatarId = seat.avatarId,
+                            isHost = seat.id == activeOnlineRoom.hostUid,
+                        )
+                    }
+                val onlinePeers = when {
+                    currentRoute == GuildHallRoutes.RISK_MATCH && riskOnlinePlayers.isNotEmpty() -> riskOnlinePlayers
+                    currentRoute == GuildHallRoutes.CHINATOWN_MATCH && chinatownOnlinePlayers.isNotEmpty() -> chinatownOnlinePlayers
+                    else -> rosterPeers
+                }
+                walkieController.syncOnlineSession(
+                    context = context.applicationContext,
+                    roomCode = activeOnlineRoom.roomCode,
+                    localPlayerId = signedInUid,
+                    localDisplayName = uiState.localDisplayName,
+                    localAvatarId = uiState.localAvatarId,
+                    peers = onlinePeers,
+                    blockedUidsProvider = { viewModel.uiState.value.blockedUids },
+                )
+            }
             else -> walkieController.detachSession()
         }
     }
 
-    // Pause background soundtrack and release mic when app goes to background
+    // Pause background soundtrack, release mic, and sync online room presence on app background/foreground
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel.soundManager, walkieController) {
         val observer = LifecycleEventObserver { _, event ->
@@ -354,8 +442,12 @@ fun GuildHallApp(
                 Lifecycle.Event.ON_PAUSE -> {
                     viewModel.soundManager.pauseMusic()
                     walkieController.stopTransmit(playRogerBeep = false)
+                    viewModel.markActiveRoomPresenceForLifecycle(inForeground = false)
                 }
-                Lifecycle.Event.ON_RESUME -> viewModel.soundManager.resumeMusic()
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.soundManager.resumeMusic()
+                    viewModel.markActiveRoomPresenceForLifecycle(inForeground = true)
+                }
                 else -> Unit
             }
         }
@@ -382,6 +474,8 @@ fun GuildHallApp(
                         appLanguage = uiState.appLanguage,
                         themeMode = uiState.themeMode,
                         soundEnabled = uiState.soundEnabled,
+                        isGoogleSignedIn = uiState.isGoogleSignedIn,
+                        signedInUid = signedInUid,
                         localProfile = uiState.localProfile,
                         localMatchHistory = uiState.localMatchHistory,
                         achievementState = uiState.achievementState,
@@ -390,18 +484,40 @@ fun GuildHallApp(
                         isMissionsCloudLoading = uiState.isMissionsCloudLoading,
                         missionsCloudError = uiState.missionsCloudError,
                         missionRewardHistory = uiState.missionRewardHistory,
+                        dailyCoinStatus = uiState.dailyCoinStatus,
+                        isClaimingDailyCoin = uiState.isClaimingDailyCoin,
+                        dailyCoinError = uiState.dailyCoinError,
+                        leaderboardFilter = uiState.leaderboardFilter,
+                        leaderboardState = uiState.leaderboardState,
+                        myLeaderboardEntry = uiState.myLeaderboardEntry,
                         friendsState = uiState.friendsState,
                         activeOnlineRoom = uiState.activeOnlineRoom,
+                        unfinishedOnlineRooms = uiState.unfinishedOnlineRooms,
                         roomChatUnreadCount = uiState.roomChatState.unreadCount,
                         hasUpdateAvailable = uiState.updateCheckState is UpdateCheckState.UpdateAvailable,
                         onSelectThemeMode = viewModel::setThemeMode,
                         onClearLocalMatchHistory = viewModel::clearLocalMatchHistory,
                         onSaveProfile = viewModel::updateProfile,
+                        onOpenProfile = { targetUid ->
+                            navController.navigate(GuildHallRoutes.playerProfile(targetUid)) {
+                                launchSingleTop = true
+                            }
+                        },
                         onClaimMission = viewModel::claimDailyMission,
                         onClaimDailyChest = viewModel::claimDailyChestBonus,
+                        onClaimDailyFreeCoins = viewModel::claimDailyFreeCoins,
                         onShuffleMissions = viewModel::rerollDailyMissions,
                         onRefreshMissions = viewModel::refreshDailyMissionsIfNewDay,
                         onRefreshMissionsFromCloud = viewModel::refreshMissionsFromCloud,
+                        onSelectLeaderboardFilter = viewModel::setLeaderboardFilter,
+                        onRefreshLeaderboard = viewModel::refreshLeaderboard,
+                        onResumeUnfinishedRoom = { room ->
+                            viewModel.resumeUnfinishedOnlineRoom(room) { targetGameId, roomCode ->
+                                navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
                         onOpenSettings = {
                             navController.navigate(GuildHallRoutes.SETTINGS) {
                                 launchSingleTop = true
@@ -418,7 +534,12 @@ fun GuildHallApp(
                             }
                         },
                         onOpenActiveRoom = { targetGameId ->
-                            navController.navigate(GuildHallRoutes.onlineLounge(targetGameId)) {
+                            navController.navigate(
+                                GuildHallRoutes.onlineLounge(
+                                    gameId = targetGameId,
+                                    roomCode = uiState.activeOnlineRoom?.roomCode,
+                                )
+                            ) {
                                 launchSingleTop = true
                             }
                         },
@@ -431,21 +552,51 @@ fun GuildHallApp(
                         onRemoveOrDeclineFriendship = viewModel::removeOrDeclineFriendship,
                         onInviteFriendToActiveRoom = viewModel::inviteFriendToActiveRoom,
                         onCreateRoomAndInviteFriend = { friendUid, friendName, gameId ->
-                            viewModel.createRoomAndInviteFriend(friendUid, friendName, gameId) { targetGameId ->
-                                navController.navigate(GuildHallRoutes.onlineLounge(targetGameId)) {
+                            viewModel.createRoomAndInviteFriend(friendUid, friendName, gameId) { targetGameId, roomCode ->
+                                navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
                                     launchSingleTop = true
                                 }
                             }
                         },
                         onAcceptRoomInvite = { invite ->
-                            viewModel.acceptRoomInviteAndJoin(invite) { targetGameId ->
-                                navController.navigate(GuildHallRoutes.onlineLounge(targetGameId)) {
+                            viewModel.acceptRoomInviteAndJoin(invite) { targetGameId, roomCode ->
+                                navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
                                     launchSingleTop = true
                                 }
                             }
                         },
                         onDeclineRoomInvite = viewModel::declineRoomInvite,
                         onClearFriendsStatusMessage = viewModel::clearFriendsStatusMessage,
+                    )
+                }
+
+                composable(
+                    route = GuildHallRoutes.PLAYER_PROFILE_PATTERN,
+                    arguments = listOf(
+                        navArgument("uid") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) { backStackEntry ->
+                    val targetUid = backStackEntry.arguments?.getString("uid")
+                    PlayerProfileScreen(
+                        uiState = uiState,
+                        targetUid = targetUid,
+                        onSignedIn = { uid ->
+                            viewModel.startOnlineObserversForSignedInUser(uid)
+                        },
+                        onSaveProfile = viewModel::updateProfile,
+                        onClaimDailyFreeCoins = viewModel::claimDailyFreeCoins,
+                        onLoadRivalProfile = viewModel::loadPlayerProfile,
+                        onSendFriendRequest = viewModel::sendFriendRequestToPlayer,
+                        onBlockPlayer = viewModel::blockPlayer,
+                        onUnblockPlayer = viewModel::unblockPlayer,
+                        onBack = {
+                            viewModel.clearInspectedProfile()
+                            navController.popBackStack()
+                        },
                     )
                 }
 
@@ -521,13 +672,20 @@ fun GuildHallApp(
                             type = NavType.StringType
                             nullable = true
                             defaultValue = null
-                        }
+                        },
+                        navArgument("roomCode") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
                     ),
                 ) { backStackEntry ->
                     val initialGameId = backStackEntry.arguments?.getString("gameId")
+                    val initialRoomCode = backStackEntry.arguments?.getString("roomCode")
                     OnlineLoungeScreen(
                         uiState = uiState,
                         initialGameId = initialGameId,
+                        initialRoomCode = initialRoomCode,
                         onSignedIn = {
                             val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
                             if (uid != null) viewModel.startOnlineObserversForSignedInUser(uid)
@@ -545,6 +703,7 @@ fun GuildHallApp(
                             }
                         },
                         onLeaveLobby = viewModel::leaveActiveOnlineLobby,
+                        onToggleOnlineVoiceChat = viewModel::setOnlineVoiceChatEnabled,
                         onInviteFriendToActiveRoom = viewModel::inviteFriendToActiveRoom,
                         onSendRoomChat = viewModel::sendRoomChatMessage,
                         onSetRoomChatOpen = viewModel::setRoomChatOpen,
@@ -656,6 +815,15 @@ fun GuildHallApp(
                         onClearRoomChatError = viewModel::clearRoomChatError,
                         nearbyState = nearbyState,
                         onReconnectNearby = viewModel::reconnectToNearbyMatch,
+                        friendUids = friendUids,
+                        pendingFriendUids = pendingFriendUids,
+                        blockedUids = uiState.blockedUids,
+                        onSendFriendRequest = viewModel::sendFriendRequestToPlayer,
+                        onViewPlayerProfile = { uid ->
+                            navController.navigate(GuildHallRoutes.playerProfile(uid)) {
+                                launchSingleTop = true
+                            }
+                        },
                         onExitToHub = {
                             viewModel.exitMatchToHub()
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
@@ -769,10 +937,24 @@ fun GuildHallApp(
                         onRematchPassAndPlay = riskViewModel::startPassAndPlayMatch,
                         nearbyState = riskNearbyState,
                         onReconnectNearby = riskViewModel::reconnectToNearbyMatch,
+                        friendUids = friendUids,
+                        pendingFriendUids = pendingFriendUids,
+                        blockedUids = uiState.blockedUids,
+                        onSendFriendRequest = viewModel::sendFriendRequestToPlayer,
+                        onViewPlayerProfile = { uid ->
+                            navController.navigate(GuildHallRoutes.playerProfile(uid)) {
+                                launchSingleTop = true
+                            }
+                        },
                         onExitToHub = {
                             riskViewModel.exitMatchToHub()
-                            if (uiState.activeOnlineRoom?.gameId == GameCatalog.RISK_ID) {
-                                viewModel.leaveActiveOnlineLobby()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.RISK_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby()
+                                }
                             }
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
                         },

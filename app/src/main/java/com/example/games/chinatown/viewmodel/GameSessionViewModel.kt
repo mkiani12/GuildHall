@@ -14,9 +14,14 @@ import com.example.core.i18n.AppLanguage
 import com.example.core.update.GitHubReleaseInfo
 import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
+import com.example.core.multiplayer.firebase.BlockedUserRecord
+import com.example.core.multiplayer.firebase.FirestoreBlockRepository
 import com.example.core.multiplayer.firebase.FirestoreFriendsRepository
+import com.example.core.multiplayer.firebase.FirestoreLeaderboardRepository
 import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
 import com.example.core.multiplayer.firebase.FriendshipRecord
+import com.example.core.multiplayer.firebase.LeaderboardEntry
+import com.example.core.multiplayer.firebase.LeaderboardGameFilter
 import com.example.core.multiplayer.firebase.MatchRecord
 import com.example.core.multiplayer.firebase.OnlineActionEnvelope
 import com.example.core.multiplayer.firebase.OnlineRoomSummary
@@ -27,9 +32,12 @@ import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionsManager
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.multiplayer.nearby.NearbySeatReconciler
+import com.example.core.missions.DailyCoinSchedule
+import com.example.core.missions.DailyCoinStreakStatus
 import com.example.core.missions.DailyMissionCatalog
 import com.example.core.missions.DailyMissionManager
 import com.example.core.missions.DailyMissionsState
+import com.example.core.missions.FirestoreDailyCoinRepository
 import com.example.core.missions.FirestoreDailyMissionsRepository
 import com.example.core.missions.MissionCelebrationEvent
 import com.example.core.missions.MissionCelebrationStage
@@ -109,6 +117,14 @@ data class RoomChatUiState(
     val isChatOpen: Boolean = false,
 )
 
+data class InspectedProfileState(
+    val targetUid: String? = null,
+    val profile: PlayerProfileRecord? = null,
+    val leaderboardEntry: LeaderboardEntry? = null,
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+)
+
 data class SessionUiState(
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -129,6 +145,9 @@ data class SessionUiState(
     val localProfile: LocalProfileEntity? = null,
     val localMatchHistory: List<LocalMatchHistoryEntity> = emptyList(),
     val localPlayerId: String = "local_${UUID.randomUUID().toString().take(8)}",
+    // Google Authentication state (authoritative gate for rewards, leaderboard, and online play)
+    val isGoogleSignedIn: Boolean = false,
+    val signedInUid: String? = null,
     // Pass-and-play setup
     val passAndPlaySeats: List<LobbySeat> = listOf(
         LobbySeat("p1", "Mei Lin", 0, ready = true, host = true, avatarId = 0),
@@ -138,6 +157,7 @@ data class SessionUiState(
     // Nearby Local setup
     val nearbyRoster: List<LobbySeat> = emptyList(),
     val nearbyVoiceChatEnabled: Boolean = true,
+    val onlineVoiceChatEnabled: Boolean = true,
     // Active match
     val gameState: GameState? = null,
     val viewingPlayerId: String? = null,
@@ -151,25 +171,36 @@ data class SessionUiState(
     val activeOnlineRoomCode: String? = null,
     val activeOnlineRoom: OnlineRoomSummary? = null,
     val onlineRoomsState: OnlineUiState<List<OnlineRoomSummary>> = OnlineUiState.Idle,
+    val unfinishedOnlineRooms: List<OnlineRoomSummary> = emptyList(),
     val matchHistoryState: OnlineUiState<List<MatchRecord>> = OnlineUiState.Idle,
     val isOnlineBusy: Boolean = false,
     val archivedMatchSessionIds: Set<String> = emptySet(),
     // Real-Time Room Chat
     val roomChatState: RoomChatUiState = RoomChatUiState(),
-    // Friends & Invites state
+    // Friends, Invites & Blocking state
     val friendsState: FriendsUiSnapshot = FriendsUiSnapshot(),
+    val blockedUsers: List<BlockedUserRecord> = emptyList(),
+    val blockedUids: Set<String> = emptySet(),
+    val inspectedProfile: InspectedProfileState = InspectedProfileState(),
+    // Global Leaderboard state
+    val leaderboardFilter: LeaderboardGameFilter = LeaderboardGameFilter.ALL,
+    val leaderboardState: OnlineUiState<List<LeaderboardEntry>> = OnlineUiState.Idle,
+    val myLeaderboardEntry: LeaderboardEntry? = null,
     // Local Achievement Tracker
     val achievementState: LocalAchievementState = LocalAchievementState(),
     val pendingEndGameAwards: List<UnlockedBadgeAward> = emptyList(),
     val lastMatchEarnedAwards: List<UnlockedBadgeAward> = emptyList(),
     val evaluatedAchievementSessionIds: Set<String> = emptySet(),
-    // Daily Missions & Guild Coins (local offline + Firestore cloud sync)
+    // Daily Missions, Daily UTC Free Coins & Guild Coins (strictly server-safe when signed in)
     val dailyMissionsState: DailyMissionsState = DailyMissionsState(),
     val isMissionsCloudLoading: Boolean = false,
     val missionsCloudSynced: Boolean = false,
     val missionsCloudError: String? = null,
     val missionRewardHistory: List<MissionRewardClaimRecord> = emptyList(),
     val activeMissionCelebration: MissionCelebrationEvent? = null,
+    val dailyCoinStatus: DailyCoinStreakStatus = DailyCoinSchedule.computeStatus(emptyList()),
+    val isClaimingDailyCoin: Boolean = false,
+    val dailyCoinError: String? = null,
     // Feedback
     val bannerMessage: String? = null,
 )
@@ -184,6 +215,9 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private var cachedFirestoreRepo: FirestoreOnlineRepository? = null
     private var cachedFriendsRepo: FirestoreFriendsRepository? = null
     private var cachedMissionsRepo: FirestoreDailyMissionsRepository? = null
+    private var cachedLeaderboardRepo: FirestoreLeaderboardRepository? = null
+    private var cachedBlockRepo: FirestoreBlockRepository? = null
+    private var cachedDailyCoinRepo: FirestoreDailyCoinRepository? = null
 
     private fun getFirestoreRepo(): FirestoreOnlineRepository? {
         cachedFirestoreRepo?.let { return it }
@@ -206,6 +240,27 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             ?.also { cachedMissionsRepo = it }
     }
 
+    private fun getLeaderboardRepo(): FirestoreLeaderboardRepository? {
+        cachedLeaderboardRepo?.let { return it }
+        return runCatching { FirestoreLeaderboardRepository(getApplication()) }
+            .getOrNull()
+            ?.also { cachedLeaderboardRepo = it }
+    }
+
+    private fun getBlockRepo(): FirestoreBlockRepository? {
+        cachedBlockRepo?.let { return it }
+        return runCatching { FirestoreBlockRepository(getApplication()) }
+            .getOrNull()
+            ?.also { cachedBlockRepo = it }
+    }
+
+    private fun getDailyCoinRepo(): FirestoreDailyCoinRepository? {
+        cachedDailyCoinRepo?.let { return it }
+        return runCatching { FirestoreDailyCoinRepository(getApplication()) }
+            .getOrNull()
+            ?.also { cachedDailyCoinRepo = it }
+    }
+
     private fun currentOnlineUser() = runCatching { Firebase.auth.currentUser }.getOrNull()
 
     private val _uiState = MutableStateFlow(SessionUiState())
@@ -225,6 +280,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private var presenceHeartbeatJob: Job? = null
     private var missionsCloudJob: Job? = null
     private var missionRewardsJob: Job? = null
+    private var dailyCoinsJob: Job? = null
+    private var blockedUsersJob: Job? = null
+    private var leaderboardJob: Job? = null
+    private var myLeaderboardJob: Job? = null
+    private var emptyRoomSweeperJob: Job? = null
+    private val pendingEmptyDestroyJobs = mutableMapOf<String, Job>()
     private var remoteMissionsDocExists: Boolean = false
     private var observedFriendUidKey: List<String> = emptyList()
     private val seenChatMessageIds = mutableSetOf<String>()
@@ -339,11 +400,13 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         viewModelScope.launch {
-            prefs.dailyMissionsState.collect { savedMissions ->
-                val ensured = DailyMissionManager.ensureDailyMissions(savedMissions)
-                _uiState.update { it.copy(dailyMissionsState = ensured) }
-                if (ensured != savedMissions) {
-                    prefs.saveDailyMissionsState(ensured)
+            // Preview today's UTC mission slate; authoritative wallet & claims only load when signed in via Google.
+            val initialPreview = DailyMissionManager.ensureDailyMissions(DailyMissionsState())
+            _uiState.update { current ->
+                if (!current.isGoogleSignedIn && current.dailyMissionsState.missions.isEmpty()) {
+                    current.copy(dailyMissionsState = initialPreview)
+                } else {
+                    current
                 }
             }
         }
@@ -353,7 +416,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         observeGameOverForAchievements()
         observeGameplayTransitionsForMissions()
         currentOnlineUser()?.uid?.takeIf { it.isNotBlank() }?.let { signedInUid ->
-            startMissionsObserversForSignedInUser(signedInUid)
+            startOnlineObserversForSignedInUser(signedInUid)
         }
         // Automatically check GitHub latest release in the background on startup
         viewModelScope.launch {
@@ -519,6 +582,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun recordMissionEvent(event: MissionEvent) {
+        // Strictly require a Google-authenticated account so rewards & missions are server-verified.
+        val uid = currentOnlineUser()?.uid?.takeIf { it.isNotBlank() } ?: return
         val currentState = _uiState.value.dailyMissionsState
         val update = DailyMissionManager.applyEvent(currentState, event)
         if (update.updatedState != currentState) {
@@ -549,6 +614,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 postBanner("Daily Mission Ready: ${first.titleEn} (+${first.coinReward} Coins)")
             }
         }
+        // Keep uid referenced so lint stays happy
+        if (uid.isEmpty()) return
     }
 
     fun recordExternalMissionEvent(event: MissionEvent) {
@@ -586,7 +653,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 playerCount = summary.playerCount,
                 completedBusinesses = summary.territoriesHeld,
             )
-            if (currentOnlineUser() != null) {
+            val user = currentOnlineUser()
+            if (user != null) {
                 getFirestoreRepo()?.archiveMatchRecord(
                     MatchRecord(
                         gameId = GameCatalog.RISK_ID,
@@ -599,6 +667,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         completedBusinesses = summary.territoriesHeld,
                     )
                 )
+                if (summary.mode == GameMode.ONLINE.name) {
+                    getLeaderboardRepo()?.recordOnlineMatchResult(
+                        gameId = GameCatalog.RISK_ID,
+                        won = summary.localRank == 1,
+                        playerCount = summary.playerCount,
+                        rank = summary.localRank,
+                        displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: summary.localPlayerName },
+                        avatarId = _uiState.value.localAvatarId,
+                    )
+                }
             }
         }
     }
@@ -612,105 +690,223 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val ensured = DailyMissionManager.ensureDailyMissions(current)
         if (ensured != current) {
             _uiState.update { it.copy(dailyMissionsState = ensured) }
-            viewModelScope.launch {
-                prefs.saveDailyMissionsState(ensured)
-                syncDailyMissionsToCloud(ensured)
+            if (currentOnlineUser() != null) {
+                viewModelScope.launch {
+                    prefs.saveDailyMissionsState(ensured)
+                    syncDailyMissionsToCloud(ensured)
+                }
             }
+        }
+        // Also refresh UTC daily free coin status in case UTC midnight rolled over
+        _uiState.update { cur ->
+            val refreshedStatus = DailyCoinSchedule.computeStatus(
+                claims = cur.dailyCoinStatus.recentClaims,
+            )
+            if (refreshedStatus != cur.dailyCoinStatus) cur.copy(dailyCoinStatus = refreshedStatus) else cur
         }
     }
 
     fun claimDailyMission(templateId: String) {
+        val uid = currentOnlineUser()?.uid?.takeIf { it.isNotBlank() }
+        if (uid == null) {
+            postBanner("Sign in with Google to earn Guild Coins and claim Daily Missions.")
+            return
+        }
+        val repo = getMissionsRepo() ?: return
         val current = _uiState.value.dailyMissionsState
         val result = DailyMissionManager.claimMission(current, templateId) ?: return
         val (nextState, rewardCoins) = result
-        val template = DailyMissionCatalog.byId(templateId)
-        soundManager.play(BoardSfx.TRADE_ACCEPTED)
-        _uiState.update { state ->
-            val existing = state.activeMissionCelebration
-            val reuseId = if (existing != null && existing.templateId == templateId && !existing.isDailyChest) {
-                existing.id
-            } else {
-                UUID.randomUUID().toString()
-            }
-            val celebration = if (template != null) {
-                MissionCelebrationEvent(
-                    id = reuseId,
-                    stage = MissionCelebrationStage.REWARD_COLLECTING,
-                    templateId = template.id,
-                    gameId = template.gameId,
-                    titleEn = template.titleEn,
-                    titleFa = template.titleFa,
-                    rewardCoins = rewardCoins,
-                    previousCoins = current.guildCoins,
-                    newCoins = nextState.guildCoins,
-                    isDailyChest = false,
-                    streakDays = nextState.effectiveStreakDays(),
-                )
-            } else {
-                state.activeMissionCelebration
-            }
-            state.copy(
-                dailyMissionsState = nextState,
-                activeMissionCelebration = celebration,
-            )
-        }
+        val template = DailyMissionCatalog.byId(templateId) ?: return
+
         viewModelScope.launch {
-            prefs.saveDailyMissionsState(nextState)
-            syncDailyMissionsToCloud(nextState)
-            val repo = getMissionsRepo()
-            if (repo != null && currentOnlineUser() != null && template != null) {
-                repo.recordRewardClaim(
-                    dayKey = nextState.dayKey,
-                    rewardType = MissionRewardClaimRecord.REWARD_TYPE_MISSION,
-                    templateId = template.id,
-                    gameId = template.gameId,
-                    missionTitle = template.titleEn,
-                    coinsAwarded = rewardCoins,
-                )
+            _uiState.update { it.copy(isMissionsCloudLoading = true, missionsCloudError = null) }
+            if (!remoteMissionsDocExists) {
+                val initRes = repo.syncDailyMissions(current, knownRemoteExists = false)
+                if (initRes.isFailure) {
+                    _uiState.update {
+                        it.copy(
+                            isMissionsCloudLoading = false,
+                            missionsCloudError = initRes.exceptionOrNull()?.message ?: "Could not initialize cloud wallet.",
+                        )
+                    }
+                    return@launch
+                }
+                remoteMissionsDocExists = true
+            }
+            repo.claimMissionAtomically(
+                nextState = nextState,
+                template = template,
+            ).onSuccess {
+                soundManager.play(BoardSfx.TRADE_ACCEPTED)
+                prefs.saveDailyMissionsState(nextState)
+                _uiState.update { state ->
+                    val existing = state.activeMissionCelebration
+                    val reuseId = if (existing != null && existing.templateId == templateId && !existing.isDailyChest) {
+                        existing.id
+                    } else {
+                        UUID.randomUUID().toString()
+                    }
+                    state.copy(
+                        dailyMissionsState = nextState,
+                        isMissionsCloudLoading = false,
+                        missionsCloudSynced = true,
+                        missionsCloudError = null,
+                        activeMissionCelebration = MissionCelebrationEvent(
+                            id = reuseId,
+                            stage = MissionCelebrationStage.REWARD_COLLECTING,
+                            templateId = template.id,
+                            gameId = template.gameId,
+                            titleEn = template.titleEn,
+                            titleFa = template.titleFa,
+                            rewardCoins = rewardCoins,
+                            previousCoins = current.guildCoins,
+                            newCoins = nextState.guildCoins,
+                            isDailyChest = false,
+                            streakDays = nextState.effectiveStreakDays(),
+                        ),
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isMissionsCloudLoading = false,
+                        missionsCloudError = err.message ?: "Server rejected mission claim.",
+                    )
+                }
             }
         }
     }
 
     fun claimDailyChestBonus() {
+        val uid = currentOnlineUser()?.uid?.takeIf { it.isNotBlank() }
+        if (uid == null) {
+            postBanner("Sign in with Google to claim the Daily Chest.")
+            return
+        }
+        val repo = getMissionsRepo() ?: return
         val current = _uiState.value.dailyMissionsState
         val result = DailyMissionManager.claimDailyChestBonus(current) ?: return
         val (nextState, bonusCoins) = result
-        soundManager.play(BoardSfx.MILESTONE_FANFARE)
-        _uiState.update { state ->
-            state.copy(
-                dailyMissionsState = nextState,
-                activeMissionCelebration = MissionCelebrationEvent(
-                    stage = MissionCelebrationStage.REWARD_COLLECTING,
-                    templateId = "daily_chest_bonus",
-                    gameId = DailyMissionCatalog.ANY_GAME_ID,
-                    titleEn = "Daily Chest Bonus",
-                    titleFa = "صندوقچه جایزه روزانه",
-                    rewardCoins = bonusCoins,
-                    previousCoins = current.guildCoins,
-                    newCoins = nextState.guildCoins,
-                    isDailyChest = true,
-                    streakDays = nextState.effectiveStreakDays(),
-                ),
-            )
-        }
+
         viewModelScope.launch {
-            prefs.saveDailyMissionsState(nextState)
-            syncDailyMissionsToCloud(nextState)
-            val repo = getMissionsRepo()
-            if (repo != null && currentOnlineUser() != null) {
-                repo.recordRewardClaim(
-                    dayKey = nextState.dayKey,
-                    rewardType = MissionRewardClaimRecord.REWARD_TYPE_CHEST,
-                    templateId = "daily_chest_bonus",
-                    gameId = DailyMissionCatalog.ANY_GAME_ID,
-                    missionTitle = "Daily Chest Bonus",
-                    coinsAwarded = bonusCoins,
-                )
+            _uiState.update { it.copy(isMissionsCloudLoading = true, missionsCloudError = null) }
+            if (!remoteMissionsDocExists) {
+                val initRes = repo.syncDailyMissions(current, knownRemoteExists = false)
+                if (initRes.isFailure) {
+                    _uiState.update {
+                        it.copy(
+                            isMissionsCloudLoading = false,
+                            missionsCloudError = initRes.exceptionOrNull()?.message ?: "Could not initialize cloud wallet.",
+                        )
+                    }
+                    return@launch
+                }
+                remoteMissionsDocExists = true
+            }
+            repo.claimDailyChestAtomically(
+                nextState = nextState,
+            ).onSuccess {
+                soundManager.play(BoardSfx.MILESTONE_FANFARE)
+                prefs.saveDailyMissionsState(nextState)
+                _uiState.update { state ->
+                    state.copy(
+                        dailyMissionsState = nextState,
+                        isMissionsCloudLoading = false,
+                        missionsCloudSynced = true,
+                        missionsCloudError = null,
+                        activeMissionCelebration = MissionCelebrationEvent(
+                            stage = MissionCelebrationStage.REWARD_COLLECTING,
+                            templateId = "daily_chest_bonus",
+                            gameId = DailyMissionCatalog.ANY_GAME_ID,
+                            titleEn = "Daily Chest Bonus",
+                            titleFa = "صندوقچه جایزه روزانه",
+                            rewardCoins = bonusCoins,
+                            previousCoins = current.guildCoins,
+                            newCoins = nextState.guildCoins,
+                            isDailyChest = true,
+                            streakDays = nextState.effectiveStreakDays(),
+                        ),
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isMissionsCloudLoading = false,
+                        missionsCloudError = err.message ?: "Server rejected Daily Chest claim.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun claimDailyFreeCoins() {
+        val uid = currentOnlineUser()?.uid?.takeIf { it.isNotBlank() }
+        if (uid == null) {
+            postBanner("Sign in with Google to claim Daily Free Coins.")
+            return
+        }
+        val dailyCoinRepo = getDailyCoinRepo() ?: return
+        val missionsRepo = getMissionsRepo() ?: return
+        val cur = _uiState.value
+        if (cur.isClaimingDailyCoin || cur.dailyCoinStatus.claimedToday) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isClaimingDailyCoin = true, dailyCoinError = null) }
+            if (!remoteMissionsDocExists) {
+                val ensured = DailyMissionManager.ensureDailyMissions(cur.dailyMissionsState)
+                val initRes = missionsRepo.syncDailyMissions(ensured, knownRemoteExists = false)
+                if (initRes.isFailure) {
+                    _uiState.update {
+                        it.copy(
+                            isClaimingDailyCoin = false,
+                            dailyCoinError = initRes.exceptionOrNull()?.message ?: "Could not initialize Guild Wallet.",
+                        )
+                    }
+                    return@launch
+                }
+                remoteMissionsDocExists = true
+            }
+            val currentCoins = _uiState.value.dailyMissionsState.guildCoins
+            dailyCoinRepo.claimTodayFreeCoins(
+                fallbackMissionsState = _uiState.value.dailyMissionsState,
+            ).onSuccess { award ->
+                soundManager.play(BoardSfx.MILESTONE_FANFARE)
+                _uiState.update { state ->
+                    val updatedCoins = state.dailyMissionsState.guildCoins + award.coinsAwarded
+                    state.copy(
+                        isClaimingDailyCoin = false,
+                        dailyCoinError = null,
+                        dailyMissionsState = state.dailyMissionsState.copy(guildCoins = updatedCoins),
+                        activeMissionCelebration = MissionCelebrationEvent(
+                            stage = MissionCelebrationStage.REWARD_COLLECTING,
+                            templateId = "daily_free_coin_day_${award.streakDay}",
+                            gameId = DailyMissionCatalog.ANY_GAME_ID,
+                            titleEn = "Daily Free Coins (Day ${award.streakDay})",
+                            titleFa = "سکه رایگان روزانه (روز ${award.streakDay})",
+                            rewardCoins = award.coinsAwarded,
+                            previousCoins = currentCoins,
+                            newCoins = updatedCoins,
+                            isDailyChest = false,
+                            streakDays = award.streakDay,
+                        ),
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isClaimingDailyCoin = false,
+                        dailyCoinError = err.message ?: "Could not claim daily free coins.",
+                    )
+                }
             }
         }
     }
 
     fun rerollDailyMissions() {
+        if (currentOnlineUser() == null) {
+            postBanner("Sign in with Google to shuffle Daily Missions.")
+            return
+        }
         val current = _uiState.value.dailyMissionsState
         if (!current.canRerollToday) return
         val nextState = DailyMissionManager.rerollUnclaimedMissions(current)
@@ -740,6 +936,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         refreshDailyMissionsIfNewDay()
         val uid = currentOnlineUser()?.uid?.takeIf { it.isNotBlank() } ?: return
         startMissionsObserversForSignedInUser(uid)
+        startDailyCoinObserver(uid)
     }
 
     private fun startMissionsObserversForSignedInUser(uid: String) {
@@ -766,32 +963,32 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 .collect { remoteSnapshot ->
                     if (remoteSnapshot == null) {
                         remoteMissionsDocExists = false
-                        val ensuredLocal = DailyMissionManager.ensureDailyMissions(_uiState.value.dailyMissionsState)
+                        // Server-safe bootstrap: new authenticated accounts always initialize at 0 guildCoins.
+                        val freshState = DailyMissionManager.ensureDailyMissions(DailyMissionsState(guildCoins = 0))
                         _uiState.update {
                             it.copy(
-                                dailyMissionsState = ensuredLocal,
+                                dailyMissionsState = freshState,
                                 isMissionsCloudLoading = false,
                             )
                         }
-                        prefs.saveDailyMissionsState(ensuredLocal)
-                        syncDailyMissionsToCloud(ensuredLocal)
+                        prefs.saveDailyMissionsState(freshState)
+                        syncDailyMissionsToCloud(freshState)
                     } else {
                         remoteMissionsDocExists = true
-                        val merged = DailyMissionManager.mergeStates(
-                            local = _uiState.value.dailyMissionsState,
-                            remote = remoteSnapshot.state,
-                        )
+                        // Remote Firestore is authoritative for guildCoins, claims, and streak;
+                        // roll UTC day cleanly if needed.
+                        val rolledRemote = DailyMissionManager.ensureDailyMissions(remoteSnapshot.state)
                         _uiState.update {
                             it.copy(
-                                dailyMissionsState = merged,
+                                dailyMissionsState = rolledRemote,
                                 isMissionsCloudLoading = false,
                                 missionsCloudSynced = true,
                                 missionsCloudError = null,
                             )
                         }
-                        prefs.saveDailyMissionsState(merged)
-                        if (merged != remoteSnapshot.state) {
-                            syncDailyMissionsToCloud(merged)
+                        prefs.saveDailyMissionsState(rolledRemote)
+                        if (rolledRemote.dayKey != remoteSnapshot.state.dayKey) {
+                            syncDailyMissionsToCloud(rolledRemote)
                         }
                     }
                 }
@@ -811,18 +1008,43 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    private fun startDailyCoinObserver(uid: String) {
+        dailyCoinsJob?.cancel()
+        val repo = getDailyCoinRepo() ?: return
+        dailyCoinsJob = viewModelScope.launch {
+            repo.observeRecentClaims(uid)
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                }
+                .collect { claims ->
+                    val status = DailyCoinSchedule.computeStatus(claims)
+                    _uiState.update { it.copy(dailyCoinStatus = status) }
+                }
+        }
+    }
+
     private fun stopMissionsObservers() {
         missionsCloudJob?.cancel()
         missionRewardsJob?.cancel()
+        dailyCoinsJob?.cancel()
         missionsCloudJob = null
         missionRewardsJob = null
+        dailyCoinsJob = null
         remoteMissionsDocExists = false
+        val guestPreview = DailyMissionManager.ensureDailyMissions(DailyMissionsState(guildCoins = 0))
         _uiState.update {
             it.copy(
+                dailyMissionsState = guestPreview,
                 isMissionsCloudLoading = false,
                 missionsCloudSynced = false,
                 missionsCloudError = null,
                 missionRewardHistory = emptyList(),
+                dailyCoinStatus = DailyCoinSchedule.computeStatus(emptyList()),
+                isClaimingDailyCoin = false,
+                dailyCoinError = null,
             )
         }
     }
@@ -980,6 +1202,9 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             prefs.saveAvatarId(safeAvatar)
             localStorageRepo.saveProfile(trimmed, safeAvatar)
             syncPresenceIfSignedIn()
+            currentOnlineUser()?.uid?.let {
+                getLeaderboardRepo()?.syncProfileIdentity(trimmed, safeAvatar)
+            }
         }
     }
 
@@ -1552,6 +1777,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (repo == null) {
             _uiState.update {
                 it.copy(
+                    isGoogleSignedIn = true,
+                    signedInUid = uid,
                     onlineRoomsState = OnlineUiState.Error(
                         "Online multiplayer is unavailable in this build (Firebase config not bundled)."
                     ),
@@ -1564,6 +1791,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
         _uiState.update {
             it.copy(
+                isGoogleSignedIn = true,
+                signedInUid = uid,
                 onlineRoomsState = OnlineUiState.Loading,
                 matchHistoryState = OnlineUiState.Loading,
             )
@@ -1579,8 +1808,29 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     emit(OnlineUiState.Error((fsErr ?: error).message ?: "Failed to load online rooms."))
                 }
                 .collect { state ->
-                    _uiState.update { it.copy(onlineRoomsState = state) }
+                    val unfinished = (state as? OnlineUiState.Success)?.data
+                        ?.filter { it.isUnfinished }
+                        .orEmpty()
+                    _uiState.update {
+                        it.copy(
+                            onlineRoomsState = state,
+                            unfinishedOnlineRooms = unfinished,
+                        )
+                    }
+                    // Immediately sweep any unfinished room that has already been empty for >= 90s
+                    sweepExpiredEmptyRooms(unfinished)
                 }
+        }
+        // Periodic 10-second sweeper so rooms whose 1:30 empty timer expires are destroyed automatically
+        emptyRoomSweeperJob?.cancel()
+        emptyRoomSweeperJob = viewModelScope.launch {
+            while (true) {
+                delay(10_000L)
+                val rooms = _uiState.value.unfinishedOnlineRooms
+                if (rooms.isNotEmpty()) {
+                    sweepExpiredEmptyRooms(rooms)
+                }
+            }
         }
         historyJob = viewModelScope.launch {
             repo.observeMatchHistory()
@@ -1604,6 +1854,35 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
         startFriendsObserversForSignedInUser(uid)
         startMissionsObserversForSignedInUser(uid)
+        startDailyCoinObserver(uid)
+        startBlockedUsersObserver(uid)
+        startLeaderboardObservers(uid, _uiState.value.leaderboardFilter)
+        // Ensure leaderboard identity is synced on sign-in
+        viewModelScope.launch {
+            val snap = _uiState.value
+            val displayName = snap.localDisplayName.ifBlank { currentOnlineUser()?.displayName ?: "Guild Player" }
+            getLeaderboardRepo()?.syncProfileIdentity(displayName, snap.localAvatarId)
+        }
+    }
+
+    private fun sweepExpiredEmptyRooms(rooms: List<OnlineRoomSummary>) {
+        val repo = getFirestoreRepo() ?: return
+        val nowMs = System.currentTimeMillis()
+        rooms.filter { it.isReadyForEmptyDestruction(nowMs) }.forEach { room ->
+            viewModelScope.launch {
+                repo.destroyRoomIfEmptyFor90Seconds(room.roomCode)
+            }
+        }
+    }
+
+    private fun scheduleEmptyRoomDestroyCheck(roomCode: String) {
+        pendingEmptyDestroyJobs.remove(roomCode)?.cancel()
+        pendingEmptyDestroyJobs[roomCode] = viewModelScope.launch {
+            // Wait slightly over 1:30 (92s) so Firestore server request.time >= emptySince + 90s is guaranteed
+            delay(92_000L)
+            getFirestoreRepo()?.destroyRoomIfEmptyFor90Seconds(roomCode)
+            pendingEmptyDestroyJobs.remove(roomCode)
+        }
     }
 
     fun stopOnlineObservers() {
@@ -1612,21 +1891,38 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
         roomChatJob?.cancel()
+        emptyRoomSweeperJob?.cancel()
+        blockedUsersJob?.cancel()
+        leaderboardJob?.cancel()
+        myLeaderboardJob?.cancel()
+        pendingEmptyDestroyJobs.values.forEach { it.cancel() }
+        pendingEmptyDestroyJobs.clear()
         myRoomsJob = null
         historyJob = null
         activeRoomJob = null
         roomActionsJob = null
         roomChatJob = null
+        emptyRoomSweeperJob = null
+        blockedUsersJob = null
+        leaderboardJob = null
+        myLeaderboardJob = null
         processedOnlineActionIds.clear()
         seenChatMessageIds.clear()
         hasInitializedChatSnapshot = false
         _uiState.update {
             it.copy(
+                isGoogleSignedIn = false,
+                signedInUid = null,
                 activeOnlineRoomCode = null,
                 activeOnlineRoom = null,
                 onlineRoomsState = OnlineUiState.Idle,
+                unfinishedOnlineRooms = emptyList(),
                 matchHistoryState = OnlineUiState.Idle,
                 roomChatState = RoomChatUiState(),
+                blockedUsers = emptyList(),
+                blockedUids = emptySet(),
+                leaderboardState = OnlineUiState.Idle,
+                myLeaderboardEntry = null,
             )
         }
     }
@@ -1714,7 +2010,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 }
         }
 
-        // Observe direct game room invitations
+        // Observe direct game room invitations (filtering out blocked senders)
         roomInvitesJob = viewModelScope.launch {
             repo.observeMyRoomInvites()
                 .catch { error ->
@@ -1724,8 +2020,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     if (fsErr == null && error is CancellationException) throw error
                 }
                 .collect { invites ->
+                    val blocked = _uiState.value.blockedUids
+                    val filtered = invites.filterNot { it.senderUid in blocked }
                     _uiState.update { cur ->
-                        cur.copy(friendsState = cur.friendsState.copy(roomInvites = invites))
+                        cur.copy(friendsState = cur.friendsState.copy(roomInvites = filtered))
                     }
                 }
         }
@@ -1771,6 +2069,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     suspend fun markOfflineAndStopSocialObservers() {
+        val activeCode = _uiState.value.activeOnlineRoom?.roomCode ?: _uiState.value.activeOnlineRoomCode
+        if (!activeCode.isNullOrBlank()) {
+            runCatching { getFirestoreRepo()?.markPresenceLeft(activeCode) }
+        }
         val repo = getFriendsRepo()
         val user = currentOnlineUser()
         if (repo != null && user != null) {
@@ -1906,7 +2208,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         friendUid: String,
         friendName: String,
         gameId: String,
-        onRoomReady: (String) -> Unit,
+        onRoomReady: (gameId: String, roomCode: String) -> Unit,
     ) {
         val onlineRepo = getFirestoreRepo() ?: return
         val friendsRepo = getFriendsRepo() ?: return
@@ -1938,7 +2240,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         ),
                     )
                 }
-                onRoomReady(gameId)
+                onRoomReady(gameId, roomCode)
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -1955,7 +2257,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun acceptRoomInviteAndJoin(
         invite: RoomInviteRecord,
-        onJoinedRoom: (String) -> Unit,
+        onJoinedRoom: (gameId: String, roomCode: String) -> Unit,
     ) {
         val onlineRepo = getFirestoreRepo() ?: return
         val friendsRepo = getFriendsRepo() ?: return
@@ -1967,6 +2269,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             onlineRepo.joinRoom(invite.roomCode, playerName, avatarId = snap.localAvatarId)
                 .onSuccess { code ->
                     friendsRepo.respondToRoomInvite(invite.id, accept = true)
+                    // Pre-fetch room snapshot so the Lobby renders immediately with zero flicker
+                    val snapshot = onlineRepo.getRoomByCode(code).getOrNull()
+                    if (snapshot != null) {
+                        _uiState.update { it.copy(activeOnlineRoom = snapshot, activeOnlineRoomCode = code) }
+                    }
                     openOnlineRoom(code)
                     soundManager.play(BoardSfx.TRADE_ACCEPTED)
                     _uiState.update {
@@ -1975,7 +2282,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             friendsState = it.friendsState.copy(isBusy = false, statusMessage = null),
                         )
                     }
-                    onJoinedRoom(invite.gameId)
+                    onJoinedRoom(snapshot?.gameId ?: invite.gameId, code)
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -2000,6 +2307,236 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun clearFriendsStatusMessage() {
         _uiState.update { it.copy(friendsState = it.friendsState.copy(statusMessage = null)) }
+    }
+
+    fun sendFriendRequestToPlayer(
+        targetUid: String,
+        targetDisplayName: String,
+        targetAvatarId: Int,
+    ) {
+        val repo = getFriendsRepo() ?: return
+        val user = currentOnlineUser()
+        if (user == null) {
+            postBanner("Sign in with Google to send friend invites.")
+            return
+        }
+        if (targetUid == user.uid) return
+        if (targetUid in _uiState.value.blockedUids) {
+            postBanner("Unblock $targetDisplayName before sending a friend request.")
+            return
+        }
+        val snap = _uiState.value
+        viewModelScope.launch {
+            repo.sendFriendRequestByUid(
+                targetUid = targetUid,
+                targetDisplayName = targetDisplayName,
+                targetAvatarId = targetAvatarId,
+                myDisplayName = snap.localDisplayName.ifBlank { user.displayName ?: "Guild Player" },
+                myAvatarId = snap.localAvatarId,
+            ).onSuccess { name ->
+                soundManager.play(BoardSfx.TRADE_PROPOSE)
+                postBanner("Friend request sent to $name!")
+            }.onFailure { err ->
+                postBanner(err.message ?: "Could not send friend request.")
+            }
+        }
+    }
+
+    // ==================== BLOCKING, LEADERBOARD & PLAYER PROFILES ====================
+
+    private fun startBlockedUsersObserver(uid: String) {
+        blockedUsersJob?.cancel()
+        val repo = getBlockRepo() ?: return
+        blockedUsersJob = viewModelScope.launch {
+            repo.observeBlockedUsers()
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                }
+                .collect { blockedList ->
+                    val blockedSet = blockedList.map { it.blockedUid }.toSet()
+                    _uiState.update { cur ->
+                        val filteredInvites = cur.friendsState.roomInvites.filterNot { it.senderUid in blockedSet }
+                        cur.copy(
+                            blockedUsers = blockedList,
+                            blockedUids = blockedSet,
+                            friendsState = cur.friendsState.copy(roomInvites = filteredInvites),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun blockPlayer(targetUid: String, displayName: String, avatarId: Int) {
+        val repo = getBlockRepo() ?: return
+        val uid = currentOnlineUser()?.uid ?: return
+        if (targetUid == uid) return
+        viewModelScope.launch {
+            repo.blockUser(targetUid, displayName, avatarId)
+                .onSuccess {
+                    soundManager.play(BoardSfx.BUTTON_CLICK)
+                    postBanner("$displayName has been blocked.")
+                }
+                .onFailure { err ->
+                    postBanner(err.message ?: "Could not block player.")
+                }
+        }
+    }
+
+    fun unblockPlayer(targetUid: String) {
+        val repo = getBlockRepo() ?: return
+        if (currentOnlineUser()?.uid == null) return
+        viewModelScope.launch {
+            repo.unblockUser(targetUid)
+                .onSuccess {
+                    postBanner("Player unblocked.")
+                }
+                .onFailure { err ->
+                    postBanner(err.message ?: "Could not unblock player.")
+                }
+        }
+    }
+
+    private fun startLeaderboardObservers(uid: String, filter: LeaderboardGameFilter) {
+        leaderboardJob?.cancel()
+        myLeaderboardJob?.cancel()
+        val repo = getLeaderboardRepo() ?: return
+        _uiState.update { it.copy(leaderboardFilter = filter, leaderboardState = OnlineUiState.Loading) }
+        leaderboardJob = viewModelScope.launch {
+            repo.observeTopLeaderboard(filter = filter, limit = 50L)
+                .map<List<LeaderboardEntry>, OnlineUiState<List<LeaderboardEntry>>> { OnlineUiState.Success(it) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    emit(OnlineUiState.Error((fsErr ?: error).message ?: "Failed to load leaderboard."))
+                }
+                .collect { state ->
+                    _uiState.update { it.copy(leaderboardState = state) }
+                }
+        }
+        myLeaderboardJob = viewModelScope.launch {
+            repo.observePlayerEntry(uid)
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                }
+                .collect { entry ->
+                    _uiState.update { it.copy(myLeaderboardEntry = entry) }
+                }
+        }
+    }
+
+    fun setLeaderboardFilter(filter: LeaderboardGameFilter) {
+        if (_uiState.value.leaderboardFilter == filter && _uiState.value.leaderboardState is OnlineUiState.Success) return
+        val uid = currentOnlineUser()?.uid
+        if (uid != null) {
+            startLeaderboardObservers(uid, filter)
+        } else {
+            _uiState.update { it.copy(leaderboardFilter = filter) }
+        }
+    }
+
+    fun refreshLeaderboard() {
+        val uid = currentOnlineUser()?.uid ?: return
+        startLeaderboardObservers(uid, _uiState.value.leaderboardFilter)
+    }
+
+    fun loadPlayerProfile(targetUid: String) {
+        if (targetUid.isBlank()) return
+        _uiState.update {
+            it.copy(
+                inspectedProfile = InspectedProfileState(
+                    targetUid = targetUid,
+                    isLoading = true,
+                )
+            )
+        }
+        viewModelScope.launch {
+            val profile = getFriendsRepo()?.getPlayerProfile(targetUid)?.getOrNull()
+            val entry = getLeaderboardRepo()?.getPlayerEntry(targetUid)?.getOrNull()
+            _uiState.update {
+                it.copy(
+                    inspectedProfile = InspectedProfileState(
+                        targetUid = targetUid,
+                        profile = profile,
+                        leaderboardEntry = entry,
+                        isLoading = false,
+                        errorMessage = if (profile == null && entry == null) "Player profile not found." else null,
+                    )
+                )
+            }
+        }
+    }
+
+    fun clearInspectedProfile() {
+        _uiState.update { it.copy(inspectedProfile = InspectedProfileState()) }
+    }
+
+    fun setOnlineVoiceChatEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(onlineVoiceChatEnabled = enabled) }
+    }
+
+    fun resumeUnfinishedOnlineRoom(
+        room: OnlineRoomSummary,
+        onNavigateToLobby: (gameId: String, roomCode: String) -> Unit,
+    ) {
+        openOnlineRoom(room.roomCode)
+        if (room.status == "LOBBY") {
+            onNavigateToLobby(room.gameId, room.roomCode)
+        }
+    }
+
+    /**
+     * Detaches the local user from the active online room UI and marks their presence as left
+     * WITHOUT removing them from `memberUids`, so the match appears in Unfinished Online Matches
+     * for one-tap Resume — and auto-destroys after 1:30 if all players remain absent.
+     */
+    fun detachActiveOnlineRoomToBackground() {
+        val roomCode = _uiState.value.activeOnlineRoom?.roomCode ?: _uiState.value.activeOnlineRoomCode
+        activeRoomJob?.cancel()
+        roomActionsJob?.cancel()
+        roomChatJob?.cancel()
+        activeRoomJob = null
+        roomActionsJob = null
+        roomChatJob = null
+        seenChatMessageIds.clear()
+        hasInitializedChatSnapshot = false
+        _uiState.update {
+            it.copy(
+                activeOnlineRoomCode = null,
+                activeOnlineRoom = null,
+                roomChatState = RoomChatUiState(),
+            )
+        }
+        if (!roomCode.isNullOrBlank()) {
+            viewModelScope.launch {
+                val becameEmpty = getFirestoreRepo()?.markPresenceLeft(roomCode)?.getOrDefault(false) == true
+                if (becameEmpty) {
+                    scheduleEmptyRoomDestroyCheck(roomCode)
+                }
+            }
+        }
+    }
+
+    fun markActiveRoomPresenceForLifecycle(inForeground: Boolean) {
+        val roomCode = _uiState.value.activeOnlineRoom?.roomCode ?: _uiState.value.activeOnlineRoomCode ?: return
+        viewModelScope.launch {
+            if (inForeground) {
+                pendingEmptyDestroyJobs.remove(roomCode)?.cancel()
+                getFirestoreRepo()?.markPresenceEntered(roomCode)
+            } else {
+                val becameEmpty = getFirestoreRepo()?.markPresenceLeft(roomCode)?.getOrDefault(false) == true
+                if (becameEmpty) {
+                    scheduleEmptyRoomDestroyCheck(roomCode)
+                }
+            }
+        }
     }
 
     fun createOnlineRoom(
@@ -2064,6 +2601,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun openOnlineRoom(roomCode: String) {
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
+        val normalizedCode = roomCode.trim().uppercase()
+        pendingEmptyDestroyJobs.remove(normalizedCode)?.cancel()
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
         roomChatJob?.cancel()
@@ -2072,18 +2611,23 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         hasInitializedChatSnapshot = false
         _uiState.update {
             it.copy(
-                activeOnlineRoomCode = roomCode,
+                activeOnlineRoomCode = normalizedCode,
                 roomChatState = RoomChatUiState(
-                    roomCode = roomCode,
+                    roomCode = normalizedCode,
                     messagesState = OnlineUiState.Loading,
                 ),
             )
         }
 
-        startRoomChatObserver(roomCode, uid)
+        // Mark player actively present in room (cancels any 1:30 empty countdown)
+        viewModelScope.launch {
+            repo.markPresenceEntered(normalizedCode)
+        }
+
+        startRoomChatObserver(normalizedCode, uid)
 
         activeRoomJob = viewModelScope.launch {
-            repo.observeRoom(roomCode)
+            repo.observeRoom(normalizedCode)
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -2146,7 +2690,9 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         )
                     }
                 }
-                .collect { messages ->
+                .collect { rawMessages ->
+                    val blocked = _uiState.value.blockedUids
+                    val messages = rawMessages.filterNot { it.senderUid in blocked }
                     val isOpen = _uiState.value.roomChatState.isChatOpen
                     var newlyArrivedFromOthers = 0
                     if (!hasInitializedChatSnapshot) {
@@ -2321,7 +2867,13 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         seenChatMessageIds.clear()
         hasInitializedChatSnapshot = false
         viewModelScope.launch {
-            getFirestoreRepo()?.leaveLobby(room)
+            val repo = getFirestoreRepo()
+            val becameEmpty = repo?.markPresenceLeft(room.roomCode)?.getOrDefault(false) == true
+            if (room.status == "LOBBY") {
+                repo?.leaveLobby(room)
+            } else if (becameEmpty) {
+                scheduleEmptyRoomDestroyCheck(room.roomCode)
+            }
             _uiState.update {
                 it.copy(
                     activeOnlineRoomCode = null,
@@ -2357,6 +2909,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     completedBusinesses = completedCount,
                 )
             )
+            if (state.modeEnum() == GameMode.ONLINE) {
+                getLeaderboardRepo()?.recordOnlineMatchResult(
+                    gameId = activeGameId,
+                    won = rank == 1,
+                    playerCount = state.players.size,
+                    rank = rank,
+                    displayName = _uiState.value.localDisplayName.ifBlank { me.name },
+                    avatarId = _uiState.value.localAvatarId,
+                )
+            }
         }
     }
 
@@ -2738,6 +3300,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun exitMatchToHub() {
         val currentMode = _uiState.value.gameState?.modeEnum()
+        val activeRoomCode = _uiState.value.activeOnlineRoom?.roomCode ?: _uiState.value.activeOnlineRoomCode
         if (currentMode == GameMode.NEARBY_LOCAL) {
             stopNearbySession()
         }
@@ -2765,6 +3328,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 pendingEndGameAwards = emptyList(),
                 lastMatchEarnedAwards = emptyList(),
             )
+        }
+        if (currentMode == GameMode.ONLINE && !activeRoomCode.isNullOrBlank()) {
+            viewModelScope.launch {
+                val becameEmpty = getFirestoreRepo()?.markPresenceLeft(activeRoomCode)?.getOrDefault(false) == true
+                if (becameEmpty) {
+                    scheduleEmptyRoomDestroyCheck(activeRoomCode)
+                }
+            }
         }
     }
 

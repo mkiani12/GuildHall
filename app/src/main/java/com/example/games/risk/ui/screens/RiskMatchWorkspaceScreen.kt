@@ -152,6 +152,11 @@ fun RiskMatchWorkspaceScreen(
     onRematchPassAndPlay: () -> Unit,
     nearbyState: NearbyConnectionUiState = NearbyConnectionUiState(),
     onReconnectNearby: () -> Unit = {},
+    friendUids: Set<String> = emptySet(),
+    pendingFriendUids: Set<String> = emptySet(),
+    blockedUids: Set<String> = emptySet(),
+    onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
+    onViewPlayerProfile: (String) -> Unit = {},
     onExitToHub: () -> Unit,
 ) {
     // Engage immersive sticky full-screen (hiding Android status & navigation bars) while in match
@@ -616,7 +621,7 @@ fun RiskMatchWorkspaceScreen(
         )
     }
 
-    // Commanders Roster Sheet (live 1:30 reconnect countdowns, Host Kick-to-Bot, & Seat Reclaim)
+    // Commanders Roster Sheet (live 1:30 reconnect countdowns, Host Kick-to-Bot, Seat Reclaim, & Online Add Friend)
     if (uiState.showCommandersSheet) {
         RiskCommandersRosterSheet(
             state = state,
@@ -624,6 +629,12 @@ fun RiskMatchWorkspaceScreen(
             localPlayerId = localSeatId,
             hostPlayerId = hostSeatId,
             canHostKick = canHostKickPlayers,
+            isOnlineMatch = state.modeEnum() == GameMode.ONLINE,
+            friendUids = friendUids,
+            pendingFriendUids = pendingFriendUids,
+            blockedUids = blockedUids,
+            onSendFriendRequest = onSendFriendRequest,
+            onViewPlayerProfile = onViewPlayerProfile,
             onKickPlayerToBot = onKickPlayerToBot,
             onReclaimLocalSeat = onReclaimLocalSeat,
             onDismiss = { onSetCommandersSheetOpen(false) },

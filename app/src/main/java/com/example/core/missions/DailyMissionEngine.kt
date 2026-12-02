@@ -434,7 +434,9 @@ object DailyMissionManager {
     const val MAX_DAILY_REROLLS = 1
 
     fun todayKey(nowEpochMs: Long = System.currentTimeMillis()): String {
-        val cal = Calendar.getInstance().apply { timeInMillis = nowEpochMs }
+        val cal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = nowEpochMs
+        }
         val y = cal.get(Calendar.YEAR)
         val m = cal.get(Calendar.MONTH) + 1
         val d = cal.get(Calendar.DAY_OF_MONTH)
@@ -442,7 +444,7 @@ object DailyMissionManager {
     }
 
     /**
-     * Returns the calendar day immediately preceding [dayKey] ("YYYY-MM-DD"),
+     * Returns the UTC calendar day immediately preceding [dayKey] ("YYYY-MM-DD"),
      * correctly handling month, year, and leap-year boundaries.
      */
     fun previousDayKey(dayKey: String): String {
@@ -451,7 +453,7 @@ object DailyMissionManager {
         val y = parts[0].toIntOrNull() ?: return ""
         val m = parts[1].toIntOrNull() ?: return ""
         val d = parts[2].toIntOrNull() ?: return ""
-        val cal = Calendar.getInstance().apply {
+        val cal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
             clear()
             set(y, (m - 1).coerceIn(0, 11), d.coerceIn(1, 31))
             add(Calendar.DAY_OF_YEAR, -1)
@@ -491,11 +493,12 @@ object DailyMissionManager {
     }
 
     /**
-     * Returns hours and minutes remaining until the next local midnight mission refresh.
+     * Returns hours and minutes remaining until the next UTC midnight mission refresh.
      */
     fun timeUntilReset(nowEpochMs: Long = System.currentTimeMillis()): Pair<Int, Int> {
-        val cal = Calendar.getInstance().apply { timeInMillis = nowEpochMs }
-        val nextMidnight = Calendar.getInstance().apply {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val cal = Calendar.getInstance(utc).apply { timeInMillis = nowEpochMs }
+        val nextMidnight = Calendar.getInstance(utc).apply {
             timeInMillis = nowEpochMs
             add(Calendar.DAY_OF_YEAR, 1)
             set(Calendar.HOUR_OF_DAY, 0)

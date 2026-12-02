@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
@@ -104,6 +106,11 @@ fun PlayerTurnDashboard(
     onSwitchPassAndPlayPlayer: (String) -> Unit,
     canReplaceWithBot: Boolean = false,
     onReplacePlayerWithBot: (String) -> Unit = {},
+    friendUids: Set<String> = emptySet(),
+    pendingFriendUids: Set<String> = emptySet(),
+    blockedUids: Set<String> = emptySet(),
+    onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
+    onViewPlayerProfile: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -200,12 +207,27 @@ fun PlayerTurnDashboard(
                 val canHandOffThisPlayer = canReplaceWithBot &&
                     !player.isBot &&
                     gameState.players.count { !it.isBot } > 1
+                val isOnlineHumanRival = gameState.modeEnum() == GameMode.ONLINE &&
+                    !player.isBot &&
+                    player.id != viewingPlayer.id
                 PlayerQuickInspectStrip(
                     player = player,
                     lotCount = lotCount,
                     projectedIncome = projected,
                     isActiveTurn = player.id == activeTurnPlayerId,
                     canHandOffToBot = canHandOffThisPlayer,
+                    showOnlineSocialActions = isOnlineHumanRival,
+                    isAlreadyFriend = player.id in friendUids,
+                    isFriendRequestPending = player.id in pendingFriendUids,
+                    isBlocked = player.id in blockedUids,
+                    onSendFriendRequest = {
+                        haptics.milestoneConfirm()
+                        onSendFriendRequest(player.id, player.name, player.avatarId)
+                    },
+                    onViewProfile = {
+                        haptics.cardTap()
+                        onViewPlayerProfile(player.id)
+                    },
                     onHandOffToBot = {
                         haptics.milestoneConfirm()
                         onReplacePlayerWithBot(player.id)
@@ -499,6 +521,12 @@ private fun PlayerQuickInspectStrip(
     projectedIncome: Int,
     isActiveTurn: Boolean,
     canHandOffToBot: Boolean,
+    showOnlineSocialActions: Boolean = false,
+    isAlreadyFriend: Boolean = false,
+    isFriendRequestPending: Boolean = false,
+    isBlocked: Boolean = false,
+    onSendFriendRequest: () -> Unit = {},
+    onViewProfile: () -> Unit = {},
     onHandOffToBot: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -516,10 +544,18 @@ private fun PlayerQuickInspectStrip(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (showOnlineSocialActions) {
+                            Modifier.clickable(onClick = onViewProfile)
+                        } else {
+                            Modifier
+                        }
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -573,6 +609,63 @@ private fun PlayerQuickInspectStrip(
                             tint = BurnishedGoldBright,
                         )
                     }
+                }
+            }
+            if (showOnlineSocialActions && !isBlocked) {
+                if (!isAlreadyFriend && !isFriendRequestPending) {
+                    Surface(
+                        onClick = onSendFriendRequest,
+                        shape = RoundedCornerShape(8.dp),
+                        color = ImperialJade,
+                        border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.8f)),
+                        modifier = Modifier.testTag("chinatown_roster_add_friend_${player.id}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PersonAdd,
+                                contentDescription = if (strings.isPersian) "افزودن دوست" else "Add Friend",
+                                tint = IvoryCardSurface,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = if (strings.isPersian) "دوست" else "Add",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = IvoryCardSurface,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                } else if (isFriendRequestPending) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = BurnishedGold.copy(alpha = 0.25f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) "ارسال شد" else "Pending",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = BurnishedGoldBright,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onViewProfile,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("chinatown_roster_profile_${player.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = if (strings.isPersian) "مشاهده پروفایل" else "View Profile",
+                        tint = BurnishedGoldBright,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
             if (canHandOffToBot) {

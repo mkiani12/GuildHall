@@ -3,6 +3,7 @@ package com.example.games.risk.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MilitaryTech
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SmartToy
@@ -2377,6 +2379,12 @@ fun RiskCommandersRosterSheet(
     localPlayerId: String?,
     hostPlayerId: String?,
     canHostKick: Boolean,
+    isOnlineMatch: Boolean = false,
+    friendUids: Set<String> = emptySet(),
+    pendingFriendUids: Set<String> = emptySet(),
+    blockedUids: Set<String> = emptySet(),
+    onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
+    onViewPlayerProfile: (String) -> Unit = {},
     onKickPlayerToBot: (String) -> Unit,
     onReclaimLocalSeat: () -> Unit,
     onDismiss: () -> Unit,
@@ -2468,91 +2476,162 @@ fun RiskCommandersRosterSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            PixelAvatarMedallion(
-                                avatarId = player.avatarId,
-                                ringColor = factionColor,
-                                size = 38.dp,
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            val isOnlineHumanRival = isOnlineMatch &&
+                                !player.isBot &&
+                                !isLocalSeat &&
+                                player.id.isNotBlank() &&
+                                !player.id.startsWith("bot_")
+                            val isAlreadyFriend = player.id in friendUids
+                            val isPendingFriend = player.id in pendingFriendUids
+                            val isBlockedPlayer = player.id in blockedUids
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (isOnlineHumanRival) {
+                                            Modifier.clickable {
+                                                haptics.cardTap()
+                                                onDismiss()
+                                                onViewPlayerProfile(player.id)
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                PixelAvatarMedallion(
+                                    avatarId = player.avatarId,
+                                    ringColor = factionColor,
+                                    size = 38.dp,
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = player.name,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (isHostSeat) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = BurnishedGold,
+                                            ) {
+                                                Text(
+                                                    text = strings.hostBadgeLabel,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
+                                                    color = MahoganyInk,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        text = player.name,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
+                                        text = if (player.isEliminated) {
+                                            strings.eliminatedTag
+                                        } else if (state.isRevisedMode()) {
+                                            val objDone = player.claimedObjectiveIds.size
+                                            val capIcon = if (RiskEngine.controlsHomeCapital(state, player.id)) "👑" else "⚠"
+                                            "${strings.digits(terrCount)} ${strings.territoriesLabel} · ${strings.digits(armyCount)} ${strings.armiesLabel} · $capIcon ${strings.digits(objDone)}/3"
+                                        } else {
+                                            "${strings.digits(terrCount)} ${strings.territoriesLabel} · ${strings.digits(armyCount)} ${strings.armiesLabel}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    if (isHostSeat) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
+                                    if (state.isRevisedMode() && player.rewardEnums().isNotEmpty()) {
+                                        Text(
+                                            text = player.rewardEnums().joinToString(" · ") { it.shortBadge(strings.isPersian) },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                             color = BurnishedGold,
-                                        ) {
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    // Status badge row
+                                    when {
+                                        player.isEliminated -> Unit
+                                        disconnectedAt != null -> {
+                                            val rem = (RiskEngine.RECONNECT_GRACE_MS - (nowMs - disconnectedAt)).coerceAtLeast(0L)
                                             Text(
-                                                text = strings.hostBadgeLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
-                                                color = MahoganyInk,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                text = "${strings.reconnectingLabel} · ${strings.formatCountdownMmSs(rem)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = LacquerRed,
+                                            )
+                                        }
+                                        player.isBot -> {
+                                            val reasonLabel = when (player.replacedByBotReason) {
+                                                RiskEngine.BOT_REASON_DISCONNECT_TIMEOUT -> strings.replacedByBotTimeoutTag
+                                                RiskEngine.BOT_REASON_HOST_KICKED -> strings.replacedByBotHostTag
+                                                else -> strings.botLabel
+                                            }
+                                            Text(
+                                                text = "$reasonLabel · ${strings.botDifficultyLabel(player.botDifficultyEnum())}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = ImperialJade,
+                                            )
+                                        }
+                                        else -> {
+                                            Text(
+                                                text = strings.connectedTag,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = ImperialJade,
                                             )
                                         }
                                     }
                                 }
-                                Text(
-                                    text = if (player.isEliminated) {
-                                        strings.eliminatedTag
-                                    } else if (state.isRevisedMode()) {
-                                        val objDone = player.claimedObjectiveIds.size
-                                        val capIcon = if (RiskEngine.controlsHomeCapital(state, player.id)) "👑" else "⚠"
-                                        "${strings.digits(terrCount)} ${strings.territoriesLabel} · ${strings.digits(armyCount)} ${strings.armiesLabel} · $capIcon ${strings.digits(objDone)}/3"
-                                    } else {
-                                        "${strings.digits(terrCount)} ${strings.territoriesLabel} · ${strings.digits(armyCount)} ${strings.armiesLabel}"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                if (state.isRevisedMode() && player.rewardEnums().isNotEmpty()) {
-                                    Text(
-                                        text = player.rewardEnums().joinToString(" · ") { it.shortBadge(strings.isPersian) },
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                        color = BurnishedGold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                            }
 
-                                // Status badge row
-                                when {
-                                    player.isEliminated -> Unit
-                                    disconnectedAt != null -> {
-                                        val rem = (RiskEngine.RECONNECT_GRACE_MS - (nowMs - disconnectedAt)).coerceAtLeast(0L)
-                                        Text(
-                                            text = "${strings.reconnectingLabel} · ${strings.formatCountdownMmSs(rem)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = LacquerRed,
+                            if (isOnlineHumanRival && !isBlockedPlayer) {
+                                if (!isAlreadyFriend && !isPendingFriend) {
+                                    Button(
+                                        onClick = {
+                                            haptics.milestoneConfirm()
+                                            onSendFriendRequest(player.id, player.name, player.avatarId)
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        modifier = Modifier
+                                            .height(42.dp)
+                                            .testTag("risk_roster_add_friend_${player.id}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PersonAdd,
+                                            contentDescription = if (strings.isPersian) "افزودن دوست" else "Add Friend",
+                                            tint = IvoryCardSurface,
+                                            modifier = Modifier.size(15.dp),
                                         )
-                                    }
-                                    player.isBot -> {
-                                        val reasonLabel = when (player.replacedByBotReason) {
-                                            RiskEngine.BOT_REASON_DISCONNECT_TIMEOUT -> strings.replacedByBotTimeoutTag
-                                            RiskEngine.BOT_REASON_HOST_KICKED -> strings.replacedByBotHostTag
-                                            else -> strings.botLabel
-                                        }
+                                        Spacer(Modifier.width(4.dp))
                                         Text(
-                                            text = "$reasonLabel · ${strings.botDifficultyLabel(player.botDifficultyEnum())}",
+                                            text = if (strings.isPersian) "دوست" else "Add",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = ImperialJade,
+                                            color = IvoryCardSurface,
+                                            maxLines = 1,
                                         )
                                     }
-                                    else -> {
+                                } else if (isPendingFriend) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = BurnishedGold.copy(alpha = 0.2f),
+                                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                                    ) {
                                         Text(
-                                            text = strings.connectedTag,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = ImperialJade,
+                                            text = if (strings.isPersian) "ارسال شد" else "Pending",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = BurnishedGold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                         )
                                     }
                                 }

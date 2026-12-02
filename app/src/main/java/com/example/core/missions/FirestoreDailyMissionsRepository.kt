@@ -57,15 +57,15 @@ data class MissionRewardClaimRecord(
     companion object {
         const val REWARD_TYPE_MISSION = "MISSION_CLAIM"
         const val REWARD_TYPE_CHEST = "DAILY_CHEST"
+        const val REWARD_TYPE_DAILY_FREE = "DAILY_FREE_COIN"
     }
 }
 
 /**
- * Firestore repository for GuildHall's cross-bundle Daily Missions system:
- * - `/users/{uid}/dailyMissions/current` — live synced daily missions, progress, Guild Coins, and streaks
- * - `/users/{uid}/missionRewards/{rewardId}` — immutable ledger of claimed coin rewards across all games
- *
- * Uses `R.string.firestore_database_id`, `FieldValue.serverTimestamp()`, and zero-trust owner checks.
+ * Firestore repository for GuildHall's auth-gated, server-verified Daily Missions & Guild Coins:
+ * - `/users/{uid}/dailyMissions/current` — live synced missions board & tamper-resistant Guild Coins wallet
+ * - `/users/{uid}/missionRewards/{utcDayKey}_{templateId}` — deterministic, immutable reward receipts
+ * - `/users/{uid}/coinTransactions/{txId}` — immutable coin spend ledger for in-game purchases
  */
 class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
 
@@ -79,7 +79,7 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Please sign in with Google to sync GuildHall Daily Missions.")
+            ?: throw IllegalStateException("Please sign in with Google to earn Guild Coins and Daily Missions.")
     }
 
     private fun currentMissionsDoc(uid: String) =
@@ -87,6 +87,9 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
 
     private fun rewardsCollection(uid: String) =
         db.collection("users").document(uid).collection("missionRewards")
+
+    private fun transactionsCollection(uid: String) =
+        db.collection("users").document(uid).collection("coinTransactions")
 
     fun observeDailyMissions(uid: String): Flow<FirestoreDailyMissionSnapshot?> = flow {
         if (uid.isBlank()) {
@@ -141,8 +144,8 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
     }
 
     /**
-     * Creates or updates `/users/{uid}/dailyMissions/current` while strictly honoring
-     * `firestore.rules` (non-decreasing career totals and immutable `createdAt`).
+     * Syncs non-coin mission progress, rerolls, and UTC day rollover to `/users/{uid}/dailyMissions/current`.
+     * Never inflates `guildCoins` directly — all coin changes happen exclusively via atomic receipt batches.
      */
     suspend fun syncDailyMissions(
         state: DailyMissionsState,
@@ -153,64 +156,42 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             path = "users/$uid/dailyMissions/$CURRENT_DOC_ID"
             val docRef = currentMissionsDoc(uid)
-            val normalized = DailyMissionManager.ensureDailyMissions(state)
-            val sanitizedDayKey = normalized.dayKey.takeIf { DAY_KEY_REGEX.matches(it) }
-                ?: DailyMissionManager.todayKey()
+            val todayUtc = DailyMissionManager.todayKey()
+            val normalized = DailyMissionManager.ensureDailyMissions(state, dayKey = todayUtc)
             val sanitizedLastCompleted = normalized.lastCompletedDayKey
                 .takeIf { it.isEmpty() || DAY_KEY_REGEX.matches(it) }
                 .orEmpty()
-
-            val missionsList = normalized.missions
-                .take(5)
-                .mapNotNull { entry ->
-                    val tpl = DailyMissionCatalog.byId(entry.templateId) ?: return@mapNotNull null
-                    mapOf(
-                        "templateId" to tpl.id,
-                        "gameId" to sanitizeMissionGameId(tpl.gameId),
-                        "objectiveType" to tpl.objectiveType.name,
-                        "target" to tpl.target.coerceAtLeast(1),
-                        "coinReward" to tpl.coinReward.coerceAtLeast(1),
-                        "progress" to entry.progress.coerceIn(0, tpl.target),
-                        "claimed" to entry.claimed,
-                    )
-                }
+            val missionsList = serializeMissionEntries(normalized)
             if (missionsList.isEmpty()) {
                 return Result.failure(IllegalArgumentException("No valid daily missions to sync."))
             }
 
-            // Verify existence if caller hasn't observed a remote snapshot yet so we never overwrite createdAt
-            val existingSnap = if (knownRemoteExists) null else docRef.get().await()
-            val docExists = knownRemoteExists || (existingSnap?.exists() == true)
+            val existingSnap = docRef.get().await()
+            val docExists = existingSnap.exists()
 
             if (!docExists) {
+                // Server anti-cheat rule enforces fresh cloud accounts start strictly at 0 coins & 0 completed
                 val createPayload = mapOf<String, Any>(
                     "userId" to uid,
-                    "dayKey" to sanitizedDayKey,
+                    "dayKey" to todayUtc,
                     "rerollCount" to normalized.rerollCount.coerceIn(0, 1),
                     "missions" to missionsList,
-                    "guildCoins" to normalized.guildCoins.coerceIn(0, 10_000_000),
-                    "totalMissionsCompleted" to normalized.totalMissionsCompleted.coerceIn(0, 100_000),
-                    "dailyBonusClaimed" to normalized.dailyBonusClaimed,
-                    "streakDays" to normalized.streakDays.coerceIn(0, 10_000),
-                    "lastCompletedDayKey" to sanitizedLastCompleted,
+                    "guildCoins" to 0,
+                    "totalMissionsCompleted" to 0,
+                    "dailyBonusClaimed" to false,
+                    "streakDays" to 0,
+                    "lastCompletedDayKey" to "",
+                    "lastRewardId" to "",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 docRef.set(createPayload).await()
             } else {
-                // Ensure monotonic counters even if remote has a slightly higher value
-                val remoteState = existingSnap?.let { parseDailyMissionsSnapshot(it)?.state }
-                val safeCoins = maxOf(normalized.guildCoins, remoteState?.guildCoins ?: 0).coerceIn(0, 10_000_000)
-                val safeCompleted = maxOf(normalized.totalMissionsCompleted, remoteState?.totalMissionsCompleted ?: 0)
-                    .coerceIn(0, 100_000)
-                val safeStreak = normalized.effectiveStreakDays(sanitizedDayKey).coerceIn(0, 10_000)
-
+                val safeStreak = normalized.effectiveStreakDays(todayUtc).coerceIn(0, 10_000)
                 val updatePayload = mapOf<String, Any>(
-                    "dayKey" to sanitizedDayKey,
+                    "dayKey" to todayUtc,
                     "rerollCount" to normalized.rerollCount.coerceIn(0, 1),
                     "missions" to missionsList,
-                    "guildCoins" to safeCoins,
-                    "totalMissionsCompleted" to safeCompleted,
                     "dailyBonusClaimed" to normalized.dailyBonusClaimed,
                     "streakDays" to safeStreak,
                     "lastCompletedDayKey" to sanitizedLastCompleted,
@@ -228,59 +209,221 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
     }
 
     /**
-     * Appends an immutable reward audit record in `/users/{uid}/missionRewards/{rewardId}`
-     * whenever the player claims a Daily Mission or Daily Chest Bonus.
+     * Atomically creates a deterministic UTC mission reward receipt (`/users/{uid}/missionRewards/{utcDay}_{templateId}`)
+     * and credits the exact server-validated Guild Coin amount onto `/users/{uid}/dailyMissions/current`.
      */
-    suspend fun recordRewardClaim(
-        dayKey: String,
-        rewardType: String,
-        templateId: String,
-        gameId: String,
-        missionTitle: String,
-        coinsAwarded: Int,
-    ): Result<Unit> {
+    suspend fun claimMissionAtomically(
+        nextState: DailyMissionsState,
+        template: DailyMissionTemplate,
+    ): Result<Int> {
         var path = "users/unknown/missionRewards"
         return try {
             val uid = requireUserId()
-            val rewardId = "rew_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            val todayUtc = DailyMissionManager.todayKey()
+            val rewardId = "${todayUtc}_${template.id}"
             path = "users/$uid/missionRewards/$rewardId"
 
-            val safeDayKey = dayKey.takeIf { DAY_KEY_REGEX.matches(it) } ?: DailyMissionManager.todayKey()
-            val safeRewardType = if (rewardType == MissionRewardClaimRecord.REWARD_TYPE_CHEST) {
-                MissionRewardClaimRecord.REWARD_TYPE_CHEST
-            } else {
-                MissionRewardClaimRecord.REWARD_TYPE_MISSION
-            }
-            val safeTemplateId = templateId.trim().ifBlank { "daily_mission" }.take(64)
-            val safeGameId = sanitizeMissionGameId(gameId)
-            val safeTitle = missionTitle.trim().ifBlank { "GuildHall Reward" }.take(80)
-            val safeCoins = coinsAwarded.coerceIn(1, 1000)
+            val rewardRef = rewardsCollection(uid).document(rewardId)
+            val walletRef = currentMissionsDoc(uid)
+            val walletSnap = walletRef.get().await()
 
-            val payload = mapOf<String, Any>(
-                "userId" to uid,
-                "dayKey" to safeDayKey,
-                "rewardType" to safeRewardType,
-                "templateId" to safeTemplateId,
-                "gameId" to safeGameId,
-                "missionTitle" to safeTitle,
-                "coinsAwarded" to safeCoins,
-                "createdAt" to FieldValue.serverTimestamp(),
+            val missionsList = serializeMissionEntries(nextState.copy(dayKey = todayUtc))
+            val safeStreak = nextState.effectiveStreakDays(todayUtc).coerceIn(0, 10_000)
+            val safeLastCompleted = nextState.lastCompletedDayKey
+                .takeIf { DAY_KEY_REGEX.matches(it) } ?: todayUtc
+
+            val batch = db.batch()
+            batch.set(
+                rewardRef,
+                mapOf(
+                    "userId" to uid,
+                    "dayKey" to todayUtc,
+                    "rewardType" to MissionRewardClaimRecord.REWARD_TYPE_MISSION,
+                    "templateId" to template.id,
+                    "gameId" to sanitizeMissionGameId(template.gameId),
+                    "missionTitle" to template.titleEn.trim().ifBlank { "GuildHall Reward" }.take(80),
+                    "coinsAwarded" to template.coinReward,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
             )
-            rewardsCollection(uid).document(rewardId).set(payload).await()
-            Result.success(Unit)
+
+            val newBalance: Int
+            if (walletSnap.exists()) {
+                val existingCoins = (walletSnap.getLong("guildCoins")?.toInt() ?: 0).coerceAtLeast(0)
+                val existingCompleted = (walletSnap.getLong("totalMissionsCompleted")?.toInt() ?: 0).coerceAtLeast(0)
+                newBalance = (existingCoins + template.coinReward).coerceAtMost(10_000_000)
+                batch.update(
+                    walletRef,
+                    mapOf(
+                        "dayKey" to todayUtc,
+                        "missions" to missionsList,
+                        "guildCoins" to newBalance,
+                        "totalMissionsCompleted" to (existingCompleted + 1).coerceAtMost(100_000),
+                        "streakDays" to safeStreak,
+                        "lastCompletedDayKey" to safeLastCompleted,
+                        "lastRewardId" to rewardId,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+            } else {
+                newBalance = template.coinReward
+                batch.set(
+                    walletRef,
+                    mapOf(
+                        "userId" to uid,
+                        "dayKey" to todayUtc,
+                        "rerollCount" to nextState.rerollCount.coerceIn(0, 1),
+                        "missions" to missionsList,
+                        "guildCoins" to newBalance,
+                        "totalMissionsCompleted" to 0,
+                        "dailyBonusClaimed" to false,
+                        "streakDays" to safeStreak,
+                        "lastCompletedDayKey" to safeLastCompleted,
+                        "lastRewardId" to rewardId,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+            }
+
+            batch.commit().await()
+            Result.success(newBalance)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
 
-    private fun sanitizeMissionGameId(gameId: String): String {
-        return when {
-            gameId == DailyMissionCatalog.ANY_GAME_ID -> DailyMissionCatalog.ANY_GAME_ID
-            GameCatalog.gameById(gameId) != null -> gameId
-            else -> DailyMissionCatalog.ANY_GAME_ID
+    /**
+     * Atomically creates today's deterministic Daily Chest receipt (`{utcDay}_daily_chest_bonus`)
+     * and credits +100 Guild Coins onto `/users/{uid}/dailyMissions/current`.
+     */
+    suspend fun claimDailyChestAtomically(
+        nextState: DailyMissionsState,
+    ): Result<Int> {
+        var path = "users/unknown/missionRewards"
+        return try {
+            val uid = requireUserId()
+            val todayUtc = DailyMissionManager.todayKey()
+            val rewardId = "${todayUtc}_daily_chest_bonus"
+            path = "users/$uid/missionRewards/$rewardId"
+
+            val rewardRef = rewardsCollection(uid).document(rewardId)
+            val walletRef = currentMissionsDoc(uid)
+            val walletSnap = walletRef.get().await()
+            val bonusCoins = DailyMissionManager.DAILY_CHEST_BONUS_COINS
+            val missionsList = serializeMissionEntries(nextState.copy(dayKey = todayUtc))
+            val safeStreak = nextState.effectiveStreakDays(todayUtc).coerceIn(0, 10_000)
+
+            val batch = db.batch()
+            batch.set(
+                rewardRef,
+                mapOf(
+                    "userId" to uid,
+                    "dayKey" to todayUtc,
+                    "rewardType" to MissionRewardClaimRecord.REWARD_TYPE_CHEST,
+                    "templateId" to "daily_chest_bonus",
+                    "gameId" to DailyMissionCatalog.ANY_GAME_ID,
+                    "missionTitle" to "Daily Chest Bonus",
+                    "coinsAwarded" to bonusCoins,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            )
+
+            val existingCoins = if (walletSnap.exists()) {
+                (walletSnap.getLong("guildCoins")?.toInt() ?: 0).coerceAtLeast(0)
+            } else 0
+            val newBalance = (existingCoins + bonusCoins).coerceAtMost(10_000_000)
+
+            if (walletSnap.exists()) {
+                batch.update(
+                    walletRef,
+                    mapOf(
+                        "dayKey" to todayUtc,
+                        "missions" to missionsList,
+                        "guildCoins" to newBalance,
+                        "dailyBonusClaimed" to true,
+                        "streakDays" to safeStreak,
+                        "lastCompletedDayKey" to todayUtc,
+                        "lastRewardId" to rewardId,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+            } else {
+                batch.set(
+                    walletRef,
+                    mapOf(
+                        "userId" to uid,
+                        "dayKey" to todayUtc,
+                        "rerollCount" to 0,
+                        "missions" to missionsList,
+                        "guildCoins" to newBalance,
+                        "totalMissionsCompleted" to 0,
+                        "dailyBonusClaimed" to true,
+                        "streakDays" to safeStreak,
+                        "lastCompletedDayKey" to todayUtc,
+                        "lastRewardId" to rewardId,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+            }
+
+            batch.commit().await()
+            Result.success(newBalance)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically spends Guild Coins for an in-game item, logging an immutable spend receipt
+     * at `/users/{uid}/coinTransactions/{txId}` and decrementing the server-verified wallet.
+     */
+    suspend fun spendCoinsAtomically(itemId: String, cost: Int): Result<Int> {
+        if (cost <= 0) return Result.failure(IllegalArgumentException("Item cost must be positive."))
+        var path = "users/unknown/coinTransactions"
+        return try {
+            val uid = requireUserId()
+            val txId = "tx_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            path = "users/$uid/coinTransactions/$txId"
+            val walletRef = currentMissionsDoc(uid)
+            val walletSnap = walletRef.get().await()
+            val currentCoins = (walletSnap.getLong("guildCoins")?.toInt() ?: 0).coerceAtLeast(0)
+            if (currentCoins < cost) {
+                return Result.failure(IllegalStateException("Insufficient Guild Coins."))
+            }
+            val nextBalance = currentCoins - cost
+            val batch = db.batch()
+            batch.set(
+                transactionsCollection(uid).document(txId),
+                mapOf(
+                    "userId" to uid,
+                    "itemId" to itemId.trim().ifBlank { "item" }.take(64),
+                    "delta" to -cost,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            )
+            batch.update(
+                walletRef,
+                mapOf(
+                    "guildCoins" to nextBalance,
+                    "lastRewardId" to txId,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            )
+            batch.commit().await()
+            Result.success(nextBalance)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
         }
     }
 
@@ -345,5 +488,30 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
     companion object {
         const val CURRENT_DOC_ID = "current"
         private val DAY_KEY_REGEX = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+        fun sanitizeMissionGameId(gameId: String): String {
+            return when {
+                gameId == DailyMissionCatalog.ANY_GAME_ID -> DailyMissionCatalog.ANY_GAME_ID
+                GameCatalog.gameById(gameId) != null -> gameId
+                else -> DailyMissionCatalog.ANY_GAME_ID
+            }
+        }
+
+        fun serializeMissionEntries(state: DailyMissionsState): List<Map<String, Any>> {
+            return state.missions
+                .take(5)
+                .mapNotNull { entry ->
+                    val tpl = DailyMissionCatalog.byId(entry.templateId) ?: return@mapNotNull null
+                    mapOf(
+                        "templateId" to tpl.id,
+                        "gameId" to sanitizeMissionGameId(tpl.gameId),
+                        "objectiveType" to tpl.objectiveType.name,
+                        "target" to tpl.target.coerceAtLeast(1),
+                        "coinReward" to tpl.coinReward.coerceAtLeast(1),
+                        "progress" to entry.progress.coerceIn(0, tpl.target),
+                        "claimed" to entry.claimed,
+                    )
+                }
+        }
     }
 }

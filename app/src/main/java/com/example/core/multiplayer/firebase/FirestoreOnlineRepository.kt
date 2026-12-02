@@ -46,6 +46,8 @@ data class OnlineRoomSummary(
     val roomCode: String = "",
     val hostUid: String = "",
     val memberUids: List<String> = emptyList(),
+    val activeMemberUids: List<String> = emptyList(),
+    val emptySince: Timestamp? = null,
     val status: String = "LOBBY",
     val year: Int = 1,
     val phase: String = GamePhase.DEAL_LOTS.name,
@@ -55,7 +57,28 @@ data class OnlineRoomSummary(
     val rawBoardState: Map<String, Any?> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
-)
+) {
+    val isUnfinished: Boolean
+        get() = status == "LOBBY" || status == "IN_PROGRESS"
+
+    fun remainingEmptySeconds(nowEpochMs: Long = System.currentTimeMillis()): Long? {
+        if (activeMemberUids.isNotEmpty()) return null
+        val sinceMs = emptySince?.toDate()?.time ?: return null
+        val elapsedSec = ((nowEpochMs - sinceMs) / 1000L).coerceAtLeast(0L)
+        return (EMPTY_ROOM_AUTO_DESTROY_SECONDS - elapsedSec).coerceAtLeast(0L)
+    }
+
+    fun isReadyForEmptyDestruction(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+        if (activeMemberUids.isNotEmpty()) return false
+        val sinceMs = emptySince?.toDate()?.time ?: return false
+        return (nowEpochMs - sinceMs) >= EMPTY_ROOM_AUTO_DESTROY_MS
+    }
+
+    companion object {
+        const val EMPTY_ROOM_AUTO_DESTROY_SECONDS = 90L
+        const val EMPTY_ROOM_AUTO_DESTROY_MS = EMPTY_ROOM_AUTO_DESTROY_SECONDS * 1000L
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -149,11 +172,13 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "ready" to true,
             )
             val initialPhase = if (resolvedGameId == GameCatalog.RISK_ID) "REINFORCE" else GamePhase.DEAL_LOTS.name
-            val payload = mapOf(
+            val payload = mapOf<String, Any?>(
                 "gameId" to resolvedGameId,
                 "roomCode" to code,
                 "hostUid" to uid,
                 "memberUids" to listOf(uid),
+                "activeMemberUids" to listOf(uid),
+                "emptySince" to null,
                 "roster" to listOf(seatMap),
                 "status" to "LOBBY",
                 "year" to 1,
@@ -191,6 +216,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 ?: return Result.failure(IllegalStateException("Room data could not be parsed."))
 
             if (uid in room.memberUids) {
+                markPresenceEntered(code)
                 return Result.success(code)
             }
             if (room.status != "LOBBY") {
@@ -221,10 +247,13 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "ready" to true,
             )
             val newMembers = room.memberUids + uid
+            val newActive = (room.activeMemberUids + uid).distinct()
 
             docRef.update(
                 mapOf(
                     "memberUids" to newMembers,
+                    "activeMemberUids" to newActive,
+                    "emptySince" to null,
                     "roster" to newRoster,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -247,6 +276,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 docRef.delete().await()
             } else if (uid in room.memberUids && room.status == "LOBBY") {
                 val remainingMembers = room.memberUids.filterNot { it == uid }
+                val remainingActive = room.activeMemberUids.filterNot { it == uid }
                 val remainingRoster = room.roster.filterNot { it.id == uid }.map { seat ->
                     mapOf(
                         "uid" to seat.id,
@@ -257,19 +287,135 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                         "ready" to seat.ready,
                     )
                 }
+                val emptyTs: Any? = if (remainingActive.isEmpty()) FieldValue.serverTimestamp() else null
                 docRef.update(
                     mapOf(
                         "memberUids" to remainingMembers,
+                        "activeMemberUids" to remainingActive,
+                        "emptySince" to emptyTs,
                         "roster" to remainingRoster,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
                 ).await()
+            } else if (uid in room.memberUids && room.status == "IN_PROGRESS") {
+                markPresenceLeft(room.roomCode)
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getRoomByCode(roomCode: String): Result<OnlineRoomSummary?> {
+        val code = roomCode.trim().uppercase()
+        val path = "onlineRooms/$code"
+        return try {
+            requireUserId()
+            val snap = db.collection("onlineRooms").document(code).get().await()
+            Result.success(if (snap.exists()) parseRoomSnapshot(snap) else null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Marks the signed-in member as actively present inside [roomCode], clearing any pending
+     * 1:30 empty-room auto-destruction countdown.
+     */
+    suspend fun markPresenceEntered(roomCode: String): Result<Unit> {
+        val code = roomCode.trim().uppercase()
+        val path = "onlineRooms/$code"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("onlineRooms").document(code)
+            val snap = docRef.get().await()
+            if (!snap.exists()) return Result.success(Unit)
+            val room = parseRoomSnapshot(snap) ?: return Result.success(Unit)
+            if (uid !in room.memberUids || room.status == "FINISHED") return Result.success(Unit)
+            val nextActive = (room.activeMemberUids + uid).filter { it in room.memberUids }.distinct()
+            if (uid in room.activeMemberUids && room.emptySince == null) return Result.success(Unit)
+            docRef.update(
+                mapOf(
+                    "activeMemberUids" to nextActive,
+                    "emptySince" to null,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Marks the signed-in member as having temporarily left [roomCode].
+     * When the last active player leaves, sets `emptySince = FieldValue.serverTimestamp()`,
+     * starting the server-enforced 1:30 (90-second) empty-room auto-destruction timer.
+     */
+    suspend fun markPresenceLeft(roomCode: String): Result<Boolean> {
+        val code = roomCode.trim().uppercase()
+        val path = "onlineRooms/$code"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("onlineRooms").document(code)
+            val snap = docRef.get().await()
+            if (!snap.exists()) return Result.success(false)
+            val room = parseRoomSnapshot(snap) ?: return Result.success(false)
+            if (uid !in room.memberUids || room.status == "FINISHED") return Result.success(false)
+            val nextActive = room.activeMemberUids.filter { it in room.memberUids && it != uid }.distinct()
+            val becameEmpty = nextActive.isEmpty()
+            val emptySinceValue: Any? = when {
+                !becameEmpty -> null
+                room.emptySince != null -> room.emptySince
+                else -> FieldValue.serverTimestamp()
+            }
+            docRef.update(
+                mapOf(
+                    "activeMemberUids" to nextActive,
+                    "emptySince" to emptySinceValue,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(becameEmpty)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Destroys an online room ONLY if zero active players remain AND at least 1:30 (90 seconds)
+     * have elapsed since `emptySince`. Firestore rules independently verify server `request.time`.
+     */
+    suspend fun destroyRoomIfEmptyFor90Seconds(roomCode: String): Result<Boolean> {
+        val code = roomCode.trim().uppercase()
+        val path = "onlineRooms/$code"
+        return try {
+            requireUserId()
+            val docRef = db.collection("onlineRooms").document(code)
+            val snap = docRef.get().await()
+            if (!snap.exists()) return Result.success(false)
+            val room = parseRoomSnapshot(snap) ?: return Result.success(false)
+            if (!room.isReadyForEmptyDestruction()) {
+                return Result.success(false)
+            }
+            docRef.delete().await()
+            Result.success(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Expected PERMISSION_DENIED if another player rejoined or < 90 server seconds passed
             Result.failure(e)
         }
     }
@@ -664,6 +810,12 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         val roomCode = data["roomCode"] as? String ?: doc.id
         val hostUid = data["hostUid"] as? String ?: ""
         val memberUids = (data["memberUids"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        val activeMemberUids = if (data.containsKey("activeMemberUids")) {
+            (data["activeMemberUids"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        } else {
+            memberUids
+        }
+        val emptySince = data["emptySince"] as? Timestamp
         val status = data["status"] as? String ?: "LOBBY"
         val year = (data["year"] as? Number)?.toInt() ?: 1
         val phase = data["phase"] as? String ?: GamePhase.DEAL_LOTS.name
@@ -695,6 +847,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             roomCode = roomCode,
             hostUid = hostUid,
             memberUids = memberUids,
+            activeMemberUids = activeMemberUids,
+            emptySince = emptySince,
             status = status,
             year = year,
             phase = phase,

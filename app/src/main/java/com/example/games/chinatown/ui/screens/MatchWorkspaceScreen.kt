@@ -153,6 +153,11 @@ fun MatchWorkspaceScreen(
     onClearRoomChatError: () -> Unit = {},
     nearbyState: NearbyConnectionUiState = NearbyConnectionUiState(),
     onReconnectNearby: () -> Unit = {},
+    friendUids: Set<String> = emptySet(),
+    pendingFriendUids: Set<String> = emptySet(),
+    blockedUids: Set<String> = emptySet(),
+    onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
+    onViewPlayerProfile: (String) -> Unit = {},
     onExitToHub: () -> Unit,
 ) {
     GameImmersiveFullscreenEffect()
@@ -286,6 +291,11 @@ fun MatchWorkspaceScreen(
                             },
                             onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                             onReplacePlayerWithBot = onReplacePlayerWithBot,
+                            friendUids = friendUids,
+                            pendingFriendUids = pendingFriendUids,
+                            blockedUids = blockedUids,
+                            onSendFriendRequest = onSendFriendRequest,
+                            onViewPlayerProfile = onViewPlayerProfile,
                             onShowRules = {
                                 haptics.cardTap()
                                 showRules = true
@@ -385,6 +395,11 @@ fun MatchWorkspaceScreen(
                             },
                             onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                             onReplacePlayerWithBot = onReplacePlayerWithBot,
+                            friendUids = friendUids,
+                            pendingFriendUids = pendingFriendUids,
+                            blockedUids = blockedUids,
+                            onSendFriendRequest = onSendFriendRequest,
+                            onViewPlayerProfile = onViewPlayerProfile,
                             onShowRules = {
                                 haptics.cardTap()
                                 showRules = true
@@ -728,6 +743,11 @@ private fun MatchTopHud(
     onOpenChat: () -> Unit,
     onSwitchPassAndPlayPlayer: (String) -> Unit,
     onReplacePlayerWithBot: (String) -> Unit,
+    friendUids: Set<String> = emptySet(),
+    pendingFriendUids: Set<String> = emptySet(),
+    blockedUids: Set<String> = emptySet(),
+    onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
+    onViewPlayerProfile: (String) -> Unit = {},
     onShowRules: () -> Unit,
     onRequestExit: () -> Unit,
 ) {
@@ -838,6 +858,11 @@ private fun MatchTopHud(
                 onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                 canReplaceWithBot = canReplaceWithBot,
                 onReplacePlayerWithBot = onReplacePlayerWithBot,
+                friendUids = friendUids,
+                pendingFriendUids = pendingFriendUids,
+                blockedUids = blockedUids,
+                onSendFriendRequest = onSendFriendRequest,
+                onViewPlayerProfile = onViewPlayerProfile,
             )
         }
     }

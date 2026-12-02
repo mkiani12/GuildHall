@@ -253,6 +253,88 @@ class FirestoreFriendsRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    /**
+     * Fetches any signed-in player's public GuildHall profile by Firebase UID.
+     */
+    suspend fun getPlayerProfile(targetUid: String): Result<PlayerProfileRecord?> {
+        val path = "playerProfiles/$targetUid"
+        return try {
+            requireUserId()
+            if (targetUid.isBlank()) return Result.success(null)
+            val snap = db.collection("playerProfiles").document(targetUid).get().await()
+            Result.success(if (snap.exists()) parseProfileSnapshot(snap) else null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends a direct friend request by Firebase Auth UID (used from In-Match Player Lists & Profile screens).
+     * Rejects self-invites, duplicates, and server-blocked pairs cleanly.
+     */
+    suspend fun sendFriendRequestByUid(
+        targetUid: String,
+        targetDisplayName: String,
+        targetAvatarId: Int,
+        myDisplayName: String,
+        myAvatarId: Int,
+    ): Result<String> {
+        if (targetUid.isBlank()) {
+            return Result.failure(IllegalArgumentException("Player is not connected with Google."))
+        }
+        var path = "friendships"
+        return try {
+            val myUid = requireUserId()
+            if (targetUid == myUid) {
+                return Result.failure(IllegalArgumentException("You cannot add yourself as a friend."))
+            }
+            val pairId = friendshipPairId(myUid, targetUid)
+            path = "friendships/$pairId"
+            val docRef = db.collection("friendships").document(pairId)
+            val existing = runCatching { docRef.get().await() }.getOrNull()
+            if (existing != null && existing.exists()) {
+                val status = existing.getString("status") ?: "PENDING"
+                return if (status == "ACCEPTED") {
+                    Result.failure(IllegalStateException("You are already friends with $targetDisplayName."))
+                } else {
+                    Result.failure(IllegalStateException("A friend request with $targetDisplayName is already pending."))
+                }
+            }
+            // Prefer latest public profile display name & avatar if available
+            val remoteProfile = runCatching {
+                db.collection("playerProfiles").document(targetUid).get().await()
+            }.getOrNull()?.let { if (it.exists()) parseProfileSnapshot(it) else null }
+
+            val resolvedName = (remoteProfile?.displayName ?: targetDisplayName)
+                .trim().ifBlank { "Guild Player" }.take(40)
+            val resolvedAvatar = (remoteProfile?.avatarId ?: targetAvatarId).coerceIn(0, 29)
+
+            val sortedMembers = listOf(myUid, targetUid).sorted()
+            val payload = mapOf(
+                "memberUids" to sortedMembers,
+                "requesterUid" to myUid,
+                "recipientUid" to targetUid,
+                "requesterName" to myDisplayName.trim().ifBlank { "Guild Player" }.take(40),
+                "requesterAvatarId" to myAvatarId.coerceIn(0, 29),
+                "recipientName" to resolvedName,
+                "recipientAvatarId" to resolvedAvatar,
+                "status" to "PENDING",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            docRef.set(payload).await()
+            Result.success(resolvedName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun acceptFriendRequest(
         friendshipId: String,
         myDisplayName: String,

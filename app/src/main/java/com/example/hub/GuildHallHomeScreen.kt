@@ -40,13 +40,18 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +64,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,6 +94,7 @@ import com.example.core.achievements.LocalAchievementState
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.missions.DailyCoinStreakStatus
 import com.example.core.missions.DailyMissionsCompactBanner
 import com.example.core.missions.DailyMissionsState
 import com.example.core.missions.DailyMissionsTabScreen
@@ -95,6 +102,8 @@ import com.example.core.missions.DailyStreakDetailsDialog
 import com.example.core.missions.DailyStreakHubBadge
 import com.example.core.missions.GuildCoinWalletPill
 import com.example.core.missions.MissionRewardClaimRecord
+import com.example.core.multiplayer.firebase.LeaderboardEntry
+import com.example.core.multiplayer.firebase.LeaderboardGameFilter
 import com.example.core.multiplayer.firebase.OnlineRoomSummary
 import com.example.core.multiplayer.firebase.RoomInviteRecord
 import com.example.core.profile.PixelAvatarCatalog
@@ -109,12 +118,15 @@ import com.example.core.storage.room.LocalProfileEntity
 import com.example.core.theme.AppThemeMode
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.MahoganyInk
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
 
 /**
  * Primary GuildHall Home Hub with 3 balanced bottom navigation tabs:
@@ -129,6 +141,8 @@ fun GuildHallHomeScreen(
     appLanguage: AppLanguage,
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     soundEnabled: Boolean,
+    isGoogleSignedIn: Boolean = false,
+    signedInUid: String? = null,
     localProfile: LocalProfileEntity? = null,
     localMatchHistory: List<LocalMatchHistoryEntity> = emptyList(),
     achievementState: LocalAchievementState,
@@ -137,18 +151,30 @@ fun GuildHallHomeScreen(
     isMissionsCloudLoading: Boolean = false,
     missionsCloudError: String? = null,
     missionRewardHistory: List<MissionRewardClaimRecord> = emptyList(),
+    dailyCoinStatus: DailyCoinStreakStatus = DailyCoinStreakStatus(),
+    isClaimingDailyCoin: Boolean = false,
+    dailyCoinError: String? = null,
+    leaderboardFilter: LeaderboardGameFilter = LeaderboardGameFilter.ALL,
+    leaderboardState: OnlineUiState<List<LeaderboardEntry>> = OnlineUiState.Idle,
+    myLeaderboardEntry: LeaderboardEntry? = null,
     friendsState: FriendsUiSnapshot,
     activeOnlineRoom: OnlineRoomSummary?,
+    unfinishedOnlineRooms: List<OnlineRoomSummary> = emptyList(),
     roomChatUnreadCount: Int = 0,
     hasUpdateAvailable: Boolean = false,
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
     onClearLocalMatchHistory: () -> Unit = {},
     onSaveProfile: (name: String, avatarId: Int) -> Unit,
+    onOpenProfile: (targetUid: String?) -> Unit = {},
     onClaimMission: (String) -> Unit,
     onClaimDailyChest: () -> Unit,
+    onClaimDailyFreeCoins: () -> Unit = {},
     onShuffleMissions: () -> Unit,
     onRefreshMissions: () -> Unit,
     onRefreshMissionsFromCloud: () -> Unit = {},
+    onSelectLeaderboardFilter: (LeaderboardGameFilter) -> Unit = {},
+    onRefreshLeaderboard: () -> Unit = {},
+    onResumeUnfinishedRoom: (OnlineRoomSummary) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenGame: (String) -> Unit,
     onOpenOnlineLounge: () -> Unit,
@@ -174,14 +200,21 @@ fun GuildHallHomeScreen(
     val avatarSpec = remember(avatarId) { PixelAvatarCatalog.specFor(avatarId) }
     val visibleCategories = remember { GameCatalog.nonEmptyCategories() }
 
-    val actionableMissionsBadge = remember(dailyMissionsState) {
-        dailyMissionsState.readyToClaimCount + if (dailyMissionsState.canClaimDailyChest) 1 else 0
+    val actionableMissionsBadge = remember(dailyMissionsState, dailyCoinStatus, isGoogleSignedIn) {
+        val missionClaims = if (isGoogleSignedIn) {
+            dailyMissionsState.readyToClaimCount + if (dailyMissionsState.canClaimDailyChest) 1 else 0
+        } else {
+            0
+        }
+        val dailyCoinReady = if (isGoogleSignedIn && dailyCoinStatus.canClaimToday) 1 else 0
+        missionClaims + dailyCoinReady
     }
 
-    val currentUid = friendsState.myProfile?.uid
+    val currentUid = signedInUid
+        ?: friendsState.myProfile?.uid
         ?: runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-    val pendingFriendsAlerts = remember(friendsState, currentUid) {
-        if (currentUid == null) {
+    val pendingFriendsAlerts = remember(friendsState, currentUid, unfinishedOnlineRooms) {
+        val socialAlerts = if (currentUid == null) {
             0
         } else {
             val incomingReqs = (friendsState.friendshipsState as? OnlineUiState.Success)
@@ -193,6 +226,7 @@ fun GuildHallHomeScreen(
             }
             incomingReqs + incomingInvites
         }
+        socialAlerts + unfinishedOnlineRooms.size
     }
 
     LaunchedEffect(Unit) {
@@ -278,12 +312,37 @@ fun GuildHallHomeScreen(
                         modifier = Modifier.testTag("nav_tab_missions"),
                     )
 
-                    // Tab 2: Friends Hub
+                    // Tab 2: Global Leaderboard
+                    val leaderboardLabel = if (strings.isPersian) "برترین‌ها" else "Ranks"
                     NavigationBarItem(
                         selected = selectedTab == 2,
                         onClick = {
                             haptics.cardTap()
                             selectedTab = 2
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Leaderboard,
+                                contentDescription = leaderboardLabel,
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = leaderboardLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                            )
+                        },
+                        colors = navItemColors,
+                        modifier = Modifier.testTag("nav_tab_leaderboard"),
+                    )
+
+                    // Tab 3: Friends Hub (+ Unfinished Online Matches badge)
+                    NavigationBarItem(
+                        selected = selectedTab == 3,
+                        onClick = {
+                            haptics.cardTap()
+                            selectedTab = 3
                         },
                         icon = {
                             BadgedBox(
@@ -308,6 +367,7 @@ fun GuildHallHomeScreen(
                             Text(
                                 text = strings.navTabFriends,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
                             )
                         },
                         colors = navItemColors,
@@ -325,6 +385,10 @@ fun GuildHallHomeScreen(
                     isCloudLoading = isMissionsCloudLoading,
                     cloudError = missionsCloudError,
                     rewardHistory = missionRewardHistory,
+                    dailyCoinStatus = dailyCoinStatus,
+                    isClaimingDailyCoin = isClaimingDailyCoin,
+                    dailyCoinError = dailyCoinError,
+                    onClaimDailyFreeCoins = onClaimDailyFreeCoins,
                     onSignedIn = onFriendsSignedIn,
                     onRefreshFromCloud = onRefreshMissionsFromCloud,
                     onClaimMission = onClaimMission,
@@ -339,11 +403,27 @@ fun GuildHallHomeScreen(
             }
 
             2 -> {
+                GlobalLeaderboardTabContent(
+                    isSignedIn = isGoogleSignedIn || currentUid != null,
+                    currentUid = currentUid,
+                    selectedFilter = leaderboardFilter,
+                    leaderboardState = leaderboardState,
+                    myLeaderboardEntry = myLeaderboardEntry,
+                    onSelectFilter = onSelectLeaderboardFilter,
+                    onRefresh = onRefreshLeaderboard,
+                    onSignedIn = onFriendsSignedIn,
+                    onOpenPlayerProfile = { uid -> onOpenProfile(uid) },
+                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
+                )
+            }
+
+            3 -> {
                 FriendsHubTabContent(
                     displayName = displayName,
                     avatarId = avatarId,
                     friendsState = friendsState,
                     activeOnlineRoom = activeOnlineRoom,
+                    unfinishedOnlineRooms = unfinishedOnlineRooms,
                     roomChatUnreadCount = roomChatUnreadCount,
                     onSignedIn = onFriendsSignedIn,
                     onSignOutCleanup = onFriendsSignOutCleanup,
@@ -355,6 +435,8 @@ fun GuildHallHomeScreen(
                     onAcceptRoomInvite = onAcceptRoomInvite,
                     onDeclineRoomInvite = onDeclineRoomInvite,
                     onOpenActiveRoom = onOpenActiveRoom,
+                    onResumeUnfinishedRoom = onResumeUnfinishedRoom,
+                    onOpenPlayerProfile = { uid -> onOpenProfile(uid) },
                     onClearStatusMessage = onClearFriendsStatusMessage,
                     modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
                 )
@@ -375,10 +457,16 @@ fun GuildHallHomeScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        // 1. Compact Gilded Hero Header with Settings Button & Daily Streak Badge
+                        // 1. Compact Gilded Hero Header with Top-Bar Profile Avatar, Wallet & Settings
                         GuildHallHeroBanner(
+                            avatarId = avatarId,
+                            displayName = displayName,
                             dailyMissionsState = dailyMissionsState,
                             hasUpdateAvailable = hasUpdateAvailable,
+                            onProfileClick = {
+                                haptics.cardTap()
+                                onOpenProfile(null)
+                            },
                             onCoinsClick = {
                                 haptics.cardTap()
                                 selectedTab = 1
@@ -392,6 +480,18 @@ fun GuildHallHomeScreen(
                                 onOpenSettings()
                             },
                         )
+
+                        // 1b. Pinned Home Resume Banner for Unfinished Online Matches (with live 1:30 countdown)
+                        if (unfinishedOnlineRooms.isNotEmpty()) {
+                            HomeResumeUnfinishedMatchesBanner(
+                                rooms = unfinishedOnlineRooms,
+                                onResumeRoom = { room ->
+                                    haptics.cardTap()
+                                    onResumeUnfinishedRoom(room)
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
 
                         // 2. Unified Guild Profile & 3-Button Quick Access Dock (Trophies · Online · History)
                         Card(
@@ -410,7 +510,7 @@ fun GuildHallHomeScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             haptics.cardTap()
-                                            showProfileDialog = true
+                                            onOpenProfile(null)
                                         }
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -466,17 +566,23 @@ fun GuildHallHomeScreen(
                                         )
                                     }
                                     Surface(
+                                        onClick = {
+                                            haptics.cardTap()
+                                            showProfileDialog = true
+                                        },
                                         shape = CircleShape,
                                         color = MaterialTheme.colorScheme.tertiaryContainer,
                                         border = BorderStroke(1.dp, BurnishedGold),
-                                        modifier = Modifier.size(38.dp),
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .testTag("guildhall_quick_edit_profile_btn"),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.Edit,
                                                 contentDescription = strings.profileStudioTitle,
                                                 tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                modifier = Modifier.size(17.dp),
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
                                     }
@@ -615,8 +721,11 @@ fun GuildHallHomeScreen(
 
 @Composable
 private fun GuildHallHeroBanner(
+    avatarId: Int,
+    displayName: String,
     dailyMissionsState: DailyMissionsState,
     hasUpdateAvailable: Boolean,
+    onProfileClick: () -> Unit,
     onCoinsClick: () -> Unit,
     onStreakClick: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -660,16 +769,40 @@ private fun GuildHallHeroBanner(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Top Utility Row: Wallet Pill + Unified Gilded Settings Pill (Theme, Locale, Music/SFX, Updates)
+            // Top Utility Row: Top-Bar Profile Avatar + Coin Wallet Pill | Unified Settings Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GuildCoinWalletPill(
-                    coins = dailyMissionsState.guildCoins,
-                    onClick = onCoinsClick,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        onClick = onProfileClick,
+                        shape = CircleShape,
+                        color = Color(0xFF2B1C19),
+                        border = BorderStroke(1.4.dp, BurnishedGoldBright),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("guildhall_topbar_profile_btn"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            PixelAvatarMedallion(
+                                avatarId = avatarId,
+                                ringColor = BurnishedGoldBright,
+                                size = 40.dp,
+                                isActive = true,
+                            )
+                        }
+                    }
+
+                    GuildCoinWalletPill(
+                        coins = dailyMissionsState.guildCoins,
+                        onClick = onCoinsClick,
+                    )
+                }
 
                 BadgedBox(
                     badge = {
@@ -764,6 +897,185 @@ private fun GuildHallHeroBanner(
                     state = dailyMissionsState,
                     onClick = onStreakClick,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Pinned Home banner allowing signed-in players to jump straight back into any unfinished
+ * online match with a live 1:30 auto-destroy countdown whenever the room is currently empty.
+ */
+@Composable
+fun HomeResumeUnfinishedMatchesBanner(
+    rooms: List<OnlineRoomSummary>,
+    onResumeRoom: (OnlineRoomSummary) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(rooms) {
+        while (rooms.any { it.emptySince != null && it.activeMemberUids.isEmpty() }) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MahoganyInk),
+        border = BorderStroke(1.6.dp, BurnishedGoldBright),
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("home_resume_unfinished_banner"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = BurnishedGoldBright,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = if (strings.isPersian) "ادامه بازی‌های آنلاین باز" else "Resume Open Online Matches",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = LacquerRed,
+                    border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.8f)),
+                ) {
+                    Text(
+                        text = strings.digits(rooms.size),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            rooms.take(3).forEach { room ->
+                val gameDesc = GameCatalog.gameById(room.gameId) ?: GameCatalog.defaultGame()
+                val remainingEmptySec = room.remainingEmptySeconds(nowMs)
+                val statusSubtitle = when {
+                    remainingEmptySec != null -> {
+                        val m = remainingEmptySec / 60
+                        val s = remainingEmptySec % 60
+                        val timerText = String.format("%d:%02d", m, s)
+                        if (strings.isPersian) {
+                            "اتاق خالی است · حذف خودکار تا ${strings.digits(timerText)}"
+                        } else {
+                            "Room empty · Closes in $timerText"
+                        }
+                    }
+                    room.status == "IN_PROGRESS" -> {
+                        if (strings.isPersian) {
+                            "در حال بازی · ${strings.digits(room.activeMemberUids.size)}/${strings.digits(room.roster.size)} حاضر"
+                        } else {
+                            "Match in progress · ${room.activeMemberUids.size}/${room.roster.size} active"
+                        }
+                    }
+                    else -> {
+                        if (strings.isPersian) {
+                            "لابی باز · ${strings.digits(room.roster.size)} بازیکن"
+                        } else {
+                            "Open Lobby · ${room.roster.size} players"
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF2B1C19),
+                    border = BorderStroke(
+                        1.dp,
+                        if (remainingEmptySec != null) LacquerRed else BurnishedGold.copy(alpha = 0.65f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(gameDesc.iconRes),
+                            contentDescription = gameDesc.title(strings.isPersian),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, BurnishedGold, RoundedCornerShape(10.dp)),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "${gameDesc.title(strings.isPersian)} · ${room.roomCode}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (remainingEmptySec != null) {
+                                    Icon(
+                                        imageVector = Icons.Default.Timer,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFF8A80),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                                Text(
+                                    text = statusSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (remainingEmptySec != null) Color(0xFFFFB4AB) else BurnishedGoldBright,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = { onResumeRoom(room) },
+                            colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("home_resume_room_${room.roomCode}"),
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "ادامه" else "Resume",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = IvoryCardSurface,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

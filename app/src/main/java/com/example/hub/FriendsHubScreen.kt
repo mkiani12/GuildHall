@@ -113,6 +113,7 @@ fun FriendsHubTabContent(
     avatarId: Int,
     friendsState: FriendsUiSnapshot,
     activeOnlineRoom: OnlineRoomSummary?,
+    unfinishedOnlineRooms: List<OnlineRoomSummary> = emptyList(),
     roomChatUnreadCount: Int = 0,
     onSignedIn: (String) -> Unit,
     onSignOutCleanup: suspend () -> Unit,
@@ -124,6 +125,8 @@ fun FriendsHubTabContent(
     onAcceptRoomInvite: (RoomInviteRecord) -> Unit,
     onDeclineRoomInvite: (String) -> Unit,
     onOpenActiveRoom: (gameId: String) -> Unit = {},
+    onResumeUnfinishedRoom: (OnlineRoomSummary) -> Unit = {},
+    onOpenPlayerProfile: (String) -> Unit = {},
     onClearStatusMessage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -342,6 +345,18 @@ fun FriendsHubTabContent(
                                 }
                             }
                         }
+                    }
+
+                    // Unfinished Online Matches quick-resume card (with 1:30 empty countdown)
+                    if (unfinishedOnlineRooms.isNotEmpty()) {
+                        HomeResumeUnfinishedMatchesBanner(
+                            rooms = unfinishedOnlineRooms,
+                            onResumeRoom = { room ->
+                                haptics.cardTap()
+                                onResumeUnfinishedRoom(room)
+                            },
+                            modifier = Modifier.testTag("friends_unfinished_rooms_section"),
+                        )
                     }
 
                     // A. Your Guild Code & Online Presence Card
@@ -632,6 +647,10 @@ fun FriendsHubTabContent(
                                         isOnline = isOnline,
                                         statusSubtitle = statusSubtitle,
                                         activeLobbyCode = activeOnlineRoom?.takeIf { it.status == "LOBBY" }?.roomCode,
+                                        onProfileClick = {
+                                            haptics.cardTap()
+                                            onOpenPlayerProfile(friendUid)
+                                        },
                                         onInviteClick = {
                                             haptics.cardTap()
                                             if (activeOnlineRoom != null && activeOnlineRoom.status == "LOBBY") {
@@ -1062,6 +1081,7 @@ private fun FriendRowCard(
     isOnline: Boolean,
     statusSubtitle: String,
     activeLobbyCode: String?,
+    onProfileClick: () -> Unit,
     onInviteClick: () -> Unit,
     onRemoveClick: () -> Unit,
 ) {
@@ -1084,51 +1104,62 @@ private fun FriendRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box {
-                PixelAvatarMedallion(
-                    avatarId = friendAvatarId,
-                    ringColor = presenceDotColor,
-                    size = 48.dp,
-                    isActive = isOnline,
-                )
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .align(Alignment.BottomEnd)
-                        .clip(CircleShape)
-                        .background(presenceDotColor)
-                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onProfileClick)
+                    .padding(vertical = 2.dp)
+                    .testTag("friend_open_profile_$friendUid"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = friendName,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
+                Box {
+                    PixelAvatarMedallion(
+                        avatarId = friendAvatarId,
+                        ringColor = presenceDotColor,
+                        size = 48.dp,
+                        isActive = isOnline,
+                    )
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(14.dp)
+                            .align(Alignment.BottomEnd)
                             .clip(CircleShape)
-                            .background(presenceDotColor),
+                            .background(presenceDotColor)
+                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
                     )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        text = statusSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = friendName,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(presenceDotColor),
+                        )
+                        Text(
+                            text = statusSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 

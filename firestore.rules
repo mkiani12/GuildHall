@@ -32,6 +32,106 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // Server-side UTC calendar date helpers (derived strictly from Firestore server request.time)
+    function pad2(n) {
+      return n < 10 ? ('0' + string(n)) : string(n);
+    }
+
+    function utcDayKeyFromTs(ts) {
+      return string(ts.year()) + '-' + pad2(ts.month()) + '-' + pad2(ts.day());
+    }
+
+    function serverUtcDayKey() {
+      return utcDayKeyFromTs(request.time);
+    }
+
+    function serverYesterdayUtcDayKey() {
+      return utcDayKeyFromTs(request.time - duration.value(24, 'h'));
+    }
+
+    function isBlockedBetween(uidA, uidB) {
+      return exists(/databases/$(database)/documents/users/$(uidA)/blockedUsers/$(uidB)) ||
+        exists(/databases/$(database)/documents/users/$(uidB)/blockedUsers/$(uidA));
+    }
+
+    // Server-side 7-day escalating UTC Daily Free Coin reward table (25 -> 150 Guild Coins)
+    function dailyCoinRewardForDay(streakDay) {
+      return streakDay == 1 ? 25 :
+        streakDay == 2 ? 40 :
+        streakDay == 3 ? 55 :
+        streakDay == 4 ? 75 :
+        streakDay == 5 ? 100 :
+        streakDay == 6 ? 125 :
+        streakDay == 7 ? 150 : 0;
+    }
+
+    function isValidNextDailyCoinStreak(userId, streakDay) {
+      let yestPath = /databases/$(database)/documents/users/$(userId)/dailyCoinClaims/$(serverYesterdayUtcDayKey());
+      return (streakDay == 1) ||
+        (
+          exists(yestPath) &&
+          get(yestPath).data.streakDay is int &&
+          get(yestPath).data.streakDay >= 1 &&
+          get(yestPath).data.streakDay <= 6 &&
+          streakDay == get(yestPath).data.streakDay + 1
+        );
+    }
+
+    // Server-side authoritative mission reward table (prevents arbitrary coin minting)
+    function missionRewardForTemplate(templateId) {
+      let rewards = {
+        'gh_play_any_game': 75,
+        'gh_play_2_any_games': 120,
+        'gh_win_any_game': 175,
+        'ct_claim_5_lots': 60,
+        'ct_build_4_shops': 70,
+        'ct_collect_2_income': 65,
+        'ct_tutorial_refresh': 50,
+        'ct_close_2_trades': 95,
+        'ct_spend_50k_trades': 100,
+        'ct_build_7_shops': 110,
+        'ct_play_1_match': 115,
+        'ct_win_1_match': 160,
+        'ct_complete_1_monopoly': 140,
+        'ct_close_4_trades': 150,
+        'risk_conquer_5_territories': 65,
+        'risk_win_3_battles': 60,
+        'risk_trade_1_card_set': 95,
+        'risk_claim_1_continent': 115,
+        'risk_conquer_12_territories': 145,
+        'risk_win_1_match': 170,
+        'daily_chest_bonus': 100
+      };
+      return templateId in rewards ? rewards[templateId] : 0;
+    }
+
+    // Verifies that an atomic coin credit on dailyMissions/current matches a newly created immutable receipt
+    function hasMatchingNewCoinCredit(userId, receiptId, delta) {
+      let missionPath = /databases/$(database)/documents/users/$(userId)/missionRewards/$(receiptId);
+      let dailyCoinPath = /databases/$(database)/documents/users/$(userId)/dailyCoinClaims/$(receiptId);
+      return isValidId(receiptId) && delta >= 1 && delta <= 200 && (
+        (
+          !exists(missionPath) &&
+          existsAfter(missionPath) &&
+          getAfter(missionPath).data.coinsAwarded == delta
+        ) ||
+        (
+          !exists(dailyCoinPath) &&
+          existsAfter(dailyCoinPath) &&
+          getAfter(dailyCoinPath).data.coinsAwarded == delta
+        )
+      );
+    }
+
+    // Verifies that an atomic coin spend on dailyMissions/current matches a newly created immutable spend ledger doc
+    function hasMatchingNewCoinSpend(userId, txId, delta) {
+      let txPath = /databases/$(database)/documents/users/$(userId)/coinTransactions/$(txId);
+      return isValidId(txId) && delta < 0 &&
+        !exists(txPath) &&
+        existsAfter(txPath) &&
+        getAfter(txPath).data.delta == delta;
+    }
+
     function isValidRoomStatus(status) {
       return status in ['LOBBY', 'IN_PROGRESS', 'FINISHED'];
     }
@@ -81,7 +181,7 @@ service cloud.firestore {
       return mode in ['PASS_AND_PLAY', 'NEARBY_LOCAL', 'ONLINE'];
     }
 
-    // Registered GuildHall GameCatalog IDs (extend when onboarding new games; see CONTRIBUTING.md)
+    // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
       return gameId in ['chinatown_1965', 'risk_world'];
     }
@@ -101,14 +201,35 @@ service cloud.firestore {
           'year', 'phase', 'revision', 'boardState', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'gameId', 'roomCode', 'hostUid', 'memberUids', 'roster', 'status',
-          'year', 'phase', 'revision', 'boardState', 'createdAt', 'updatedAt'
+          'gameId', 'roomCode', 'hostUid', 'memberUids', 'activeMemberUids', 'emptySince',
+          'roster', 'status', 'year', 'phase', 'revision', 'boardState', 'createdAt', 'updatedAt'
         ]) &&
         isValidGameId(data.gameId) &&
         isValidRoomCode(data.roomCode) &&
         data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
         data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 6 &&
         data.memberUids[0] is string &&
+        (
+          !('activeMemberUids' in data) ||
+          (
+            data.activeMemberUids is list &&
+            data.activeMemberUids.size() >= 0 &&
+            data.activeMemberUids.size() <= 6 &&
+            data.memberUids.hasAll(data.activeMemberUids)
+          )
+        ) &&
+        (
+          !('emptySince' in data) ||
+          data.emptySince == null ||
+          (data.emptySince is timestamp && data.emptySince <= request.time)
+        ) &&
+        (
+          !('activeMemberUids' in data) ||
+          (
+            (data.activeMemberUids.size() > 0 && (!('emptySince' in data) || data.emptySince == null)) ||
+            (data.activeMemberUids.size() == 0 && ('emptySince' in data) && data.emptySince is timestamp && data.emptySince <= request.time)
+          )
+        ) &&
         data.roster is list && data.roster.size() >= 1 && data.roster.size() <= 6 &&
         data.roster[0] is map &&
         isValidRoomStatus(data.status) &&
@@ -156,6 +277,23 @@ service cloud.firestore {
         data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidRoomVoicePacket(data) {
+      return data.keys().hasAll([
+          'roomId', 'senderUid', 'packetType', 'isPrivate', 'targetUid', 'seq', 'payload', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomId', 'senderUid', 'packetType', 'isPrivate', 'targetUid', 'seq', 'payload', 'createdAt'
+        ]) &&
+        isValidRoomCode(data.roomId) &&
+        isValidId(data.senderUid) &&
+        data.packetType in ['AUDIO', 'SIGNAL'] &&
+        data.isPrivate is bool &&
+        data.targetUid is string && data.targetUid.size() <= 128 &&
+        data.seq is int && data.seq >= 0 && data.seq <= 100000000 &&
+        data.payload is string && data.payload.size() >= 1 && data.payload.size() <= 16000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
     function isValidMatchRecord(data) {
       return data.keys().hasAll([
           'gameId', 'mode', 'playerName', 'winnerName', 'finalCash', 'rank',
@@ -194,6 +332,51 @@ service cloud.firestore {
         (data.activeGameId == '' || isValidGameId(data.activeGameId)) &&
         data.lastSeenAt is timestamp && data.lastSeenAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'avatarId',
+          'totalOnlineWins', 'totalOnlineMatches', 'ratingPoints',
+          'riskWins', 'riskMatches', 'riskPoints',
+          'chinatownWins', 'chinatownMatches', 'chinatownPoints',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'avatarId',
+          'totalOnlineWins', 'totalOnlineMatches', 'ratingPoints',
+          'riskWins', 'riskMatches', 'riskPoints',
+          'chinatownWins', 'chinatownMatches', 'chinatownPoints',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+        data.avatarId is int && data.avatarId >= 0 && data.avatarId <= 29 &&
+        data.totalOnlineWins is int && data.totalOnlineWins >= 0 && data.totalOnlineWins <= 100000 &&
+        data.totalOnlineMatches is int && data.totalOnlineMatches >= 0 && data.totalOnlineMatches <= 100000 &&
+        data.ratingPoints is int && data.ratingPoints >= 0 && data.ratingPoints <= 10000000 &&
+        data.riskWins is int && data.riskWins >= 0 && data.riskWins <= 100000 &&
+        data.riskMatches is int && data.riskMatches >= 0 && data.riskMatches <= 100000 &&
+        data.riskPoints is int && data.riskPoints >= 0 && data.riskPoints <= 10000000 &&
+        data.chinatownWins is int && data.chinatownWins >= 0 && data.chinatownWins <= 100000 &&
+        data.chinatownMatches is int && data.chinatownMatches >= 0 && data.chinatownMatches <= 100000 &&
+        data.chinatownPoints is int && data.chinatownPoints >= 0 && data.chinatownPoints <= 10000000 &&
+        data.totalOnlineWins <= data.totalOnlineMatches &&
+        data.riskWins <= data.riskMatches &&
+        data.chinatownWins <= data.chinatownMatches &&
+        data.totalOnlineMatches == data.riskMatches + data.chinatownMatches &&
+        data.totalOnlineWins == data.riskWins + data.chinatownWins &&
+        data.ratingPoints == data.riskPoints + data.chinatownPoints &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBlockedUser(data) {
+      return data.keys().hasAll(['blockedUid', 'blockedName', 'blockedAvatarId', 'createdAt']) &&
+        data.keys().hasOnly(['blockedUid', 'blockedName', 'blockedAvatarId', 'createdAt']) &&
+        isValidId(data.blockedUid) &&
+        data.blockedName is string && data.blockedName.size() >= 1 && data.blockedName.size() <= 40 &&
+        data.blockedAvatarId is int && data.blockedAvatarId >= 0 && data.blockedAvatarId <= 29 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
     function isValidFriendship(data) {
@@ -261,7 +444,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'userId', 'dayKey', 'rerollCount', 'missions', 'guildCoins',
           'totalMissionsCompleted', 'dailyBonusClaimed', 'streakDays',
-          'lastCompletedDayKey', 'createdAt', 'updatedAt'
+          'lastCompletedDayKey', 'lastRewardId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.userId) &&
         isValidDayKey(data.dayKey) &&
@@ -273,6 +456,7 @@ service cloud.firestore {
         data.dailyBonusClaimed is bool &&
         data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
         (data.lastCompletedDayKey == '' || isValidDayKey(data.lastCompletedDayKey)) &&
+        (!('lastRewardId' in data) || (data.lastRewardId is string && data.lastRewardId.size() <= 128)) &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -288,11 +472,33 @@ service cloud.firestore {
         ]) &&
         isValidId(data.userId) &&
         isValidDayKey(data.dayKey) &&
+        data.dayKey == serverUtcDayKey() &&
         data.rewardType in ['MISSION_CLAIM', 'DAILY_CHEST'] &&
         data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 64 &&
+        missionRewardForTemplate(data.templateId) > 0 &&
         isValidMissionGameId(data.gameId) &&
         data.missionTitle is string && data.missionTitle.size() >= 1 && data.missionTitle.size() <= 80 &&
-        data.coinsAwarded is int && data.coinsAwarded >= 1 && data.coinsAwarded <= 1000 &&
+        data.coinsAwarded is int && data.coinsAwarded == missionRewardForTemplate(data.templateId) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidDailyCoinClaim(data) {
+      return data.keys().hasAll(['userId', 'utcDayKey', 'streakDay', 'coinsAwarded', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'utcDayKey', 'streakDay', 'coinsAwarded', 'createdAt']) &&
+        isValidId(data.userId) &&
+        isValidDayKey(data.utcDayKey) &&
+        data.utcDayKey == serverUtcDayKey() &&
+        data.streakDay is int && data.streakDay >= 1 && data.streakDay <= 7 &&
+        data.coinsAwarded is int && data.coinsAwarded == dailyCoinRewardForDay(data.streakDay) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidCoinTransaction(data) {
+      return data.keys().hasAll(['userId', 'itemId', 'delta', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'itemId', 'delta', 'createdAt']) &&
+        isValidId(data.userId) &&
+        data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 64 &&
+        data.delta is int && data.delta < 0 && data.delta >= -1000000 &&
         data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -306,7 +512,7 @@ service cloud.firestore {
           (existing().status == 'LOBBY' && existing().memberUids.size() < 6)
         );
 
-      // Pillar 8: Strict membership enforcement on list queries (client MUST filter whereArrayContains('memberUids', uid))
+      // Strict membership enforcement on list queries (client MUST filter whereArrayContains('memberUids', uid))
       allow list: if isSignedIn() &&
         request.auth.uid in existing().memberUids;
 
@@ -317,6 +523,7 @@ service cloud.firestore {
         incoming().hostUid == request.auth.uid &&
         incoming().memberUids.size() == 1 &&
         incoming().memberUids[0] == request.auth.uid &&
+        (!('activeMemberUids' in incoming()) || (incoming().activeMemberUids.size() == 1 && incoming().activeMemberUids[0] == request.auth.uid)) &&
         incoming().roster.size() == 1 &&
         incoming().status == 'LOBBY' &&
         incoming().year == 1 &&
@@ -333,7 +540,7 @@ service cloud.firestore {
         incoming().hostUid == existing().hostUid &&
         incoming().createdAt == existing().createdAt &&
         (
-          // Action 1: Join an open LOBBY room (adds only self to memberUids)
+          // Action 1: Join an open LOBBY room (adds only self to memberUids & activeMemberUids, clears emptySince)
           (
             existing().status == 'LOBBY' &&
             incoming().status == 'LOBBY' &&
@@ -342,7 +549,9 @@ service cloud.firestore {
             existing().memberUids.size() < 6 &&
             incoming().memberUids.size() == existing().memberUids.size() + 1 &&
             incoming().memberUids.hasAll(existing().memberUids) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roster', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'
+            ])
           ) ||
           // Action 2: Leave an open LOBBY room (non-host removes only self)
           (
@@ -353,7 +562,9 @@ service cloud.firestore {
             !(request.auth.uid in incoming().memberUids) &&
             incoming().memberUids.size() == existing().memberUids.size() - 1 &&
             existing().memberUids.hasAll(incoming().memberUids) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roster', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'
+            ])
           ) ||
           // Action 3: Member updates lobby seat settings (ready / color)
           (
@@ -369,13 +580,58 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'roster', 'status', 'year', 'phase', 'revision', 'boardState', 'updatedAt'
             ])
+          ) ||
+          // Action 5: Member presence enter/resume or leave (tracks activeMemberUids & server-guarded emptySince)
+          (
+            request.auth.uid in existing().memberUids &&
+            existing().status in ['LOBBY', 'IN_PROGRESS'] &&
+            incoming().status == existing().status &&
+            'activeMemberUids' in incoming() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeMemberUids', 'emptySince', 'updatedAt'
+            ]) &&
+            (
+              // Entering / resuming room: adds self, clears emptySince
+              (
+                request.auth.uid in incoming().activeMemberUids &&
+                (!('emptySince' in incoming()) || incoming().emptySince == null)
+              ) ||
+              // Leaving room temporarily: removes self; if now empty, sets non-backdated emptySince
+              (
+                !(request.auth.uid in incoming().activeMemberUids) &&
+                (
+                  incoming().activeMemberUids.size() > 0 ||
+                  (
+                    'emptySince' in incoming() &&
+                    incoming().emptySince is timestamp &&
+                    incoming().emptySince <= request.time &&
+                    (
+                      // If already empty, cannot change emptySince; if newly empty, must be within last 10s (anti-backdate)
+                      (('emptySince' in existing()) && existing().emptySince != null && incoming().emptySince == existing().emptySince) ||
+                      ((!('emptySince' in existing()) || existing().emptySince == null) && incoming().emptySince >= request.time - duration.value(10, 's'))
+                    )
+                  )
+                )
+              )
+            )
           )
         );
 
+      // Delete allowed either by host while in LOBBY, OR by any member once room has been empty for >= 90 server seconds
       allow delete: if isSignedIn() &&
         isValidRoomCode(roomId) &&
-        existing().hostUid == request.auth.uid &&
-        existing().status == 'LOBBY';
+        (
+          (existing().hostUid == request.auth.uid && existing().status == 'LOBBY') ||
+          (
+            request.auth.uid in existing().memberUids &&
+            'activeMemberUids' in existing() &&
+            existing().activeMemberUids is list &&
+            existing().activeMemberUids.size() == 0 &&
+            'emptySince' in existing() &&
+            existing().emptySince is timestamp &&
+            request.time >= existing().emptySince + duration.value(90, 's')
+          )
+        );
 
       // Collection 2: Subcollection of Player Actions inside an Online Room
       match /actions/{actionId} {
@@ -417,7 +673,10 @@ service cloud.firestore {
         allow delete: if isSignedIn() &&
           isValidRoomCode(roomId) &&
           isValidId(actionId) &&
-          existing().hostUid == request.auth.uid;
+          (
+            existing().hostUid == request.auth.uid ||
+            (request.auth.uid in existing().memberUids && !exists(/databases/$(database)/documents/onlineRooms/$(roomId)))
+          );
       }
 
       // Collection 2b: Real-Time Room Chat Messages Subcollection
@@ -454,6 +713,43 @@ service cloud.firestore {
             get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid == request.auth.uid
           );
       }
+
+      // Collection 2c: Online Walkie-Talkie Voice Packets Subcollection
+      match /voicePackets/{packetId} {
+        allow get: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(packetId) &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+
+        allow list: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          request.query.limit <= 60 &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+
+        allow create: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(packetId) &&
+          isValidRoomVoicePacket(incoming()) &&
+          incoming().roomId == roomId &&
+          incoming().senderUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(packetId) &&
+          (
+            existing().senderUid == request.auth.uid ||
+            (
+              exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+              get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid == request.auth.uid
+            )
+          );
+      }
     }
 
     // Collection 3: Per-User Career Match Ledger
@@ -477,7 +773,30 @@ service cloud.firestore {
         request.auth.uid == userId;
     }
 
-    // Collection 7: Per-User Synced Daily Missions Board & Guild Coins Purse
+    // Collection 3b: Per-User Private Blocklist
+    match /users/{userId}/blockedUsers/{blockedUid} {
+      allow get: if isSignedIn() &&
+        isValidId(blockedUid) &&
+        request.auth.uid == userId;
+
+      allow list: if isSignedIn() &&
+        request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(blockedUid) &&
+        request.auth.uid == userId &&
+        blockedUid != userId &&
+        isValidBlockedUser(incoming()) &&
+        incoming().blockedUid == blockedUid;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+        isValidId(blockedUid) &&
+        request.auth.uid == userId;
+    }
+
+    // Collection 7: Per-User Synced Daily Missions Board & Server-Verified Guild Coins Purse
     match /users/{userId}/dailyMissions/{docId} {
       allow get: if isSignedIn() &&
         request.auth.uid == userId &&
@@ -490,7 +809,15 @@ service cloud.firestore {
         request.auth.uid == userId &&
         docId == 'current' &&
         isValidDailyMissionProfile(incoming()) &&
-        incoming().userId == request.auth.uid;
+        incoming().userId == request.auth.uid &&
+        incoming().totalMissionsCompleted == 0 &&
+        (
+          incoming().guildCoins == 0 ||
+          (
+            'lastRewardId' in incoming() &&
+            hasMatchingNewCoinCredit(userId, incoming().lastRewardId, incoming().guildCoins)
+          )
+        );
 
       allow update: if isSignedIn() &&
         request.auth.uid == userId &&
@@ -498,13 +825,40 @@ service cloud.firestore {
         isValidDailyMissionProfile(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().guildCoins >= existing().guildCoins &&
-        incoming().totalMissionsCompleted >= existing().totalMissionsCompleted;
+        incoming().totalMissionsCompleted >= existing().totalMissionsCompleted &&
+        incoming().totalMissionsCompleted <= existing().totalMissionsCompleted + 1 &&
+        (
+          // No coin balance change (progress sync, reroll, day rotation)
+          incoming().guildCoins == existing().guildCoins ||
+          // Atomic coin grant verified against a newly created immutable missionReward or dailyCoinClaim receipt
+          (
+            incoming().guildCoins > existing().guildCoins &&
+            'lastRewardId' in incoming() &&
+            incoming().lastRewardId != existing().get('lastRewardId', '') &&
+            hasMatchingNewCoinCredit(
+              userId,
+              incoming().lastRewardId,
+              incoming().guildCoins - existing().guildCoins
+            )
+          ) ||
+          // Atomic coin spend verified against a newly created immutable coinTransaction receipt
+          (
+            incoming().guildCoins < existing().guildCoins &&
+            incoming().guildCoins >= 0 &&
+            'lastRewardId' in incoming() &&
+            incoming().lastRewardId != existing().get('lastRewardId', '') &&
+            hasMatchingNewCoinSpend(
+              userId,
+              incoming().lastRewardId,
+              incoming().guildCoins - existing().guildCoins
+            )
+          )
+        );
 
       allow delete: if false;
     }
 
-    // Collection 8: Per-User Immutable Daily Mission Reward Claim Ledger
+    // Collection 8: Per-User Immutable Deterministic Daily Mission Reward Claim Ledger
     match /users/{userId}/missionRewards/{rewardId} {
       allow get: if isSignedIn() &&
         request.auth.uid == userId &&
@@ -514,10 +868,56 @@ service cloud.firestore {
         request.auth.uid == userId &&
         request.query.limit <= 50;
 
+      // Deterministic rewardId = {utcDayKey}_{templateId} guarantees each mission/chest can only be claimed once per UTC day
       allow create: if isSignedIn() &&
         request.auth.uid == userId &&
         isValidId(rewardId) &&
         isValidMissionRewardClaim(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        rewardId == (incoming().dayKey + '_' + incoming().templateId);
+
+      allow update: if false;
+
+      allow delete: if false;
+    }
+
+    // Collection 9: Per-User Immutable Server-UTC-Verified 7-Day Escalating Daily Free Coin Claims
+    match /users/{userId}/dailyCoinClaims/{utcDayKey} {
+      allow get: if isSignedIn() &&
+        request.auth.uid == userId &&
+        isValidDayKey(utcDayKey);
+
+      allow list: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.query.limit <= 30;
+
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        isValidDayKey(utcDayKey) &&
+        isValidDailyCoinClaim(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        utcDayKey == incoming().utcDayKey &&
+        isValidNextDailyCoinStreak(userId, incoming().streakDay);
+
+      allow update: if false;
+
+      allow delete: if false;
+    }
+
+    // Collection 10: Per-User Immutable Coin Spend Ledger (for in-game purchases)
+    match /users/{userId}/coinTransactions/{txId} {
+      allow get: if isSignedIn() &&
+        request.auth.uid == userId &&
+        isValidId(txId);
+
+      allow list: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.query.limit <= 50;
+
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        isValidId(txId) &&
+        isValidCoinTransaction(incoming()) &&
         incoming().userId == request.auth.uid;
 
       allow update: if false;
@@ -548,7 +948,44 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Collection 5: Bidirectional Friend Requests & Accepted Friendships
+    // Collection 4b: Public Global Online Leaderboard
+    match /leaderboard/{profileUid} {
+      allow get: if isSignedIn() && isValidId(profileUid);
+
+      // Bounded top-N queries (limit <= 50)
+      allow list: if isSignedIn() && request.query.limit <= 50;
+
+      allow create: if isSignedIn() &&
+        isValidId(profileUid) &&
+        profileUid == request.auth.uid &&
+        isValidLeaderboardEntry(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().totalOnlineMatches <= 1 &&
+        incoming().totalOnlineWins <= 1 &&
+        incoming().ratingPoints <= 150;
+
+      allow update: if isSignedIn() &&
+        isValidId(profileUid) &&
+        profileUid == request.auth.uid &&
+        isValidLeaderboardEntry(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().totalOnlineMatches >= existing().totalOnlineMatches &&
+        incoming().totalOnlineMatches <= existing().totalOnlineMatches + 1 &&
+        incoming().totalOnlineWins >= existing().totalOnlineWins &&
+        incoming().totalOnlineWins <= existing().totalOnlineWins + 1 &&
+        incoming().ratingPoints >= existing().ratingPoints &&
+        incoming().ratingPoints <= existing().ratingPoints + 150 &&
+        incoming().riskMatches >= existing().riskMatches &&
+        incoming().riskWins >= existing().riskWins &&
+        incoming().riskPoints >= existing().riskPoints &&
+        incoming().chinatownMatches >= existing().chinatownMatches &&
+        incoming().chinatownWins >= existing().chinatownWins &&
+        incoming().chinatownPoints >= existing().chinatownPoints;
+
+      allow delete: if false;
+    }
+
+    // Collection 5: Bidirectional Friend Requests & Accepted Friendships (with Server-Side Block Guard)
     match /friendships/{friendshipId} {
       allow get: if isSignedIn() &&
         isValidId(friendshipId) &&
@@ -562,7 +999,8 @@ service cloud.firestore {
         isValidId(friendshipId) &&
         isValidFriendship(incoming()) &&
         incoming().requesterUid == request.auth.uid &&
-        incoming().status == 'PENDING';
+        incoming().status == 'PENDING' &&
+        !isBlockedBetween(incoming().requesterUid, incoming().recipientUid);
 
       // Only the recipient may accept a PENDING request
       allow update: if isSignedIn() &&
@@ -571,6 +1009,7 @@ service cloud.firestore {
         existing().status == 'PENDING' &&
         incoming().status == 'ACCEPTED' &&
         request.auth.uid == existing().recipientUid &&
+        !isBlockedBetween(existing().requesterUid, existing().recipientUid) &&
         incoming().memberUids == existing().memberUids &&
         incoming().requesterUid == existing().requesterUid &&
         incoming().recipientUid == existing().recipientUid &&
@@ -584,7 +1023,7 @@ service cloud.firestore {
         request.auth.uid in existing().memberUids;
     }
 
-    // Collection 6: Direct Game Room Invitations Between Friends
+    // Collection 6: Direct Game Room Invitations Between Friends (with Server-Side Block Guard)
     match /roomInvites/{inviteId} {
       allow get: if isSignedIn() &&
         isValidId(inviteId) &&
@@ -598,7 +1037,8 @@ service cloud.firestore {
         isValidId(inviteId) &&
         isValidRoomInvite(incoming()) &&
         incoming().senderUid == request.auth.uid &&
-        incoming().status == 'PENDING';
+        incoming().status == 'PENDING' &&
+        !isBlockedBetween(incoming().senderUid, incoming().recipientUid);
 
       // Only the recipient may accept or decline a PENDING invite
       allow update: if isSignedIn() &&
