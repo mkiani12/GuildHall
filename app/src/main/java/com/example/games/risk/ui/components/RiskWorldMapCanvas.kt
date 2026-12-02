@@ -30,16 +30,34 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CenterFocusWeak
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -465,6 +483,8 @@ fun RiskWorldMapCanvas(
     activeBattleAnimation: RiskBattleAnimationEvent? = null,
     autoZoomEnabled: Boolean = true,
     onToggleAutoZoom: (() -> Unit)? = null,
+    showOtherPlayersDiceRolls: Boolean = true,
+    onToggleOtherPlayersDiceRolls: (() -> Unit)? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
     val haptics = rememberBoardHaptics()
@@ -502,6 +522,9 @@ fun RiskWorldMapCanvas(
 
     var localAutoZoomEnabled by rememberSaveable { mutableStateOf(autoZoomEnabled) }
     val isAutoZoomOn = if (onToggleAutoZoom != null) autoZoomEnabled else localAutoZoomEnabled
+    var localShowRivalDice by rememberSaveable { mutableStateOf(showOtherPlayersDiceRolls) }
+    val isRivalDiceOn = if (onToggleOtherPlayersDiceRolls != null) showOtherPlayersDiceRolls else localShowRivalDice
+    var isMapOptionsOpen by rememberSaveable { mutableStateOf(false) }
 
     val validAttackTargets = remember(state.revision, effectiveOriginId, phase, activePlayer?.id) {
         if (phase == RiskPhase.ATTACK && effectiveOriginId != null && activePlayer != null) {
@@ -1356,84 +1379,6 @@ fun RiskWorldMapCanvas(
                         }
                     }
                 }
-
-                // Smart Auto-Zoom Toggle Chip (Default = ON; follows local & remote commanders' attacks)
-                Surface(
-                    onClick = {
-                        haptics.cardTap()
-                        if (onToggleAutoZoom != null) {
-                            onToggleAutoZoom()
-                        } else {
-                            localAutoZoomEnabled = !localAutoZoomEnabled
-                        }
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (isAutoZoomOn) ImperialJade.copy(alpha = 0.88f) else MahoganyInk.copy(alpha = 0.66f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isAutoZoomOn) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.45f),
-                    ),
-                    modifier = Modifier.testTag("risk_map_auto_zoom_toggle"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isAutoZoomOn) Icons.Default.CenterFocusStrong else Icons.Default.CenterFocusWeak,
-                            contentDescription = if (isAutoZoomOn) strings.autoZoomOnContentDesc else strings.autoZoomOffContentDesc,
-                            tint = if (isAutoZoomOn) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.68f),
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = strings.autoZoomLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = if (isAutoZoomOn) IvoryCardSurface else IvoryCardSurface.copy(alpha = 0.72f),
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                // Visual Data Layer Toggle Chip anchored safely at end of the same Row
-                Surface(
-                    onClick = {
-                        haptics.cardTap()
-                        showOwnerFlagsLayer = !showOwnerFlagsLayer
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (showOwnerFlagsLayer) MahoganyInk.copy(alpha = 0.90f) else MahoganyInk.copy(alpha = 0.66f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (showOwnerFlagsLayer) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.45f),
-                    ),
-                    modifier = Modifier.testTag("risk_map_data_layer_toggle"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Flag,
-                            contentDescription = strings.dataLayerFlagsLabel,
-                            tint = if (showOwnerFlagsLayer) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.72f),
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = if (showOwnerFlagsLayer) strings.dataLayerFlagsLabel else strings.dataLayerCompactLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = IvoryCardSurface,
-                            maxLines = 1,
-                        )
-                    }
-                }
             }
 
             // Inspected / Focused Territory Pill (placed safely below the unified top bar)
@@ -1502,41 +1447,156 @@ fun RiskWorldMapCanvas(
             }
         }
 
-        // Bottom-Start: Live Interactive Mini-Map Radar when zoomed (> 1.15x) OR Faction Force Legend
-        if (scale > 1.15f && canvasSize.width > 0 && canvasSize.height > 0) {
-            RiskMiniMapIndicator(
-                state = state,
-                playerColorMap = playerColorMap,
-                scale = scale,
-                panOffset = panOffset,
-                viewportSize = canvasSize,
-                onNavigateToMapPoint = { targetMapPt ->
-                    val w = canvasSize.width.toFloat()
-                    val h = canvasSize.height.toFloat()
-                    val nextPan = RiskMapViewportMath.panToCenterMapPoint(
-                        mapTarget = targetMapPt,
-                        targetScale = scaleAnim.value,
-                        viewportWidth = w,
-                        viewportHeight = h,
-                    )
-                    scope.launch {
-                        panXAnim.snapTo(nextPan.x)
-                        panYAnim.snapTo(nextPan.y)
+        // Tap-outside scrim to close the Map Options popover smoothly when open
+        if (isMapOptionsOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { isMapOptionsOpen = false },
+                    ),
+            )
+        }
+
+        // Bottom-Start: Floating Map Layers Button anchored cleanly beside Mini-Map / Legend (Zero Overlap)
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 8.dp, bottom = 8.dp, end = 64.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val activeOptionsCount = listOf(isAutoZoomOn, showOwnerFlagsLayer, isRivalDiceOn).count { it }
+            Box {
+                Surface(
+                    onClick = {
+                        haptics.cardTap()
+                        isMapOptionsOpen = !isMapOptionsOpen
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isMapOptionsOpen) ImperialJade else MahoganyInk.copy(alpha = 0.92f),
+                    border = BorderStroke(
+                        width = if (isMapOptionsOpen) 1.6.dp else 1.2.dp,
+                        color = if (isMapOptionsOpen) BurnishedGoldBright else BurnishedGold,
+                    ),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("risk_map_options_fab"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isMapOptionsOpen) Icons.Default.Close else Icons.Default.Layers,
+                            contentDescription = strings.mapOptionsBtnDesc,
+                            tint = if (isMapOptionsOpen) IvoryCardSurface else BurnishedGoldBright,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                // Subtle active-toggles count badge on top-end of the Layers button
+                if (!isMapOptionsOpen && activeOptionsCount > 0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ImperialJade,
+                        border = BorderStroke(1.dp, BurnishedGoldBright),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(17.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = strings.digits(activeOptionsCount),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Live Interactive Mini-Map Radar when zoomed (> 1.15x) OR Faction Force Legend
+            if (scale > 1.15f && canvasSize.width > 0 && canvasSize.height > 0) {
+                RiskMiniMapIndicator(
+                    state = state,
+                    playerColorMap = playerColorMap,
+                    scale = scale,
+                    panOffset = panOffset,
+                    viewportSize = canvasSize,
+                    onNavigateToMapPoint = { targetMapPt ->
+                        val w = canvasSize.width.toFloat()
+                        val h = canvasSize.height.toFloat()
+                        val nextPan = RiskMapViewportMath.panToCenterMapPoint(
+                            mapTarget = targetMapPt,
+                            targetScale = scaleAnim.value,
+                            viewportWidth = w,
+                            viewportHeight = h,
+                        )
+                        scope.launch {
+                            panXAnim.snapTo(nextPan.x)
+                            panYAnim.snapTo(nextPan.y)
+                        }
+                    },
+                    modifier = Modifier.testTag("risk_minimap_indicator"),
+                )
+            } else if (showOwnerFlagsLayer) {
+                RiskFactionForceLegend(
+                    state = state,
+                    strings = strings,
+                    modifier = Modifier.testTag("risk_map_faction_legend"),
+                )
+            }
+        }
+
+        // Anchored Popover opening directly above the Bottom-Start Layers button without shifting the bottom bar
+        AnimatedVisibility(
+            visible = isMapOptionsOpen,
+            enter = fadeIn(tween(150)) + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut(tween(120)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 8.dp, bottom = 60.dp, top = 6.dp, end = 64.dp),
+        ) {
+            val isViewTransformed = scale > 1.02f || panOffset != Offset.Zero
+            val currentZoomPct = (scale * 100f).roundToInt()
+            RiskMapOptionsPopover(
+                strings = strings,
+                isAutoZoomOn = isAutoZoomOn,
+                showOwnerFlagsLayer = showOwnerFlagsLayer,
+                isRivalDiceOn = isRivalDiceOn,
+                isViewTransformed = isViewTransformed,
+                currentZoomPct = currentZoomPct,
+                onToggleAutoZoom = {
+                    haptics.cardTap()
+                    if (onToggleAutoZoom != null) {
+                        onToggleAutoZoom()
+                    } else {
+                        localAutoZoomEnabled = !localAutoZoomEnabled
                     }
                 },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(8.dp)
-                    .testTag("risk_minimap_indicator"),
-            )
-        } else if (showOwnerFlagsLayer) {
-            RiskFactionForceLegend(
-                state = state,
-                strings = strings,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 8.dp, bottom = 8.dp, end = 64.dp)
-                    .testTag("risk_map_faction_legend"),
+                onToggleFlags = {
+                    haptics.cardTap()
+                    showOwnerFlagsLayer = !showOwnerFlagsLayer
+                },
+                onToggleRivalDice = {
+                    haptics.cardTap()
+                    if (onToggleOtherPlayersDiceRolls != null) {
+                        onToggleOtherPlayersDiceRolls()
+                    } else {
+                        localShowRivalDice = !localShowRivalDice
+                    }
+                },
+                onResetView = {
+                    haptics.cardTap()
+                    animateCameraTo(1f, Offset.Zero)
+                    isMapOptionsOpen = false
+                },
+                onClose = { isMapOptionsOpen = false },
             )
         }
 
@@ -2565,4 +2625,253 @@ private fun DrawScope.drawRevisedAirfieldBadge(
     drawPath(path = wing, color = IvoryCardSurface)
 }
 
+/**
+ * Compact anchored Map Options popover patterned after modern tactical strategy map layers menus
+ * (Google Maps / Civilization / Risk: Global Domination).
+ * Groups Auto-Zoom, Territory Flags, Rival Dice Rolls, and Reset Map View in one accessible card
+ * with >= 48.dp touch targets and Material 3 Switches, keeping the map edge completely uncluttered.
+ */
+@Composable
+private fun RiskMapOptionsPopover(
+    strings: RiskStringBundle,
+    isAutoZoomOn: Boolean,
+    showOwnerFlagsLayer: Boolean,
+    isRivalDiceOn: Boolean,
+    isViewTransformed: Boolean,
+    currentZoomPct: Int,
+    onToggleAutoZoom: () -> Unit,
+    onToggleFlags: () -> Unit,
+    onToggleRivalDice: () -> Unit,
+    onResetView: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MahoganyInk.copy(alpha = 0.96f),
+        border = BorderStroke(1.4.dp, BurnishedGoldBright),
+        shadowElevation = 10.dp,
+        modifier = Modifier
+            .widthIn(min = 248.dp, max = 286.dp)
+            .testTag("risk_map_options_popover"),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            // Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Layers,
+                        contentDescription = null,
+                        tint = BurnishedGoldBright,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = strings.mapOptionsTitle,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        ),
+                        color = IvoryCardSurface,
+                        maxLines = 1,
+                    )
+                }
+                Surface(
+                    onClick = onClose,
+                    shape = CircleShape,
+                    color = IvoryCardSurface.copy(alpha = 0.10f),
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.cancelBtn,
+                            tint = IvoryCardSurface.copy(alpha = 0.85f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+            }
 
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = BurnishedGold.copy(alpha = 0.30f),
+            )
+
+            // 1. Auto-Zoom
+            MapOptionToggleRow(
+                icon = if (isAutoZoomOn) Icons.Default.CenterFocusStrong else Icons.Default.CenterFocusWeak,
+                iconContentDescription = if (isAutoZoomOn) strings.autoZoomOnContentDesc else strings.autoZoomOffContentDesc,
+                title = strings.autoZoomTitle,
+                subtitle = strings.autoZoomSubtitle,
+                checked = isAutoZoomOn,
+                onToggle = onToggleAutoZoom,
+                testTag = "risk_map_auto_zoom_toggle",
+            )
+
+            // 2. Territory Flags
+            MapOptionToggleRow(
+                icon = Icons.Default.Flag,
+                iconContentDescription = strings.dataLayerFlagsLabel,
+                title = strings.territoryFlagsTitle,
+                subtitle = strings.territoryFlagsSubtitle,
+                checked = showOwnerFlagsLayer,
+                onToggle = onToggleFlags,
+                testTag = "risk_map_data_layer_toggle",
+            )
+
+            // 3. Rival Dice Rolls
+            MapOptionToggleRow(
+                icon = Icons.Default.Casino,
+                iconContentDescription = if (isRivalDiceOn) strings.rivalDiceOnDesc else strings.rivalDiceOffDesc,
+                title = strings.rivalDiceTitle,
+                subtitle = strings.rivalDiceSubtitle,
+                checked = isRivalDiceOn,
+                onToggle = onToggleRivalDice,
+                testTag = "risk_hud_rival_dice_toggle",
+            )
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 4.dp),
+                thickness = 1.dp,
+                color = BurnishedGold.copy(alpha = 0.30f),
+            )
+
+            // 4. Reset Map View Action Row
+            Surface(
+                onClick = onResetView,
+                enabled = isViewTransformed,
+                shape = RoundedCornerShape(10.dp),
+                color = if (isViewTransformed) ImperialJade.copy(alpha = 0.85f) else IvoryCardSurface.copy(alpha = 0.06f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isViewTransformed) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.25f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("risk_map_reset_view_btn"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RestartAlt,
+                            contentDescription = strings.zoomResetLabel,
+                            tint = if (isViewTransformed) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = strings.resetMapViewBtn,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (isViewTransformed) IvoryCardSurface else IvoryCardSurface.copy(alpha = 0.50f),
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = if (isViewTransformed) "${strings.digits(currentZoomPct)}% → ${strings.digits(100)}%" else strings.mapAtFullViewLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = if (isViewTransformed) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapOptionToggleRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconContentDescription: String,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onToggle)
+            .padding(vertical = 1.dp, horizontal = 2.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = if (checked) ImperialJade.copy(alpha = 0.80f) else IvoryCardSurface.copy(alpha = 0.08f),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (checked) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.25f),
+            ),
+            modifier = Modifier.size(32.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = iconContentDescription,
+                    tint = if (checked) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.65f),
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                ),
+                color = IvoryCardSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = IvoryCardSurface.copy(alpha = 0.72f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = { onToggle() },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = IvoryCardSurface,
+                checkedTrackColor = ImperialJade,
+                checkedBorderColor = BurnishedGoldBright,
+                uncheckedThumbColor = IvoryCardSurface.copy(alpha = 0.75f),
+                uncheckedTrackColor = IvoryCardSurface.copy(alpha = 0.14f),
+                uncheckedBorderColor = BurnishedGold.copy(alpha = 0.45f),
+            ),
+        )
+    }
+}

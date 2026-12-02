@@ -2,6 +2,7 @@ package com.example.games.chinatown.ui.screens
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -362,6 +363,8 @@ fun NearbyLocalLobbyScreen(
         permLauncher.launch(requiredNearbyPermissions())
     }
 
+    BackHandler(onBack = onStopAndBack)
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -503,10 +506,11 @@ fun NearbyLocalLobbyScreen(
                         nearbyState.discoveredTables.forEach { table ->
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, ImperialJade),
+                                border = BorderStroke(1.2.dp, if (table.inMatch) BurnishedGold else ImperialJade),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .testTag("chinatown_nearby_table_${table.endpointId}")
                                     .clickable { onConnectToTable(table.endpointId, table.tableName) },
                             ) {
                                 Row(
@@ -516,15 +520,27 @@ fun NearbyLocalLobbyScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(table.tableName, style = MaterialTheme.typography.titleMedium)
                                         Text(
-                                            strings.tapToTakeSeat,
+                                            text = if (table.inMatch) {
+                                                if (strings.isPersian) "بازی در جریان است · لمس برای اتصال مجدد" else "Match in progress · Tap to reconnect"
+                                            } else {
+                                                strings.tapToTakeSeat
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = ImperialJade,
+                                            color = if (table.inMatch) BurnishedGold else ImperialJade,
                                         )
                                     }
-                                    Text(strings.joinCaps, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        text = if (table.inMatch) {
+                                            if (strings.isPersian) "اتصال مجدد" else "RECONNECT"
+                                        } else {
+                                            strings.joinCaps
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (table.inMatch) BurnishedGold else MaterialTheme.colorScheme.primary,
+                                    )
                                 }
                             }
                         }

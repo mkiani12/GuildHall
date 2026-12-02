@@ -16,7 +16,9 @@ import com.example.core.missions.DailyMissionsState
 import com.example.core.theme.AppThemeMode
 import com.example.core.voice.WalkieUiState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.util.UUID
 
 private val Context.dataStore by preferencesDataStore(name = "chinatown_prefs")
 
@@ -25,6 +27,7 @@ class UserPreferencesStore(private val context: Context) {
     companion object {
         private val KEY_DISPLAY_NAME = stringPreferencesKey("display_name")
         private val KEY_AVATAR_ID = intPreferencesKey("avatar_id")
+        private val KEY_DEVICE_PLAYER_ID = stringPreferencesKey("nearby_device_player_id")
         private val KEY_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_TUTORIAL_COMPLETED = booleanPreferencesKey("tutorial_completed")
         private val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -55,6 +58,27 @@ class UserPreferencesStore(private val context: Context) {
         private val KEY_MISSIONS_DAILY_BONUS_CLAIMED = booleanPreferencesKey("daily_missions_bonus_claimed")
         private val KEY_MISSIONS_STREAK_DAYS = intPreferencesKey("daily_missions_streak_days")
         private val KEY_MISSIONS_LAST_COMPLETED_DAY = stringPreferencesKey("daily_missions_last_completed_day")
+    }
+
+    /**
+     * Returns a stable, persistent per-install player ID used across Nearby Local Wi-Fi & Bluetooth
+     * games so reconnecting after a disconnect or app restart always maps back to the same seat.
+     */
+    suspend fun getOrCreateDevicePlayerId(): String {
+        val existing = context.dataStore.data.first()[KEY_DEVICE_PLAYER_ID]?.trim()
+        if (!existing.isNullOrBlank()) return existing
+        val generated = "gh_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        var resolved = generated
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_DEVICE_PLAYER_ID]?.trim()
+            if (!current.isNullOrBlank()) {
+                resolved = current
+            } else {
+                prefs[KEY_DEVICE_PLAYER_ID] = generated
+                resolved = generated
+            }
+        }
+        return resolved
     }
 
     val displayName: Flow<String> = context.dataStore.data.map { prefs ->

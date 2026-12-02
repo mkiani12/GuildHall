@@ -58,18 +58,40 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
 
-          # Derive versionName (e.g. v1.2.3 -> 1.2.3) and monotonically increasing versionCode
+          # Derive versionName (e.g. v1.2.3 -> 1.2.3) and strictly monotonic versionCode.
+          # Uses a 100000-based scale (strictly > legacy 10000-scale releases) with pre-release rank:
+          # final=9, rc=6..8, beta=3..5, alpha/other=0..2 so pre-releases cleanly upgrade to final.
           CLEAN_VER="${TAG#v}"
           CLEAN_VER="${CLEAN_VER#V}"
           CORE_VER="${CLEAN_VER%%-*}"
           CORE_VER="${CORE_VER%%+*}"
+          PRE_RAW=""
+          if [[ "$CLEAN_VER" == *"-"* ]]; then
+            PRE_RAW="${CLEAN_VER#*-}"
+            PRE_RAW="${PRE_RAW%%+*}"
+          fi
           IFS='.' read -r V_MAJ V_MIN V_PAT _ <<< "$CORE_VER"
           V_MAJ="${V_MAJ//[^0-9]/}"; V_MAJ="${V_MAJ:-1}"
           V_MIN="${V_MIN//[^0-9]/}"; V_MIN="${V_MIN:-0}"
           V_PAT="${V_PAT//[^0-9]/}"; V_PAT="${V_PAT:-0}"
-          VERSION_CODE=$(( 10#$V_MAJ * 10000 + 10#$V_MIN * 100 + 10#$V_PAT ))
-          if [ "$VERSION_CODE" -lt 1 ]; then
-            VERSION_CODE=1
+
+          PRE_RANK=9
+          if [ -n "$PRE_RAW" ]; then
+            PRE_NUM="$(printf '%s' "$PRE_RAW" | grep -oE '[0-9]+' | tail -n 1 || true)"
+            PRE_NUM="${PRE_NUM:-1}"
+            PRE_OFF=$(( (10#$PRE_NUM - 1) ))
+            if [ "$PRE_OFF" -lt 0 ]; then PRE_OFF=0; fi
+            if [ "$PRE_OFF" -gt 2 ]; then PRE_OFF=2; fi
+            case "$(printf '%s' "$PRE_RAW" | tr '[:upper:]' '[:lower:]')" in
+              rc*)    PRE_RANK=$(( 6 + PRE_OFF )) ;;
+              beta*)  PRE_RANK=$(( 3 + PRE_OFF )) ;;
+              *)      PRE_RANK=$(( PRE_OFF )) ;;
+            esac
+          fi
+
+          VERSION_CODE=$(( 10#$V_MAJ * 100000 + 10#$V_MIN * 1000 + 10#$V_PAT * 10 + PRE_RANK ))
+          if [ "$VERSION_CODE" -lt 100000 ]; then
+            VERSION_CODE=100000
           fi
 
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -189,31 +211,37 @@ jobs:
                   -destalias upload
               fi
             fi
+            EFFECTIVE_STORE_PASS="$STORE_PASSWORD"
             echo "signing_mode=release_secret" >> "$GITHUB_OUTPUT"
             echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-          else
-            # Fallback to consistent repo signing key re-aliased as 'upload' so
-            # the release APK is always signed, verifiable, and ready to install on Android.
+          elif [ -f debug.keystore.base64 ] && [ -s debug.keystore ]; then
+            # Deterministic fallback using committed debug.keystore.base64 re-aliased as 'upload'.
+            # Never silently generate a throwaway random keystore, which breaks Android in-place updates.
             cp debug.keystore my-upload-key.jks
-            if ! keytool -changealias \
+            keytool -changealias \
               -keystore my-upload-key.jks \
               -storepass android \
+              -keypass android \
               -alias androiddebugkey \
-              -destalias upload; then
-              rm -f my-upload-key.jks
-              keytool -genkeypair -v \
-                -keystore my-upload-key.jks \
-                -storepass android \
-                -alias upload \
-                -keypass android \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=GuildHall,O=GuildHall,C=US"
-            fi
-            echo "signing_mode=consistent_fallback" >> "$GITHUB_OUTPUT"
+              -destalias upload
+            EFFECTIVE_STORE_PASS="android"
+            echo "signing_mode=consistent_repo_key" >> "$GITHUB_OUTPUT"
             echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "::warning::Signing release with committed debug.keystore.base64 fallback. Set RELEASE_KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD secrets to lock a permanent upload key across repo pushes."
+          else
+            echo "::error::No persistent signing keystore found! Configure RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets (or commit debug.keystore.base64) so release APKs remain updatable in-place." >&2
+            exit 1
           fi
+
+          CERT_SHA256="$(keytool -list -v -keystore my-upload-key.jks -storepass "$EFFECTIVE_STORE_PASS" -alias upload | awk '/SHA256:/{print $2; exit}')"
+          if [ -z "$CERT_SHA256" ]; then
+            echo "::error::Failed to inspect SHA-256 fingerprint of my-upload-key.jks (alias 'upload')." >&2
+            exit 1
+          fi
+          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "Release signing certificate SHA-256: ${CERT_SHA256}"
           echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Run unit test gate
@@ -237,7 +265,14 @@ jobs:
           test -f "$APK_PATH"
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$APK_PATH"
+            VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+            echo "$VERIFY_OUT"
+            EXPECTED_CLEAN="$(printf '%s' "${{ steps.signing.outputs.cert_sha256 }}" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            ACTUAL_CLEAN="$(printf '%s\n' "$VERIFY_OUT" | awk '/Signer #1 certificate SHA-256 digest:/{print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            if [ -n "$EXPECTED_CLEAN" ] && [ -n "$ACTUAL_CLEAN" ] && [ "$EXPECTED_CLEAN" != "$ACTUAL_CLEAN" ]; then
+              echo "::error::APK signing certificate mismatch! Expected ${EXPECTED_CLEAN}, got ${ACTUAL_CLEAN}" >&2
+              exit 1
+            fi
           else
             jarsigner -verify "$APK_PATH"
           fi
@@ -250,6 +285,11 @@ jobs:
 
           cp app/build/outputs/apk/release/app-release.apk "release-dist/GuildHall-${TAG}.apk"
           cp app/build/outputs/bundle/release/app-release.aab "release-dist/GuildHall-${TAG}.aab"
+          printf 'signing_mode=%s\ncert_sha256=%s\nversion_code=%s\nversion_name=%s\n' \
+            "${{ steps.signing.outputs.signing_mode }}" \
+            "${{ steps.signing.outputs.cert_sha256 }}" \
+            "${APP_VERSION_CODE}" \
+            "${APP_VERSION_NAME}" > release-dist/SIGNING_CERT_SHA256.txt
 
           (cd release-dist && sha256sum * > SHA256SUMS.txt)
           ls -lh release-dist
@@ -272,19 +312,20 @@ jobs:
           files: |
             release-dist/GuildHall-${{ steps.meta.outputs.tag }}.apk
             release-dist/GuildHall-${{ steps.meta.outputs.tag }}.aab
+            release-dist/SIGNING_CERT_SHA256.txt
             release-dist/SHA256SUMS.txt
           body: |
             ## GuildHall — ${{ steps.meta.outputs.tag }}
 
             Classic tabletop board game collection for Android featuring **Chinatown 1965** and **Risk: Global Conquest**.
 
-            ### Quick Install (Android)
+            ### Quick Install & In-Place Update (Android)
             1. Download **`GuildHall-${{ steps.meta.outputs.tag }}.apk`** from the **Assets** section below.
-            2. Open the APK on your Android phone (Android 7.0+ / API 24+) and tap **Install**.
-            3. Optional: Verify file integrity using `SHA256SUMS.txt`.
+            2. Open the APK on your Android phone (Android 7.0+ / API 24+) and tap **Update** / **Install**.
+            3. Signing mode: `${{ steps.signing.outputs.signing_mode }}` · Certificate SHA-256: `${{ steps.signing.outputs.cert_sha256 }}` (see `SIGNING_CERT_SHA256.txt` & `SHA256SUMS.txt`).
 
             ### Highlights
-            - **Risk: Global Conquest**: Classic vintage parchment 42-territory world board with pan & zoom, 3D tumbling dice overlay, on-map attack/defense animations, Secret Missions, collapsible War Chronicle, and landscape command dock
+            - **Risk: Global Conquest**: Classic vintage parchment 42-territory world board with pan & zoom, Revised 2008 Edition, floating Map Layers controls, 3D tumbling dice overlay, Secret Missions, collapsible War Chronicle, and landscape command dock
             - **Chinatown 1965**: 85-plot / 6-block tabletop map, interactive Trade Desk, undoable unfinalized building placements, and 4-step tutorial
-            - **Three Multiplayer Modes**: Pass-and-Play (with privacy curtains & tactical bots), Offline Local Wi-Fi & Bluetooth (`Nearby Connections`), and Live Online Cloud Rooms
-            - **Centralized Settings & In-App Update Checker**: Background music tracks, SFX & haptics toggles, Dark/Light theme, bilingual English & Persian (RTL) with bundled `Lalezar` & `Vazirmatn` fonts, and GitHub Releases update checker
+            - **Three Multiplayer Modes**: Pass-and-Play (with privacy curtains & tactical bots), Offline Local Wi-Fi & Bluetooth (`Nearby Connections` with persistent seat reconnect), and Live Online Cloud Rooms
+            - **Centralized Settings & In-App Update Checker**: Background music tracks, SFX & haptics toggles, Dark/Light theme, bilingual English & Persian (RTL) with bundled `Changa` & `Baloo Bhaijaan 2` fonts, and GitHub Releases update checker

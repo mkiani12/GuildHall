@@ -26,6 +26,7 @@ import com.example.core.multiplayer.firebase.RoomInviteRecord
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionsManager
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.multiplayer.nearby.NearbySeatReconciler
 import com.example.core.missions.DailyMissionCatalog
 import com.example.core.missions.DailyMissionManager
 import com.example.core.missions.DailyMissionsState
@@ -178,7 +179,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private val prefs = UserPreferencesStore(application)
     private val localStorageRepo = LocalProfileHistoryRepository(GuildHallDatabase.getInstance(application))
     val soundManager = GuildSoundManager(application)
-    val nearbyManager = NearbyConnectionsManager(application)
+    val nearbyManager = NearbyConnectionsManager.shared(application)
     val updateManager = GitHubUpdateManager()
     private var cachedFirestoreRepo: FirestoreOnlineRepository? = null
     private var cachedFriendsRepo: FirestoreFriendsRepository? = null
@@ -234,6 +235,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private val processedOnlineActionIds = mutableSetOf<String>()
 
     init {
+        viewModelScope.launch {
+            val persistentId = prefs.getOrCreateDevicePlayerId()
+            _uiState.update { current ->
+                if (current.gameState == null) current.copy(localPlayerId = persistentId) else current
+            }
+        }
         viewModelScope.launch {
             prefs.displayName.collect { savedName ->
                 _uiState.update { it.copy(localDisplayName = savedName) }
@@ -1110,30 +1117,65 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     // ==================== LOCAL NEARBY (WI-FI / BLUETOOTH) ====================
 
     fun startNearbyHost() {
-        val name = _uiState.value.localDisplayName.ifBlank { "Host" }
-        val localId = _uiState.value.localPlayerId
-        val avatarId = _uiState.value.localAvatarId
-        nearbyEndpointToPlayerId.clear()
-        val hostSeat = LobbySeat(
-            id = localId,
-            name = name,
-            colorIndex = 0,
-            ready = true,
-            host = true,
-            avatarId = avatarId,
-        )
-        nearbyRawSeats.clear()
-        nearbyRawSeats.add(hostSeat)
-        _uiState.update { it.copy(nearbyRoster = listOf(hostSeat), nearbyVoiceChatEnabled = true, gameState = null) }
-        nearbyManager.startHosting(name, localId, avatarId, gameId = GameCatalog.CHINATOWN_ID)
+        viewModelScope.launch {
+            val localId = prefs.getOrCreateDevicePlayerId()
+            val name = _uiState.value.localDisplayName.ifBlank { "Host" }
+            val avatarId = _uiState.value.localAvatarId
+            nearbyEndpointToPlayerId.clear()
+            val hostSeat = LobbySeat(
+                id = localId,
+                name = name,
+                colorIndex = 0,
+                ready = true,
+                host = true,
+                avatarId = avatarId,
+            )
+            nearbyRawSeats.clear()
+            nearbyRawSeats.add(hostSeat)
+            _uiState.update {
+                it.copy(
+                    localPlayerId = localId,
+                    nearbyRoster = listOf(hostSeat),
+                    nearbyVoiceChatEnabled = true,
+                    gameState = null,
+                )
+            }
+            nearbyManager.startHosting(name, localId, avatarId, gameId = GameCatalog.CHINATOWN_ID)
+        }
     }
 
     fun startNearbyScan() {
-        val name = _uiState.value.localDisplayName.ifBlank { "Player" }
-        val localId = _uiState.value.localPlayerId
-        val avatarId = _uiState.value.localAvatarId
-        _uiState.update { it.copy(nearbyRoster = emptyList(), nearbyVoiceChatEnabled = true, gameState = null) }
-        nearbyManager.startScanning(name, localId, avatarId, gameId = GameCatalog.CHINATOWN_ID)
+        viewModelScope.launch {
+            val localId = prefs.getOrCreateDevicePlayerId()
+            val name = _uiState.value.localDisplayName.ifBlank { "Player" }
+            val avatarId = _uiState.value.localAvatarId
+            nearbyRawSeats.clear()
+            _uiState.update {
+                it.copy(
+                    localPlayerId = localId,
+                    nearbyRoster = emptyList(),
+                    nearbyVoiceChatEnabled = true,
+                    gameState = null,
+                )
+            }
+            nearbyManager.startScanning(name, localId, avatarId, gameId = GameCatalog.CHINATOWN_ID)
+        }
+    }
+
+    fun reconnectToNearbyMatch() {
+        val state = _uiState.value.gameState ?: return
+        if (state.modeEnum() != GameMode.NEARBY_LOCAL || nearbyManager.state.value.role == NearbyRole.HOST) return
+        viewModelScope.launch {
+            val localId = _uiState.value.localPlayerId.ifBlank { prefs.getOrCreateDevicePlayerId() }
+            val name = _uiState.value.localDisplayName.ifBlank { "Player" }
+            val avatarId = _uiState.value.localAvatarId
+            nearbyManager.startQuickReconnect(
+                guestDisplayName = name,
+                playerId = localId,
+                avatarId = avatarId,
+                gameId = GameCatalog.CHINATOWN_ID,
+            )
+        }
     }
 
     fun setNearbyVoiceChatEnabled(enabled: Boolean) {
@@ -1181,55 +1223,107 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 tradeDraft = TradeDraft(),
             )
         }
+        nearbyManager.updateHostMatchStatus(inMatch = true)
         nearbyManager.broadcastGameState(state, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
     }
 
     private fun observeNearbyPackets() {
         viewModelScope.launch {
             nearbyManager.incomingPackets.collect { (endpointId, packet) ->
+                if (packet.gameId != GameCatalog.CHINATOWN_ID) return@collect
                 when (packet.type) {
                     "HELLO" -> {
-                        if (nearbyManager.state.value.role == NearbyRole.HOST) {
-                            val pid = packet.senderPlayerId ?: endpointId
-                            val pname = packet.senderName?.ifBlank { "Guest" } ?: "Guest"
-                            nearbyEndpointToPlayerId[endpointId] = pid
-                            val existingIndex = nearbyRawSeats.indexOfFirst { it.id == pid }
-                            if (existingIndex >= 0) {
-                                val existing = nearbyRawSeats[existingIndex]
-                                nearbyRawSeats[existingIndex] = existing.copy(
-                                    name = pname,
-                                    avatarId = packet.senderAvatarId ?: existing.avatarId,
-                                )
-                            } else if (nearbyRawSeats.size < 5) {
-                                val usedColors = nearbyRawSeats.map { it.colorIndex }.toSet()
-                                val nextColor = (0..4).firstOrNull { it !in usedColors } ?: (nearbyRawSeats.size % 5)
-                                val guestAvatar = packet.senderAvatarId ?: ((nearbyRawSeats.size * 5) % 30)
-                                nearbyRawSeats.add(
-                                    LobbySeat(
-                                        id = pid,
-                                        name = pname,
-                                        colorIndex = nextColor,
-                                        ready = true,
-                                        host = false,
-                                        avatarId = guestAvatar,
-                                    )
+                        if (nearbyManager.state.value.role != NearbyRole.HOST) return@collect
+                        val incomingPid = packet.senderPlayerId?.takeIf { it.isNotBlank() } ?: endpointId
+                        val pname = packet.senderName?.ifBlank { "Guest" } ?: "Guest"
+                        val guestAvatar = packet.senderAvatarId ?: ((nearbyRawSeats.size * 5) % 30)
+                        val voiceEnabled = _uiState.value.nearbyVoiceChatEnabled
+
+                        val activeGame = _uiState.value.gameState
+                        if (activeGame != null && activeGame.phaseEnum() != GamePhase.GAME_OVER) {
+                            val hostSeatId = _uiState.value.localPlayerId
+                            val candidates = activeGame.players.map { p ->
+                                NearbySeatReconciler.LiveSeatCandidate(
+                                    playerId = p.id,
+                                    name = p.name,
+                                    avatarId = p.avatarId,
+                                    isHost = p.id == hostSeatId,
+                                    isBot = p.isBot,
+                                    isOriginalHumanSeat = true,
+                                    isDisconnected = p.isBot,
+                                    isEliminated = false,
                                 )
                             }
-                            val dedupRoster = ChinatownEngine.deduplicateSeatNames(nearbyRawSeats)
-                            val voiceEnabled = _uiState.value.nearbyVoiceChatEnabled
-                            _uiState.update { it.copy(nearbyRoster = dedupRoster) }
-                            nearbyManager.broadcastRoster(dedupRoster, voiceChatEnabled = voiceEnabled)
-                            // If match already running (reconnecting guest), restore human control & re-sync state
-                            _uiState.value.gameState?.let { active ->
-                                val restored = ChinatownEngine.restoreHumanPlayer(active, pid)
-                                if (restored.revision != active.revision) {
-                                    _uiState.update { it.copy(gameState = restored) }
-                                    nearbyManager.broadcastGameState(restored, voiceChatEnabled = voiceEnabled)
-                                } else {
-                                    nearbyManager.broadcastGameState(active, voiceChatEnabled = voiceEnabled)
+                            when (
+                                val match = NearbySeatReconciler.resolveLiveMatchReconnect(
+                                    seats = candidates,
+                                    incomingPlayerId = incomingPid,
+                                    incomingName = pname,
+                                    incomingAvatarId = guestAvatar,
+                                )
+                            ) {
+                                is NearbySeatReconciler.LiveReconnectMatch.Reclaimed -> {
+                                    val canonicalId = match.canonicalPlayerId
+                                    nearbyEndpointToPlayerId.entries.removeAll { it.value == canonicalId && it.key != endpointId }
+                                    nearbyEndpointToPlayerId[endpointId] = canonicalId
+                                    nearbyManager.replacePlayerEndpoint(canonicalId, endpointId)
+
+                                    if (match.reassignedId) {
+                                        nearbyManager.sendSeatAssigned(endpointId, GameCatalog.CHINATOWN_ID, canonicalId)
+                                    }
+
+                                    val restored = ChinatownEngine.restoreHumanPlayer(activeGame, canonicalId)
+                                    if (restored.revision != activeGame.revision) {
+                                        _uiState.update { it.copy(gameState = restored) }
+                                        nearbyManager.broadcastGameState(restored, voiceChatEnabled = voiceEnabled)
+                                    }
+                                    nearbyManager.sendGameStateToEndpoint(
+                                        endpointId = endpointId,
+                                        gameState = restored,
+                                        voiceChatEnabled = voiceEnabled,
+                                    )
+                                }
+                                NearbySeatReconciler.LiveReconnectMatch.RejectedAlreadyInProgress -> {
+                                    nearbyManager.sendJoinRejected(
+                                        endpointId = endpointId,
+                                        gameId = GameCatalog.CHINATOWN_ID,
+                                        message = "This Chinatown table is already in progress.",
+                                    )
+                                    nearbyManager.disconnectEndpoint(endpointId)
                                 }
                             }
+                        } else {
+                            nearbyEndpointToPlayerId.entries.removeAll { it.value == incomingPid && it.key != endpointId }
+                            nearbyEndpointToPlayerId[endpointId] = incomingPid
+                            nearbyManager.replacePlayerEndpoint(incomingPid, endpointId)
+
+                            val updatedSeats = NearbySeatReconciler.upsertLobbySeat(
+                                currentSeats = nearbyRawSeats,
+                                incomingPlayerId = incomingPid,
+                                incomingName = pname,
+                                incomingAvatarId = guestAvatar,
+                                maxPlayers = 5,
+                            )
+                            nearbyRawSeats.clear()
+                            nearbyRawSeats.addAll(updatedSeats)
+                            val dedupRoster = ChinatownEngine.deduplicateSeatNames(nearbyRawSeats)
+                            _uiState.update { it.copy(nearbyRoster = dedupRoster) }
+                            nearbyManager.broadcastRoster(dedupRoster, voiceChatEnabled = voiceEnabled)
                         }
+                    }
+                    "SEAT_ASSIGNED" -> {
+                        val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
+                        _uiState.update { current ->
+                            current.copy(
+                                localPlayerId = assigned,
+                                viewingPlayerId = assigned,
+                            )
+                        }
+                    }
+                    "JOIN_REJECTED" -> {
+                        val notice = packet.noticeMessage ?: "Table is already in progress."
+                        postBanner(notice)
+                        stopNearbySession()
                     }
                     "ROSTER_SYNC" -> {
                         _uiState.update { current ->
@@ -1277,6 +1371,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             nearbyManager.disconnectedEndpoints.collect { endpointId ->
                 if (nearbyManager.state.value.role != NearbyRole.HOST) return@collect
                 val pid = nearbyEndpointToPlayerId.remove(endpointId) ?: return@collect
+                // Ignore stale endpoint disconnect if this player already reconnected on a newer endpoint
+                if (nearbyEndpointToPlayerId.values.any { it == pid }) return@collect
                 val active = _uiState.value.gameState
                 if (active != null && active.phaseEnum() != GamePhase.GAME_OVER) {
                     val replaced = ChinatownEngine.replacePlayerWithBot(active, pid)
@@ -1288,7 +1384,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 } else {
                     // Still in lobby: remove disconnected guest from waiting roster
-                    nearbyRawSeats.removeAll { it.id == pid }
+                    nearbyRawSeats.removeAll { it.id == pid && !it.host }
                     val dedupRoster = ChinatownEngine.deduplicateSeatNames(nearbyRawSeats)
                     _uiState.update { it.copy(nearbyRoster = dedupRoster) }
                     nearbyManager.broadcastRoster(dedupRoster, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)

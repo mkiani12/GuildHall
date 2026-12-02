@@ -12,6 +12,8 @@ import com.example.core.multiplayer.firebase.OnlineRoomSummary
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionsManager
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.multiplayer.nearby.NearbySeatReconciler
+import com.example.core.profile.UserPreferencesStore
 import com.example.core.registry.GameCatalog
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.LobbySeat
@@ -110,7 +112,8 @@ data class RiskUiState(
 
 class RiskSessionViewModel(application: Application) : AndroidViewModel(application) {
 
-    val nearbyManager = NearbyConnectionsManager(application)
+    private val prefs = UserPreferencesStore(application)
+    val nearbyManager = NearbyConnectionsManager.shared(application)
     private var cachedFirestoreRepo: FirestoreOnlineRepository? = null
     private var sharedSoundManager: GuildSoundManager? = null
 
@@ -154,6 +157,16 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     init {
+        viewModelScope.launch {
+            val persistentId = prefs.getOrCreateDevicePlayerId()
+            _uiState.update { current ->
+                if (current.gameState == null) {
+                    current.copy(localPlayerId = persistentId)
+                } else {
+                    current
+                }
+            }
+        }
         observeNearbyPackets()
         observeNearbyDisconnects()
     }
@@ -337,37 +350,73 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     // ==================== NEARBY LOCAL MULTIPLAYER ====================
 
     fun startNearbyHost() {
-        val cur = _uiState.value
-        val hostSeat = LobbySeat(
-            id = cur.localPlayerId,
-            name = cur.localDisplayName,
-            colorIndex = 0,
-            ready = true,
-            host = true,
-            avatarId = cur.localAvatarId,
-        )
-        nearbyEndpointToPlayerId.clear()
-        nearbyRawSeats.clear()
-        nearbyRawSeats.add(hostSeat)
-        _uiState.update { it.copy(nearbyRoster = listOf(hostSeat), nearbyVoiceChatEnabled = true, bannerMessage = null) }
-        nearbyManager.startHosting(
-            hostDisplayName = cur.localDisplayName,
-            playerId = cur.localPlayerId,
-            avatarId = cur.localAvatarId,
-            gameId = GameCatalog.RISK_ID,
-        )
+        viewModelScope.launch {
+            val persistentId = prefs.getOrCreateDevicePlayerId()
+            _uiState.update { it.copy(localPlayerId = persistentId) }
+            val cur = _uiState.value
+            val hostSeat = LobbySeat(
+                id = persistentId,
+                name = cur.localDisplayName,
+                colorIndex = 0,
+                ready = true,
+                host = true,
+                avatarId = cur.localAvatarId,
+            )
+            nearbyEndpointToPlayerId.clear()
+            nearbyRawSeats.clear()
+            nearbyRawSeats.add(hostSeat)
+            _uiState.update {
+                it.copy(
+                    localPlayerId = persistentId,
+                    nearbyRoster = listOf(hostSeat),
+                    nearbyVoiceChatEnabled = true,
+                    bannerMessage = null,
+                )
+            }
+            nearbyManager.startHosting(
+                hostDisplayName = cur.localDisplayName,
+                playerId = persistentId,
+                avatarId = cur.localAvatarId,
+                gameId = GameCatalog.RISK_ID,
+            )
+        }
     }
 
     fun startNearbyScan() {
-        val cur = _uiState.value
-        nearbyRawSeats.clear()
-        _uiState.update { it.copy(nearbyRoster = emptyList(), nearbyVoiceChatEnabled = true, bannerMessage = null) }
-        nearbyManager.startScanning(
-            guestDisplayName = cur.localDisplayName,
-            playerId = cur.localPlayerId,
-            avatarId = cur.localAvatarId,
-            gameId = GameCatalog.RISK_ID,
-        )
+        viewModelScope.launch {
+            val persistentId = prefs.getOrCreateDevicePlayerId()
+            val cur = _uiState.value
+            nearbyRawSeats.clear()
+            _uiState.update {
+                it.copy(
+                    localPlayerId = persistentId,
+                    nearbyRoster = emptyList(),
+                    nearbyVoiceChatEnabled = true,
+                    bannerMessage = null,
+                )
+            }
+            nearbyManager.startScanning(
+                guestDisplayName = cur.localDisplayName,
+                playerId = persistentId,
+                avatarId = cur.localAvatarId,
+                gameId = GameCatalog.RISK_ID,
+            )
+        }
+    }
+
+    fun reconnectToNearbyMatch() {
+        val state = _uiState.value.gameState ?: return
+        if (state.modeEnum() != GameMode.NEARBY_LOCAL || nearbyState.value.role == NearbyRole.HOST) return
+        viewModelScope.launch {
+            val persistentId = _uiState.value.localPlayerId.ifBlank { prefs.getOrCreateDevicePlayerId() }
+            val cur = _uiState.value
+            nearbyManager.startQuickReconnect(
+                guestDisplayName = cur.localDisplayName,
+                playerId = persistentId,
+                avatarId = cur.localAvatarId,
+                gameId = GameCatalog.RISK_ID,
+            )
+        }
     }
 
     fun setNearbyVoiceChatEnabled(enabled: Boolean) {
@@ -408,6 +457,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 selectedCardIds = emptySet(),
             )
         }
+        nearbyManager.updateHostMatchStatus(inMatch = true)
         nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(state), voiceChatEnabled = cur.nearbyVoiceChatEnabled)
         ensureDisconnectWatchdogRunning()
         maybeScheduleBotTurn()
@@ -427,48 +477,105 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 when (packet.type) {
                     "HELLO" -> {
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
-                        val pid = packet.senderPlayerId ?: endpointId
+                        val incomingPid = packet.senderPlayerId?.takeIf { it.isNotBlank() } ?: endpointId
                         val name = packet.senderName?.ifBlank { "Commander" } ?: "Commander"
                         val avatar = packet.senderAvatarId ?: 0
-                        nearbyEndpointToPlayerId[endpointId] = pid
-                        if (nearbyRawSeats.none { it.id == pid } && nearbyRawSeats.size < 6) {
-                            val usedColors = nearbyRawSeats.map { it.colorIndex }.toSet()
-                            val color = (0..5).firstOrNull { it !in usedColors } ?: (nearbyRawSeats.size % 6)
-                            nearbyRawSeats.add(
-                                LobbySeat(
-                                    id = pid,
-                                    name = name,
-                                    colorIndex = color,
-                                    ready = true,
-                                    host = false,
-                                    avatarId = avatar,
-                                )
-                            )
-                        }
-                        val snapshot = nearbyRawSeats.toList()
                         val voiceEnabled = _uiState.value.nearbyVoiceChatEnabled
-                        _uiState.update { it.copy(nearbyRoster = snapshot) }
-                        nearbyManager.broadcastRoster(snapshot, voiceChatEnabled = voiceEnabled)
 
-                        // If a match is already live, reconnect returning player or sync state so they can reclaim seat
                         val activeGame = _uiState.value.gameState
                         if (activeGame != null && activeGame.phaseEnum() != RiskPhase.GAME_OVER) {
-                            if (activeGame.players.any { it.id == pid }) {
-                                val reconnected = RiskEngine.markPlayerReconnected(activeGame, pid)
-                                if (reconnected.revision != activeGame.revision) {
-                                    publishAuthoritativeState(
-                                        nextState = reconnected,
-                                        broadcastNearby = true,
-                                        onlineRoomCode = null,
-                                    )
-                                } else {
-                                    nearbyManager.broadcastRiskState(
-                                        RiskStateCodec.stateToJson(activeGame),
+                            val hostSeatId = _uiState.value.localPlayerId
+                            val candidates = activeGame.players.map { p ->
+                                NearbySeatReconciler.LiveSeatCandidate(
+                                    playerId = p.id,
+                                    name = p.name,
+                                    avatarId = p.avatarId,
+                                    isHost = p.id == hostSeatId,
+                                    isBot = p.isBot,
+                                    isOriginalHumanSeat = p.originalHumanSeat,
+                                    isDisconnected = p.disconnectedAtEpochMs != null,
+                                    isEliminated = p.isEliminated,
+                                )
+                            }
+                            when (
+                                val match = NearbySeatReconciler.resolveLiveMatchReconnect(
+                                    seats = candidates,
+                                    incomingPlayerId = incomingPid,
+                                    incomingName = name,
+                                    incomingAvatarId = avatar,
+                                )
+                            ) {
+                                is NearbySeatReconciler.LiveReconnectMatch.Reclaimed -> {
+                                    val canonicalId = match.canonicalPlayerId
+                                    nearbyEndpointToPlayerId.entries.removeAll { it.value == canonicalId && it.key != endpointId }
+                                    nearbyEndpointToPlayerId[endpointId] = canonicalId
+                                    nearbyManager.replacePlayerEndpoint(canonicalId, endpointId)
+
+                                    if (match.reassignedId) {
+                                        nearbyManager.sendSeatAssigned(endpointId, GameCatalog.RISK_ID, canonicalId)
+                                    }
+
+                                    var updatedGame = RiskEngine.markPlayerReconnected(activeGame, canonicalId)
+                                    val seat = updatedGame.playerById(canonicalId)
+                                    if (seat != null && seat.isBot && (seat.originalHumanSeat || seat.replacedByBotReason != null)) {
+                                        updatedGame = RiskEngine.reclaimSeatFromBot(updatedGame, canonicalId)
+                                    }
+
+                                    val stateJson = RiskStateCodec.stateToJson(updatedGame)
+                                    if (updatedGame.revision != activeGame.revision) {
+                                        publishAuthoritativeState(
+                                            nextState = updatedGame,
+                                            broadcastNearby = true,
+                                            onlineRoomCode = null,
+                                        )
+                                    }
+                                    nearbyManager.sendRiskStateToEndpoint(
+                                        endpointId = endpointId,
+                                        riskStateJson = stateJson,
                                         voiceChatEnabled = voiceEnabled,
                                     )
                                 }
+                                NearbySeatReconciler.LiveReconnectMatch.RejectedAlreadyInProgress -> {
+                                    nearbyManager.sendJoinRejected(
+                                        endpointId = endpointId,
+                                        gameId = GameCatalog.RISK_ID,
+                                        message = "This Risk match is already in progress.",
+                                    )
+                                    nearbyManager.disconnectEndpoint(endpointId)
+                                }
                             }
+                        } else {
+                            // Pre-match lobby: deduplicated upsert by persistent playerId
+                            nearbyEndpointToPlayerId.entries.removeAll { it.value == incomingPid && it.key != endpointId }
+                            nearbyEndpointToPlayerId[endpointId] = incomingPid
+                            nearbyManager.replacePlayerEndpoint(incomingPid, endpointId)
+
+                            val updatedSeats = NearbySeatReconciler.upsertLobbySeat(
+                                currentSeats = nearbyRawSeats,
+                                incomingPlayerId = incomingPid,
+                                incomingName = name,
+                                incomingAvatarId = avatar,
+                                maxPlayers = 6,
+                            )
+                            nearbyRawSeats.clear()
+                            nearbyRawSeats.addAll(updatedSeats)
+                            _uiState.update { it.copy(nearbyRoster = updatedSeats) }
+                            nearbyManager.broadcastRoster(updatedSeats, voiceChatEnabled = voiceEnabled)
                         }
+                    }
+                    "SEAT_ASSIGNED" -> {
+                        val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
+                        _uiState.update { current ->
+                            current.copy(
+                                localPlayerId = assigned,
+                                viewingPlayerId = assigned,
+                            )
+                        }
+                    }
+                    "JOIN_REJECTED" -> {
+                        val notice = packet.noticeMessage ?: "Match is already in progress."
+                        postBanner(notice)
+                        stopNearbySession()
                     }
                     "ROSTER_SYNC" -> {
                         _uiState.update { current ->
@@ -522,6 +629,9 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             nearbyManager.disconnectedEndpoints.collect { endpointId ->
                 val disconnectedPlayerId = nearbyEndpointToPlayerId.remove(endpointId) ?: return@collect
                 if (nearbyState.value.role != NearbyRole.HOST) return@collect
+                // Ignore stale endpoint disconnect if this player already reconnected on a newer endpoint
+                if (nearbyEndpointToPlayerId.values.any { it == disconnectedPlayerId }) return@collect
+
                 val currentState = _uiState.value.gameState
                 if (currentState != null && currentState.phaseEnum() != RiskPhase.GAME_OVER) {
                     val patched = RiskEngine.markPlayerDisconnected(
@@ -537,6 +647,12 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         )
                         ensureDisconnectWatchdogRunning()
                     }
+                } else {
+                    // Still in lobby: remove disconnected guest cleanly so no ghost seat remains
+                    nearbyRawSeats.removeAll { it.id == disconnectedPlayerId && !it.host }
+                    val snapshot = nearbyRawSeats.toList()
+                    _uiState.update { it.copy(nearbyRoster = snapshot) }
+                    nearbyManager.broadcastRoster(snapshot, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                 }
             }
         }

@@ -285,16 +285,6 @@ fun RiskTopWarHud(
                         testTag = "risk_hud_commanders_btn",
                     )
                     HudPillChip(
-                        icon = Icons.Default.Casino,
-                        label = strings.rivalDiceLabel,
-                        highlighted = showOtherPlayersDiceRolls,
-                        accent = if (showOtherPlayersDiceRolls) BurnishedGoldBright else Color(0xFF9E8D7B),
-                        activeContainerColor = ImperialJade.copy(alpha = 0.85f),
-                        iconContentDescription = if (showOtherPlayersDiceRolls) strings.rivalDiceOnDesc else strings.rivalDiceOffDesc,
-                        onClick = onToggleOtherPlayersDiceRolls,
-                        testTag = "risk_hud_rival_dice_toggle",
-                    )
-                    HudPillChip(
                         icon = Icons.Default.History,
                         label = "${strings.battleLogLabel} (${strings.digits(state.battleLog.size)})",
                         highlighted = isBattleLogExpanded,
@@ -469,16 +459,6 @@ fun RiskTopWarHud(
                         accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
                         onClick = onOpenCommanders,
                         testTag = "risk_hud_commanders_btn",
-                    )
-                    HudPillChip(
-                        icon = Icons.Default.Casino,
-                        label = strings.rivalDiceLabel,
-                        highlighted = showOtherPlayersDiceRolls,
-                        accent = if (showOtherPlayersDiceRolls) BurnishedGoldBright else Color(0xFF9E8D7B),
-                        activeContainerColor = ImperialJade.copy(alpha = 0.85f),
-                        iconContentDescription = if (showOtherPlayersDiceRolls) strings.rivalDiceOnDesc else strings.rivalDiceOffDesc,
-                        onClick = onToggleOtherPlayersDiceRolls,
-                        testTag = "risk_hud_rival_dice_toggle",
                     )
                     HudPillChip(
                         icon = Icons.Default.History,

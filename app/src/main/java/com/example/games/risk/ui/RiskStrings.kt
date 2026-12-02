@@ -329,6 +329,24 @@ data class RiskStringBundle(
     val revisedRulesTitle: String get() = if (isPersian) "قواعد نسخه بازنگری‌شده (۲۰۰۸)" else "Revised Edition (2008) Rules"
     val revisedRulesBody: String get() = if (isPersian) "• تقویت نوبتی: حداکثر ۳ یا (تعداد سرزمین‌ها + شهرها + پایتخت‌ها) ÷ ۳ + پاداش قاره‌ها.\n• کارت‌های ستاره‌دار: ۱۴ کارت ۲★ و ۲۸ کارت ۱★ (بدون سقف ۵ کارت). مبادله ۲★ تا ۱۰★ بین ۲ تا ۳۰ ارتش می‌دهد.\n• پایتخت: با ۳+ ارتش، تا ۳ تاس دفاع می‌ریزد (۲ تاس بالاتر نگه داشته می‌شود).\n• اهداف و پاداش‌های مخفی: ۴ هدف فرعی و ۴ هدف اصلی مشترک؛ هر هدف یک پاداش مخفی دارد (پایگاه هوایی، تاس اضافه، مانور، کارت تضمینی یا +۲ نیرو). اولین فرمانده با ۳ هدف + حفظ پایتخت خود برنده است!" else "• Reinforcements: max(3, (Territories + Cities + Capitals) ÷ 3) + Continent Bonuses.\n• Star Cards: 14×2★ & 28×1★ deck (no 5-card cap). Trade any 2★–10★ combo for +2 to +30 armies.\n• Capitals: Defend with up to 3 dice when garrisoned by 3+ armies (keep highest 2).\n• Objectives & Hidden Rewards: 4 Minor + 4 Major shared objectives, each hiding a permanent Reward (Airfields, Bonus Dice, Extra Maneuvers, Guaranteed Card, or +2 Troops). First to 3 Objectives while holding their Home Capital wins!"
 
+    // Map Options Floating Popover (Benchmarked Map Layers Control)
+    val mapOptionsTitle: String get() = if (isPersian) "تنظیمات نقشه" else "Map Options"
+    val mapOptionsBtnDesc: String get() = if (isPersian) "باز کردن تنظیمات نقشه" else "Open map options"
+    val autoZoomTitle: String get() = if (isPersian) "زوم خودکار نبرد" else "Auto-Zoom"
+    val autoZoomSubtitle: String get() = if (isPersian) "تمرکز روی حمله شما و رقبا" else "Focus on active attacks"
+    val territoryFlagsTitle: String get() = if (isPersian) "پرچم سرزمین‌ها" else "Territory Flags"
+    val territoryFlagsSubtitle: String get() = if (isPersian) "نمایش پرچم و راهنمای جناح‌ها" else "Show faction flags & legend"
+    val rivalDiceTitle: String get() = if (isPersian) "تاس رقیبان" else "Rival Dice Rolls"
+    val rivalDiceSubtitle: String get() = if (isPersian) "نمایش تاس نبرد سایر بازیکنان" else "Watch opponents' battle dice"
+    val resetMapViewBtn: String get() = if (isPersian) "بازنشانی نمای نقشه" else "Reset Map View"
+    val mapAtFullViewLabel: String get() = if (isPersian) "نمای کامل" else "Full View"
+
+    // Nearby In-Match Reconnect Banner
+    val nearbyLostConnectionTitle: String get() = if (isPersian) "اتصال به میزبان قطع شد" else "Connection to Host Lost"
+    val nearbyLostConnectionSubtitle: String get() = if (isPersian) "برای بازپس‌گیری صندلی خود دوباره متصل شوید" else "Tap to rejoin your exact seat without duplicating"
+    val nearbyReconnectBtn: String get() = if (isPersian) "اتصال مجدد" else "Reconnect"
+    val nearbyReconnectingLabel: String get() = if (isPersian) "در حال یافتن میزبان..." else "Searching for host..."
+
     // Tutorial
     val tutorialTitle: String get() = if (isPersian) "آموزش تعاملی ریسک" else "Risk Field Training"
     val tutorialNext: String get() = if (isPersian) "گام بعدی" else "Next Briefing"

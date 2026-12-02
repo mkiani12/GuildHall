@@ -30,6 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,11 +52,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.multiplayer.nearby.NearbyConnectionUiState
+import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
@@ -141,6 +150,8 @@ fun RiskMatchWorkspaceScreen(
     onSetRoomChatOpen: (Boolean) -> Unit,
     onClearRoomChatError: () -> Unit,
     onRematchPassAndPlay: () -> Unit,
+    nearbyState: NearbyConnectionUiState = NearbyConnectionUiState(),
+    onReconnectNearby: () -> Unit = {},
     onExitToHub: () -> Unit,
 ) {
     // Engage immersive sticky full-screen (hiding Android status & navigation bars) while in match
@@ -313,6 +324,8 @@ fun RiskMatchWorkspaceScreen(
                         activeBattleAnimation = resolvedMapBattleEvent,
                         autoZoomEnabled = uiState.mapAutoZoomEnabled,
                         onToggleAutoZoom = onToggleMapAutoZoom,
+                        showOtherPlayersDiceRolls = uiState.showOtherPlayersDiceRolls,
+                        onToggleOtherPlayersDiceRolls = onToggleOtherPlayersDiceRolls,
                         onTerritoryTapped = onTerritoryTapped,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -356,6 +369,80 @@ fun RiskMatchWorkspaceScreen(
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                         )
+                    }
+
+                    // Nearby Local Wi-Fi/BT Guest Disconnected Reconnect Banner (reclaims exact seat)
+                    val showNearbyGuestReconnect = state.modeEnum() == GameMode.NEARBY_LOCAL &&
+                        nearbyState.role == NearbyRole.GUEST &&
+                        nearbyState.hostEndpointId == null &&
+                        phase != RiskPhase.GAME_OVER
+                    if (showNearbyGuestReconnect) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MahoganyInk.copy(alpha = 0.95f),
+                            border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 12.dp, vertical = 44.dp)
+                                .widthIn(max = 460.dp)
+                                .testTag("risk_nearby_reconnect_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WifiOff,
+                                    contentDescription = strings.nearbyLostConnectionTitle,
+                                    tint = BurnishedGoldBright,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strings.nearbyLostConnectionTitle,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = IvoryCardSurface,
+                                    )
+                                    Text(
+                                        text = if (nearbyState.reconnecting) strings.nearbyReconnectingLabel else strings.nearbyLostConnectionSubtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BurnishedGoldBright,
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onReconnectNearby()
+                                    },
+                                    enabled = !nearbyState.reconnecting,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ImperialJade,
+                                        contentColor = IvoryCardSurface,
+                                    ),
+                                    modifier = Modifier.testTag("risk_nearby_reconnect_btn"),
+                                ) {
+                                    if (nearbyState.reconnecting) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = IvoryCardSurface,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = strings.nearbyReconnectBtn,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = " ${strings.nearbyReconnectBtn}",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // Center-of-Board 3D Tumbling Dice Overlay: tumbles & reveals rolled dice values FIRST,

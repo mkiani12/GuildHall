@@ -654,6 +654,8 @@ fun GuildHallApp(
                         onSendRoomChat = viewModel::sendRoomChatMessage,
                         onSetRoomChatOpen = viewModel::setRoomChatOpen,
                         onClearRoomChatError = viewModel::clearRoomChatError,
+                        nearbyState = nearbyState,
+                        onReconnectNearby = viewModel::reconnectToNearbyMatch,
                         onExitToHub = {
                             viewModel.exitMatchToHub()
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
@@ -765,6 +767,8 @@ fun GuildHallApp(
                         onSetRoomChatOpen = viewModel::setRoomChatOpen,
                         onClearRoomChatError = viewModel::clearRoomChatError,
                         onRematchPassAndPlay = riskViewModel::startPassAndPlayMatch,
+                        nearbyState = riskNearbyState,
+                        onReconnectNearby = riskViewModel::reconnectToNearbyMatch,
                         onExitToHub = {
                             riskViewModel.exitMatchToHub()
                             if (uiState.activeOnlineRoom?.gameId == GameCatalog.RISK_ID) {

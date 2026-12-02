@@ -1032,16 +1032,18 @@ fun RiskNearbyLobbyScreen(
 
                 if (nearbyState.discoveredTables.isNotEmpty()) {
                     Text(
-                        text = if (strings.isPersian) "میزهای یافت‌شده ($displayName)" else "Discovered War Tables",
+                        text = if (strings.isPersian) "میزهای نبرد یافت‌شده" else "Discovered War Tables",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     )
                     nearbyState.discoveredTables.forEach { table ->
                         Card(
                             onClick = { onConnectToTable(table.endpointId, table.tableName) },
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, ImperialJade),
+                            border = BorderStroke(1.2.dp, if (table.inMatch) BurnishedGold else ImperialJade),
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("risk_nearby_table_${table.endpointId}"),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1050,17 +1052,33 @@ fun RiskNearbyLobbyScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = table.tableName,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (table.inMatch) {
+                                            if (strings.isPersian) "نبرد در جریان · اتصال مجدد به صندلی شما" else "Match in progress · Reclaim your seat"
+                                        } else {
+                                            if (strings.isPersian) "لابی باز · آماده ورود" else "Open lobby · Tap to join"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (table.inMatch) BurnishedGold else ImperialJade,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Text(
-                                    text = table.tableName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = if (strings.isPersian) "اتصال" else "Connect",
+                                    text = if (table.inMatch) {
+                                        if (strings.isPersian) "اتصال مجدد" else "Reconnect"
+                                    } else {
+                                        if (strings.isPersian) "اتصال" else "Connect"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = ImperialJade,
+                                    color = if (table.inMatch) BurnishedGold else ImperialJade,
                                     maxLines = 1,
                                 )
                             }

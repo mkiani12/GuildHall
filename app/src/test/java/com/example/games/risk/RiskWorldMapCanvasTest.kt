@@ -19,9 +19,13 @@ import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskVictoryMode
 import com.example.games.risk.ui.RiskStringBundle
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import com.example.games.risk.ui.components.RiskMapBadgeLayout
 import com.example.games.risk.ui.components.RiskMapViewportMath
+import com.example.games.risk.ui.components.RiskTopWarHud
 import com.example.games.risk.ui.components.RiskWorldMapCanvas
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -86,20 +90,29 @@ class RiskWorldMapCanvasTest {
 
         composeTestRule.waitForIdle()
 
-        // Canvas, continent ribbon, visual data layer toggle, faction legend, and zoom controls render cleanly
+        // Canvas, continent ribbon, floating map layers button, faction legend, and zoom controls render cleanly
         composeTestRule.onNodeWithTag("risk_world_map_canvas").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_continent_jump_bar").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("risk_map_data_layer_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_map_options_fab").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_map_options_popover").assertDoesNotExist()
         composeTestRule.onNodeWithTag("risk_map_faction_legend").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_map_zoom_in").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_map_zoom_out").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_jump_${RiskContinent.NORTH_AMERICA.id}").assertIsDisplayed()
 
-        // Toggle visual data layer between Flags and Clean modes without crashing
+        // Open floating Map Options popover and toggle Territory Flags cleanly
+        composeTestRule.onNodeWithTag("risk_map_options_fab").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_map_options_popover").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_map_data_layer_toggle").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_map_data_layer_toggle").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("risk_map_data_layer_toggle").performClick()
         composeTestRule.waitForIdle()
+        // Close popover via fab
+        composeTestRule.onNodeWithTag("risk_map_options_fab").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_map_options_popover").assertDoesNotExist()
 
         // Zooming in reveals the interactive mini-map radar and reset button
         composeTestRule.onNodeWithTag("risk_map_zoom_in").performClick()
@@ -301,9 +314,110 @@ class RiskWorldMapCanvasTest {
         }
 
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_map_options_fab").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_map_options_fab").performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("risk_map_auto_zoom_toggle").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_map_faction_legend").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_minimap_indicator").assertDoesNotExist()
+    }
+
+    @Test
+    fun mapOptionsPopoverGroupsAutoZoomFlagsRivalDiceAndResetViewAndDecluttersTopHud() {
+        val state = createSampleState()
+        val strings = RiskStringBundle(isPersian = false)
+        var autoZoomToggleCount = 0
+        var rivalDiceToggleCount = 0
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                Box(modifier = Modifier.size(width = 480.dp, height = 360.dp)) {
+                    RiskWorldMapCanvas(
+                        state = state,
+                        strings = strings,
+                        selectedOriginId = "ukraine",
+                        selectedTargetId = null,
+                        lastConqueredTerritoryId = null,
+                        autoZoomEnabled = true,
+                        onToggleAutoZoom = { autoZoomToggleCount++ },
+                        showOtherPlayersDiceRolls = true,
+                        onToggleOtherPlayersDiceRolls = { rivalDiceToggleCount++ },
+                        onTerritoryTapped = {},
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+
+        // By default, map toggles are tucked cleanly inside the Floating Map Layers popover
+        composeTestRule.onNodeWithTag("risk_map_options_fab").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_map_options_popover").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("risk_map_auto_zoom_toggle").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("risk_map_data_layer_toggle").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("risk_hud_rival_dice_toggle").assertDoesNotExist()
+
+        // Open popover -> all 4 controls present; Reset View disabled while already at 100%
+        composeTestRule.onNodeWithTag("risk_map_options_fab").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_map_options_popover").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_map_auto_zoom_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_map_data_layer_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_hud_rival_dice_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_map_reset_view_btn").assertIsDisplayed().assertIsNotEnabled()
+
+        // Tapping Auto-Zoom and Rival Dice rows invokes their callbacks
+        composeTestRule.onNodeWithTag("risk_map_auto_zoom_toggle").performClick()
+        composeTestRule.onNodeWithTag("risk_hud_rival_dice_toggle").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, autoZoomToggleCount)
+        assertEquals(1, rivalDiceToggleCount)
+
+        // Close popover, zoom in, re-open popover -> Reset Map View is enabled and restores full globe view
+        composeTestRule.onNodeWithTag("risk_map_options_fab").performClick()
+        composeTestRule.onNodeWithTag("risk_map_zoom_in").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_minimap_indicator").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("risk_map_options_fab").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_map_reset_view_btn").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+
+        // Popover closes automatically on reset and map returns to full view
+        composeTestRule.onNodeWithTag("risk_map_options_popover").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("risk_map_faction_legend").assertIsDisplayed()
+    }
+
+    @Test
+    fun topWarHudNoLongerShowsRivalDiceChip() {
+        val state = createSampleState()
+        val strings = RiskStringBundle(isPersian = false)
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                RiskTopWarHud(
+                    state = state,
+                    strings = strings,
+                    viewingPlayer = state.players.first(),
+                    soundEnabled = true,
+                    isOnlineMatch = false,
+                    unreadChatCount = 0,
+                    compactLandscape = true,
+                    isBattleLogExpanded = false,
+                    onToggleSound = {},
+                    onOpenCards = {},
+                    onOpenMission = {},
+                    onOpenRules = {},
+                    onOpenBattleLog = {},
+                    onOpenRoomChat = {},
+                    onExitMatch = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_hud_rival_dice_toggle").assertDoesNotExist()
     }
 
     @Test

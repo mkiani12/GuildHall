@@ -77,11 +77,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.core.achievements.EndGameAchievementPopupDialog
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.CircularProgressIndicator
 import com.example.core.achievements.UnlockedBadgeAward
 import com.example.core.audio.BoardSfx
 import com.example.core.audio.LocalSoundManager
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.multiplayer.nearby.NearbyConnectionUiState
+import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.profile.BotChipTag
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
@@ -145,6 +151,8 @@ fun MatchWorkspaceScreen(
     onSendRoomChat: (String) -> Unit = {},
     onSetRoomChatOpen: (Boolean) -> Unit = {},
     onClearRoomChatError: () -> Unit = {},
+    nearbyState: NearbyConnectionUiState = NearbyConnectionUiState(),
+    onReconnectNearby: () -> Unit = {},
     onExitToHub: () -> Unit,
 ) {
     GameImmersiveFullscreenEffect()
@@ -536,6 +544,84 @@ fun MatchWorkspaceScreen(
                                             .height(animatedConsoleHeight)
                                     },
                                 )
+                            }
+                        }
+                    }
+
+                    // Nearby Local Wi-Fi/BT Guest Disconnected Reconnect Banner (reclaims exact seat)
+                    val showNearbyGuestReconnect = gameState.modeEnum() == GameMode.NEARBY_LOCAL &&
+                        nearbyState.role == NearbyRole.GUEST &&
+                        nearbyState.hostEndpointId == null &&
+                        phase != GamePhase.GAME_OVER
+                    if (showNearbyGuestReconnect) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MahoganyInk.copy(alpha = 0.95f),
+                            border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 12.dp, vertical = 62.dp)
+                                .widthIn(max = 460.dp)
+                                .testTag("chinatown_nearby_reconnect_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WifiOff,
+                                    contentDescription = if (strings.isPersian) "اتصال به میزبان قطع شد" else "Connection to host lost",
+                                    tint = BurnishedGoldBright,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (strings.isPersian) "اتصال به میزبان قطع شد" else "Connection to Host Lost",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = IvoryCardSurface,
+                                    )
+                                    Text(
+                                        text = if (nearbyState.reconnecting) {
+                                            if (strings.isPersian) "در حال یافتن میزبان..." else "Searching for host..."
+                                        } else {
+                                            if (strings.isPersian) "برای بازپس‌گیری صندلی خود دوباره متصل شوید" else "Tap to rejoin your exact seat"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BurnishedGoldBright,
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onReconnectNearby()
+                                    },
+                                    enabled = !nearbyState.reconnecting,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ImperialJade,
+                                        contentColor = IvoryCardSurface,
+                                    ),
+                                    modifier = Modifier.testTag("chinatown_nearby_reconnect_btn"),
+                                ) {
+                                    if (nearbyState.reconnecting) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = IvoryCardSurface,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = if (strings.isPersian) "اتصال مجدد" else "Reconnect",
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = if (strings.isPersian) " اتصال مجدد" else " Reconnect",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
