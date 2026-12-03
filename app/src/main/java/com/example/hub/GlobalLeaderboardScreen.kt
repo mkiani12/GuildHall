@@ -69,7 +69,12 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.LacquerRedDark
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.GildedCornerOrnamentCanvas
+import com.example.core.ui.GlowingBrassProgressBar
+import com.example.core.ui.PressableTabletopCard
 import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -532,63 +537,118 @@ private fun PodiumSlotCard(
     val strings = LocalAppStrings.current
     val wins = entry.winsFor(filter)
     val pts = entry.pointsFor(filter)
+    val pedestalHeight = when (rank) {
+        1 -> 44.dp
+        2 -> 28.dp
+        else -> 18.dp
+    }
+    val pedestalGradient = when (rank) {
+        1 -> listOf(Color(0xFF7A1715), Color(0xFF2E110E))
+        2 -> listOf(Color(0xFF47505A), Color(0xFF23282E))
+        else -> listOf(Color(0xFF5D3A21), Color(0xFF29180D))
+    }
 
-    Card(
+    PressableTabletopCard(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (elevated) Color(0xFF2D1915) else MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 14.dp, bottomEnd = 14.dp),
+        containerColor = if (elevated) Color(0xFF2B1613) else Color(0xFF211715),
+        borderBrush = Brush.verticalGradient(
+            colors = listOf(medalColor, medalColor.copy(alpha = 0.45f))
         ),
-        border = BorderStroke(if (elevated) 2.dp else 1.2.dp, medalColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (elevated) 6.dp else 2.dp),
+        borderWidth = if (elevated) 2.dp else 1.3.dp,
+        elevation = if (elevated) 10.dp else 5.dp,
         modifier = modifier.testTag("leaderboard_podium_$rank"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = if (elevated) 14.dp else 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = medalColor,
-                modifier = Modifier.size(24.dp),
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (elevated) {
+                GildedCornerOrnamentCanvas(
+                    modifier = Modifier.matchParentSize(),
+                    color = BurnishedGoldBright.copy(alpha = 0.55f),
+                    inset = 6.dp,
+                    armLength = 9.dp,
+                    strokeWidth = 1.2.dp,
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = if (elevated) 12.dp else 9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (elevated) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEvents,
+                            contentDescription = null,
+                            tint = BurnishedGoldBright,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Box(contentAlignment = Alignment.Center) {
+                        if (elevated) {
+                            Canvas(modifier = Modifier.size(66.dp)) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            BurnishedGoldBright.copy(alpha = 0.34f),
+                                            Color.Transparent,
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                        PixelAvatarMedallion(
+                            avatarId = entry.avatarId,
+                            ringColor = medalColor,
+                            size = if (elevated) 54.dp else 44.dp,
+                            isActive = elevated,
+                        )
+                    }
+                    Text(
+                        text = entry.displayName,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = "${strings.digits(wins)}W · ${strings.digits(pts)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = medalColor,
+                        maxLines = 1,
+                    )
+                }
+
+                // Sculpted 3-tier Championship Pedestal Base
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(pedestalHeight)
+                        .background(Brush.verticalGradient(pedestalGradient))
+                        .border(
+                            width = 0.8.dp,
+                            color = medalColor.copy(alpha = 0.55f),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
                         text = "#${strings.digits(rank)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                        style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Black,
+                            fontFeatureSettings = "tnum",
                         ),
-                        color = MahoganyInk,
+                        color = medalColor,
                     )
                 }
             }
-            PixelAvatarMedallion(
-                avatarId = entry.avatarId,
-                ringColor = medalColor,
-                size = if (elevated) 54.dp else 44.dp,
-                isActive = elevated,
-            )
-            Text(
-                text = entry.displayName,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = if (elevated) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = "${strings.digits(wins)}W · ${strings.digits(pts)} pts",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = if (elevated) BurnishedGoldBright else MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-            )
         }
     }
 }
@@ -602,21 +662,31 @@ private fun LeaderboardRowCard(
     onClick: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val isDark = LocalIsDarkTheme.current
     val wins = entry.winsFor(filter)
     val matches = entry.matchesFor(filter)
     val winRate = if (matches > 0) (wins * 100) / matches else 0
     val pts = entry.pointsFor(filter)
 
-    Card(
+    PressableTabletopCard(
         onClick = onClick,
-        colors = CardDefaults.cardColors(
-            containerColor = if (isCurrentUser) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        containerColor = if (isCurrentUser) {
+            MaterialTheme.colorScheme.tertiaryContainer
+        } else if (isDark) {
+            Color(0xFF251A17)
+        } else {
+            IvoryCardSurface
+        },
+        borderBrush = Brush.horizontalGradient(
+            colors = if (isCurrentUser) {
+                listOf(BurnishedGoldBright, BurnishedGold)
+            } else {
+                listOf(BurnishedGold.copy(alpha = 0.45f), MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            }
         ),
-        border = BorderStroke(
-            width = if (isCurrentUser) 1.5.dp else 1.dp,
-            color = if (isCurrentUser) BurnishedGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-        ),
-        shape = RoundedCornerShape(14.dp),
+        borderWidth = if (isCurrentUser) 1.5.dp else 1.dp,
+        elevation = if (isCurrentUser) 5.dp else 2.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("leaderboard_row_${entry.uid}"),
@@ -628,41 +698,61 @@ private fun LeaderboardRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier.width(30.dp),
-                contentAlignment = Alignment.Center,
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.width(36.dp),
             ) {
-                Text(
-                    text = "#${strings.digits(rank)}",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Box(
+                    modifier = Modifier.padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "#${strings.digits(rank)}",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Black,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             PixelAvatarMedallion(
                 avatarId = entry.avatarId,
                 ringColor = if (isCurrentUser) BurnishedGold else MaterialTheme.colorScheme.outline,
-                size = 40.dp,
+                size = 42.dp,
             )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = entry.displayName,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = "${strings.digits(wins)}W / ${strings.digits(matches)}G · ${strings.digits(winRate)}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "${strings.digits(wins)}W / ${strings.digits(matches)}G · ${strings.digits(winRate)}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    GlowingBrassProgressBar(
+                        progress = winRate / 100f,
+                        height = 5.dp,
+                        trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                        fillStart = ImperialJade,
+                        fillEnd = BurnishedGoldBright,
+                        modifier = Modifier.width(52.dp),
+                    )
+                }
             }
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(11.dp),
+                color = MahoganyInk,
+                border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
             ) {
                 Text(
                     text = "${strings.digits(pts)} pts",
@@ -670,8 +760,8 @@ private fun LeaderboardRowCard(
                         fontWeight = FontWeight.ExtraBold,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    color = BurnishedGoldBright,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
         }

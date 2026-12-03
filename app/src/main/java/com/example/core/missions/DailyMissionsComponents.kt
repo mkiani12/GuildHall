@@ -97,8 +97,12 @@ import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.LacquerRedDark
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
+import com.example.core.ui.GildedCornerOrnamentCanvas
+import com.example.core.ui.LiveBeaconDot
+import com.example.core.ui.PressableTabletopCard
 import kotlinx.coroutines.delay
 
 /**
@@ -177,7 +181,7 @@ fun GuildCoinWalletPill(
         lastSeenCoins = coins
     }
 
-    val containerShape = RoundedCornerShape(13.dp)
+    val containerShape = RoundedCornerShape(14.dp)
     val content: @Composable () -> Unit = {
         Box(
             modifier = Modifier
@@ -207,7 +211,7 @@ fun GuildCoinWalletPill(
     }
 
     val pillModifier = modifier
-        .height(44.dp)
+        .height(48.dp)
         .scale(pulseScale.value)
         .testTag("guild_coin_wallet_pill")
 
@@ -216,7 +220,7 @@ fun GuildCoinWalletPill(
             onClick = onClick,
             shape = containerShape,
             color = Color.Transparent,
-            border = BorderStroke(1.1.dp, BurnishedGoldBright.copy(alpha = 0.72f)),
+            border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
             modifier = pillModifier,
             content = content,
         )
@@ -224,7 +228,7 @@ fun GuildCoinWalletPill(
         Surface(
             shape = containerShape,
             color = Color.Transparent,
-            border = BorderStroke(1.1.dp, BurnishedGoldBright.copy(alpha = 0.72f)),
+            border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
             modifier = pillModifier,
             content = content,
         )
@@ -273,134 +277,171 @@ fun DailyMissionsCompactBanner(
         label = "compact_banner_border_w",
     )
     val emblemBg by animateColorAsState(
-        targetValue = if (hasActionable) LacquerRed else MaterialTheme.colorScheme.surfaceVariant,
+        targetValue = if (hasActionable) LacquerRed else Color(0xFF34221E),
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "compact_banner_emblem_bg",
     )
-    val emblemTint by animateColorAsState(
-        targetValue = if (hasActionable) BurnishedGoldBright else MaterialTheme.colorScheme.primary,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-        label = "compact_banner_emblem_tint",
-    )
 
-    Card(
+    PressableTabletopCard(
         onClick = onOpenMissionsTab,
-        colors = CardDefaults.cardColors(containerColor = containerBg),
-        border = BorderStroke(width = borderWidth, color = borderColor),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        shape = RoundedCornerShape(18.dp),
+        containerColor = MahoganyInk,
+        borderBrush = Brush.linearGradient(
+            colors = if (hasActionable) {
+                listOf(BurnishedGoldBright, LacquerRed, BurnishedGoldBright)
+            } else {
+                listOf(BurnishedGoldBright.copy(alpha = 0.72f), BurnishedGold.copy(alpha = 0.42f))
+            }
+        ),
+        borderWidth = if (hasActionable) 1.7.dp else 1.2.dp,
+        elevation = if (hasActionable) 8.dp else 5.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_daily_missions_compact_banner"),
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .background(
+                    Brush.horizontalGradient(
+                        colors = if (hasActionable) {
+                            listOf(Color(0xFF471815), Color(0xFF281512), Color(0xFF1C110F))
+                        } else {
+                            listOf(Color(0xFF2A1A17), Color(0xFF1B110F))
+                        }
+                    )
+                ),
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = emblemBg,
-                border = BorderStroke(1.2.dp, BurnishedGold),
-                modifier = Modifier.size(42.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = strings.dailyMissionsTitle,
-                        tint = emblemTint,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-            }
+            GildedCornerOrnamentCanvas(
+                modifier = Modifier.matchParentSize(),
+                color = BurnishedGoldBright.copy(alpha = if (hasActionable) 0.62f else 0.34f),
+                inset = 7.dp,
+                armLength = 9.dp,
+                strokeWidth = 1.2.dp,
+            )
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Surface(
+                    shape = RoundedCornerShape(13.dp),
+                    color = emblemBg,
+                    border = BorderStroke(1.3.dp, BurnishedGoldBright),
+                    modifier = Modifier.size(44.dp),
                 ) {
-                    Text(
-                        text = strings.dailyMissionsTitle,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (isCloudSynced) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Default.CloudDone,
-                            contentDescription = strings.missionsCloudSyncedLabel,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(14.dp),
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = strings.dailyMissionsTitle,
+                            tint = BurnishedGoldBright,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
-                    AnimatedVisibility(
-                        visible = hasActionable,
-                        enter = fadeIn(tween(220)) + scaleIn(
-                            initialScale = 0.82f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                        ),
-                        exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.82f),
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = LacquerRed,
-                        ) {
-                            Text(
-                                text = String.format(strings.missionsReadyBadgeFormat, strings.digits(readyCount)),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                ),
-                                color = IvoryCardSurface,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        if (hasActionable) {
+                            LiveBeaconDot(color = BurnishedGoldBright, size = 7.dp)
+                        }
+                        Text(
+                            text = strings.dailyMissionsTitle,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = IvoryCardSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (isCloudSynced) {
+                            Icon(
+                                imageVector = Icons.Default.CloudDone,
+                                contentDescription = strings.missionsCloudSyncedLabel,
+                                tint = Color(0xFF6CE5BE),
+                                modifier = Modifier.size(14.dp),
                             )
                         }
+                        AnimatedVisibility(
+                            visible = hasActionable,
+                            enter = fadeIn(tween(220)) + scaleIn(
+                                initialScale = 0.82f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            ),
+                            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.82f),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = LacquerRed,
+                                border = BorderStroke(0.9.dp, BurnishedGoldBright),
+                            ) {
+                                Text(
+                                    text = String.format(strings.missionsReadyBadgeFormat, strings.digits(readyCount)),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    color = IvoryCardSurface,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Smoothly animated 3-pip glowing brass progress bar + count
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AnimatedMilestonePipTrack(
+                            totalSegments = total,
+                            filledSegments = claimed,
+                            readySegments = state.readyToClaimCount,
+                            filledColor = Color(0xFF4CD6A5),
+                            readyColor = BurnishedGoldBright,
+                            trackColor = IvoryCardSurface.copy(alpha = 0.22f),
+                            height = 6.dp,
+                            spacing = 5.dp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = String.format(
+                                strings.missionsCompletedCountFormat,
+                                strings.digits(animatedClaimed),
+                                strings.digits(total),
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = BurnishedGoldBright,
+                        )
                     }
                 }
 
-                // Smoothly animated 3-pip compact progress bar + count
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    shape = CircleShape,
+                    color = BurnishedGold.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.72f)),
+                    modifier = Modifier.size(34.dp),
                 ) {
-                    AnimatedMilestonePipTrack(
-                        totalSegments = total,
-                        filledSegments = claimed,
-                        readySegments = state.readyToClaimCount,
-                        filledColor = MaterialTheme.colorScheme.secondary,
-                        readyColor = BurnishedGoldBright,
-                        trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
-                        height = 5.dp,
-                        spacing = 4.dp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = String.format(
-                            strings.missionsCompletedCountFormat,
-                            strings.digits(animatedClaimed),
-                            strings.digits(total),
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = strings.dailyMissionsTitle,
+                            tint = BurnishedGoldBright,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
             }
-
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = strings.dailyMissionsTitle,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }

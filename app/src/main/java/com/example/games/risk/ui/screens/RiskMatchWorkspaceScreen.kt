@@ -65,6 +65,8 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.HostLeaveOrTerminateDialog
+import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.risk.engine.RiskEngine
@@ -158,6 +160,7 @@ fun RiskMatchWorkspaceScreen(
     onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
     onViewPlayerProfile: (String) -> Unit = {},
     onExitToHub: () -> Unit,
+    onTerminateMatchAsHost: () -> Unit = onExitToHub,
 ) {
     // Engage immersive sticky full-screen (hiding Android status & navigation bars) while in match
     GameImmersiveFullscreenEffect()
@@ -167,6 +170,7 @@ fun RiskMatchWorkspaceScreen(
     val strings = remember(appStrings.isPersian) { RiskStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
     val state = uiState.gameState
+    var showExitConfirm by remember { mutableStateOf(false) }
 
     // Auto-lock Risk match to horizontal landscape; cleanly restore when leaving match workspace
     DisposableEffect(context) {
@@ -178,7 +182,13 @@ fun RiskMatchWorkspaceScreen(
         }
     }
 
-    BackHandler(onBack = onExitToHub)
+    BackHandler {
+        if (state == null || state.phaseEnum() == RiskPhase.GAME_OVER) {
+            onExitToHub()
+        } else {
+            showExitConfirm = true
+        }
+    }
 
     if (state == null) {
         Surface(
@@ -306,7 +316,13 @@ fun RiskMatchWorkspaceScreen(
                 onOpenRoomChat = { onSetRoomChatOpen(true) },
                 onOpenCommanders = { onSetCommandersSheetOpen(true) },
                 onOpenObjectives = { onSetObjectivesSheetOpen(true) },
-                onExitMatch = onExitToHub,
+                onExitMatch = {
+                    if (displayPhase == RiskPhase.GAME_OVER) {
+                        onExitToHub()
+                    } else {
+                        showExitConfirm = true
+                    }
+                },
             )
 
             // 2. Main Horizontal War Table: Full-Height World Map + Collapsible Right Command Dock
@@ -652,5 +668,54 @@ fun RiskMatchWorkspaceScreen(
             onClearError = onClearRoomChatError,
             onDismiss = { onSetRoomChatOpen(false) },
         )
+    }
+
+    if (showExitConfirm) {
+        val isOnlineHost = state.modeEnum() == GameMode.ONLINE &&
+            !uiState.activeOnlineHostUid.isNullOrBlank() &&
+            uiState.activeOnlineHostUid == currentOnlineUid &&
+            phase != RiskPhase.GAME_OVER
+        val isNearbyHost = state.modeEnum() == GameMode.NEARBY_LOCAL &&
+            nearbyState.role == NearbyRole.HOST &&
+            phase != RiskPhase.GAME_OVER
+
+        when {
+            isOnlineHost -> HostLeaveOrTerminateDialog(
+                isPersian = appStrings.isPersian,
+                isOnline = true,
+                isLobby = false,
+                onTerminateGame = {
+                    showExitConfirm = false
+                    onTerminateMatchAsHost()
+                },
+                onLeaveKeepOpen = {
+                    showExitConfirm = false
+                    onExitToHub()
+                },
+                onStay = { showExitConfirm = false },
+            )
+            isNearbyHost -> HostLeaveOrTerminateDialog(
+                isPersian = appStrings.isPersian,
+                isOnline = false,
+                isLobby = false,
+                onTerminateGame = {
+                    showExitConfirm = false
+                    onExitToHub()
+                },
+                onLeaveKeepOpen = null,
+                onStay = { showExitConfirm = false },
+            )
+            else -> LeaveTableConfirmDialog(
+                title = appStrings.leaveTableTitle,
+                body = appStrings.leaveTableBody,
+                leaveLabel = appStrings.leaveButton,
+                stayLabel = appStrings.stayButton,
+                onLeave = {
+                    showExitConfirm = false
+                    onExitToHub()
+                },
+                onStay = { showExitConfirm = false },
+            )
+        }
     }
 }

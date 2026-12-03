@@ -1,24 +1,32 @@
 package com.example.hub
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -29,19 +37,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BluetoothConnected
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Leaderboard
-import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
@@ -52,19 +56,12 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarDefaults
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,9 +73,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -119,9 +118,19 @@ import com.example.core.theme.AppThemeMode
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
+import com.example.core.theme.ImperialJadeLight
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.LacquerRedDark
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.BeveledLacquerCtaButton
+import com.example.core.ui.BrassOrnamentDivider
+import com.example.core.ui.GildedCornerOrnamentCanvas
+import com.example.core.ui.LiveBeaconDot
+import com.example.core.ui.PressableTabletopCard
+import com.example.core.ui.TabletopAtmosphereBackground
+import com.example.core.ui.TranslucentObsidianChip
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.google.firebase.Firebase
@@ -129,10 +138,9 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
 
 /**
- * Primary GuildHall Home Hub with 3 balanced bottom navigation tabs:
- * - Tab 0 (GuildHall): Streamlined hero with uniform utility buttons, unified Profile + Quick Dock, compact Missions summary banner, and prominent category game shelves.
- * - Tab 1 (Missions): Dedicated Firestore-backed Daily Missions screen with circular & linear objective progress indicators, Daily Chest track, and inline Reward Ledger.
- * - Tab 2 (Friends): Cloud Firestore Friends Hub with Guild Codes, live online status, friend requests, and direct room invites.
+ * Primary GuildHall Home Hub redesigned with an atmospheric illustrated tabletop hero,
+ * sculpted floating obsidian-and-brass navigation dock, 4-tile tactile quick-action rail,
+ * interactive category filters, and full-bleed Collector's Box game showcase posters.
  */
 @Composable
 fun GuildHallHomeScreen(
@@ -193,12 +201,21 @@ fun GuildHallHomeScreen(
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var showTrophyHall by remember { mutableStateOf(false) }
     var showRecentMatchesDialog by remember { mutableStateOf(false) }
     var showStreakDialog by remember { mutableStateOf(false) }
     val avatarSpec = remember(avatarId) { PixelAvatarCatalog.specFor(avatarId) }
     val visibleCategories = remember { GameCatalog.nonEmptyCategories() }
+
+    val filteredCategories = remember(visibleCategories, selectedCategoryId) {
+        if (selectedCategoryId == null) {
+            visibleCategories
+        } else {
+            visibleCategories.filter { it.id == selectedCategoryId }.ifEmpty { visibleCategories }
+        }
+    }
 
     val actionableMissionsBadge = remember(dailyMissionsState, dailyCoinStatus, isGoogleSignedIn) {
         val missionClaims = if (isGoogleSignedIn) {
@@ -233,446 +250,229 @@ fun GuildHallHomeScreen(
         onRefreshMissions()
     }
 
-    val navItemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.primary,
-        selectedTextColor = MaterialTheme.colorScheme.primary,
-        indicatorColor = MaterialTheme.colorScheme.tertiaryContainer,
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                HorizontalDivider(thickness = 1.dp, color = BurnishedGold.copy(alpha = 0.55f))
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    windowInsets = NavigationBarDefaults.windowInsets,
-                    modifier = Modifier.testTag("guildhall_bottom_nav"),
-                ) {
-                    // Tab 0: GuildHall Home
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = {
-                            haptics.cardTap()
-                            selectedTab = 0
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Home,
-                                contentDescription = strings.navTabHub,
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = strings.navTabHub,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            )
-                        },
-                        colors = navItemColors,
-                        modifier = Modifier.testTag("nav_tab_hub"),
-                    )
-
-                    // Tab 1: Dedicated Daily Missions Screen
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = {
-                            haptics.cardTap()
-                            selectedTab = 1
-                        },
-                        icon = {
-                            BadgedBox(
-                                badge = {
-                                    if (actionableMissionsBadge > 0) {
-                                        Badge(
-                                            containerColor = LacquerRed,
-                                            contentColor = IvoryCardSurface,
-                                        ) {
-                                            Text(strings.digits(actionableMissionsBadge))
-                                        }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = strings.navTabMissions,
-                                )
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = strings.navTabMissions,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            )
-                        },
-                        colors = navItemColors,
-                        modifier = Modifier.testTag("nav_tab_missions"),
-                    )
-
-                    // Tab 2: Global Leaderboard
-                    val leaderboardLabel = if (strings.isPersian) "برترین‌ها" else "Ranks"
-                    NavigationBarItem(
-                        selected = selectedTab == 2,
-                        onClick = {
-                            haptics.cardTap()
-                            selectedTab = 2
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Leaderboard,
-                                contentDescription = leaderboardLabel,
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = leaderboardLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1,
-                            )
-                        },
-                        colors = navItemColors,
-                        modifier = Modifier.testTag("nav_tab_leaderboard"),
-                    )
-
-                    // Tab 3: Friends Hub (+ Unfinished Online Matches badge)
-                    NavigationBarItem(
-                        selected = selectedTab == 3,
-                        onClick = {
-                            haptics.cardTap()
-                            selectedTab = 3
-                        },
-                        icon = {
-                            BadgedBox(
-                                badge = {
-                                    if (pendingFriendsAlerts > 0) {
-                                        Badge(
-                                            containerColor = LacquerRed,
-                                            contentColor = IvoryCardSurface,
-                                        ) {
-                                            Text(strings.digits(pendingFriendsAlerts))
-                                        }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Groups,
-                                    contentDescription = strings.navTabFriends,
-                                )
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = strings.navTabFriends,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1,
-                            )
-                        },
-                        colors = navItemColors,
-                        modifier = Modifier.testTag("nav_tab_friends"),
-                    )
-                }
-            }
-        },
-    ) { innerPadding ->
-        when (selectedTab) {
-            1 -> {
-                DailyMissionsTabScreen(
-                    state = dailyMissionsState,
-                    isCloudSynced = missionsCloudSynced,
-                    isCloudLoading = isMissionsCloudLoading,
-                    cloudError = missionsCloudError,
-                    rewardHistory = missionRewardHistory,
-                    dailyCoinStatus = dailyCoinStatus,
-                    isClaimingDailyCoin = isClaimingDailyCoin,
-                    dailyCoinError = dailyCoinError,
-                    onClaimDailyFreeCoins = onClaimDailyFreeCoins,
-                    onSignedIn = onFriendsSignedIn,
-                    onRefreshFromCloud = onRefreshMissionsFromCloud,
-                    onClaimMission = onClaimMission,
-                    onClaimDailyChest = onClaimDailyChest,
-                    onShuffleMissions = onShuffleMissions,
-                    onOpenGame = { gameId ->
-                        haptics.cardTap()
-                        onOpenGame(gameId)
-                    },
-                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
-                )
-            }
-
-            2 -> {
-                GlobalLeaderboardTabContent(
-                    isSignedIn = isGoogleSignedIn || currentUid != null,
-                    currentUid = currentUid,
-                    selectedFilter = leaderboardFilter,
-                    leaderboardState = leaderboardState,
-                    myLeaderboardEntry = myLeaderboardEntry,
-                    onSelectFilter = onSelectLeaderboardFilter,
-                    onRefresh = onRefreshLeaderboard,
-                    onSignedIn = onFriendsSignedIn,
-                    onOpenPlayerProfile = { uid -> onOpenProfile(uid) },
-                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
-                )
-            }
-
-            3 -> {
-                FriendsHubTabContent(
-                    displayName = displayName,
-                    avatarId = avatarId,
-                    friendsState = friendsState,
-                    activeOnlineRoom = activeOnlineRoom,
-                    unfinishedOnlineRooms = unfinishedOnlineRooms,
-                    roomChatUnreadCount = roomChatUnreadCount,
-                    onSignedIn = onFriendsSignedIn,
-                    onSignOutCleanup = onFriendsSignOutCleanup,
-                    onSendFriendRequest = onSendFriendRequest,
-                    onAcceptFriendRequest = onAcceptFriendRequest,
-                    onRemoveOrDeclineFriendship = onRemoveOrDeclineFriendship,
-                    onInviteFriendToActiveRoom = onInviteFriendToActiveRoom,
-                    onCreateRoomAndInviteFriend = onCreateRoomAndInviteFriend,
-                    onAcceptRoomInvite = onAcceptRoomInvite,
-                    onDeclineRoomInvite = onDeclineRoomInvite,
-                    onOpenActiveRoom = onOpenActiveRoom,
-                    onResumeUnfinishedRoom = onResumeUnfinishedRoom,
-                    onOpenPlayerProfile = { uid -> onOpenProfile(uid) },
-                    onClearStatusMessage = onClearFriendsStatusMessage,
-                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
-                )
-            }
-
-            else -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = innerPadding.calculateBottomPadding())
-                        .testTag("guildhall_home_screen"),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 640.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        // 1. Compact Gilded Hero Header with Top-Bar Profile Avatar, Wallet & Settings
-                        GuildHallHeroBanner(
-                            avatarId = avatarId,
-                            displayName = displayName,
-                            dailyMissionsState = dailyMissionsState,
-                            hasUpdateAvailable = hasUpdateAvailable,
-                            onProfileClick = {
-                                haptics.cardTap()
-                                onOpenProfile(null)
-                            },
-                            onCoinsClick = {
-                                haptics.cardTap()
-                                selectedTab = 1
-                            },
-                            onStreakClick = {
-                                haptics.cardTap()
-                                showStreakDialog = true
-                            },
-                            onOpenSettings = {
-                                haptics.cardTap()
-                                onOpenSettings()
-                            },
-                        )
-
-                        // 1b. Pinned Home Resume Banner for Unfinished Online Matches (with live 1:30 countdown)
-                        if (unfinishedOnlineRooms.isNotEmpty()) {
-                            HomeResumeUnfinishedMatchesBanner(
-                                rooms = unfinishedOnlineRooms,
-                                onResumeRoom = { room ->
-                                    haptics.cardTap()
-                                    onResumeUnfinishedRoom(room)
-                                },
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                        }
-
-                        // 2. Unified Guild Profile & 3-Button Quick Access Dock (Trophies · Online · History)
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.3.dp, BurnishedGold),
-                            shape = RoundedCornerShape(18.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .testTag("guildhall_profile_card"),
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            haptics.cardTap()
-                                            onOpenProfile(null)
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    PixelAvatarMedallion(
-                                        avatarId = avatarId,
-                                        ringColor = MaterialTheme.colorScheme.primary,
-                                        size = 50.dp,
-                                        isActive = true,
-                                    )
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = displayName.ifBlank { "Guild Player" },
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            val cachedCode = localProfile?.cachedFriendCode?.takeIf { it.length == 6 }
-                                            if (cachedCode != null) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                                                    border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.65f)),
-                                                ) {
-                                                    Text(
-                                                        text = cachedCode,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontSize = 10.sp,
-                                                            fontWeight = FontWeight.ExtraBold,
-                                                            letterSpacing = 0.7.sp,
-                                                        ),
-                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Text(
-                                            text = if (strings.isPersian) avatarSpec.titleFa else avatarSpec.titleEn,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Surface(
-                                        onClick = {
-                                            haptics.cardTap()
-                                            showProfileDialog = true
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                                        border = BorderStroke(1.dp, BurnishedGold),
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .testTag("guildhall_quick_edit_profile_btn"),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = strings.profileStudioTitle,
-                                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                }
-
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                )
-
-                                // Compact 3-button Quick Access Dock inside Profile Card
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    QuickDockPillButton(
-                                        label = strings.quickDockTrophies,
-                                        badgeText = "${strings.digits(achievementState.unlockedCount)}/${strings.digits(AchievementCatalog.all.size)}",
-                                        icon = Icons.Default.EmojiEvents,
-                                        iconTint = MaterialTheme.colorScheme.tertiary,
-                                        onClick = {
-                                            haptics.cardTap()
-                                            showTrophyHall = true
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("guildhall_trophy_hall_btn"),
-                                    )
-                                    QuickDockPillButton(
-                                        label = strings.quickDockOnline,
-                                        badgeText = null,
-                                        icon = Icons.Default.Public,
-                                        iconTint = MaterialTheme.colorScheme.primary,
-                                        onClick = {
-                                            haptics.cardTap()
-                                            onOpenOnlineLounge()
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("guildhall_online_lounge_btn"),
-                                    )
-                                    QuickDockPillButton(
-                                        label = strings.quickDockHistory,
-                                        badgeText = if (localMatchHistory.isNotEmpty()) strings.digits(localMatchHistory.size) else null,
-                                        icon = Icons.Default.History,
-                                        iconTint = MaterialTheme.colorScheme.secondary,
-                                        onClick = {
-                                            haptics.cardTap()
-                                            showRecentMatchesDialog = true
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("guildhall_match_history_btn"),
-                                    )
-                                }
-                            }
-                        }
-
-                        // 3. Compact 1-Row Daily Missions Summary Banner (opens Tab 1 Missions)
-                        DailyMissionsCompactBanner(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    ) { _ ->
+        TabletopAtmosphereBackground {
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (selectedTab) {
+                    1 -> {
+                        DailyMissionsTabScreen(
                             state = dailyMissionsState,
                             isCloudSynced = missionsCloudSynced,
-                            onOpenMissionsTab = {
+                            isCloudLoading = isMissionsCloudLoading,
+                            cloudError = missionsCloudError,
+                            rewardHistory = missionRewardHistory,
+                            dailyCoinStatus = dailyCoinStatus,
+                            isClaimingDailyCoin = isClaimingDailyCoin,
+                            dailyCoinError = dailyCoinError,
+                            onClaimDailyFreeCoins = onClaimDailyFreeCoins,
+                            onSignedIn = onFriendsSignedIn,
+                            onRefreshFromCloud = onRefreshMissionsFromCloud,
+                            onClaimMission = onClaimMission,
+                            onClaimDailyChest = onClaimDailyChest,
+                            onShuffleMissions = onShuffleMissions,
+                            onOpenGame = { gameId ->
                                 haptics.cardTap()
-                                selectedTab = 1
+                                onOpenGame(gameId)
                             },
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding()
+                                .padding(bottom = 86.dp),
                         )
+                    }
 
-                        // 4. Prominent Scrollable Non-Empty Category Shelves
-                        visibleCategories.forEach { category ->
-                            val games = GameCatalog.gamesInCategory(category)
-                            if (games.isNotEmpty()) {
-                                CategoryShelfSection(
-                                    category = category,
-                                    games = games,
-                                    onOpenGame = { gameId ->
+                    2 -> {
+                        GlobalLeaderboardTabContent(
+                            isSignedIn = isGoogleSignedIn || currentUid != null,
+                            currentUid = currentUid,
+                            selectedFilter = leaderboardFilter,
+                            leaderboardState = leaderboardState,
+                            myLeaderboardEntry = myLeaderboardEntry,
+                            onSelectFilter = onSelectLeaderboardFilter,
+                            onRefresh = onRefreshLeaderboard,
+                            onSignedIn = onFriendsSignedIn,
+                            onOpenPlayerProfile = { uid -> onOpenProfile(uid) },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding()
+                                .padding(bottom = 86.dp),
+                        )
+                    }
+
+                    3 -> {
+                        FriendsHubTabContent(
+                            displayName = displayName,
+                            avatarId = avatarId,
+                            friendsState = friendsState,
+                            activeOnlineRoom = activeOnlineRoom,
+                            unfinishedOnlineRooms = unfinishedOnlineRooms,
+                            roomChatUnreadCount = roomChatUnreadCount,
+                            onSignedIn = onFriendsSignedIn,
+                            onSignOutCleanup = onFriendsSignOutCleanup,
+                            onSendFriendRequest = onSendFriendRequest,
+                            onAcceptFriendRequest = onAcceptFriendRequest,
+                            onRemoveOrDeclineFriendship = onRemoveOrDeclineFriendship,
+                            onInviteFriendToActiveRoom = onInviteFriendToActiveRoom,
+                            onCreateRoomAndInviteFriend = onCreateRoomAndInviteFriend,
+                            onAcceptRoomInvite = onAcceptRoomInvite,
+                            onDeclineRoomInvite = onDeclineRoomInvite,
+                            onOpenActiveRoom = onOpenActiveRoom,
+                            onResumeUnfinishedRoom = onResumeUnfinishedRoom,
+                            onOpenPlayerProfile = { uid -> onOpenProfile(uid) },
+                            onClearStatusMessage = onClearFriendsStatusMessage,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding()
+                                .padding(bottom = 86.dp),
+                        )
+                    }
+
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("guildhall_home_screen"),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = 640.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                // 1. Full-Bleed Illustrated Tavern Hero + Integrated Commander Identity Strip
+                                GuildHallHeroBanner(
+                                    avatarId = avatarId,
+                                    displayName = displayName,
+                                    avatarTitle = if (strings.isPersian) avatarSpec.titleFa else avatarSpec.titleEn,
+                                    friendCode = localProfile?.cachedFriendCode?.takeIf { it.length == 6 },
+                                    dailyMissionsState = dailyMissionsState,
+                                    hasUpdateAvailable = hasUpdateAvailable,
+                                    onProfileClick = {
                                         haptics.cardTap()
-                                        onOpenGame(gameId)
+                                        onOpenProfile(null)
+                                    },
+                                    onQuickEditProfile = {
+                                        haptics.cardTap()
+                                        showProfileDialog = true
+                                    },
+                                    onCoinsClick = {
+                                        haptics.cardTap()
+                                        selectedTab = 1
+                                    },
+                                    onStreakClick = {
+                                        haptics.cardTap()
+                                        showStreakDialog = true
+                                    },
+                                    onOpenSettings = {
+                                        haptics.cardTap()
+                                        onOpenSettings()
+                                    },
+                                )
+
+                                // 1b. Pinned Home Resume Banner for Unfinished Online Matches (with live 1:30 countdown)
+                                if (unfinishedOnlineRooms.isNotEmpty()) {
+                                    HomeResumeUnfinishedMatchesBanner(
+                                        rooms = unfinishedOnlineRooms,
+                                        onResumeRoom = { room ->
+                                            haptics.cardTap()
+                                            onResumeUnfinishedRoom(room)
+                                        },
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+
+                                // 2. Tactile 4-Tile Quick Action Medallion Rail
+                                QuickActionMedallionRail(
+                                    unlockedTrophies = achievementState.unlockedCount,
+                                    totalTrophies = AchievementCatalog.all.size,
+                                    matchCount = localMatchHistory.size,
+                                    hasLiveRoom = activeOnlineRoom != null,
+                                    onOpenOnlineLounge = {
+                                        haptics.cardTap()
+                                        onOpenOnlineLounge()
+                                    },
+                                    onOpenTrophyHall = {
+                                        haptics.cardTap()
+                                        showTrophyHall = true
+                                    },
+                                    onOpenHistory = {
+                                        haptics.cardTap()
+                                        showRecentMatchesDialog = true
+                                    },
+                                    onOpenProfile = {
+                                        haptics.cardTap()
+                                        onOpenProfile(null)
                                     },
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )
+
+                                // 3. Obsidian & Gold Live Quest Ticker Banner (opens Tab 1 Missions)
+                                DailyMissionsCompactBanner(
+                                    state = dailyMissionsState,
+                                    isCloudSynced = missionsCloudSynced,
+                                    onOpenMissionsTab = {
+                                        haptics.cardTap()
+                                        selectedTab = 1
+                                    },
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+
+                                // 4. Interactive Genre Filter Pills
+                                CategoryFilterPillRow(
+                                    categories = visibleCategories,
+                                    selectedCategoryId = selectedCategoryId,
+                                    onSelectCategory = { catId ->
+                                        haptics.cardTap()
+                                        selectedCategoryId = catId
+                                    },
+                                )
+
+                                // 5. Full-Bleed Collector's Box Game Showcase Shelves
+                                filteredCategories.forEach { category ->
+                                    val games = GameCatalog.gamesInCategory(category)
+                                    if (games.isNotEmpty()) {
+                                        CategoryShelfSection(
+                                            category = category,
+                                            games = games,
+                                            onOpenGame = { gameId ->
+                                                haptics.cardTap()
+                                                onOpenGame(gameId)
+                                            },
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                        )
+                                    }
+                                }
+
+                                // Generous clearance for the floating obsidian bottom dock + system nav bar
+                                Spacer(
+                                    Modifier
+                                        .navigationBarsPadding()
+                                        .height(106.dp)
+                                )
                             }
                         }
-
-                        Spacer(Modifier.height(16.dp))
                     }
                 }
+
+                // Floating Sculpted Obsidian-and-Brass Bottom Navigation Dock
+                FloatingGuildBottomDock(
+                    selectedTab = selectedTab,
+                    actionableMissionsBadge = actionableMissionsBadge,
+                    pendingFriendsAlerts = pendingFriendsAlerts,
+                    onSelectTab = { index ->
+                        haptics.cardTap()
+                        selectedTab = index
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
         }
     }
@@ -719,57 +519,302 @@ fun GuildHallHomeScreen(
     }
 }
 
+/**
+ * Floating sculpted obsidian-and-brass navigation pill replacing the stock flat bottom bar.
+ */
+@Composable
+private fun FloatingGuildBottomDock(
+    selectedTab: Int,
+    actionableMissionsBadge: Int,
+    pendingFriendsAlerts: Int,
+    onSelectTab: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    val leaderboardLabel = if (strings.isPersian) "برترین‌ها" else "Ranks"
+    val dockShape = RoundedCornerShape(26.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp)
+            .shadow(
+                elevation = 14.dp,
+                shape = dockShape,
+                ambientColor = MahoganyInk.copy(alpha = 0.6f),
+                spotColor = MahoganyInk.copy(alpha = 0.8f),
+            )
+            .clip(dockShape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF281815),
+                        Color(0xFF170E0D),
+                    )
+                )
+            )
+            .border(
+                width = 1.4.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        BurnishedGoldBright.copy(alpha = 0.88f),
+                        BurnishedGold.copy(alpha = 0.45f),
+                        BurnishedGoldBright.copy(alpha = 0.80f),
+                    )
+                ),
+                shape = dockShape,
+            )
+            .testTag("guildhall_bottom_nav"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FloatingDockItem(
+                icon = Icons.Default.Home,
+                label = strings.navTabHub,
+                selected = selectedTab == 0,
+                badgeCount = 0,
+                onClick = { onSelectTab(0) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_tab_hub"),
+            )
+            FloatingDockItem(
+                icon = Icons.Default.AutoAwesome,
+                label = strings.navTabMissions,
+                selected = selectedTab == 1,
+                badgeCount = actionableMissionsBadge,
+                onClick = { onSelectTab(1) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_tab_missions"),
+            )
+            FloatingDockItem(
+                icon = Icons.Default.Leaderboard,
+                label = leaderboardLabel,
+                selected = selectedTab == 2,
+                badgeCount = 0,
+                onClick = { onSelectTab(2) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_tab_leaderboard"),
+            )
+            FloatingDockItem(
+                icon = Icons.Default.Groups,
+                label = strings.navTabFriends,
+                selected = selectedTab == 3,
+                badgeCount = pendingFriendsAlerts,
+                onClick = { onSelectTab(3) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_tab_friends"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingDockItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    badgeCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.03f else 0.98f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "dockItemScale",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.66f),
+        label = "dockItemTint",
+    )
+    val pillShape = RoundedCornerShape(20.dp)
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .heightIn(min = 52.dp)
+            .clip(pillShape)
+            .background(
+                brush = if (selected) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            LacquerRed.copy(alpha = 0.88f),
+                            LacquerRedDark.copy(alpha = 0.94f),
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                }
+            )
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = BurnishedGoldBright.copy(alpha = 0.78f),
+                        shape = pillShape,
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = BurnishedGoldBright.copy(alpha = 0.25f)),
+                onClick = onClick,
+            )
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            BadgedBox(
+                badge = {
+                    if (badgeCount > 0) {
+                        Badge(
+                            containerColor = if (selected) BurnishedGoldBright else LacquerRed,
+                            contentColor = if (selected) MahoganyInk else IvoryCardSurface,
+                        ) {
+                            Text(
+                                text = strings.digits(badgeCount),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
+                            )
+                        }
+                    }
+                },
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (selected) IvoryCardSurface else contentColor,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    letterSpacing = if (strings.isPersian) 0.sp else 0.2.sp,
+                ),
+                color = if (selected) BurnishedGoldBright else contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 private fun GuildHallHeroBanner(
     avatarId: Int,
     displayName: String,
+    avatarTitle: String,
+    friendCode: String?,
     dailyMissionsState: DailyMissionsState,
     hasUpdateAvailable: Boolean,
     onProfileClick: () -> Unit,
+    onQuickEditProfile: () -> Unit,
     onCoinsClick: () -> Unit,
     onStreakClick: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val settingsLabel = if (strings.isPersian) "تنظیمات" else "Settings"
+    val heroShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
+            .shadow(
+                elevation = 12.dp,
+                shape = heroShape,
+                ambientColor = MahoganyInk.copy(alpha = 0.55f),
+                spotColor = MahoganyInk.copy(alpha = 0.72f),
+            )
+            .clip(heroShape)
+            .border(
+                width = 1.4.dp,
+                brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF1D1412),
-                        Color(0xFF331815),
-                        Color(0xFF471C17),
+                        Color.Transparent,
+                        BurnishedGold.copy(alpha = 0.45f),
+                        BurnishedGoldBright.copy(alpha = 0.92f),
+                    )
+                ),
+                shape = heroShape,
+            ),
+    ) {
+        // Bespoke illustrated dark mahogany & brass tabletop artwork
+        Image(
+            painter = painterResource(R.drawable.img_guildhall_tavern_hero_1796255051093),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize(),
+        )
+        // Rich layered candlelit scrim for crisp foreground legibility
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xC8150C0B),
+                            Color(0x9A21110F),
+                            Color(0xE8160C0B),
+                        )
                     )
                 )
-            )
-            .statusBarsPadding(),
-    ) {
-        // Decorative brass filigree lines
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val goldLine = BurnishedGoldBright.copy(alpha = 0.24f)
-            drawLine(
-                color = goldLine,
-                start = Offset(0f, size.height - 2.dp.toPx()),
-                end = Offset(size.width, size.height - 2.dp.toPx()),
-                strokeWidth = 2.dp.toPx(),
-            )
-            drawCircle(
-                color = BurnishedGoldBright.copy(alpha = 0.08f),
-                radius = size.width * 0.38f,
-                center = Offset(size.width * 0.88f, size.height * 0.25f),
-            )
-        }
+        )
+        // Left-side warm vignette so title & avatar pop against the right-side tavern lanterns
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xA6140B0A),
+                            Color(0x33140B0A),
+                            Color.Transparent,
+                        )
+                    )
+                )
+        )
+
+        GildedCornerOrnamentCanvas(
+            modifier = Modifier
+                .matchParentSize()
+                .statusBarsPadding(),
+            color = BurnishedGoldBright.copy(alpha = 0.58f),
+            inset = 10.dp,
+            armLength = 14.dp,
+        )
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Top Utility Row: Top-Bar Profile Avatar + Coin Wallet Pill | Unified Settings Button
+            // Top Utility Bar: Avatar Medallion + Guild Coin Wallet | Streak + Settings
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -782,8 +827,8 @@ private fun GuildHallHeroBanner(
                     Surface(
                         onClick = onProfileClick,
                         shape = CircleShape,
-                        color = Color(0xFF2B1C19),
-                        border = BorderStroke(1.4.dp, BurnishedGoldBright),
+                        color = Color(0xFF281916),
+                        border = BorderStroke(1.6.dp, BurnishedGoldBright),
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("guildhall_topbar_profile_btn"),
@@ -804,68 +849,60 @@ private fun GuildHallHeroBanner(
                     )
                 }
 
-                BadgedBox(
-                    badge = {
-                        if (hasUpdateAvailable) {
-                            Badge(
-                                containerColor = LacquerRed,
-                                contentColor = IvoryCardSurface,
-                                modifier = Modifier.testTag("guildhall_settings_update_badge"),
-                            )
-                        }
-                    },
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
-                        onClick = onOpenSettings,
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.72f)),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("guildhall_settings_btn"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color(0xFF2D1E1B), Color(0xFF1A110F))
-                                    )
+                    DailyStreakHubBadge(
+                        state = dailyMissionsState,
+                        onClick = onStreakClick,
+                    )
+
+                    BadgedBox(
+                        badge = {
+                            if (hasUpdateAvailable) {
+                                Badge(
+                                    containerColor = LacquerRed,
+                                    contentColor = IvoryCardSurface,
+                                    modifier = Modifier.testTag("guildhall_settings_update_badge"),
                                 )
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            }
+                        },
+                    ) {
+                        Surface(
+                            onClick = onOpenSettings,
+                            shape = CircleShape,
+                            color = MahoganyInk.copy(alpha = 0.78f),
+                            border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("guildhall_settings_btn"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = settingsLabel,
-                                tint = BurnishedGoldBright,
-                                modifier = Modifier.size(19.dp),
-                            )
-                            Text(
-                                text = settingsLabel,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = if (strings.isPersian) 0.sp else 0.3.sp,
-                                ),
-                                color = IvoryCardSurface,
-                                maxLines = 1,
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = settingsLabel,
+                                    tint = BurnishedGoldBright,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Streamlined GuildHall Emblem + Editorial Title
+            // Editorial GuildHall Crest + Display Masthead
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .border(1.8.dp, BurnishedGoldBright, RoundedCornerShape(15.dp)),
+                        .size(62.dp)
+                        .shadow(8.dp, RoundedCornerShape(17.dp))
+                        .clip(RoundedCornerShape(17.dp))
+                        .border(2.dp, BurnishedGoldBright, RoundedCornerShape(17.dp)),
                 ) {
                     Image(
                         painter = painterResource(R.drawable.img_guildhall_icon_1795945317116),
@@ -877,27 +914,379 @@ private fun GuildHallHeroBanner(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
+                        text = if (strings.isPersian) "تالار بازی‌های رومیزی" else "GRAND TABLETOP HALL",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = if (strings.isPersian) 0.sp else 1.5.sp,
+                        ),
+                        color = BurnishedGoldBright,
+                        maxLines = 1,
+                    )
+                    Text(
                         text = strings.guildHallTitle,
-                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 26.sp, lineHeight = 30.sp),
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 30.sp,
+                            lineHeight = 34.sp,
+                        ),
                         color = IvoryCardSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = strings.guildHallHeroSubtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = IvoryCardSurface.copy(alpha = 0.82f),
+                        color = IvoryCardSurface.copy(alpha = 0.84f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
 
-                DailyStreakHubBadge(
-                    state = dailyMissionsState,
-                    onClick = onStreakClick,
+            // Embedded Commander Identity Glass Strip (replaces the old bulky white Profile Card!)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MahoganyInk.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("guildhall_profile_card"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onProfileClick)
+                        .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LiveBeaconDot(color = ImperialJadeLight, size = 7.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = displayName.ifBlank { "Guild Player" },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (friendCode != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = BurnishedGold.copy(alpha = 0.24f),
+                                    border = BorderStroke(0.8.dp, BurnishedGoldBright.copy(alpha = 0.75f)),
+                                ) {
+                                    Text(
+                                        text = "#$friendCode",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.6.sp,
+                                        ),
+                                        color = BurnishedGoldBright,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = avatarTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = IvoryCardSurface.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Surface(
+                        onClick = onQuickEditProfile,
+                        shape = CircleShape,
+                        color = BurnishedGold.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("guildhall_quick_edit_profile_btn"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = strings.profileStudioTitle,
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 4-Tile Sculpted Quick Action Medallion Rail with spring press physics & distinct jewel tones.
+ */
+@Composable
+private fun QuickActionMedallionRail(
+    unlockedTrophies: Int,
+    totalTrophies: Int,
+    matchCount: Int,
+    hasLiveRoom: Boolean,
+    onOpenOnlineLounge: () -> Unit,
+    onOpenTrophyHall: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenProfile: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    val profileLabel = if (strings.isPersian) "پروفایل" else "Profile"
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        QuickMedallionTile(
+            icon = Icons.Default.Public,
+            label = strings.quickDockOnline,
+            badgeText = if (hasLiveRoom) (if (strings.isPersian) "زنده" else "LIVE") else null,
+            accentColor = LacquerRed,
+            onClick = onOpenOnlineLounge,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("guildhall_online_lounge_btn"),
+        )
+        QuickMedallionTile(
+            icon = Icons.Default.EmojiEvents,
+            label = strings.quickDockTrophies,
+            badgeText = "${strings.digits(unlockedTrophies)}/${strings.digits(totalTrophies)}",
+            accentColor = BurnishedGold,
+            onClick = onOpenTrophyHall,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("guildhall_trophy_hall_btn"),
+        )
+        QuickMedallionTile(
+            icon = Icons.Default.History,
+            label = strings.quickDockHistory,
+            badgeText = if (matchCount > 0) strings.digits(matchCount) else null,
+            accentColor = ImperialJade,
+            onClick = onOpenHistory,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("guildhall_match_history_btn"),
+        )
+        QuickMedallionTile(
+            icon = Icons.Default.Person,
+            label = profileLabel,
+            badgeText = null,
+            accentColor = Color(0xFF7B3E8C),
+            onClick = onOpenProfile,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("guildhall_profile_quick_btn"),
+        )
+    }
+}
+
+@Composable
+private fun QuickMedallionTile(
+    icon: ImageVector,
+    label: String,
+    badgeText: String?,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val surfaceBg = if (isDark) Color(0xFF261A17) else IvoryCardSurface
+
+    PressableTabletopCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        containerColor = surfaceBg,
+        borderBrush = Brush.verticalGradient(
+            colors = listOf(
+                accentColor.copy(alpha = 0.72f),
+                BurnishedGold.copy(alpha = 0.42f),
+            )
+        ),
+        borderWidth = 1.2.dp,
+        elevation = 4.dp,
+        modifier = modifier.height(88.dp),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Centered icon medallion + label (identical baseline across all 4 tiles!)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    accentColor.copy(alpha = 0.28f),
+                                    accentColor.copy(alpha = 0.12f),
+                                )
+                            )
+                        )
+                        .border(1.dp, accentColor.copy(alpha = 0.65f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (isDark) BurnishedGoldBright else accentColor,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+
+            // Corner badge pill anchored at top-end so it never alters tile height or label baseline
+            if (!badgeText.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = accentColor,
+                    border = BorderStroke(0.8.dp, BurnishedGoldBright.copy(alpha = 0.85f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 5.dp, end = 5.dp),
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.5.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        ),
+                        color = IvoryCardSurface,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive genre filter bar allowing instant switching between All games or a specific shelf.
+ */
+@Composable
+private fun CategoryFilterPillRow(
+    categories: List<GameCategory>,
+    selectedCategoryId: String?,
+    onSelectCategory: (String?) -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val allLabel = if (strings.isPersian) "همه بازی‌ها" else "All Games"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterGenreChip(
+            label = allLabel,
+            iconRes = null,
+            selected = selectedCategoryId == null,
+            onClick = { onSelectCategory(null) },
+            modifier = Modifier.testTag("category_filter_all"),
+        )
+        categories.forEach { category ->
+            FilterGenreChip(
+                label = category.title(strings.isPersian),
+                iconRes = category.iconRes,
+                selected = selectedCategoryId == category.id,
+                onClick = { onSelectCategory(category.id) },
+                modifier = Modifier.testTag("category_filter_${category.id}"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterGenreChip(
+    label: String,
+    iconRes: Int?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val chipShape = RoundedCornerShape(999.dp)
+    val bgBrush = if (selected) {
+        Brush.horizontalGradient(listOf(LacquerRed, LacquerRedDark))
+    } else {
+        val neutral = if (isDark) Color(0xFF281B18) else IvoryCardSurface
+        Brush.horizontalGradient(listOf(neutral, neutral))
+    }
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 40.dp)
+            .shadow(if (selected) 5.dp else 1.dp, chipShape)
+            .clip(chipShape)
+            .background(bgBrush)
+            .border(
+                width = if (selected) 1.3.dp else 1.dp,
+                color = if (selected) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.45f),
+                shape = chipShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (iconRes != null) {
+                Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .border(0.8.dp, BurnishedGoldBright, CircleShape),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
+                ),
+                color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -922,15 +1311,26 @@ fun HomeResumeUnfinishedMatchesBanner(
         }
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MahoganyInk),
-        border = BorderStroke(1.6.dp, BurnishedGoldBright),
-        shape = RoundedCornerShape(18.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+    val shape = RoundedCornerShape(20.dp)
+    Box(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(8.dp, shape)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF2C1714), MahoganyInk)
+                )
+            )
+            .border(1.5.dp, BurnishedGoldBright, shape)
             .testTag("home_resume_unfinished_banner"),
     ) {
+        GildedCornerOrnamentCanvas(
+            modifier = Modifier.matchParentSize(),
+            color = BurnishedGoldBright.copy(alpha = 0.45f),
+            inset = 8.dp,
+            armLength = 10.dp,
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -946,12 +1346,7 @@ fun HomeResumeUnfinishedMatchesBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        tint = BurnishedGoldBright,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    LiveBeaconDot(color = BurnishedGoldBright, size = 8.dp)
                     Text(
                         text = if (strings.isPersian) "ادامه بازی‌های آنلاین باز" else "Resume Open Online Matches",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
@@ -1023,9 +1418,9 @@ fun HomeResumeUnfinishedMatchesBanner(
                             contentDescription = gameDesc.title(strings.isPersian),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(42.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, BurnishedGold, RoundedCornerShape(10.dp)),
+                                .border(1.2.dp, BurnishedGoldBright, RoundedCornerShape(10.dp)),
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -1062,12 +1457,19 @@ fun HomeResumeUnfinishedMatchesBanner(
                         Button(
                             onClick = { onResumeRoom(room) },
                             colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(11.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("home_resume_room_${room.roomCode}"),
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = IvoryCardSurface,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(3.dp))
                             Text(
                                 text = if (strings.isPersian) "ادامه" else "Resume",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -1076,122 +1478,6 @@ fun HomeResumeUnfinishedMatchesBanner(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/**
- * Uniform gilded obsidian-glass squircle utility button (56dp x 44dp) used for Theme, Locale, and Sound
- * in the GuildHall Hero Bar so all top controls share identical proportions and luxury brass styling.
- */
-@Composable
-private fun HeroUtilityButton(
-    icon: ImageVector,
-    label: String,
-    contentDescription: String,
-    isActive: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(13.dp),
-        color = Color.Transparent,
-        border = BorderStroke(
-            width = 1.1.dp,
-            color = if (isActive) BurnishedGoldBright.copy(alpha = 0.72f) else BurnishedGold.copy(alpha = 0.45f),
-        ),
-        modifier = modifier
-            .width(56.dp)
-            .height(44.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color(0xFF2D1E1B), Color(0xFF1A110F))
-                    )
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = if (isActive) BurnishedGoldBright else BurnishedGoldBright.copy(alpha = 0.78f),
-                    modifier = Modifier.size(17.dp),
-                )
-                val isPersian = LocalAppStrings.current.isPersian
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.5.sp,
-                        lineHeight = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = if (isPersian) 0.sp else 0.3.sp,
-                    ),
-                    color = IvoryCardSurface.copy(alpha = 0.92f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickDockPillButton(
-    label: String,
-    badgeText: String?,
-    icon: ImageVector,
-    iconTint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-        modifier = modifier.height(48.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = iconTint,
-                modifier = Modifier.size(17.dp),
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!badgeText.isNullOrBlank()) {
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
             }
         }
     }
@@ -1218,17 +1504,18 @@ private fun CategoryShelfSection(
             .testTag("category_section_${category.id}"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Category Header with Epic Emblem Icon
+        // Editorial Tabletop Section Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(1.8.dp, BurnishedGold, RoundedCornerShape(14.dp)),
+                    .size(42.dp)
+                    .shadow(4.dp, RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.6.dp, BurnishedGoldBright, RoundedCornerShape(12.dp)),
             ) {
                 Image(
                     painter = painterResource(category.iconRes),
@@ -1241,7 +1528,7 @@ private fun CategoryShelfSection(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = category.title(strings.isPersian),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
@@ -1260,249 +1547,254 @@ private fun CategoryShelfSection(
             ) {
                 Text(
                     text = countLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
         }
 
-        // Game Cards in Category
+        // Full-Bleed Collector's Box Game Posters
         games.forEach { game ->
-            GuildGameCard(
+            CollectorGameShowcaseCard(
                 game = game,
                 categoryAccent = accent,
                 onClick = { onOpenGame(game.gameId) },
             )
         }
+
+        BrassOrnamentDivider(modifier = Modifier.padding(top = 4.dp))
     }
 }
 
+/**
+ * Full-bleed 236dp Collector's Box Poster Card with gilded corner filigree, floating translucent
+ * glass spec badges, tabletop square emblem, and gleaming 2.5D beveled Lacquer PLAY CTA.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GuildGameCard(
+private fun CollectorGameShowcaseCard(
     game: GameDescriptor,
     categoryAccent: Color,
     onClick: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    Card(
+
+    PressableTabletopCard(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.5.dp, BurnishedGold),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MahoganyInk,
+        borderBrush = Brush.linearGradient(
+            colors = listOf(
+                BurnishedGoldBright,
+                categoryAccent.copy(alpha = 0.85f),
+                BurnishedGold,
+                BurnishedGoldBright,
+            )
+        ),
+        borderWidth = 1.8.dp,
+        elevation = 10.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 268.dp)
             .testTag("game_card_${game.gameId}"),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Subtle Poster Header Strip
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(104.dp),
-            ) {
-                Image(
-                    painter = painterResource(game.bannerRes),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+        // Full-bleed box artwork
+        Image(
+            painter = painterResource(game.bannerRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize(),
+        )
+
+        // Dramatic velvet cinema scrim leaving top artwork glowing while anchoring bottom text
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0x8E140B0A),
+                        0.30f to Color(0x36140B0A),
+                        0.58f to Color(0xCC160C0B),
+                        1.0f to Color(0xFA140A09),
+                    )
                 )
+        )
+
+        // Engraved antique brass L-bracket corner filigree
+        GildedCornerOrnamentCanvas(
+            modifier = Modifier.matchParentSize(),
+            color = BurnishedGoldBright.copy(alpha = 0.72f),
+            inset = 10.dp,
+            armLength = 15.dp,
+            strokeWidth = 1.6.dp,
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Top Floating Glass Row: Era/Genre Badge + Spec Pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = categoryAccent.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.85f)),
+                ) {
+                    Text(
+                        text = game.badge(strings.isPersian),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
+                        ),
+                        color = IvoryCardSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TranslucentObsidianChip {
+                        Icon(
+                            imageVector = Icons.Default.Groups,
+                            contentDescription = null,
+                            tint = BurnishedGoldBright,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "${strings.digits(game.minPlayers)}–${strings.digits(game.maxPlayers)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = IvoryCardSurface,
+                        )
+                    }
+                    TranslucentObsidianChip {
+                        Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = BurnishedGoldBright,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "${strings.digits(game.estimatedMinutes)}m",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = IvoryCardSurface,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // Game Emblem + Editorial Title + Subtitle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0x661D1412),
-                                    Color(0xDD1D1412),
-                                )
-                            )
-                        )
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .size(64.dp)
+                        .shadow(8.dp, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(2.dp, BurnishedGoldBright, RoundedCornerShape(16.dp)),
                 ) {
-                    // Game Square Icon
-                    Box(
-                        modifier = Modifier
-                            .size(68.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(2.dp, BurnishedGoldBright, RoundedCornerShape(14.dp)),
-                    ) {
-                        Image(
-                            painter = painterResource(game.iconRes),
-                            contentDescription = game.title(strings.isPersian),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    Image(
+                        painter = painterResource(game.iconRes),
+                        contentDescription = game.title(strings.isPersian),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
 
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = game.title(strings.isPersian),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 23.sp,
+                            lineHeight = 27.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = IvoryCardSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = game.subtitle(strings.isPersian),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IvoryCardSurface.copy(alpha = 0.86f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // Dedicated breathing row for Play Mode chips (never colliding with the PLAY button)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                game.supportedModes.forEach { mode ->
+                    val (label, icon, tint) = when (mode) {
+                        GuildPlayMode.ONLINE -> Triple(strings.modeChipOnline, Icons.Default.Public, BurnishedGoldBright)
+                        GuildPlayMode.NEARBY_LOCAL -> Triple(strings.modeChipNearby, Icons.Default.BluetoothConnected, Color(0xFF6CE5BE))
+                        GuildPlayMode.PASS_AND_PLAY -> Triple(strings.modeChipPass, Icons.Default.Smartphone, Color(0xFFFFCF70))
+                    }
+                    TranslucentObsidianChip(
+                        borderColor = tint.copy(alpha = 0.58f),
+                        backgroundColor = Color(0xC4180E0C),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = categoryAccent.copy(alpha = 0.90f),
-                            border = BorderStroke(0.8.dp, BurnishedGoldBright.copy(alpha = 0.8f)),
-                        ) {
-                            Text(
-                                text = game.badge(strings.isPersian),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = IvoryCardSurface,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = tint,
+                            modifier = Modifier.size(13.dp),
+                        )
                         Text(
-                            text = game.title(strings.isPersian),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = IvoryCardSurface,
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = IvoryCardSurface.copy(alpha = 0.94f),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
 
-            // Card Body: Description, Specs & 3 Universal Mode Chips
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Full-width gleaming 2.5D Lacquer PLAY CTA cleanly separated from the chips
+            BeveledLacquerCtaButton(
+                onClick = onClick,
+                contentPaddingHorizontal = 20.dp,
+                contentPaddingVertical = 11.dp,
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = game.subtitle(strings.isPersian),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = strings.openGameButton,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
+                    ),
+                    color = IvoryCardSurface,
                 )
-
-                // Player count & duration row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    MetaSpecBadge(
-                        icon = Icons.Default.Groups,
-                        text = String.format(
-                            strings.playersRangeFormat,
-                            strings.digits(game.minPlayers),
-                            strings.digits(game.maxPlayers),
-                        ),
-                    )
-                    MetaSpecBadge(
-                        icon = Icons.Default.Schedule,
-                        text = String.format(
-                            strings.durationMinutesFormat,
-                            strings.digits(game.estimatedMinutes),
-                        ),
-                    )
-                }
-
-                // Standardized 3-Mode Pills + Play CTA
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    FlowRow(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        game.supportedModes.forEach { mode ->
-                            val (label, icon, tint) = when (mode) {
-                                GuildPlayMode.NEARBY_LOCAL -> Triple(strings.modeChipNearby, Icons.Default.BluetoothConnected, MaterialTheme.colorScheme.secondary)
-                                GuildPlayMode.PASS_AND_PLAY -> Triple(strings.modeChipPass, Icons.Default.Smartphone, MaterialTheme.colorScheme.tertiary)
-                                GuildPlayMode.ONLINE -> Triple(strings.modeChipOnline, Icons.Default.Public, MaterialTheme.colorScheme.primary)
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                        tint = tint,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = LacquerRed,
-                        border = BorderStroke(1.dp, BurnishedGold),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = strings.openGameButton,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = IvoryCardSurface,
-                            )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                tint = BurnishedGoldBright,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    tint = BurnishedGoldBright,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun MetaSpecBadge(
-    icon: ImageVector,
-    text: String,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(15.dp),
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

@@ -131,8 +131,8 @@ data class SessionUiState(
     val tutorialCompleted: Boolean? = null,
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
-    val musicTrack: GuildMusicTrack = GuildMusicTrack.OFF,
-    val musicVolume: Float = 0.55f,
+    val musicTrack: GuildMusicTrack = GuildMusicTrack.DEFAULT_TRACK,
+    val musicVolume: Float = GuildSoundManager.DEFAULT_MUSIC_VOLUME,
     val walkieVoiceVolume: Float = WalkieUiState.DEFAULT_VOICE_VOLUME,
     val walkieMicBoost: Float = WalkieUiState.DEFAULT_MIC_BOOST,
     val walkieNoiseCancelEnabled: Boolean = WalkieUiState.DEFAULT_NOISE_CANCEL_ENABLED,
@@ -668,14 +668,20 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 )
                 if (summary.mode == GameMode.ONLINE.name) {
-                    getLeaderboardRepo()?.recordOnlineMatchResult(
-                        gameId = GameCatalog.RISK_ID,
-                        won = summary.localRank == 1,
-                        playerCount = summary.playerCount,
-                        rank = summary.localRank,
-                        displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: summary.localPlayerName },
-                        avatarId = _uiState.value.localAvatarId,
-                    )
+                    val verifiedRoomCode = summary.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.RISK_ID,
+                            won = summary.localRank == 1,
+                            playerCount = summary.playerCount,
+                            rank = summary.localRank,
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: summary.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
                 }
             }
         }
@@ -714,6 +720,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
         val repo = getMissionsRepo() ?: return
         val current = _uiState.value.dailyMissionsState
+        val slotIndex = current.missions.indexOfFirst { it.templateId == templateId }.coerceIn(0, 2)
         val result = DailyMissionManager.claimMission(current, templateId) ?: return
         val (nextState, rewardCoins) = result
         val template = DailyMissionCatalog.byId(templateId) ?: return
@@ -736,6 +743,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             repo.claimMissionAtomically(
                 nextState = nextState,
                 template = template,
+                slotIndex = slotIndex,
             ).onSuccess {
                 soundManager.play(BoardSfx.TRADE_ACCEPTED)
                 prefs.saveDailyMissionsState(nextState)
@@ -2524,6 +2532,33 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    /**
+     * Terminates the currently active online room when the local user is the host and explicitly
+     * chose "Terminate Game for Everyone" (used by both Chinatown and Risk online matches).
+     */
+    fun terminateActiveOnlineRoomAsHost() {
+        val room = _uiState.value.activeOnlineRoom ?: return
+        activeRoomJob?.cancel()
+        roomActionsJob?.cancel()
+        roomChatJob?.cancel()
+        activeRoomJob = null
+        roomActionsJob = null
+        roomChatJob = null
+        seenChatMessageIds.clear()
+        hasInitializedChatSnapshot = false
+        _uiState.update {
+            it.copy(
+                activeOnlineRoomCode = null,
+                activeOnlineRoom = null,
+                gameState = null,
+                roomChatState = RoomChatUiState(),
+            )
+        }
+        viewModelScope.launch {
+            getFirestoreRepo()?.terminateOnlineRoomAsHost(room)
+        }
+    }
+
     fun markActiveRoomPresenceForLifecycle(inForeground: Boolean) {
         val roomCode = _uiState.value.activeOnlineRoom?.roomCode ?: _uiState.value.activeOnlineRoomCode ?: return
         viewModelScope.launch {
@@ -2856,7 +2891,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun leaveActiveOnlineLobby() {
+    fun leaveActiveOnlineLobby(terminateIfHost: Boolean = true) {
         val room = _uiState.value.activeOnlineRoom ?: return
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
@@ -2868,11 +2903,26 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         hasInitializedChatSnapshot = false
         viewModelScope.launch {
             val repo = getFirestoreRepo()
-            val becameEmpty = repo?.markPresenceLeft(room.roomCode)?.getOrDefault(false) == true
+            val uid = currentOnlineUser()?.uid
+            val isHost = uid != null && uid == room.hostUid
             if (room.status == "LOBBY") {
-                repo?.leaveLobby(room)
-            } else if (becameEmpty) {
-                scheduleEmptyRoomDestroyCheck(room.roomCode)
+                if (isHost && terminateIfHost) {
+                    repo?.terminateOnlineRoomAsHost(room)
+                } else {
+                    val becameEmpty = repo?.markPresenceLeft(room.roomCode)?.getOrDefault(false) == true
+                    if (!isHost) {
+                        repo?.leaveLobby(room, terminateIfHost = false)
+                    } else if (becameEmpty) {
+                        scheduleEmptyRoomDestroyCheck(room.roomCode)
+                    }
+                }
+            } else if (isHost && terminateIfHost) {
+                repo?.terminateOnlineRoomAsHost(room)
+            } else {
+                val becameEmpty = repo?.markPresenceLeft(room.roomCode)?.getOrDefault(false) == true
+                if (becameEmpty) {
+                    scheduleEmptyRoomDestroyCheck(room.roomCode)
+                }
             }
             _uiState.update {
                 it.copy(
@@ -2910,14 +2960,19 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 )
             )
             if (state.modeEnum() == GameMode.ONLINE) {
-                getLeaderboardRepo()?.recordOnlineMatchResult(
-                    gameId = activeGameId,
-                    won = rank == 1,
-                    playerCount = state.players.size,
-                    rank = rank,
-                    displayName = _uiState.value.localDisplayName.ifBlank { me.name },
-                    avatarId = _uiState.value.localAvatarId,
-                )
+                val verifiedRoomCode = _uiState.value.activeOnlineRoomCode
+                    ?: _uiState.value.activeOnlineRoom?.roomCode
+                if (!verifiedRoomCode.isNullOrBlank()) {
+                    getLeaderboardRepo()?.recordOnlineMatchResult(
+                        roomCode = verifiedRoomCode,
+                        gameId = activeGameId,
+                        won = rank == 1,
+                        playerCount = state.players.size,
+                        rank = rank,
+                        displayName = _uiState.value.localDisplayName.ifBlank { me.name },
+                        avatarId = _uiState.value.localAvatarId,
+                    )
+                }
             }
         }
     }
@@ -3298,9 +3353,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun exitMatchToHub() {
+    fun exitMatchToHub(terminateOnlineIfHost: Boolean = false) {
         val currentMode = _uiState.value.gameState?.modeEnum()
-        val activeRoomCode = _uiState.value.activeOnlineRoom?.roomCode ?: _uiState.value.activeOnlineRoomCode
+        val activeRoom = _uiState.value.activeOnlineRoom
+        val activeRoomCode = activeRoom?.roomCode ?: _uiState.value.activeOnlineRoomCode
         if (currentMode == GameMode.NEARBY_LOCAL) {
             stopNearbySession()
         }
@@ -3331,9 +3387,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (currentMode == GameMode.ONLINE && !activeRoomCode.isNullOrBlank()) {
             viewModelScope.launch {
-                val becameEmpty = getFirestoreRepo()?.markPresenceLeft(activeRoomCode)?.getOrDefault(false) == true
-                if (becameEmpty) {
-                    scheduleEmptyRoomDestroyCheck(activeRoomCode)
+                val uid = currentOnlineUser()?.uid
+                if (terminateOnlineIfHost && activeRoom != null && uid != null && activeRoom.hostUid == uid) {
+                    getFirestoreRepo()?.terminateOnlineRoomAsHost(activeRoom)
+                } else {
+                    val becameEmpty = getFirestoreRepo()?.markPresenceLeft(activeRoomCode)?.getOrDefault(false) == true
+                    if (becameEmpty) {
+                        scheduleEmptyRoomDestroyCheck(activeRoomCode)
+                    }
                 }
             }
         }

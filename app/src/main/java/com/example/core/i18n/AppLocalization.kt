@@ -226,6 +226,9 @@ interface AppStrings {
     val tutorialCardBadge: String
     val tutorialCardTitle: String
     val tutorialCardSubtitle: String
+    val riskTutorialCardBadge: String
+    val riskTutorialCardTitle: String
+    val riskTutorialCardSubtitle: String
     val tutorialTopTitle: String
     val tutorialSkipButton: String
     val tutorialNextButton: String
@@ -542,6 +545,13 @@ interface AppStrings {
         GamePhase.GAME_OVER -> "رده‌بندی نهایی"
     }
 
+    fun tutorialCardCopyFor(gameId: String): Triple<String, String, String> =
+        if (gameId == com.example.core.registry.GameCatalog.RISK_ID) {
+            Triple(riskTutorialCardBadge, riskTutorialCardTitle, riskTutorialCardSubtitle)
+        } else {
+            Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)
+        }
+
     fun phaseHint(phase: GamePhase): String = if (!isPersian) phase.shortHint else when (phase) {
         GamePhase.DEAL_LOTS -> "سندهای زمین دلخواه را برای تصاحب انتخاب کنید"
         GamePhase.DRAW_SHOPS -> "کاشی‌های کسب‌وکار را از کیسه پارچه‌ای بردارید"
@@ -806,6 +816,9 @@ object EnglishStrings : AppStrings {
     override val tutorialCardBadge = "INTERACTIVE GUIDE · 2 MIN"
     override val tutorialCardTitle = "Learn Chinatown Hands-On"
     override val tutorialCardSubtitle = "Practice reading the Year track, placing shop chains, and sealing trades."
+    override val riskTutorialCardBadge = "FIELD TRAINING · 2 MIN"
+    override val riskTutorialCardTitle = "Learn Risk Tactics Hands-On"
+    override val riskTutorialCardSubtitle = "Practice deploying armies, launching dice assaults, trading cards, and fortifying fronts."
     override val tutorialTopTitle = "Mott Street Orientation"
     override val tutorialSkipButton = "Skip"
     override val tutorialNextButton = "Next Step"
@@ -1233,6 +1246,9 @@ object PersianStrings : AppStrings {
     override val tutorialCardBadge = "آموزش تعاملی · ۲ دقیقه"
     override val tutorialCardTitle = "یادگیری عملی محله چینی‌ها"
     override val tutorialCardSubtitle = "خواندن ریل سال‌ها، چیدن زنجیره مغازه و انجام معامله را عملاً تمرین کنید."
+    override val riskTutorialCardBadge = "آموزش فرماندهی · ۲ دقیقه"
+    override val riskTutorialCardTitle = "یادگیری عملی تاکتیک‌های ریسک"
+    override val riskTutorialCardSubtitle = "اعزام نیرو، حمله با تاس، تعویض کارت‌ها و تقویت مرزها را عملاً تمرین کنید."
     override val tutorialTopTitle = "آموزش گام‌به‌گام خیابان مات"
     override val tutorialSkipButton = "رد کردن"
     override val tutorialNextButton = "مرحله بعد"

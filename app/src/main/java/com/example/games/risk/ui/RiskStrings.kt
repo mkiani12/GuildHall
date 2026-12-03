@@ -131,6 +131,46 @@ data class RiskStringBundle(
     val selectFortifyOriginPrompt: String get() = if (isPersian) "سرزمین مبدأ خودی (۲+ ارتش) را برای جابه‌جایی انتخاب کنید یا پایان دهید." else "Tap a friendly origin (2+ armies) to fortify, or finish turn."
     val selectFortifyTargetPrompt: String get() = if (isPersian) "سرزمین مقصد متصل (هایلایت یشمی) را لمس کنید." else "Tap any connected friendly territory highlighted in jade."
 
+    // Compact 3-Step Phase Stepper + Contextual Micro-Hints
+    val stepperReinforceLabel: String get() = if (isPersian) "تقویت" else "Reinforce"
+    val stepperAttackLabel: String get() = if (isPersian) "حمله" else "Attack"
+    val stepperFortifyLabel: String get() = if (isPersian) "تجدید" else "Fortify"
+
+    fun contextualMicroHint(
+        phase: RiskPhase,
+        canLocalAct: Boolean,
+        mustTradeCards: Boolean,
+        hasOrigin: Boolean,
+        hasTarget: Boolean,
+        pendingArmies: Int,
+    ): String {
+        if (!canLocalAct) return waitingForCommander
+        if (mustTradeCards) return forcedCardTradeAlert
+        return when (phase) {
+            RiskPhase.SETUP_CLAIM -> if (isPersian) "سرزمین خالی را روی نقشه لمس کنید." else "Tap any open territory on the map to claim."
+            RiskPhase.SETUP_REINFORCE -> if (isPersian) "سرزمین خودی را برای +۱ ارتش لمس کنید." else "Tap your territory to station +1 starting army."
+            RiskPhase.SETUP_CAPITALS -> if (isPersian) "یک سرزمین خودی را به عنوان پایتخت برگزینید." else "Tap one of your territories to establish your Capital."
+            RiskPhase.REINFORCE -> when {
+                pendingArmies > 0 -> if (isPersian) "روی سرزمین‌های خودی بزنید (${digits(pendingArmies)} ارتش باقی‌مانده)." else "Tap owned territories to deploy (${digits(pendingArmies)} left)."
+                else -> if (isPersian) "تأیید و حمله را بزنید یا چیدمان را واگرد کنید." else "Review placements, Undo, or Confirm & Attack."
+            }
+            RiskPhase.STARTING_MANEUVER -> if (isPersian) "نیرو را در مرز متصل جابه‌جا کنید یا رد شوید." else "Relocate troops along connected borders or skip."
+            RiskPhase.ATTACK -> when {
+                !hasOrigin -> if (isPersian) "سرزمین مهاجم خودی (۲+ ارتش) را انتخاب کنید." else "Select an owned territory (2+ armies) to attack from."
+                !hasTarget -> if (isPersian) "سرزمین دشمن با حاشیه سرخ را لمس کنید." else "Tap an adjacent crimson enemy territory to target."
+                else -> if (isPersian) "تاس را پرتاب کنید یا حمله سریع (Blitz) بزنید." else "Roll dice volley or launch Quick-Blitz below."
+            }
+            RiskPhase.OCCUPY -> if (isPersian) "تعداد نیروهای پیشرو را انتخاب و تأیید کنید." else "Choose troops to advance into conquered territory."
+            RiskPhase.FORTIFY -> when {
+                !hasOrigin -> if (isPersian) "مبدأ خودی (۲+ ارتش) را بزنید یا پایان نوبت." else "Pick a friendly origin (2+ armies) or End Turn."
+                !hasTarget -> if (isPersian) "مقصد متصل با هایلایت یشمی را لمس کنید." else "Tap a connected jade-highlighted destination."
+                else -> if (isPersian) "تعداد نیرو را تنظیم و تجدید آرایش را تأیید کنید." else "Set army count and confirm Fortify to end turn."
+            }
+            RiskPhase.PLACE_AIRFIELD -> if (isPersian) "یک سرزمین خودی برای پایگاه هوایی انتخاب کنید." else "Tap an owned territory to build your Airfield."
+            RiskPhase.GAME_OVER -> victoryTitle
+        }
+    }
+
     val deployLabel: String get() = if (isPersian) "استقرار" else "Deploy"
     val allLabel: String get() = if (isPersian) "همه" else "All"
     val tradeCardsAction: String get() = if (isPersian) "مبادله کارت‌ها" else "Trade Cards"

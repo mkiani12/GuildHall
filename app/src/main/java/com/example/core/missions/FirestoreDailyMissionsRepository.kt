@@ -187,7 +187,8 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
                 )
                 docRef.set(createPayload).await()
             } else {
-                val safeStreak = normalized.effectiveStreakDays(todayUtc).coerceIn(0, 10_000)
+                val existingStreak = (existingSnap.getLong("streakDays")?.toInt() ?: 0).coerceAtLeast(0)
+                val safeStreak = normalized.effectiveStreakDays(todayUtc).coerceIn(0, (existingStreak + 1).coerceAtMost(10_000))
                 val updatePayload = mapOf<String, Any>(
                     "dayKey" to todayUtc,
                     "rerollCount" to normalized.rerollCount.coerceIn(0, 1),
@@ -209,18 +210,20 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
     }
 
     /**
-     * Atomically creates a deterministic UTC mission reward receipt (`/users/{uid}/missionRewards/{utcDay}_{templateId}`)
+     * Atomically creates a deterministic UTC mission slot reward receipt (`/users/{uid}/missionRewards/{utcDay}_slot{0..2}`)
      * and credits the exact server-validated Guild Coin amount onto `/users/{uid}/dailyMissions/current`.
      */
     suspend fun claimMissionAtomically(
         nextState: DailyMissionsState,
         template: DailyMissionTemplate,
+        slotIndex: Int,
     ): Result<Int> {
         var path = "users/unknown/missionRewards"
         return try {
             val uid = requireUserId()
             val todayUtc = DailyMissionManager.todayKey()
-            val rewardId = "${todayUtc}_${template.id}"
+            val safeSlot = slotIndex.coerceIn(0, 2)
+            val rewardId = "${todayUtc}_slot${safeSlot}"
             path = "users/$uid/missionRewards/$rewardId"
 
             val rewardRef = rewardsCollection(uid).document(rewardId)
@@ -228,7 +231,11 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
             val walletSnap = walletRef.get().await()
 
             val missionsList = serializeMissionEntries(nextState.copy(dayKey = todayUtc))
-            val safeStreak = nextState.effectiveStreakDays(todayUtc).coerceIn(0, 10_000)
+            val existingStreak = if (walletSnap.exists()) {
+                (walletSnap.getLong("streakDays")?.toInt() ?: 0).coerceAtLeast(0)
+            } else 0
+            val safeStreak = nextState.effectiveStreakDays(todayUtc)
+                .coerceIn(0, (existingStreak + 1).coerceAtMost(10_000))
             val safeLastCompleted = nextState.lastCompletedDayKey
                 .takeIf { DAY_KEY_REGEX.matches(it) } ?: todayUtc
 
@@ -239,6 +246,7 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
                     "userId" to uid,
                     "dayKey" to todayUtc,
                     "rewardType" to MissionRewardClaimRecord.REWARD_TYPE_MISSION,
+                    "slotIndex" to safeSlot,
                     "templateId" to template.id,
                     "gameId" to sanitizeMissionGameId(template.gameId),
                     "missionTitle" to template.titleEn.trim().ifBlank { "GuildHall Reward" }.take(80),
@@ -315,7 +323,11 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
             val walletSnap = walletRef.get().await()
             val bonusCoins = DailyMissionManager.DAILY_CHEST_BONUS_COINS
             val missionsList = serializeMissionEntries(nextState.copy(dayKey = todayUtc))
-            val safeStreak = nextState.effectiveStreakDays(todayUtc).coerceIn(0, 10_000)
+            val existingStreak = if (walletSnap.exists()) {
+                (walletSnap.getLong("streakDays")?.toInt() ?: 0).coerceAtLeast(0)
+            } else 0
+            val safeStreak = nextState.effectiveStreakDays(todayUtc)
+                .coerceIn(0, (existingStreak + 1).coerceAtMost(10_000))
 
             val batch = db.batch()
             batch.set(
@@ -324,6 +336,7 @@ class FirestoreDailyMissionsRepository(private val db: FirebaseFirestore) {
                     "userId" to uid,
                     "dayKey" to todayUtc,
                     "rewardType" to MissionRewardClaimRecord.REWARD_TYPE_CHEST,
+                    "slotIndex" to -1,
                     "templateId" to "daily_chest_bonus",
                     "gameId" to DailyMissionCatalog.ANY_GAME_ID,
                     "missionTitle" to "Daily Chest Bonus",

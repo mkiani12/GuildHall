@@ -702,7 +702,8 @@ fun GuildHallApp(
                                 viewModel.startOnlineMatchAsHost()
                             }
                         },
-                        onLeaveLobby = viewModel::leaveActiveOnlineLobby,
+                        onLeaveLobby = { viewModel.leaveActiveOnlineLobby(terminateIfHost = false) },
+                        onTerminateLobby = { viewModel.leaveActiveOnlineLobby(terminateIfHost = true) },
                         onToggleOnlineVoiceChat = viewModel::setOnlineVoiceChatEnabled,
                         onInviteFriendToActiveRoom = viewModel::inviteFriendToActiveRoom,
                         onSendRoomChat = viewModel::sendRoomChatMessage,
@@ -825,7 +826,11 @@ fun GuildHallApp(
                             }
                         },
                         onExitToHub = {
-                            viewModel.exitMatchToHub()
+                            viewModel.exitMatchToHub(terminateOnlineIfHost = false)
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onTerminateMatchAsHost = {
+                            viewModel.exitMatchToHub(terminateOnlineIfHost = true)
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
                         },
                     )
@@ -953,9 +958,14 @@ fun GuildHallApp(
                                 if (room.status == "IN_PROGRESS") {
                                     viewModel.detachActiveOnlineRoomToBackground()
                                 } else {
-                                    viewModel.leaveActiveOnlineLobby()
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
                                 }
                             }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onTerminateMatchAsHost = {
+                            riskViewModel.exitMatchToHub()
+                            viewModel.terminateActiveOnlineRoomAsHost()
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
                         },
                     )

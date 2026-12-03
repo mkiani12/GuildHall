@@ -65,6 +65,7 @@ data class RiskMatchCompletionSummary(
     val cardSetsTraded: Int,
     val wonMatch: Boolean,
     val wonViaBlitz: Boolean,
+    val onlineRoomCode: String? = null,
 )
 
 data class RiskUiState(
@@ -1935,6 +1936,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 cardSetsTraded = me.cardSetsTraded,
                 wonMatch = wonMatch,
                 wonViaBlitz = wonMatch && state.lastBattleReport?.wasBlitz == true,
+                onlineRoomCode = _uiState.value.activeOnlineRoomCode,
             )
         )
     }

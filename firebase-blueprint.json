@@ -194,6 +194,7 @@
         "chinatownWins": { "type": "integer" },
         "chinatownMatches": { "type": "integer" },
         "chinatownPoints": { "type": "integer" },
+        "lastMatchRoomId": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -291,6 +292,7 @@
         "userId": { "type": "string" },
         "dayKey": { "type": "string" },
         "rewardType": { "type": "string", "enum": ["MISSION_CLAIM", "DAILY_CHEST"] },
+        "slotIndex": { "type": "integer" },
         "templateId": { "type": "string" },
         "gameId": { "type": "string" },
         "missionTitle": { "type": "string" },
@@ -326,6 +328,20 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "itemId", "delta", "createdAt"]
+    },
+    "OnlineMatchReceipt": {
+      "title": "OnlineMatchReceipt",
+      "description": "Immutable per-room receipt proving a player participated in a finished online room before crediting global leaderboard stats.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world"] },
+        "won": { "type": "boolean" },
+        "pointsAwarded": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "roomId", "gameId", "won", "pointsAwarded", "createdAt"]
     }
   },
   "firestore": {
@@ -368,6 +384,10 @@
     "/users/{userId}/coinTransactions/{txId}": {
       "schema": { "$ref": "#/entities/CoinTransaction" },
       "description": "Per-user immutable spend transaction ledger for future in-game coin purchases."
+    },
+    "/users/{userId}/onlineMatchReceipts/{roomId}": {
+      "schema": { "$ref": "#/entities/OnlineMatchReceipt" },
+      "description": "Per-user immutable receipts verifying finished online rooms for anti-cheat leaderboard updates."
     },
     "/playerProfiles/{profileUid}": {
       "schema": { "$ref": "#/entities/PlayerProfile" },

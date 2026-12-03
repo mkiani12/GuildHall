@@ -61,19 +61,19 @@ enum class GuildMusicTrack(
     ),
     TAVERN_LUTE(
         storageKey = "TAVERN_LUTE",
-        fileName = "bgm_guildhall_tavern_lute.wav",
-        titleEn = "GuildHall Tavern Lute",
-        titleFa = "عود تالار صنف",
-        subtitleEn = "Warm acoustic harp & lute arpeggios",
-        subtitleFa = "آرپژ گرم چنگ و عود کافه‌ای",
+        fileName = "bgm_guildhall_candlelit_lounge.wav",
+        titleEn = "Candlelit Lounge",
+        titleFa = "آرامش شمع و عود",
+        subtitleEn = "Warm felt-piano chords & gentle acoustic harp",
+        subtitleFa = "آکوردهای آرام پیانو و چنگ ملایم",
     ),
     CHINATOWN_MARKET(
         storageKey = "CHINATOWN_MARKET",
-        fileName = "bgm_chinatown_night_market.wav",
-        titleEn = "Chinatown Night Market",
-        titleFa = "بازار شبانه محله چینی‌ها",
-        subtitleEn = "Gentle 1965 pentatonic guzheng melody",
-        subtitleFa = "ملودی آرام پنج‌نتی ۱۹۶۵",
+        fileName = "bgm_moonlit_tea_garden.wav",
+        titleEn = "Moonlit Tea Garden",
+        titleFa = "باغ چای مهتابی",
+        subtitleEn = "Serene slow pentatonic pad & singing-bowl chimes",
+        subtitleFa = "پد آرام شبانه و طنین ملایم کاسه تبتی",
     ),
     WAR_ROOM_MARCH(
         storageKey = "WAR_ROOM_MARCH",
@@ -88,8 +88,12 @@ enum class GuildMusicTrack(
     fun subtitle(isPersian: Boolean): String = if (isPersian) subtitleFa else subtitleEn
 
     companion object {
-        fun fromKey(raw: String?): GuildMusicTrack =
-            entries.firstOrNull { it.storageKey == raw } ?: OFF
+        val DEFAULT_TRACK: GuildMusicTrack = TAVERN_LUTE
+
+        fun fromKey(raw: String?): GuildMusicTrack {
+            if (raw.isNullOrBlank()) return DEFAULT_TRACK
+            return entries.firstOrNull { it.storageKey == raw } ?: DEFAULT_TRACK
+        }
     }
 }
 
@@ -117,7 +121,7 @@ class GuildSoundManager(context: Context) {
     private var currentTrack: GuildMusicTrack = GuildMusicTrack.OFF
 
     @Volatile
-    private var musicVolume: Float = 0.55f
+    private var musicVolume: Float = DEFAULT_MUSIC_VOLUME
 
     @Volatile
     private var voiceDucking: Boolean = false
@@ -212,7 +216,7 @@ class GuildSoundManager(context: Context) {
 
     private fun effectiveMusicGain(): Float {
         val duckFactor = if (voiceDucking) 0.25f else 1.0f
-        return (musicVolume * 0.42f * duckFactor).coerceIn(0f, 1f)
+        return (musicVolume * 0.36f * duckFactor).coerceIn(0f, 1f)
     }
 
     fun pauseMusic() {
@@ -247,7 +251,7 @@ class GuildSoundManager(context: Context) {
     private fun startTrackOnIo(track: GuildMusicTrack) {
         if (released || track == GuildMusicTrack.OFF) return
         val wavFile = runCatching {
-            val musicDir = File(appContext.cacheDir, "guildhall_bgm_v1").apply { mkdirs() }
+            val musicDir = File(appContext.cacheDir, "guildhall_bgm_v2").apply { mkdirs() }
             val file = File(musicDir, track.fileName)
             if (!file.exists() || file.length() < 1024L) {
                 val samples = GuildMusicSynthesizer.synthesizeLoop(track)
@@ -327,6 +331,7 @@ class GuildSoundManager(context: Context) {
     }
 
     companion object {
+        const val DEFAULT_MUSIC_VOLUME = 0.33f
         private const val SAMPLE_RATE = 44_100
         private const val MUSIC_SAMPLE_RATE = 22_050
     }
@@ -346,79 +351,204 @@ private object GuildMusicSynthesizer {
         GuildMusicTrack.WAR_ROOM_MARCH -> synthWarRoomLoop()
     }
 
+    /**
+     * Song 1 ("Candlelit Lounge"): 16-second slow, lush relaxing ambient loop.
+     * Warm detuned felt-piano chord pads (Fmaj7 -> Dm9 -> Bbmaj7 -> C6) with gentle
+     * acoustic harp droplets, circular wrap-around ambient echo, and mellow low-pass warmth.
+     */
     private fun synthTavernLuteLoop(): ShortArray {
-        val durationSec = 8.0
+        val durationSec = 16.0
         val len = (SR * durationSec).toInt()
-        val buf = DoubleArray(len)
-        // Warm D-minor / F-major / C-major / A-minor acoustic lute arpeggio (16 half-second beats)
-        val notes = doubleArrayOf(
-            293.66, 349.23, 440.00, 587.33,
-            349.23, 440.00, 523.25, 698.46,
-            261.63, 329.63, 392.00, 523.25,
-            220.00, 329.63, 440.00, 523.25,
+        val dry = DoubleArray(len)
+
+        val chords = arrayOf(
+            doubleArrayOf(87.31, 174.61, 220.00, 261.63, 329.63), // Fmaj7
+            doubleArrayOf(73.42, 146.83, 220.00, 261.63, 329.63), // Dm9
+            doubleArrayOf(116.54, 174.61, 220.00, 293.66, 349.23), // Bbmaj7
+            doubleArrayOf(130.81, 196.00, 220.00, 261.63, 329.63), // C6
         )
-        val bassRoots = doubleArrayOf(146.83, 174.61, 130.81, 110.00)
-        val beatSec = durationSec / notes.size
-        val barSec = durationSec / bassRoots.size
+        val barSec = durationSec / chords.size
+
+        // Sparse, tender felt-piano / harp notes (startSec, freqHz, amplitude)
+        val melodyNotes = listOf(
+            Triple(0.35, 329.63, 0.24),
+            Triple(1.75, 392.00, 0.20),
+            Triple(2.85, 349.23, 0.18),
+            Triple(4.40, 329.63, 0.24),
+            Triple(5.90, 293.66, 0.20),
+            Triple(7.10, 261.63, 0.18),
+            Triple(8.45, 349.23, 0.24),
+            Triple(9.95, 329.63, 0.20),
+            Triple(11.15, 293.66, 0.19),
+            Triple(12.50, 261.63, 0.22),
+            Triple(13.95, 329.63, 0.20),
+            Triple(15.05, 293.66, 0.16),
+        )
 
         for (i in 0 until len) {
             val t = i.toDouble() / SR
-            val beatIdx = ((t / beatSec).toInt()).coerceIn(0, notes.lastIndex)
-            val bt = t - beatIdx * beatSec
-            val f = notes[beatIdx]
-            val pluckEnv = min(1.0, bt / 0.008) * exp(-bt * 4.2)
-            val lute = pluckEnv * (
-                sin(TWO_PI * f * bt) * 0.65 +
-                    sin(TWO_PI * f * 2.0 * bt) * 0.25 * exp(-bt * 5.0) +
-                    sin(TWO_PI * f * 3.0 * bt) * 0.10 * exp(-bt * 9.0)
-                )
-
-            val barIdx = ((t / barSec).toInt()).coerceIn(0, bassRoots.lastIndex)
+            val barIdx = ((t / barSec).toInt()).coerceIn(0, chords.lastIndex)
             val barT = t - barIdx * barSec
-            val bf = bassRoots[barIdx]
-            val bassEnv = min(1.0, barT / 0.04) * exp(-barT * 1.1)
-            val bass = bassEnv * sin(TWO_PI * bf * barT) * 0.40
+            val chord = chords[barIdx]
 
-            buf[i] = lute + bass
+            // Smooth bell-shaped chord swell so chords melt softly into one another
+            val normBar = (barT / barSec).coerceIn(0.0, 1.0)
+            val swell = sin(PI * normBar)
+            val padEnv = swell * swell * 0.42 + swell * 0.58
+            val breath = 0.90 + 0.10 * sin(TWO_PI * 0.1875 * t)
+
+            var pad = 0.0
+            for (nIdx in chord.indices) {
+                val freq = chord[nIdx]
+                val weight = if (nIdx == 0) 0.34 else 0.19
+                // Subtle warm analog chorus via +/-0.12% micro-detune
+                pad += weight * (
+                    sin(TWO_PI * freq * t) * 0.62 +
+                        sin(TWO_PI * (freq * 1.0012) * t + nIdx * 0.7) * 0.22 +
+                        sin(TWO_PI * (freq * 0.9988) * t + nIdx * 1.3) * 0.16
+                    )
+            }
+            var sample = pad * padEnv * breath * 0.58
+
+            // Gentle acoustic harp / felt-piano melody notes
+            for ((start, freq, amp) in melodyNotes) {
+                var dt = t - start
+                if (dt < 0.0) dt += durationSec // wrap tail smoothly across loop seam
+                if (dt in 0.0..3.6) {
+                    val att = min(1.0, dt / 0.038)
+                    val decay = exp(-dt * 1.45)
+                    val tone = sin(TWO_PI * freq * dt) * 0.84 +
+                        sin(TWO_PI * (freq * 2.0) * dt) * 0.16 * exp(-dt * 2.6)
+                    sample += amp * att * decay * tone
+                }
+            }
+            dry[i] = sample
         }
-        return normalizeLoopPcm16(buf, peak = 0.65)
+
+        val wet = applySeamlessAmbientWash(
+            input = dry,
+            taps = listOf(
+                (SR * 0.38).toInt() to 0.26,
+                (SR * 0.76).toInt() to 0.14,
+                (SR * 1.14).toInt() to 0.07,
+            ),
+            lowPassAlpha = 0.26,
+        )
+        return normalizeLoopPcm16(wet, peak = 0.56)
     }
 
+    /**
+     * Song 2 ("Moonlit Tea Garden"): 16-second tranquil nocturnal pentatonic zen ambience.
+     * Silky open-fifth breathing pads, distant meditative singing-bowl droplets, and a
+     * whisper-quiet warm breeze bed with seamless wrap-around reverb.
+     */
     private fun synthChinatownPentatonicLoop(): ShortArray {
-        val durationSec = 8.0
+        val durationSec = 16.0
         val len = (SR * durationSec).toInt()
-        val buf = DoubleArray(len)
-        // G major pentatonic guzheng phrasing (G4, A4, B4, D5, E5, G5)
-        val notes = doubleArrayOf(
-            392.00, 440.00, 493.88, 587.33,
-            659.25, 587.33, 493.88, 440.00,
-            392.00, 493.88, 587.33, 783.99,
-            659.25, 587.33, 493.88, 392.00,
+        val dry = DoubleArray(len)
+        val rng = Random(1965)
+
+        val drones = arrayOf(
+            doubleArrayOf(110.00, 164.81, 220.00), // Am open fifth
+            doubleArrayOf(87.31, 130.81, 220.00),  // Fmaj7 rootless airy fifth
+            doubleArrayOf(130.81, 196.00, 261.63), // C open fifth
+            doubleArrayOf(98.00, 146.83, 246.94),  // G6 serene resolve
         )
-        val drones = doubleArrayOf(196.00, 146.83, 164.81, 196.00)
-        val beatSec = durationSec / notes.size
         val barSec = durationSec / drones.size
 
+        // Meditative A-minor / C-major pentatonic singing-bowl notes (startSec, freqHz, amp)
+        val chimes = listOf(
+            Triple(0.60, 329.63, 0.24), // E4
+            Triple(2.40, 392.00, 0.20), // G4
+            Triple(4.50, 440.00, 0.22), // A4
+            Triple(6.40, 329.63, 0.18), // E4
+            Triple(8.30, 523.25, 0.21), // C5
+            Triple(10.20, 392.00, 0.20), // G4
+            Triple(12.30, 329.63, 0.22), // E4
+            Triple(14.15, 293.66, 0.18), // D4
+        )
+
+        var breezeState = 0.0
         for (i in 0 until len) {
             val t = i.toDouble() / SR
-            val beatIdx = ((t / beatSec).toInt()).coerceIn(0, notes.lastIndex)
-            val bt = t - beatIdx * beatSec
-            val f = notes[beatIdx]
-            val vibrato = 1.0 + 0.004 * sin(TWO_PI * 5.2 * bt)
-            val env = min(1.0, bt / 0.012) * exp(-bt * 3.6)
-            val guzheng = env * (
-                sin(TWO_PI * f * vibrato * bt) * 0.70 +
-                    sin(TWO_PI * f * 2.0 * bt) * 0.22 * exp(-bt * 6.5)
-                )
-
             val barIdx = ((t / barSec).toInt()).coerceIn(0, drones.lastIndex)
             val barT = t - barIdx * barSec
-            val droneEnv = sin(PI * (barT / barSec).coerceIn(0.0, 1.0)) * 0.28
-            val drone = droneEnv * sin(TWO_PI * drones[barIdx] * t)
+            val drone = drones[barIdx]
 
-            buf[i] = guzheng + drone
+            val normBar = (barT / barSec).coerceIn(0.0, 1.0)
+            val barEnv = 0.35 + 0.65 * sin(PI * normBar)
+            val slowBreath = 0.86 + 0.14 * sin(TWO_PI * 0.125 * t)
+
+            var pad = 0.0
+            for (dIdx in drone.indices) {
+                val f = drone[dIdx]
+                val w = if (dIdx == 0) 0.36 else 0.22
+                pad += w * (
+                    sin(TWO_PI * f * t) * 0.72 +
+                        sin(TWO_PI * (f * 1.001) * t + dIdx * 0.9) * 0.28
+                    )
+            }
+
+            // Whisper-quiet filtered courtyard breeze
+            val white = rng.nextDouble() * 2.0 - 1.0
+            breezeState = breezeState * 0.96 + white * 0.04
+            val breeze = breezeState * 0.09 * (0.75 + 0.25 * sin(TWO_PI * 0.125 * t))
+
+            var sample = pad * barEnv * slowBreath * 0.56 + breeze
+
+            for ((start, freq, amp) in chimes) {
+                var dt = t - start
+                if (dt < 0.0) dt += durationSec
+                if (dt in 0.0..4.5) {
+                    val att = min(1.0, dt / 0.055)
+                    val decay = exp(-dt * 1.05)
+                    val shimmer = 1.0 + 0.0022 * sin(TWO_PI * 3.2 * dt)
+                    val bowl = sin(TWO_PI * freq * shimmer * dt) * 0.86 +
+                        sin(TWO_PI * (freq * 2.0) * dt) * 0.14 * exp(-dt * 2.2)
+                    sample += amp * att * decay * bowl
+                }
+            }
+            dry[i] = sample
         }
-        return normalizeLoopPcm16(buf, peak = 0.62)
+
+        val wet = applySeamlessAmbientWash(
+            input = dry,
+            taps = listOf(
+                (SR * 0.46).toInt() to 0.30,
+                (SR * 0.92).toInt() to 0.17,
+                (SR * 1.38).toInt() to 0.08,
+            ),
+            lowPassAlpha = 0.22,
+        )
+        return normalizeLoopPcm16(wet, peak = 0.54)
+    }
+
+    /**
+     * Circular multi-tap delay wash + gentle one-pole low-pass filter so ambient loops
+     * sound warm, spacious, and wrap across the loop boundary with zero seam click.
+     */
+    private fun applySeamlessAmbientWash(
+        input: DoubleArray,
+        taps: List<Pair<Int, Double>>,
+        lowPassAlpha: Double,
+    ): DoubleArray {
+        val len = input.size
+        val wet = DoubleArray(len)
+        for (i in 0 until len) {
+            var s = input[i]
+            for ((delaySamples, gain) in taps) {
+                val idx = ((i - delaySamples) % len + len) % len
+                s += input[idx] * gain
+            }
+            wet[i] = s
+        }
+        // Two-pass warm low-pass filter (wrapped around seam for continuity)
+        var lp = wet[len - 1]
+        for (i in 0 until len) {
+            lp += lowPassAlpha * (wet[i] - lp)
+            wet[i] = lp
+        }
+        return wet
     }
 
     private fun synthWarRoomLoop(): ShortArray {

@@ -1,5 +1,6 @@
 package com.example.hub
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -30,7 +31,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PlayArrow
@@ -66,13 +69,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.credentials.CredentialManager
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
@@ -89,6 +95,7 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
+import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.games.chinatown.ui.screens.SeatRowCard
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.example.games.chinatown.viewmodel.OnlineUiState
@@ -117,6 +124,7 @@ fun OnlineLoungeScreen(
     onOpenRoom: (String) -> Unit,
     onStartOnlineMatch: () -> Unit,
     onLeaveLobby: () -> Unit,
+    onTerminateLobby: () -> Unit = onLeaveLobby,
     onToggleOnlineVoiceChat: (Boolean) -> Unit = {},
     onInviteFriendToActiveRoom: (friendUid: String, friendName: String) -> Unit = { _, _ -> },
     onSendRoomChat: (String) -> Unit = {},
@@ -144,6 +152,17 @@ fun OnlineLoungeScreen(
         mutableStateOf(
             initialGameId?.takeIf { it in GameCatalog.registeredGameIds } ?: GameCatalog.defaultGame().gameId
         )
+    }
+    var showHostLobbyExitDialog by remember { mutableStateOf(false) }
+    var navigateBackAfterHostExit by remember { mutableStateOf(false) }
+
+    val isHostingOpenLobby = uiState.activeOnlineRoom != null &&
+        uiState.activeOnlineRoom.status == "LOBBY" &&
+        uiState.activeOnlineRoom.hostUid == currentUser?.uid
+
+    BackHandler(enabled = isHostingOpenLobby) {
+        navigateBackAfterHostExit = true
+        showHostLobbyExitDialog = true
     }
 
     LaunchedEffect(Unit) {
@@ -182,7 +201,14 @@ fun OnlineLoungeScreen(
                 title = { Text(strings.onlineLoungeTitle) },
                 navigationIcon = {
                     IconButton(
-                        onClick = onBack,
+                        onClick = {
+                            if (isHostingOpenLobby) {
+                                navigateBackAfterHostExit = true
+                                showHostLobbyExitDialog = true
+                            } else {
+                                onBack()
+                            }
+                        },
                         modifier = Modifier.testTag("online_back_button"),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
@@ -339,7 +365,14 @@ fun OnlineLoungeScreen(
                             onSetRoomChatOpen = onSetRoomChatOpen,
                             onClearRoomChatError = onClearRoomChatError,
                             onStartOnlineMatch = onStartOnlineMatch,
-                            onLeaveLobby = onLeaveLobby,
+                            onLeaveLobby = {
+                                if (isHostingOpenLobby) {
+                                    navigateBackAfterHostExit = false
+                                    showHostLobbyExitDialog = true
+                                } else {
+                                    onLeaveLobby()
+                                }
+                            },
                         )
                     } else if (targetInviteCode != null && activeRoom?.roomCode != targetInviteCode && uiState.isOnlineBusy) {
                         Card(
@@ -391,7 +424,7 @@ fun OnlineLoungeScreen(
                                     text = strings.selectGameForRoomLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.7.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
                                     ),
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -688,6 +721,34 @@ fun OnlineLoungeScreen(
             }
         }
     }
+
+    if (showHostLobbyExitDialog) {
+        HostLeaveOrTerminateDialog(
+            isPersian = strings.isPersian,
+            isOnline = true,
+            isLobby = true,
+            onTerminateGame = {
+                showHostLobbyExitDialog = false
+                onTerminateLobby()
+                if (navigateBackAfterHostExit) {
+                    navigateBackAfterHostExit = false
+                    onBack()
+                }
+            },
+            onLeaveKeepOpen = {
+                showHostLobbyExitDialog = false
+                onLeaveLobby()
+                if (navigateBackAfterHostExit) {
+                    navigateBackAfterHostExit = false
+                    onBack()
+                }
+            },
+            onStay = {
+                showHostLobbyExitDialog = false
+                navigateBackAfterHostExit = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -732,6 +793,15 @@ private fun OnlineWaitingRoomCard(
             .sortedByDescending { if (it.third) 1 else 0 }
     }
 
+    val clipboardManager = LocalClipboardManager.current
+    var codeCopied by remember(room.roomCode) { mutableStateOf(false) }
+    LaunchedEffect(codeCopied) {
+        if (codeCopied) {
+            delay(2_000L)
+            codeCopied = false
+        }
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.5.dp, BurnishedGold),
@@ -746,17 +816,61 @@ private fun OnlineWaitingRoomCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = strings.roomInviteCode,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
-                        text = room.roomCode,
-                        style = MaterialTheme.typography.displayLarge.copy(letterSpacing = 4.sp),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = room.roomCode,
+                            style = MaterialTheme.typography.displayLarge.copy(letterSpacing = 4.sp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Surface(
+                            onClick = {
+                                haptics.cardTap()
+                                clipboardManager.setText(AnnotatedString(room.roomCode))
+                                codeCopied = true
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (codeCopied) ImperialJade.copy(alpha = 0.16f) else MaterialTheme.colorScheme.tertiaryContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                if (codeCopied) ImperialJade else BurnishedGold.copy(alpha = 0.8f),
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("online_copy_room_code_btn"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (codeCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                                    contentDescription = if (strings.isPersian) "کپی کد اتاق" else "Copy room code",
+                                    tint = if (codeCopied) ImperialJade else MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = when {
+                                        codeCopied && strings.isPersian -> "کپی شد"
+                                        codeCopied -> "Copied"
+                                        strings.isPersian -> "کپی"
+                                        else -> "Copy"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (codeCopied) ImperialJade else MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                            }
+                        }
+                    }
                 }
                 GameTagPill(gameId = room.gameId)
             }
@@ -789,7 +903,7 @@ private fun OnlineWaitingRoomCard(
                             text = strings.inviteFriendsFromLobbyHeader,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.6.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                             ),
                             color = MaterialTheme.colorScheme.primary,
                         )

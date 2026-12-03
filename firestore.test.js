@@ -235,7 +235,16 @@ test("1:30 Empty Online Room Auto-Destruction: rejects premature delete & backda
   // Cannot delete IN_PROGRESS room while players are active
   await assertFails(aliceDb.collection("onlineRooms").doc(ROOM_CODE).delete());
 
-  // Bob leaves temporarily -> Alice still active, emptySince stays null
+  // Bob tries to maliciously drop Alice from activeMemberUids while leaving -> REJECTED!
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      activeMemberUids: [],
+      emptySince: nowPast(500),
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Bob leaves temporarily -> removes ONLY self, Alice still active, emptySince stays null
   await assertSucceeds(
     bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
       activeMemberUids: [ALICE_UID],
@@ -362,56 +371,152 @@ test("Online Voice Packets: room members send & list bounded packets, spoofing &
   );
 });
 
-test("Global Leaderboard: owner bounded increment succeeds, cheating deltas & inconsistent sums fail", async () => {
+test("Global Leaderboard: receipt-verified finished-room increments succeed, unverified farming & double-claim fail", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const RISK_ROOM = "RISK01";
+  const CT_ROOM = "CHIN02";
 
-  const initialEntry = {
+  // Seed two FINISHED rooms where Alice is a seated member
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("onlineRooms").doc(RISK_ROOM).set(
+      makeRoomPayload({
+        gameId: "risk_world",
+        roomCode: RISK_ROOM,
+        memberUids: [ALICE_UID, BOB_UID],
+        activeMemberUids: [ALICE_UID],
+        status: "FINISHED",
+        phase: "GAME_OVER",
+        revision: 12,
+      })
+    );
+    await db.collection("onlineRooms").doc(CT_ROOM).set(
+      makeRoomPayload({
+        gameId: "chinatown_1965",
+        roomCode: CT_ROOM,
+        memberUids: [ALICE_UID, BOB_UID],
+        activeMemberUids: [ALICE_UID],
+        status: "FINISHED",
+        phase: "GAME_OVER",
+        revision: 9,
+      })
+    );
+  });
+
+  // Zero-stat profile registration succeeds without a match receipt
+  const zeroEntry = {
     uid: ALICE_UID,
     displayName: "Alice",
     avatarId: 5,
+    totalOnlineWins: 0,
+    totalOnlineMatches: 0,
+    ratingPoints: 0,
+    riskWins: 0,
+    riskMatches: 0,
+    riskPoints: 0,
+    chinatownWins: 0,
+    chinatownMatches: 0,
+    chinatownPoints: 0,
+    lastMatchRoomId: "",
+    updatedAt: nowPast(2000),
+  };
+  await assertSucceeds(aliceDb.collection("leaderboard").doc(ALICE_UID).set(zeroEntry));
+
+  // Unverified stat inflation without a finished room receipt REJECTED!
+  await assertFails(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).update({
+      totalOnlineWins: 1,
+      totalOnlineMatches: 1,
+      ratingPoints: 100,
+      riskWins: 1,
+      riskMatches: 1,
+      riskPoints: 100,
+      lastMatchRoomId: RISK_ROOM,
+      updatedAt: nowPast(1500),
+    })
+  );
+
+  // Valid atomic Risk match receipt + leaderboard increment SUCCEEDS
+  const riskBatch = aliceDb.batch();
+  riskBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(RISK_ROOM),
+    {
+      userId: ALICE_UID,
+      roomId: RISK_ROOM,
+      gameId: "risk_world",
+      won: true,
+      pointsAwarded: 100,
+      createdAt: nowPast(1200),
+    }
+  );
+  riskBatch.update(aliceDb.collection("leaderboard").doc(ALICE_UID), {
     totalOnlineWins: 1,
     totalOnlineMatches: 1,
     ratingPoints: 100,
     riskWins: 1,
     riskMatches: 1,
     riskPoints: 100,
-    chinatownWins: 0,
-    chinatownMatches: 0,
-    chinatownPoints: 0,
-    updatedAt: nowPast(2000),
-  };
+    lastMatchRoomId: RISK_ROOM,
+    updatedAt: nowPast(1200),
+  });
+  await assertSucceeds(riskBatch.commit());
 
-  // Valid create (1 match, 1 win, 100 pts)
-  await assertSucceeds(aliceDb.collection("leaderboard").doc(ALICE_UID).set(initialEntry));
+  // Replaying the same RISK_ROOM receipt REJECTED!
+  const replayBatch = aliceDb.batch();
+  replayBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(RISK_ROOM),
+    {
+      userId: ALICE_UID,
+      roomId: RISK_ROOM,
+      gameId: "risk_world",
+      won: true,
+      pointsAwarded: 100,
+      createdAt: nowPast(900),
+    }
+  );
+  replayBatch.update(aliceDb.collection("leaderboard").doc(ALICE_UID), {
+    totalOnlineWins: 2,
+    totalOnlineMatches: 2,
+    ratingPoints: 200,
+    riskWins: 2,
+    riskMatches: 2,
+    riskPoints: 200,
+    lastMatchRoomId: RISK_ROOM,
+    updatedAt: nowPast(900),
+  });
+  await assertFails(replayBatch.commit());
 
-  // Valid bounded increment (+1 Chinatown match, +1 win, +100 pts)
+  // Valid atomic Chinatown match receipt + leaderboard increment SUCCEEDS
+  const ctBatch = aliceDb.batch();
+  ctBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(CT_ROOM),
+    {
+      userId: ALICE_UID,
+      roomId: CT_ROOM,
+      gameId: "chinatown_1965",
+      won: true,
+      pointsAwarded: 90,
+      createdAt: nowPast(800),
+    }
+  );
+  ctBatch.update(aliceDb.collection("leaderboard").doc(ALICE_UID), {
+    totalOnlineWins: 2,
+    totalOnlineMatches: 2,
+    ratingPoints: 190,
+    chinatownWins: 1,
+    chinatownMatches: 1,
+    chinatownPoints: 90,
+    lastMatchRoomId: CT_ROOM,
+    updatedAt: nowPast(800),
+  });
+  await assertSucceeds(ctBatch.commit());
+
+  // Identity-only display name & avatar update without changing stats SUCCEEDS
   await assertSucceeds(
     aliceDb.collection("leaderboard").doc(ALICE_UID).update({
-      totalOnlineWins: 2,
-      totalOnlineMatches: 2,
-      ratingPoints: 200,
-      chinatownWins: 1,
-      chinatownMatches: 1,
-      chinatownPoints: 100,
-      updatedAt: nowPast(1000),
-    })
-  );
-
-  // Cheating jump (+500 pts) REJECTED
-  await assertFails(
-    aliceDb.collection("leaderboard").doc(ALICE_UID).update({
-      ratingPoints: 700,
-      riskPoints: 600,
-      updatedAt: nowPast(500),
-    })
-  );
-
-  // Inconsistent sum (totalOnlineWins != riskWins + chinatownWins) REJECTED
-  await assertFails(
-    aliceDb.collection("leaderboard").doc(ALICE_UID).update({
-      totalOnlineWins: 3,
-      totalOnlineMatches: 3,
+      displayName: "Commander Alice",
+      avatarId: 12,
       updatedAt: nowPast(500),
     })
   );
@@ -484,6 +589,21 @@ test("Blocked Users: owner blocks user, server rejects friend requests & room in
       status: "PENDING",
       createdAt: nowPast(500),
       updatedAt: nowPast(500),
+    })
+  );
+
+  // Alice hosts an open lobby -> blocked Bob CANNOT join Alice's lobby!
+  await assertSucceeds(aliceDb.collection("onlineRooms").doc(ROOM_CODE).set(makeRoomPayload()));
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: false },
+      ],
+      updatedAt: nowPast(400),
     })
   );
 
@@ -577,53 +697,148 @@ test("Daily Free Coins (7-day UTC streak) & Server-Safe Coin Wallet Anti-Cheat",
     })
   );
 
-  // Valid atomic mission claim (gh_play_any_game = 75 coins) with deterministic receipt ID
-  const missionReceiptId = `${today}_gh_play_any_game`;
-  const missionReceiptRef = aliceDb
-    .collection("users")
-    .doc(ALICE_UID)
-    .collection("missionRewards")
-    .doc(missionReceiptId);
-
-  const batchMission = aliceDb.batch();
-  batchMission.set(missionReceiptRef, {
+  // Valid atomic mission claim for slot 0 (gh_play_any_game = 75 coins)
+  const slot0Id = `${today}_slot0`;
+  const slot0Ref = aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc(slot0Id);
+  const batchSlot0 = aliceDb.batch();
+  batchSlot0.set(slot0Ref, {
     userId: ALICE_UID,
     dayKey: today,
     rewardType: "MISSION_CLAIM",
+    slotIndex: 0,
     templateId: "gh_play_any_game",
     gameId: "all_games",
     missionTitle: "GuildHall Warm-Up",
     coinsAwarded: 75,
     createdAt: nowPast(400),
   });
-  batchMission.update(walletRef, {
+  batchSlot0.update(walletRef, {
     guildCoins: 100, // 25 + 75
     totalMissionsCompleted: 1,
     streakDays: 1,
     lastCompletedDayKey: today,
-    lastRewardId: missionReceiptId,
+    lastRewardId: slot0Id,
     updatedAt: nowPast(400),
   });
-  await assertSucceeds(batchMission.commit());
+  await assertSucceeds(batchSlot0.commit());
 
-  // Reusing same mission receipt or inflating reward for gh_play_any_game (999 instead of 75) REJECTED!
+  // Claiming Daily Chest BEFORE all 3 slots (slot0..2) are claimed REJECTED!
+  const chestId = `${today}_daily_chest_bonus`;
+  const chestRef = aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc(chestId);
+  await assertFails(
+    chestRef.set({
+      userId: ALICE_UID,
+      dayKey: today,
+      rewardType: "DAILY_CHEST",
+      slotIndex: -1,
+      templateId: "daily_chest_bonus",
+      gameId: "all_games",
+      missionTitle: "Daily Chest Bonus",
+      coinsAwarded: 100,
+      createdAt: nowPast(350),
+    })
+  );
+
+  // Attempting a 4th mission slot (slot3) or inflating reward REJECTED!
   await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
       .collection("missionRewards")
-      .doc(`${today}_ct_build_4_shops`)
+      .doc(`${today}_slot3`)
       .set({
         userId: ALICE_UID,
         dayKey: today,
         rewardType: "MISSION_CLAIM",
+        slotIndex: 3,
+        templateId: "ct_build_4_shops",
+        gameId: "chinatown_1965",
+        missionTitle: "Overflow Slot",
+        coinsAwarded: 70,
+        createdAt: nowPast(340),
+      })
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("missionRewards")
+      .doc(`${today}_slot1`)
+      .set({
+        userId: ALICE_UID,
+        dayKey: today,
+        rewardType: "MISSION_CLAIM",
+        slotIndex: 1,
         templateId: "ct_build_4_shops",
         gameId: "chinatown_1965",
         missionTitle: "Hacked Reward",
         coinsAwarded: 500, // actual is 70!
-        createdAt: nowPast(300),
+        createdAt: nowPast(330),
       })
   );
+
+  // Claim slots 1 & 2, then Daily Chest SUCCEEDS!
+  const slot1Id = `${today}_slot1`;
+  const batchSlot1 = aliceDb.batch();
+  batchSlot1.set(aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc(slot1Id), {
+    userId: ALICE_UID,
+    dayKey: today,
+    rewardType: "MISSION_CLAIM",
+    slotIndex: 1,
+    templateId: "ct_build_4_shops",
+    gameId: "chinatown_1965",
+    missionTitle: "Shop Builder",
+    coinsAwarded: 70,
+    createdAt: nowPast(310),
+  });
+  batchSlot1.update(walletRef, {
+    guildCoins: 170,
+    totalMissionsCompleted: 2,
+    lastRewardId: slot1Id,
+    updatedAt: nowPast(310),
+  });
+  await assertSucceeds(batchSlot1.commit());
+
+  const slot2Id = `${today}_slot2`;
+  const batchSlot2 = aliceDb.batch();
+  batchSlot2.set(aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc(slot2Id), {
+    userId: ALICE_UID,
+    dayKey: today,
+    rewardType: "MISSION_CLAIM",
+    slotIndex: 2,
+    templateId: "ct_win_1_match",
+    gameId: "chinatown_1965",
+    missionTitle: "Chinatown Tycoon",
+    coinsAwarded: 160,
+    createdAt: nowPast(290),
+  });
+  batchSlot2.update(walletRef, {
+    guildCoins: 330,
+    totalMissionsCompleted: 3,
+    lastRewardId: slot2Id,
+    updatedAt: nowPast(290),
+  });
+  await assertSucceeds(batchSlot2.commit());
+
+  const batchChest = aliceDb.batch();
+  batchChest.set(chestRef, {
+    userId: ALICE_UID,
+    dayKey: today,
+    rewardType: "DAILY_CHEST",
+    slotIndex: -1,
+    templateId: "daily_chest_bonus",
+    gameId: "all_games",
+    missionTitle: "Daily Chest Bonus",
+    coinsAwarded: 100,
+    createdAt: nowPast(250),
+  });
+  batchChest.update(walletRef, {
+    guildCoins: 430,
+    dailyBonusClaimed: true,
+    lastRewardId: chestId,
+    updatedAt: nowPast(250),
+  });
+  await assertSucceeds(batchChest.commit());
 
   // Valid atomic coin spend (-30 coins) via coinTransactions
   const spendTxId = "tx_avatar_frame_1";
@@ -636,7 +851,7 @@ test("Daily Free Coins (7-day UTC streak) & Server-Safe Coin Wallet Anti-Cheat",
     createdAt: nowPast(200),
   });
   spendBatch.update(walletRef, {
-    guildCoins: 70, // 100 - 30
+    guildCoins: 400, // 430 - 30
     lastRewardId: spendTxId,
     updatedAt: nowPast(200),
   });

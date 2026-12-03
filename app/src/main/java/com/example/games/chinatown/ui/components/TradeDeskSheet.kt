@@ -54,6 +54,7 @@ import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.clanColor
 import com.example.games.chinatown.engine.ChinatownEngine
@@ -79,10 +80,15 @@ fun TradeDeskPanel(
     onToggleDoneTrading: (Boolean) -> Unit,
     onOpenTradeDeskModal: () -> Unit,
     isFullScreen: Boolean = false,
+    showDoneTradingHeader: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
+    val isDark = LocalIsDarkTheme.current
+    val cardSurface = if (isDark) Color(0xFF291D19) else IvoryCardSurface
+    val subtleSurface = if (isDark) Color(0xFF261A17) else ParchmentSurface
+    val subtleBorder = if (isDark) BurnishedGold.copy(alpha = 0.28f) else HairlineSepia
     val isTradePhase = gameState.phaseEnum() == GamePhase.TRADE
     val pendingOffers = gameState.tradeOffers.filter { it.status == TradeStatus.PENDING.name }
     val incomingOffers = pendingOffers.filter { it.toPlayerId == viewingPlayer.id }
@@ -92,13 +98,13 @@ fun TradeDeskPanel(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (!isTradePhase) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = ParchmentSurface,
-                border = BorderStroke(1.dp, HairlineSepia),
+                color = subtleSurface,
+                border = BorderStroke(1.dp, subtleBorder),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -110,48 +116,51 @@ fun TradeDeskPanel(
                     Text(
                         text = strings.tradeClosedNotice,
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
             return
         }
 
-        // Done Trading status strip
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (viewingPlayer.doneTrading) ImperialJade.copy(alpha = 0.14f) else ParchmentSurface,
-            border = BorderStroke(1.dp, if (viewingPlayer.doneTrading) ImperialJade else HairlineSepia),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+        // Done Trading status strip (only shown in Full-Screen since PhaseActionBar already pins Done Trading in Split View)
+        if (showDoneTradingHeader) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (viewingPlayer.doneTrading) ImperialJade.copy(alpha = 0.14f) else subtleSurface,
+                border = BorderStroke(1.dp, if (viewingPlayer.doneTrading) ImperialJade else subtleBorder),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    val doneCount = gameState.players.count { it.doneTrading }
-                    Text(
-                        text = "${strings.tradingRoundHeader} · ${strings.digits(doneCount)}/${strings.digits(gameState.players.size)} ${strings.readyCountSuffix}",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        text = if (viewingPlayer.doneTrading) strings.waitingOthersTrade else strings.negotiateOrReady,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = {
-                        haptics.milestoneConfirm()
-                        onToggleDoneTrading(!viewingPlayer.doneTrading)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (viewingPlayer.doneTrading) MaterialTheme.colorScheme.outline else ImperialJade
-                    ),
-                    modifier = Modifier.testTag("done_trading_button"),
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(if (viewingPlayer.doneTrading) strings.reopenTradeButton else strings.doneTradingButton)
+                    Column(modifier = Modifier.weight(1f)) {
+                        val doneCount = gameState.players.count { it.doneTrading }
+                        Text(
+                            text = "${strings.tradingRoundHeader} · ${strings.digits(doneCount)}/${strings.digits(gameState.players.size)} ${strings.readyCountSuffix}",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = if (viewingPlayer.doneTrading) strings.waitingOthersTrade else strings.negotiateOrReady,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            haptics.milestoneConfirm()
+                            onToggleDoneTrading(!viewingPlayer.doneTrading)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (viewingPlayer.doneTrading) MaterialTheme.colorScheme.outline else ImperialJade
+                        ),
+                        modifier = Modifier.testTag("done_trading_button"),
+                    ) {
+                        Text(if (viewingPlayer.doneTrading) strings.reopenTradeButton else strings.doneTradingButton)
+                    }
                 }
             }
         }
@@ -270,8 +279,8 @@ fun TradeDeskPanel(
 
         // Propose / Counter Trade Composer
         Card(
-            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
-            border = BorderStroke(1.dp, HairlineSepia),
+            colors = CardDefaults.cardColors(containerColor = cardSurface),
+            border = BorderStroke(1.dp, subtleBorder),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {

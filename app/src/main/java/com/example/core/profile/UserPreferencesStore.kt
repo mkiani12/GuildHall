@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.achievements.LocalAchievementState
 import com.example.core.audio.GuildMusicTrack
+import com.example.core.audio.GuildSoundManager
 import com.example.core.i18n.AppLanguage
 import com.example.core.missions.DailyMissionProgress
 import com.example.core.missions.DailyMissionsState
@@ -110,7 +111,7 @@ class UserPreferencesStore(private val context: Context) {
     }
 
     val musicVolume: Flow<Float> = context.dataStore.data.map { prefs ->
-        (prefs[KEY_MUSIC_VOLUME] ?: 0.55f).coerceIn(0f, 1f)
+        (prefs[KEY_MUSIC_VOLUME] ?: GuildSoundManager.DEFAULT_MUSIC_VOLUME).coerceIn(0f, 1f)
     }
 
     val walkieVoiceVolume: Flow<Float> = context.dataStore.data.map { prefs ->

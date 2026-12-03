@@ -147,18 +147,18 @@ fun DailyStreakHubBadge(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(15.dp),
+        shape = RoundedCornerShape(14.dp),
         color = Color.Transparent,
-        border = BorderStroke(if (isActiveToday) 1.4.dp else 1.1.dp, borderColor),
+        border = BorderStroke(if (isActiveToday) 1.4.dp else 1.2.dp, borderColor),
         modifier = modifier
-            .height(50.dp)
+            .height(48.dp)
             .scale(popScale.value)
             .testTag("hub_daily_streak_badge"),
     ) {
         Row(
             modifier = Modifier
                 .background(backgroundBrush)
-                .padding(horizontal = 11.dp, vertical = 6.dp),
+                .padding(horizontal = 11.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {

@@ -100,7 +100,9 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.LacquerRedDark
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.LiveBeaconDot
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskBattleReport
@@ -173,7 +175,7 @@ fun RiskTopWarHud(
                 IconButton(
                     onClick = onExitMatch,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .testTag("risk_exit_match_btn"),
                 ) {
                     Icon(
@@ -307,7 +309,7 @@ fun RiskTopWarHud(
                 IconButton(
                     onClick = onToggleSound,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .testTag("risk_sound_toggle_btn"),
                 ) {
                     Icon(
@@ -335,7 +337,7 @@ fun RiskTopWarHud(
                     IconButton(
                         onClick = onExitMatch,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .testTag("risk_exit_match_btn"),
                     ) {
                         Icon(
@@ -400,7 +402,7 @@ fun RiskTopWarHud(
                     IconButton(
                         onClick = onToggleSound,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .testTag("risk_sound_toggle_btn"),
                     ) {
                         Icon(
@@ -486,7 +488,7 @@ private fun OnlineChatHudButton(
         IconButton(
             onClick = onOpenRoomChat,
             modifier = Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .testTag("risk_open_room_chat_btn"),
         ) {
             Icon(
@@ -635,7 +637,7 @@ fun RiskSideCommandDock(
                 IconButton(
                     onClick = onCollapseDock,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .testTag("risk_dock_collapse_btn"),
                 ) {
                     Icon(
@@ -646,6 +648,16 @@ fun RiskSideCommandDock(
                 }
             }
             HorizontalDivider(color = BurnishedGold.copy(alpha = 0.4f))
+
+            // Streamlined 3-Step Phase Stepper & Dynamic Contextual Micro-Hint
+            RiskPhaseStepperAndMicroHint(
+                uiState = uiState,
+                state = state,
+                strings = strings,
+                canLocalAct = canLocalAct,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
             Column(
                 modifier = Modifier
@@ -721,9 +733,15 @@ fun RiskBottomCommandDock(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            RiskPhaseStepperAndMicroHint(
+                uiState = uiState,
+                state = state,
+                strings = strings,
+                canLocalAct = canLocalAct,
+            )
             RiskCommandPhaseBody(
                 uiState = uiState,
                 state = state,
@@ -746,6 +764,171 @@ fun RiskBottomCommandDock(
                 onOpenObjectives = onOpenObjectives,
                 onSkipStartingManeuver = onSkipStartingManeuver,
             )
+        }
+    }
+}
+
+@Composable
+private fun RiskPhaseStepperAndMicroHint(
+    uiState: RiskUiState,
+    state: RiskGameState,
+    strings: RiskStringBundle,
+    canLocalAct: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val phase = state.phaseEnum()
+    val active = state.activePlayer()
+    val mustTrade = !state.isRevisedMode() &&
+        phase == RiskPhase.REINFORCE &&
+        (active?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+    val activeStepIndex = when (phase) {
+        RiskPhase.REINFORCE, RiskPhase.STARTING_MANEUVER -> 0
+        RiskPhase.ATTACK, RiskPhase.OCCUPY, RiskPhase.PLACE_AIRFIELD -> 1
+        RiskPhase.FORTIFY -> 2
+        else -> -1
+    }
+    val hintText = strings.contextualMicroHint(
+        phase = phase,
+        canLocalAct = canLocalAct,
+        mustTradeCards = mustTrade,
+        hasOrigin = uiState.selectedOriginId != null,
+        hasTarget = uiState.selectedTargetId != null,
+        pendingArmies = active?.reinforcementsRemaining ?: 0,
+    )
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (activeStepIndex >= 0) {
+            val stepLabels = listOf(
+                strings.stepperReinforceLabel,
+                strings.stepperAttackLabel,
+                strings.stepperFortifyLabel,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("risk_phase_stepper"),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                stepLabels.forEachIndexed { idx, label ->
+                    val isCurrent = idx == activeStepIndex
+                    val isDone = idx < activeStepIndex
+                    val chipBrush = when {
+                        isCurrent -> Brush.horizontalGradient(listOf(LacquerRed, LacquerRedDark))
+                        isDone -> Brush.horizontalGradient(
+                            listOf(ImperialJade.copy(alpha = 0.24f), ImperialJade.copy(alpha = 0.14f))
+                        )
+                        else -> Brush.horizontalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.surfaceVariant,
+                                MaterialTheme.colorScheme.surfaceVariant,
+                            )
+                        )
+                    }
+                    val chipFg = when {
+                        isCurrent -> IvoryCardSurface
+                        isDone -> ImperialJade
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(
+                            width = if (isCurrent) 1.3.dp else 0.8.dp,
+                            color = when {
+                                isCurrent -> BurnishedGoldBright
+                                isDone -> ImperialJade.copy(alpha = 0.65f)
+                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                            },
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .background(chipBrush)
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                        ) {
+                            if (isCurrent) {
+                                LiveBeaconDot(color = BurnishedGoldBright, size = 5.dp)
+                            } else if (isDone) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = ImperialJade,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                ),
+                                color = chipFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                    if (idx < stepLabels.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .width(10.dp)
+                                .height(2.dp)
+                                .background(
+                                    if (idx < activeStepIndex) {
+                                        ImperialJade.copy(alpha = 0.8f)
+                                    } else {
+                                        BurnishedGold.copy(alpha = 0.35f)
+                                    }
+                                )
+                        )
+                    }
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = if (mustTrade) {
+                Color(0xFF451212)
+            } else {
+                MahoganyInk.copy(alpha = 0.92f)
+            },
+            border = BorderStroke(
+                1.dp,
+                if (mustTrade) Color(0xFFFF8A80) else BurnishedGoldBright.copy(alpha = 0.58f),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("risk_contextual_micro_hint"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                LiveBeaconDot(
+                    color = if (mustTrade) Color(0xFFFF8A80) else BurnishedGoldBright,
+                    size = 6.dp,
+                )
+                Text(
+                    text = hintText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 14.sp,
+                    ),
+                    color = if (mustTrade) Color(0xFFFFD6D1) else IvoryCardSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

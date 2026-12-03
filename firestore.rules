@@ -347,7 +347,7 @@ service cloud.firestore {
           'totalOnlineWins', 'totalOnlineMatches', 'ratingPoints',
           'riskWins', 'riskMatches', 'riskPoints',
           'chinatownWins', 'chinatownMatches', 'chinatownPoints',
-          'updatedAt'
+          'lastMatchRoomId', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
@@ -367,7 +367,32 @@ service cloud.firestore {
         data.totalOnlineMatches == data.riskMatches + data.chinatownMatches &&
         data.totalOnlineWins == data.riskWins + data.chinatownWins &&
         data.ratingPoints == data.riskPoints + data.chinatownPoints &&
+        (!('lastMatchRoomId' in data) || data.lastMatchRoomId == '' || isValidRoomCode(data.lastMatchRoomId)) &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOnlineMatchReceipt(data) {
+      return data.keys().hasAll(['userId', 'roomId', 'gameId', 'won', 'pointsAwarded', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'roomId', 'gameId', 'won', 'pointsAwarded', 'createdAt']) &&
+        isValidId(data.userId) &&
+        isValidRoomCode(data.roomId) &&
+        isValidGameId(data.gameId) &&
+        data.won is bool &&
+        data.pointsAwarded is int && data.pointsAwarded >= 0 && data.pointsAwarded <= 150 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function hasMatchingNewMatchReceipt(userId, roomId, pointsDelta, wonDelta, riskMatchDelta, ctMatchDelta) {
+      let receiptPath = /databases/$(database)/documents/users/$(userId)/onlineMatchReceipts/$(roomId);
+      return isValidRoomCode(roomId) &&
+        !exists(receiptPath) &&
+        existsAfter(receiptPath) &&
+        getAfter(receiptPath).data.pointsAwarded == pointsDelta &&
+        getAfter(receiptPath).data.won == (wonDelta == 1) &&
+        (
+          (riskMatchDelta == 1 && ctMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'risk_world') ||
+          (ctMatchDelta == 1 && riskMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'chinatown_1965')
+        );
     }
 
     function isValidBlockedUser(data) {
@@ -467,19 +492,29 @@ service cloud.firestore {
           'missionTitle', 'coinsAwarded', 'createdAt'
         ]) &&
         data.keys().hasOnly([
-          'userId', 'dayKey', 'rewardType', 'templateId', 'gameId',
+          'userId', 'dayKey', 'rewardType', 'slotIndex', 'templateId', 'gameId',
           'missionTitle', 'coinsAwarded', 'createdAt'
         ]) &&
         isValidId(data.userId) &&
         isValidDayKey(data.dayKey) &&
         data.dayKey == serverUtcDayKey() &&
         data.rewardType in ['MISSION_CLAIM', 'DAILY_CHEST'] &&
+        (
+          (data.rewardType == 'MISSION_CLAIM' && ('slotIndex' in data) && data.slotIndex is int && data.slotIndex >= 0 && data.slotIndex <= 2 && data.templateId != 'daily_chest_bonus') ||
+          (data.rewardType == 'DAILY_CHEST' && (!('slotIndex' in data) || data.slotIndex == -1) && data.templateId == 'daily_chest_bonus')
+        ) &&
         data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 64 &&
         missionRewardForTemplate(data.templateId) > 0 &&
         isValidMissionGameId(data.gameId) &&
         data.missionTitle is string && data.missionTitle.size() >= 1 && data.missionTitle.size() <= 80 &&
         data.coinsAwarded is int && data.coinsAwarded == missionRewardForTemplate(data.templateId) &&
         data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function hasAllDailyMissionSlotsClaimed(userId, dayKey) {
+      return exists(/databases/$(database)/documents/users/$(userId)/missionRewards/$(dayKey + '_slot0')) &&
+        exists(/databases/$(database)/documents/users/$(userId)/missionRewards/$(dayKey + '_slot1')) &&
+        exists(/databases/$(database)/documents/users/$(userId)/missionRewards/$(dayKey + '_slot2'));
     }
 
     function isValidDailyCoinClaim(data) {
@@ -530,92 +565,93 @@ service cloud.firestore {
         incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE'] &&
         incoming().revision == 0;
 
-      // Action-based update with mandatory validation helper first & terminal state lock
-      allow update: if isSignedIn() &&
-        isValidRoomCode(roomId) &&
-        isValidOnlineRoom(incoming()) &&
-        existing().status != 'FINISHED' &&
-        incoming().gameId == existing().gameId &&
-        incoming().roomCode == existing().roomCode &&
-        incoming().hostUid == existing().hostUid &&
-        incoming().createdAt == existing().createdAt &&
-        (
-          // Action 1: Join an open LOBBY room (adds only self to memberUids & activeMemberUids, clears emptySince)
+      function canUpdateRoomPresence(inc, ext, uid) {
+        let keysOk = inc.diff(ext).affectedKeys().hasOnly(['activeMemberUids', 'emptySince', 'updatedAt']);
+        let hadActive = 'activeMemberUids' in ext;
+        let wasIn = hadActive && (uid in ext.activeMemberUids);
+        let isIn = uid in inc.activeMemberUids;
+        let entering = isIn &&
+          (!('emptySince' in inc) || inc.emptySince == null) &&
+          (!hadActive ||
+            (wasIn && inc.activeMemberUids == ext.activeMemberUids) ||
+            (!wasIn && inc.activeMemberUids.hasAll(ext.activeMemberUids) && inc.activeMemberUids.size() == ext.activeMemberUids.size() + 1));
+        let leavingEmptyOk = inc.activeMemberUids.size() > 0 || (
+          'emptySince' in inc &&
+          inc.emptySince is timestamp &&
+          inc.emptySince <= request.time &&
           (
-            existing().status == 'LOBBY' &&
-            incoming().status == 'LOBBY' &&
-            !(request.auth.uid in existing().memberUids) &&
-            request.auth.uid in incoming().memberUids &&
-            existing().memberUids.size() < 6 &&
-            incoming().memberUids.size() == existing().memberUids.size() + 1 &&
-            incoming().memberUids.hasAll(existing().memberUids) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'
-            ])
+            (('emptySince' in ext) && ext.emptySince != null && inc.emptySince == ext.emptySince) ||
+            ((!('emptySince' in ext) || ext.emptySince == null) && inc.emptySince >= request.time - duration.value(10, 's'))
+          )
+        );
+        let leaving = !isIn &&
+          (!hadActive ||
+            (!wasIn && inc.activeMemberUids == ext.activeMemberUids) ||
+            (wasIn && ext.activeMemberUids.hasAll(inc.activeMemberUids) && inc.activeMemberUids.size() == ext.activeMemberUids.size() - 1)) &&
+          leavingEmptyOk;
+        return (uid in ext.memberUids) &&
+          ext.status in ['LOBBY', 'IN_PROGRESS'] &&
+          inc.status == ext.status &&
+          'activeMemberUids' in inc &&
+          keysOk &&
+          (entering || leaving);
+      }
+
+      function canApplyRoomUpdate(inc, ext, uid) {
+        let changed = inc.diff(ext).affectedKeys();
+        return (
+          // Action 1: Join an open LOBBY room (adds only self, enforces host block check)
+          (
+            ext.status == 'LOBBY' &&
+            inc.status == 'LOBBY' &&
+            !(uid in ext.memberUids) &&
+            (uid in inc.memberUids) &&
+            ext.memberUids.size() < 6 &&
+            inc.memberUids.size() == ext.memberUids.size() + 1 &&
+            inc.memberUids.hasAll(ext.memberUids) &&
+            changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt']) &&
+            !isBlockedBetween(uid, ext.hostUid)
           ) ||
           // Action 2: Leave an open LOBBY room (non-host removes only self)
           (
-            existing().status == 'LOBBY' &&
-            incoming().status == 'LOBBY' &&
-            request.auth.uid in existing().memberUids &&
-            request.auth.uid != existing().hostUid &&
-            !(request.auth.uid in incoming().memberUids) &&
-            incoming().memberUids.size() == existing().memberUids.size() - 1 &&
-            existing().memberUids.hasAll(incoming().memberUids) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'
-            ])
+            ext.status == 'LOBBY' &&
+            inc.status == 'LOBBY' &&
+            (uid in ext.memberUids) &&
+            uid != ext.hostUid &&
+            !(uid in inc.memberUids) &&
+            inc.memberUids.size() == ext.memberUids.size() - 1 &&
+            ext.memberUids.hasAll(inc.memberUids) &&
+            changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'])
           ) ||
-          // Action 3: Member updates lobby seat settings (ready / color)
+          // Action 3: Member updates lobby seat settings without altering seat count
           (
-            existing().status == 'LOBBY' &&
-            incoming().status == 'LOBBY' &&
-            request.auth.uid in existing().memberUids &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['roster', 'updatedAt'])
+            ext.status == 'LOBBY' &&
+            inc.status == 'LOBBY' &&
+            (uid in ext.memberUids) &&
+            inc.roster.size() == ext.roster.size() &&
+            changed.hasOnly(['roster', 'updatedAt'])
           ) ||
           // Action 4: Host starts game or commits authoritative state update
           (
-            request.auth.uid == existing().hostUid &&
-            incoming().revision >= existing().revision &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'roster', 'status', 'year', 'phase', 'revision', 'boardState', 'updatedAt'
-            ])
+            uid == ext.hostUid &&
+            inc.revision >= ext.revision &&
+            changed.hasOnly(['roster', 'status', 'year', 'phase', 'revision', 'boardState', 'updatedAt'])
           ) ||
-          // Action 5: Member presence enter/resume or leave (tracks activeMemberUids & server-guarded emptySince)
-          (
-            request.auth.uid in existing().memberUids &&
-            existing().status in ['LOBBY', 'IN_PROGRESS'] &&
-            incoming().status == existing().status &&
-            'activeMemberUids' in incoming() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'activeMemberUids', 'emptySince', 'updatedAt'
-            ]) &&
-            (
-              // Entering / resuming room: adds self, clears emptySince
-              (
-                request.auth.uid in incoming().activeMemberUids &&
-                (!('emptySince' in incoming()) || incoming().emptySince == null)
-              ) ||
-              // Leaving room temporarily: removes self; if now empty, sets non-backdated emptySince
-              (
-                !(request.auth.uid in incoming().activeMemberUids) &&
-                (
-                  incoming().activeMemberUids.size() > 0 ||
-                  (
-                    'emptySince' in incoming() &&
-                    incoming().emptySince is timestamp &&
-                    incoming().emptySince <= request.time &&
-                    (
-                      // If already empty, cannot change emptySince; if newly empty, must be within last 10s (anti-backdate)
-                      (('emptySince' in existing()) && existing().emptySince != null && incoming().emptySince == existing().emptySince) ||
-                      ((!('emptySince' in existing()) || existing().emptySince == null) && incoming().emptySince >= request.time - duration.value(10, 's'))
-                    )
-                  )
-                )
-              )
-            )
-          )
+          // Action 5: Member presence enter/resume or leave (strict self-only activeMemberUids)
+          canUpdateRoomPresence(inc, ext, uid)
         );
+      }
+
+      // Action-based update with early terminal state lock & mandatory validation helper
+      allow update: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        resource.data.status != 'FINISHED' &&
+        request.resource.data.gameId == resource.data.gameId &&
+        request.resource.data.roomCode == resource.data.roomCode &&
+        request.resource.data.hostUid == resource.data.hostUid &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        isValidOnlineRoom(request.resource.data) &&
+        canApplyRoomUpdate(request.resource.data, resource.data, request.auth.uid);
 
       // Delete allowed either by host while in LOBBY, OR by any member once room has been empty for >= 90 server seconds
       allow delete: if isSignedIn() &&
@@ -827,12 +863,14 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().totalMissionsCompleted >= existing().totalMissionsCompleted &&
         incoming().totalMissionsCompleted <= existing().totalMissionsCompleted + 1 &&
+        incoming().streakDays <= existing().streakDays + 1 &&
         (
           // No coin balance change (progress sync, reroll, day rotation)
           incoming().guildCoins == existing().guildCoins ||
           // Atomic coin grant verified against a newly created immutable missionReward or dailyCoinClaim receipt
           (
             incoming().guildCoins > existing().guildCoins &&
+            incoming().dayKey == serverUtcDayKey() &&
             'lastRewardId' in incoming() &&
             incoming().lastRewardId != existing().get('lastRewardId', '') &&
             hasMatchingNewCoinCredit(
@@ -858,7 +896,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Collection 8: Per-User Immutable Deterministic Daily Mission Reward Claim Ledger
+    // Collection 8: Per-User Immutable Deterministic Daily Mission Reward Claim Ledger (Max 3 slots/day + Chest)
     match /users/{userId}/missionRewards/{rewardId} {
       allow get: if isSignedIn() &&
         request.auth.uid == userId &&
@@ -868,13 +906,23 @@ service cloud.firestore {
         request.auth.uid == userId &&
         request.query.limit <= 50;
 
-      // Deterministic rewardId = {utcDayKey}_{templateId} guarantees each mission/chest can only be claimed once per UTC day
+      // Deterministic slot IDs ({utcDayKey}_slot0..2) cap mission claims to 3/day; chest requires all 3 slots claimed
       allow create: if isSignedIn() &&
         request.auth.uid == userId &&
         isValidId(rewardId) &&
         isValidMissionRewardClaim(incoming()) &&
         incoming().userId == request.auth.uid &&
-        rewardId == (incoming().dayKey + '_' + incoming().templateId);
+        (
+          (
+            incoming().rewardType == 'MISSION_CLAIM' &&
+            rewardId == (incoming().dayKey + '_slot' + string(incoming().slotIndex))
+          ) ||
+          (
+            incoming().rewardType == 'DAILY_CHEST' &&
+            rewardId == (incoming().dayKey + '_daily_chest_bonus') &&
+            hasAllDailyMissionSlotsClaimed(userId, incoming().dayKey)
+          )
+        );
 
       allow update: if false;
 
@@ -925,6 +973,32 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Collection 11: Per-User Immutable Finished Online Room Receipts (Anti-Cheat Gate for Leaderboard)
+    match /users/{userId}/onlineMatchReceipts/{roomId} {
+      allow get: if isSignedIn() &&
+        request.auth.uid == userId &&
+        isValidRoomCode(roomId);
+
+      allow list: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.query.limit <= 50;
+
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        isValidRoomCode(roomId) &&
+        isValidOnlineMatchReceipt(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().roomId == roomId &&
+        exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.status == 'FINISHED' &&
+        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.gameId == incoming().gameId &&
+        request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+
+      allow update: if false;
+
+      allow delete: if false;
+    }
+
     // Collection 4: Public GuildHall Player Directory & Online Presence
     match /playerProfiles/{profileUid} {
       allow get: if isSignedIn() && isValidId(profileUid);
@@ -948,7 +1022,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Collection 4b: Public Global Online Leaderboard
+    // Collection 4b: Public Global Online Leaderboard (Receipt-Verified Competitive Stats)
     match /leaderboard/{profileUid} {
       allow get: if isSignedIn() && isValidId(profileUid);
 
@@ -960,27 +1034,74 @@ service cloud.firestore {
         profileUid == request.auth.uid &&
         isValidLeaderboardEntry(incoming()) &&
         incoming().uid == request.auth.uid &&
-        incoming().totalOnlineMatches <= 1 &&
-        incoming().totalOnlineWins <= 1 &&
-        incoming().ratingPoints <= 150;
+        (
+          // Zero-stat profile registration
+          (
+            incoming().totalOnlineMatches == 0 &&
+            incoming().totalOnlineWins == 0 &&
+            incoming().ratingPoints == 0
+          ) ||
+          // First online match result paired atomically with a verified finished-room receipt
+          (
+            incoming().totalOnlineMatches == 1 &&
+            incoming().totalOnlineWins <= 1 &&
+            incoming().ratingPoints <= 150 &&
+            'lastMatchRoomId' in incoming() &&
+            hasMatchingNewMatchReceipt(
+              profileUid,
+              incoming().lastMatchRoomId,
+              incoming().ratingPoints,
+              incoming().totalOnlineWins,
+              incoming().riskMatches,
+              incoming().chinatownMatches
+            )
+          )
+        );
 
       allow update: if isSignedIn() &&
         isValidId(profileUid) &&
         profileUid == request.auth.uid &&
         isValidLeaderboardEntry(incoming()) &&
         incoming().uid == existing().uid &&
-        incoming().totalOnlineMatches >= existing().totalOnlineMatches &&
-        incoming().totalOnlineMatches <= existing().totalOnlineMatches + 1 &&
-        incoming().totalOnlineWins >= existing().totalOnlineWins &&
-        incoming().totalOnlineWins <= existing().totalOnlineWins + 1 &&
-        incoming().ratingPoints >= existing().ratingPoints &&
-        incoming().ratingPoints <= existing().ratingPoints + 150 &&
-        incoming().riskMatches >= existing().riskMatches &&
-        incoming().riskWins >= existing().riskWins &&
-        incoming().riskPoints >= existing().riskPoints &&
-        incoming().chinatownMatches >= existing().chinatownMatches &&
-        incoming().chinatownWins >= existing().chinatownWins &&
-        incoming().chinatownPoints >= existing().chinatownPoints;
+        (
+          // Identity-only sync (display name & avatar) without altering competitive stats
+          (
+            incoming().totalOnlineMatches == existing().totalOnlineMatches &&
+            incoming().totalOnlineWins == existing().totalOnlineWins &&
+            incoming().ratingPoints == existing().ratingPoints &&
+            incoming().riskMatches == existing().riskMatches &&
+            incoming().riskWins == existing().riskWins &&
+            incoming().riskPoints == existing().riskPoints &&
+            incoming().chinatownMatches == existing().chinatownMatches &&
+            incoming().chinatownWins == existing().chinatownWins &&
+            incoming().chinatownPoints == existing().chinatownPoints &&
+            incoming().get('lastMatchRoomId', '') == existing().get('lastMatchRoomId', '')
+          ) ||
+          // Single-match stat increment verified atomically against a newly created finished-room receipt
+          (
+            incoming().totalOnlineMatches == existing().totalOnlineMatches + 1 &&
+            incoming().totalOnlineWins >= existing().totalOnlineWins &&
+            incoming().totalOnlineWins <= existing().totalOnlineWins + 1 &&
+            incoming().ratingPoints >= existing().ratingPoints &&
+            incoming().ratingPoints <= existing().ratingPoints + 150 &&
+            incoming().riskMatches >= existing().riskMatches &&
+            incoming().riskWins >= existing().riskWins &&
+            incoming().riskPoints >= existing().riskPoints &&
+            incoming().chinatownMatches >= existing().chinatownMatches &&
+            incoming().chinatownWins >= existing().chinatownWins &&
+            incoming().chinatownPoints >= existing().chinatownPoints &&
+            'lastMatchRoomId' in incoming() &&
+            incoming().lastMatchRoomId != existing().get('lastMatchRoomId', '') &&
+            hasMatchingNewMatchReceipt(
+              profileUid,
+              incoming().lastMatchRoomId,
+              incoming().ratingPoints - existing().ratingPoints,
+              incoming().totalOnlineWins - existing().totalOnlineWins,
+              incoming().riskMatches - existing().riskMatches,
+              incoming().chinatownMatches - existing().chinatownMatches
+            )
+          )
+        );
 
       allow delete: if false;
     }
@@ -1040,12 +1161,15 @@ service cloud.firestore {
         incoming().status == 'PENDING' &&
         !isBlockedBetween(incoming().senderUid, incoming().recipientUid);
 
-      // Only the recipient may accept or decline a PENDING invite
+      // Only the recipient may accept or decline a PENDING invite (and cannot accept if blocked)
       allow update: if isSignedIn() &&
         isValidId(inviteId) &&
         isValidRoomInvite(incoming()) &&
         existing().status == 'PENDING' &&
-        (incoming().status == 'ACCEPTED' || incoming().status == 'DECLINED') &&
+        (
+          incoming().status == 'DECLINED' ||
+          (incoming().status == 'ACCEPTED' && !isBlockedBetween(existing().senderUid, existing().recipientUid))
+        ) &&
         request.auth.uid == existing().recipientUid &&
         incoming().senderUid == existing().senderUid &&
         incoming().recipientUid == existing().recipientUid &&

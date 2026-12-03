@@ -101,6 +101,9 @@ import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.core.theme.clanColor
 import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.HostLeaveOrTerminateDialog
+import com.example.core.ui.LeaveTableConfirmDialog
+import com.example.games.chinatown.engine.ChinatownBoardLayout
 import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.model.BusinessType
 import com.example.games.chinatown.model.GameMode
@@ -111,6 +114,7 @@ import com.example.games.chinatown.model.TradeOffer
 import com.example.games.chinatown.model.TradeStatus
 import com.example.games.chinatown.ui.components.BusinessEmblemIcon
 import com.example.games.chinatown.ui.components.ChinatownBoardCanvas
+import com.example.games.chinatown.ui.components.ConsoleDetent
 import com.example.games.chinatown.ui.components.EndGameVictoryOverlay
 import com.example.games.chinatown.ui.components.MatchConsolePane
 import com.example.games.chinatown.ui.components.ParchmentTradeDeskModal
@@ -159,6 +163,7 @@ fun MatchWorkspaceScreen(
     onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
     onViewPlayerProfile: (String) -> Unit = {},
     onExitToHub: () -> Unit,
+    onTerminateMatchAsHost: () -> Unit = onExitToHub,
 ) {
     GameImmersiveFullscreenEffect()
 
@@ -170,8 +175,8 @@ fun MatchWorkspaceScreen(
     val phase = gameState.phaseEnum()
     val hasOnlineRoomChat = gameState.modeEnum() == GameMode.ONLINE && !uiState.activeOnlineRoomCode.isNullOrBlank()
 
-    var selectedConsoleTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Hand, 1 = Trade Desk, 2 = Ledger
-    var isConsoleFullScreen by rememberSaveable { mutableStateOf(false) }
+    var selectedConsoleTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Hand, 1 = Trade, 2 = Log, 3 = Clans
+    var consoleDetent by rememberSaveable { mutableStateOf(ConsoleDetent.SPLIT) }
     var lastSeenLedgerSize by remember(gameState.sessionId) { mutableIntStateOf(gameState.ledger.size) }
     var showTradeDeskModal by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
@@ -201,7 +206,7 @@ fun MatchWorkspaceScreen(
         }
         if (phase == GamePhase.GAME_OVER) {
             showVictoryOverlay = true
-            isConsoleFullScreen = false
+            consoleDetent = ConsoleDetent.SPLIT
         }
         if (phase == GamePhase.INCOME || phase == GamePhase.GAME_OVER) {
             soundManager?.play(BoardSfx.MILESTONE_FANFARE)
@@ -226,9 +231,9 @@ fun MatchWorkspaceScreen(
                 haptics.cardTap()
                 showVictoryOverlay = true
             }
-            isConsoleFullScreen -> {
+            consoleDetent == ConsoleDetent.EXPANDED -> {
                 haptics.cardTap()
-                isConsoleFullScreen = false
+                consoleDetent = ConsoleDetent.SPLIT
             }
             uiState.focusedBlockId != null -> {
                 haptics.blockZoomOut()
@@ -418,25 +423,46 @@ fun MatchWorkspaceScreen(
                                 .fillMaxWidth()
                         ) {
                             val isWide = maxWidth >= 720.dp
-                            val outerPadH = 10.dp
-                            val outerPadV = if (isWide) 10.dp else 8.dp
-                            val splitGap = if (isWide) 12.dp else 8.dp
+                            val isConsoleFullScreen = consoleDetent == ConsoleDetent.EXPANDED
+                            val outerPadH = if (isWide) 10.dp else 8.dp
+                            val outerPadV = if (isWide) 10.dp else 6.dp
+                            val splitGap = if (isWide) 12.dp else 6.dp
                             val innerWidth = (maxWidth - outerPadH * 2).coerceAtLeast(0.dp)
                             val innerHeight = (maxHeight - outerPadV * 2).coerceAtLeast(0.dp)
 
-                            val splitBoardHeight = ((innerHeight - splitGap) * 0.52f).coerceAtLeast(0.dp)
-                            val splitConsoleHeight = ((innerHeight - splitGap) * 0.48f).coerceAtLeast(0.dp)
-                            val splitBoardWidth = ((innerWidth - splitGap) * 0.60f).coerceAtLeast(0.dp)
-                            val splitConsoleWidth = ((innerWidth - splitGap) * 0.40f).coerceAtLeast(0.dp)
+                            val peekConsoleHeight = 112.dp.coerceAtMost(innerHeight)
+                            val splitConsoleHeight = ((innerHeight - splitGap) * 0.56f)
+                                .coerceIn(
+                                    minimumValue = 272.dp.coerceAtMost(innerHeight * 0.66f),
+                                    maximumValue = (innerHeight * 0.64f).coerceAtLeast(0.dp),
+                                )
+                            val splitBoardWidth = ((innerWidth - splitGap) * 0.58f).coerceAtLeast(0.dp)
+                            val splitConsoleWidth = ((innerWidth - splitGap) * 0.42f).coerceAtLeast(0.dp)
+
+                            val targetConsoleHeight = when (consoleDetent) {
+                                ConsoleDetent.PEEK -> peekConsoleHeight
+                                ConsoleDetent.SPLIT -> splitConsoleHeight
+                                ConsoleDetent.EXPANDED -> innerHeight
+                            }
+                            val targetBoardHeight = when (consoleDetent) {
+                                ConsoleDetent.PEEK -> (innerHeight - peekConsoleHeight - splitGap).coerceAtLeast(0.dp)
+                                ConsoleDetent.SPLIT -> (innerHeight - splitConsoleHeight - splitGap).coerceAtLeast(0.dp)
+                                ConsoleDetent.EXPANDED -> (innerHeight - splitConsoleHeight - splitGap).coerceAtLeast(0.dp)
+                            }
 
                             val consoleSpringSpec = spring<Dp>(
                                 dampingRatio = 0.88f,
                                 stiffness = Spring.StiffnessMediumLow,
                             )
                             val animatedConsoleHeight by animateDpAsState(
-                                targetValue = if (isConsoleFullScreen) innerHeight else splitConsoleHeight,
+                                targetValue = targetConsoleHeight,
                                 animationSpec = consoleSpringSpec,
                                 label = "consoleHeight",
+                            )
+                            val animatedBoardHeight by animateDpAsState(
+                                targetValue = targetBoardHeight,
+                                animationSpec = consoleSpringSpec,
+                                label = "boardHeight",
                             )
                             val animatedConsoleWidth by animateDpAsState(
                                 targetValue = if (isConsoleFullScreen) innerWidth else splitConsoleWidth,
@@ -445,22 +471,22 @@ fun MatchWorkspaceScreen(
                             )
                             val boardAlpha by animateFloatAsState(
                                 targetValue = if (isConsoleFullScreen) 0f else 1f,
-                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                                 label = "boardAlpha",
                             )
                             val boardScale by animateFloatAsState(
                                 targetValue = if (isConsoleFullScreen) 0.96f else 1f,
-                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                                 label = "boardScale",
                             )
                             val boardSlideOffset by animateDpAsState(
-                                targetValue = if (isConsoleFullScreen) (-18).dp else 0.dp,
-                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                targetValue = if (isConsoleFullScreen) (-14).dp else 0.dp,
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                                 label = "boardSlideOffset",
                             )
                             val fullScreenScrimAlpha by animateFloatAsState(
                                 targetValue = if (isConsoleFullScreen) 1f else 0f,
-                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
                                 label = "fullScreenScrimAlpha",
                             )
 
@@ -469,7 +495,7 @@ fun MatchWorkspaceScreen(
                                     .fillMaxSize()
                                     .padding(horizontal = outerPadH, vertical = outerPadV)
                             ) {
-                                // Board layer smoothly slides & fades as the bottom console expands
+                                // Board layer smoothly resizes between Map Focus (Peek) and Balanced Split
                                 Box(
                                     modifier = (if (isWide) {
                                         Modifier
@@ -480,7 +506,7 @@ fun MatchWorkspaceScreen(
                                         Modifier
                                             .align(Alignment.TopCenter)
                                             .fillMaxWidth()
-                                            .height(splitBoardHeight)
+                                            .height(animatedBoardHeight)
                                     }).graphicsLayer {
                                         alpha = boardAlpha
                                         scaleX = boardScale
@@ -505,32 +531,38 @@ fun MatchWorkspaceScreen(
                                     )
                                 }
 
-                                // Subtle warm rice-paper scrim fades in behind full-screen console
+                                // Subtle scrim behind Full-Screen console
                                 if (fullScreenScrimAlpha > 0.01f) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(RicePaperBackground.copy(alpha = fullScreenScrimAlpha * 0.94f))
+                                            .background(MaterialTheme.colorScheme.background.copy(alpha = fullScreenScrimAlpha * 0.94f))
                                     )
                                 }
 
-                                // Bottom / Side Console smoothly expands & slides into Full-Screen or Default Split
+                                // Draggable 3-Detent Tabletop Tools & Inventory Console
                                 MatchConsolePane(
                                     gameState = gameState,
                                     viewingPlayer = viewingPlayer,
                                     uiState = uiState,
                                     selectedTab = selectedConsoleTab,
-                                    isFullScreen = isConsoleFullScreen,
+                                    consoleDetent = consoleDetent,
+                                    isWide = isWide,
                                     handBadgeCount = handBadgeCount,
                                     incomingOfferCount = incomingOfferCount,
                                     totalPendingOfferCount = totalPendingOfferCount,
                                     unreadLedgerCount = unreadLedgerCount,
-                                    onToggleFullScreen = { isConsoleFullScreen = !isConsoleFullScreen },
+                                    onChangeDetent = { nextDetent -> consoleDetent = nextDetent },
                                     onSelectTab = { selectedConsoleTab = it },
                                     onToggleKeepLot = onToggleKeepLot,
                                     onConfirmKeepLots = onConfirmKeepLots,
                                     onDrawShops = onDrawShops,
                                     onSelectShopToBuild = onSelectShopToBuild,
+                                    onFocusLotBlock = { lotId ->
+                                        ChinatownBoardLayout.lotById[lotId]?.let { spec ->
+                                            onFocusBlock(spec.blockId)
+                                        }
+                                    },
                                     onUpdateTradeDraft = onUpdateTradeDraft,
                                     onSendTradeOffer = onSendTradeOffer,
                                     onRespondTradeOffer = onRespondTradeOffer,
@@ -711,23 +743,51 @@ fun MatchWorkspaceScreen(
     }
 
     if (showExitConfirm) {
-        AlertDialog(
-            onDismissRequest = { showExitConfirm = false },
-            containerColor = IvoryCardSurface,
-            title = { Text(strings.leaveTableTitle, style = MaterialTheme.typography.headlineMedium) },
-            text = { Text(strings.leaveTableBody) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showExitConfirm = false
-                        onExitToHub()
-                    }
-                ) { Text(strings.leaveButton, color = LacquerRed) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showExitConfirm = false }) { Text(strings.stayButton) }
-            },
-        )
+        val isOnlineHost = gameState.modeEnum() == GameMode.ONLINE &&
+            uiState.activeOnlineRoom?.hostUid == viewingPlayer.id &&
+            phase != GamePhase.GAME_OVER
+        val isNearbyHost = gameState.modeEnum() == GameMode.NEARBY_LOCAL &&
+            nearbyState.role == NearbyRole.HOST &&
+            phase != GamePhase.GAME_OVER
+
+        when {
+            isOnlineHost -> HostLeaveOrTerminateDialog(
+                isPersian = strings.isPersian,
+                isOnline = true,
+                isLobby = false,
+                onTerminateGame = {
+                    showExitConfirm = false
+                    onTerminateMatchAsHost()
+                },
+                onLeaveKeepOpen = {
+                    showExitConfirm = false
+                    onExitToHub()
+                },
+                onStay = { showExitConfirm = false },
+            )
+            isNearbyHost -> HostLeaveOrTerminateDialog(
+                isPersian = strings.isPersian,
+                isOnline = false,
+                isLobby = false,
+                onTerminateGame = {
+                    showExitConfirm = false
+                    onExitToHub()
+                },
+                onLeaveKeepOpen = null,
+                onStay = { showExitConfirm = false },
+            )
+            else -> LeaveTableConfirmDialog(
+                title = strings.leaveTableTitle,
+                body = strings.leaveTableBody,
+                leaveLabel = strings.leaveButton,
+                stayLabel = strings.stayButton,
+                onLeave = {
+                    showExitConfirm = false
+                    onExitToHub()
+                },
+                onStay = { showExitConfirm = false },
+            )
+        }
     }
 }
 
@@ -757,7 +817,7 @@ private fun MatchTopHud(
         color = MahoganyInk,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -776,25 +836,17 @@ private fun MatchTopHud(
                             text = strings.yearBadge(gameState.year),
                             style = MaterialTheme.typography.labelMedium,
                             color = IvoryCardSurface,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.phaseTitle(phase),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = IvoryCardSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = strings.phaseHint(phase),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = BurnishedGoldBright,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = strings.phaseTitle(phase),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = IvoryCardSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -803,7 +855,9 @@ private fun MatchTopHud(
                     if (showChatButton) {
                         IconButton(
                             onClick = onOpenChat,
-                            modifier = Modifier.testTag("match_room_chat_button"),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("match_room_chat_button"),
                         ) {
                             BadgedBox(
                                 badge = {
@@ -821,35 +875,54 @@ private fun MatchTopHud(
                                     imageVector = Icons.AutoMirrored.Filled.Chat,
                                     contentDescription = strings.roomChatButtonLabel,
                                     tint = BurnishedGoldBright,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
                     }
-                    IconButton(onClick = onToggleSound, modifier = Modifier.testTag("match_sound_toggle_button")) {
+                    IconButton(
+                        onClick = onToggleSound,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("match_sound_toggle_button"),
+                    ) {
                         Icon(
                             imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                             contentDescription = if (soundEnabled) strings.soundOnLabel else strings.soundOffLabel,
                             tint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.55f),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    IconButton(onClick = onShowRules, modifier = Modifier.testTag("match_rules_button")) {
+                    IconButton(
+                        onClick = onShowRules,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("match_rules_button"),
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = strings.rulesButton,
                             tint = IvoryCardSurface,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    IconButton(onClick = onRequestExit, modifier = Modifier.testTag("match_exit_button")) {
+                    IconButton(
+                        onClick = onRequestExit,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("match_exit_button"),
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ExitToApp,
                             contentDescription = strings.leaveButton,
                             tint = IvoryCardSurface,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
 
             // Multi-Player Pixel Avatar & Total Cash Turn Dashboard
             PlayerTurnDashboard(

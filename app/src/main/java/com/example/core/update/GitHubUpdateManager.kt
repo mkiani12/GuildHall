@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 /**
@@ -156,13 +157,14 @@ class GitHubUpdateManager(
                 if (tagName.isBlank()) return null
                 val releaseName = dto.name?.trim().orEmpty().ifBlank { tagName }
                 val body = dto.body?.trim().orEmpty()
-                val htmlUrl = dto.htmlUrl?.trim().orEmpty().ifBlank { RELEASES_WEB_URL }
+                val rawHtmlUrl = dto.htmlUrl?.trim().orEmpty()
+                val htmlUrl = rawHtmlUrl.takeIf { isTrustedGitHubUrl(it) } ?: RELEASES_WEB_URL
                 val publishedAt = dto.publishedAt?.trim().orEmpty()
 
                 val parsedAssets = dto.assets.orEmpty().mapNotNull { assetDto ->
                     val name = assetDto.name?.trim().orEmpty()
                     val dlUrl = assetDto.browserDownloadUrl?.trim().orEmpty()
-                    if (name.isNotBlank() && dlUrl.startsWith("https://")) {
+                    if (name.isNotBlank() && isTrustedGitHubUrl(dlUrl)) {
                         GitHubReleaseAsset(
                             name = name,
                             contentType = assetDto.contentType?.trim().orEmpty(),
@@ -222,12 +224,36 @@ class GitHubUpdateManager(
         }
 
         /**
+         * Strictly validates that an external update or APK download URL uses HTTPS without embedded
+         * credentials, matches an exact allowlisted GitHub host, and (for github.com) stays scoped
+         * strictly to the `mkiani12/GuildHall` repository path.
+         */
+        fun isTrustedGitHubUrl(rawUrl: String): Boolean {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty() || trimmed.length > 2048 || '\\' in trimmed) return false
+            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+            if (!uri.scheme.equals("https", ignoreCase = true)) return false
+            if (uri.userInfo != null) return false
+            if (uri.port != -1 && uri.port != 443) return false
+            val host = uri.host?.lowercase() ?: return false
+            val path = uri.rawPath.orEmpty()
+            if (path.contains("..")) return false
+            return when (host) {
+                "github.com" -> path.equals("/$REPO_OWNER/$REPO_NAME", ignoreCase = true) ||
+                    path.startsWith("/$REPO_OWNER/$REPO_NAME/", ignoreCase = true)
+                "objects.githubusercontent.com",
+                "release-assets.githubusercontent.com",
+                -> path.startsWith("/") && path.length > 1
+                else -> false
+            }
+        }
+
+        /**
          * Play-safe external browser launch for the chosen GitHub release/APK URL.
          */
         fun openReleaseInBrowser(context: Context, release: GitHubReleaseInfo): Boolean {
-            val safeUrl = release.preferredDownloadUrl.takeIf {
-                it.startsWith("https://github.com/") || it.startsWith("https://objects.githubusercontent.com/")
-            } ?: RELEASES_WEB_URL
+            val safeUrl = release.preferredDownloadUrl.takeIf { isTrustedGitHubUrl(it) }
+                ?: RELEASES_WEB_URL
             return runCatching {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

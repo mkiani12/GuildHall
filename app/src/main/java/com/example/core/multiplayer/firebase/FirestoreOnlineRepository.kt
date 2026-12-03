@@ -267,13 +267,17 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun leaveLobby(room: OnlineRoomSummary): Result<Unit> {
+    suspend fun leaveLobby(room: OnlineRoomSummary, terminateIfHost: Boolean = true): Result<Unit> {
         val path = "onlineRooms/${room.roomCode}"
         return try {
             val uid = requireUserId()
             val docRef = db.collection("onlineRooms").document(room.roomCode)
             if (room.hostUid == uid && room.status == "LOBBY") {
-                docRef.delete().await()
+                if (terminateIfHost) {
+                    docRef.delete().await()
+                } else {
+                    markPresenceLeft(room.roomCode)
+                }
             } else if (uid in room.memberUids && room.status == "LOBBY") {
                 val remainingMembers = room.memberUids.filterNot { it == uid }
                 val remainingActive = room.activeMemberUids.filterNot { it == uid }
@@ -299,6 +303,42 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 ).await()
             } else if (uid in room.memberUids && room.status == "IN_PROGRESS") {
                 markPresenceLeft(room.roomCode)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Explicitly terminates an online room when the HOST chooses to end the game for everyone.
+     * - While in `LOBBY`: deletes the room document immediately.
+     * - While `IN_PROGRESS`: transitions status to `FINISHED` and phase to `GAME_OVER` under
+     *   Firestore rule Action 4 (host state commit) so all players exit and the room leaves
+     *   every player's Unfinished Online Matches list.
+     */
+    suspend fun terminateOnlineRoomAsHost(room: OnlineRoomSummary): Result<Unit> {
+        val path = "onlineRooms/${room.roomCode}"
+        return try {
+            val uid = requireUserId()
+            if (room.hostUid != uid) {
+                return Result.failure(IllegalStateException("Only the host can terminate this room."))
+            }
+            val docRef = db.collection("onlineRooms").document(room.roomCode)
+            if (room.status == "LOBBY") {
+                docRef.delete().await()
+            } else if (room.status == "IN_PROGRESS") {
+                docRef.update(
+                    mapOf(
+                        "status" to "FINISHED",
+                        "phase" to "GAME_OVER",
+                        "revision" to (room.revision + 1),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

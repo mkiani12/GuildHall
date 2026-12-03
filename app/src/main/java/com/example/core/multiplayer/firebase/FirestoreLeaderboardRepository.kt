@@ -53,6 +53,7 @@ data class LeaderboardEntry(
     val chinatownWins: Int = 0,
     val chinatownMatches: Int = 0,
     val chinatownPoints: Int = 0,
+    val lastMatchRoomId: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
     fun winsFor(filter: LeaderboardGameFilter): Int = when (filter) {
@@ -215,6 +216,7 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                         "chinatownWins" to 0,
                         "chinatownMatches" to 0,
                         "chinatownPoints" to 0,
+                        "lastMatchRoomId" to "",
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
                 ).await()
@@ -229,9 +231,12 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
     }
 
     /**
-     * Records a completed online match result with server-bounded monotonic increments.
+     * Records a completed online match result atomically paired with an immutable finished-room receipt
+     * at `/users/{uid}/onlineMatchReceipts/{roomCode}` so Firestore rules verify the match actually
+     * finished and prevent replay or fabricated stat farming.
      */
     suspend fun recordOnlineMatchResult(
+        roomCode: String,
         gameId: String,
         won: Boolean,
         playerCount: Int,
@@ -242,16 +247,25 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
         var path = "leaderboard/unauthenticated"
         return try {
             val uid = requireUserId()
+            val normalizedRoomCode = roomCode.trim().uppercase()
+            if (!ROOM_CODE_REGEX.matches(normalizedRoomCode)) {
+                return Result.failure(IllegalArgumentException("Valid online room code required for leaderboard updates."))
+            }
             path = "leaderboard/$uid"
             val docRef = db.collection("leaderboard").document(uid)
+            val receiptRef = db.collection("users")
+                .document(uid)
+                .collection("onlineMatchReceipts")
+                .document(normalizedRoomCode)
             val cleanName = displayName.trim().ifBlank { "Guild Player" }.take(40)
             val safeAvatar = avatarId.coerceIn(0, 29)
+            val normalizedGameId = if (gameId == GameCatalog.RISK_ID) GameCatalog.RISK_ID else GameCatalog.CHINATOWN_ID
             val pointsDelta = calculateOnlineRatingPoints(
                 won = won,
                 playerCount = playerCount,
                 rank = rank,
             )
-            val isRisk = gameId == GameCatalog.RISK_ID
+            val isRisk = normalizedGameId == GameCatalog.RISK_ID
             val existingSnap = docRef.get().await()
             val cur = if (existingSnap.exists()) parseEntry(existingSnap) else null
 
@@ -267,6 +281,15 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
             val nextTotalWins = nextRiskWins + nextCtWins
             val nextTotalPoints = nextRiskPoints + nextCtPoints
 
+            val receiptPayload = mapOf(
+                "userId" to uid,
+                "roomId" to normalizedRoomCode,
+                "gameId" to normalizedGameId,
+                "won" to won,
+                "pointsAwarded" to pointsDelta,
+                "createdAt" to FieldValue.serverTimestamp(),
+            )
+
             val payload = mapOf(
                 "uid" to uid,
                 "displayName" to cleanName,
@@ -280,13 +303,17 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                 "chinatownWins" to nextCtWins,
                 "chinatownMatches" to nextCtMatches,
                 "chinatownPoints" to nextCtPoints,
+                "lastMatchRoomId" to normalizedRoomCode,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
+            val batch = db.batch()
+            batch.set(receiptRef, receiptPayload)
             if (cur == null) {
-                docRef.set(payload).await()
+                batch.set(docRef, payload)
             } else {
-                docRef.update(payload).await()
+                batch.update(docRef, payload)
             }
+            batch.commit().await()
             Result.success(
                 LeaderboardEntry(
                     id = uid,
@@ -302,6 +329,7 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                     chinatownWins = nextCtWins,
                     chinatownMatches = nextCtMatches,
                     chinatownPoints = nextCtPoints,
+                    lastMatchRoomId = normalizedRoomCode,
                 )
             )
         } catch (e: CancellationException) {
@@ -329,12 +357,14 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
             chinatownWins = (data["chinatownWins"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
             chinatownMatches = (data["chinatownMatches"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
             chinatownPoints = (data["chinatownPoints"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+            lastMatchRoomId = (data["lastMatchRoomId"] as? String).orEmpty(),
             updatedAt = data["updatedAt"] as? Timestamp,
         )
     }
 
     companion object {
         const val MAX_POINTS_PER_MATCH = 150
+        private val ROOM_CODE_REGEX = Regex("^[A-Z0-9]{6}$")
 
         fun calculateOnlineRatingPoints(
             won: Boolean,

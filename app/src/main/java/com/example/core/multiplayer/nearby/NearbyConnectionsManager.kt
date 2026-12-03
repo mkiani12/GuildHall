@@ -168,11 +168,12 @@ object NearbyTableBeacon {
      */
     fun extractDisplayName(rawEndpointName: String): String {
         val parts = rawEndpointName.split("|", limit = 6)
-        return if (parts.size == 6 && parts[0] == PREFIX && parts[5].isNotBlank()) {
-            parts[5].trim()
+        val raw = if (parts.size == 6 && parts[0] == PREFIX && parts[5].isNotBlank()) {
+            parts[5]
         } else {
-            rawEndpointName.trim().ifBlank { "Nearby Player" }
+            rawEndpointName
         }
+        return sanitizeField(raw, "Nearby Player", maxLen = 40)
     }
 
     /**
@@ -200,6 +201,33 @@ class NearbyConnectionsManager(context: Context) {
     companion object {
         private const val TAG = "NearbyGuildHall"
         private const val SERVICE_ID_PREFIX = "com.aistudio.guildhall.nearby."
+        const val MAX_WIRE_PACKET_BYTES = 512 * 1024 // 512 KB cap for JSON game-state packets
+        const val MAX_VOICE_FRAME_BYTES = 4096 // 4 KB cap for binary walkie voice frames
+        const val MAX_PLAYER_NAME_LENGTH = 40
+        const val MAX_NOTICE_LENGTH = 200
+
+        fun isAllowedPayloadSize(sizeBytes: Int, isVoiceFrame: Boolean): Boolean {
+            if (sizeBytes <= 0) return false
+            val limit = if (isVoiceFrame) MAX_VOICE_FRAME_BYTES else MAX_WIRE_PACKET_BYTES
+            return sizeBytes <= limit
+        }
+
+        fun sanitizeIncomingPacket(packet: NearbyWirePacket): NearbyWirePacket {
+            val cleanName = packet.senderName?.let { raw ->
+                NearbyTableBeacon.sanitizeField(raw, "Nearby Player", maxLen = MAX_PLAYER_NAME_LENGTH)
+            }
+            val cleanNotice = packet.noticeMessage
+                ?.replace("\r", " ")
+                ?.replace("\n", " ")
+                ?.trim()
+                ?.take(MAX_NOTICE_LENGTH)
+            val cleanAvatar = packet.senderAvatarId?.coerceIn(0, 29)
+            return packet.copy(
+                senderName = cleanName,
+                senderAvatarId = cleanAvatar,
+                noticeMessage = cleanNotice,
+            )
+        }
 
         @Volatile
         private var SHARED_INSTANCE: NearbyConnectionsManager? = null
@@ -260,16 +288,26 @@ class NearbyConnectionsManager(context: Context) {
 
             // Fast-path binary Walkie-Talkie voice frames (bypass JSON parser completely)
             if (WalkieTalkieCodec.isVoiceFramePayload(bytes)) {
+                if (!isAllowedPayloadSize(bytes.size, isVoiceFrame = true)) {
+                    Log.w(TAG, "Dropped oversized nearby voice frame (${bytes.size} bytes) from $endpointId")
+                    return
+                }
                 handleIncomingVoiceBytes(endpointId, bytes)
+                return
+            }
+
+            if (!isAllowedPayloadSize(bytes.size, isVoiceFrame = false)) {
+                Log.w(TAG, "Dropped oversized nearby wire packet (${bytes.size} bytes) from $endpointId")
                 return
             }
 
             try {
                 val json = String(bytes, StandardCharsets.UTF_8)
-                val packet = packetAdapter.fromJson(json) ?: return
+                val rawPacket = packetAdapter.fromJson(json) ?: return
+                val packet = sanitizeIncomingPacket(rawPacket)
 
                 if (packet.type == "HELLO") {
-                    val pid = packet.senderPlayerId?.takeIf { it.isNotBlank() } ?: endpointId
+                    val pid = packet.senderPlayerId?.takeIf { it.isNotBlank() }?.take(64) ?: endpointId
                     replacePlayerEndpoint(pid, endpointId)
                 }
 
