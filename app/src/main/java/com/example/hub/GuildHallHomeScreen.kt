@@ -196,6 +196,11 @@ fun GuildHallHomeScreen(
     onCreateRoomAndInviteFriend: (friendUid: String, friendName: String, gameId: String) -> Unit,
     onAcceptRoomInvite: (RoomInviteRecord) -> Unit,
     onDeclineRoomInvite: (String) -> Unit,
+    callBannedUids: Set<String> = emptySet(),
+    isDialingDirectCall: Boolean = false,
+    onCallFriend: (friendUid: String, friendName: String, friendAvatarId: Int) -> Unit = { _, _, _ -> },
+    onToggleCallBanFriend: (friendUid: String, friendName: String, friendAvatarId: Int) -> Unit = { _, _, _ -> },
+    onOpenCallPrivacy: () -> Unit = {},
     onClearFriendsStatusMessage: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -322,6 +327,11 @@ fun GuildHallHomeScreen(
                             onOpenActiveRoom = onOpenActiveRoom,
                             onResumeUnfinishedRoom = onResumeUnfinishedRoom,
                             onOpenPlayerProfile = { uid -> onOpenProfile(uid) },
+                            callBannedUids = callBannedUids,
+                            isDialingDirectCall = isDialingDirectCall,
+                            onCallFriend = onCallFriend,
+                            onToggleCallBanFriend = onToggleCallBanFriend,
+                            onOpenCallPrivacy = onOpenCallPrivacy,
                             onClearStatusMessage = onClearFriendsStatusMessage,
                             modifier = Modifier
                                 .fillMaxSize()

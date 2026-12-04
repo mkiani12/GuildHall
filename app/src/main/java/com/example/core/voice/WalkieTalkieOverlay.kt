@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HeadsetOff
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.RingVolume
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -130,6 +131,8 @@ fun WalkieTalkieFloatingOverlay(
     onChangeVoiceVolume: (Float) -> Unit = {},
     onChangeMicBoost: (Float) -> Unit = {},
     onToggleNoiseCancel: (Boolean) -> Unit = {},
+    onToggleHandsFreeMic: () -> Unit = {},
+    onOpenCallPrivacy: (() -> Unit)? = null,
 ) {
     if (!uiState.isSessionActive) return
 
@@ -487,57 +490,121 @@ fun WalkieTalkieFloatingOverlay(
                 }
             }
 
-            // 3. Active 1-to-1 Private Channel Pill (Partner Name + Instant Hang Up)
+            // 3. Active 1-to-1 Private Channel Pill (Partner Name + Live Timer + Instant Hang Up)
             val privateCall = uiState.channelMode as? WalkieChannelMode.PrivateCall
             AnimatedVisibility(visible = privateCall != null) {
                 privateCall?.let { call ->
                     val partnerTalking = uiState.activeSpeakers.any { it.playerId == call.partnerPeerId }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MahoganyInk.copy(alpha = 0.94f),
-                        border = BorderStroke(1.5.dp, if (partnerTalking) BurnishedGoldBright else ImperialJade),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier.testTag("walkie_private_active_pill"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (partnerTalking) {
-                                MiniEqualizerBars(wave = eqWave, color = BurnishedGoldBright)
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .background(ImperialJade, CircleShape),
-                                )
+                    var elapsedSec by remember(uiState.directCallId, uiState.directCallStartedAtMs) {
+                        mutableLongStateOf(0L)
+                    }
+                    LaunchedEffect(uiState.isDirectFriendCall, uiState.directCallStartedAtMs) {
+                        val startedAt = uiState.directCallStartedAtMs
+                        if (uiState.isDirectFriendCall && startedAt != null) {
+                            while (true) {
+                                elapsedSec = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(0L)
+                                delay(1000L)
                             }
-                            Text(
-                                text = "1:1 ${call.partnerName}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = IvoryCardSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 128.dp),
-                            )
+                        }
+                    }
+                    val timerText = if (uiState.isDirectFriendCall) {
+                        val m = elapsedSec / 60L
+                        val s = elapsedSec % 60L
+                        " · %02d:%02d".format(m, s)
+                    } else ""
+
+                    Column(
+                        horizontalAlignment = if (showAttachmentOnLeft) Alignment.End else Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MahoganyInk.copy(alpha = 0.94f),
+                            border = BorderStroke(1.5.dp, if (partnerTalking) BurnishedGoldBright else ImperialJade),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.testTag("walkie_private_active_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (partnerTalking) {
+                                    MiniEqualizerBars(wave = eqWave, color = BurnishedGoldBright)
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .background(ImperialJade, CircleShape),
+                                    )
+                                }
+                                Text(
+                                    text = "${if (uiState.isDirectFriendCall) "" else "1:1 "}${call.partnerName}$timerText",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = IvoryCardSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 136.dp),
+                                )
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onHangUpPrivateCall()
+                                    },
+                                    shape = CircleShape,
+                                    color = LacquerRed,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .testTag("walkie_quick_hangup_button"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.CallEnd,
+                                            contentDescription = strings.hangUpShort,
+                                            tint = IvoryCardSurface,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Hands-Free Live Mic Toggle Pill for Direct Friend Calls (alongside PTT hold)
+                        if (uiState.isDirectFriendCall) {
                             Surface(
                                 onClick = {
                                     haptics.cardTap()
-                                    onHangUpPrivateCall()
+                                    if (!hasMicPermission && !uiState.isHandsFreeMicOn) {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    } else {
+                                        onToggleHandsFreeMic()
+                                    }
                                 },
-                                shape = CircleShape,
-                                color = LacquerRed,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .testTag("walkie_quick_hangup_button"),
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (uiState.isHandsFreeMicOn) ImperialJade else MahoganyInk.copy(alpha = 0.92f),
+                                border = BorderStroke(
+                                    1.3.dp,
+                                    if (uiState.isHandsFreeMicOn) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.72f),
+                                ),
+                                shadowElevation = 5.dp,
+                                modifier = Modifier.testTag("walkie_hands_free_toggle_pill"),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Default.CallEnd,
-                                        contentDescription = strings.hangUpShort,
-                                        tint = IvoryCardSurface,
-                                        modifier = Modifier.size(16.dp),
+                                        imageVector = if (uiState.isHandsFreeMicOn) Icons.Default.Mic else Icons.Default.MicOff,
+                                        contentDescription = if (uiState.isHandsFreeMicOn) strings.handsFreeOnLabel else strings.handsFreeOffLabel,
+                                        tint = if (uiState.isHandsFreeMicOn) IvoryCardSurface else BurnishedGoldBright,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = if (uiState.isHandsFreeMicOn) strings.handsFreeOnLabel else strings.handsFreeOffLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = IvoryCardSurface,
+                                        maxLines = 1,
                                     )
                                 }
                             }
@@ -881,6 +948,19 @@ fun WalkieTalkieFloatingOverlay(
             onChangeVoiceVolume = onChangeVoiceVolume,
             onChangeMicBoost = onChangeMicBoost,
             onToggleNoiseCancel = onToggleNoiseCancel,
+            onToggleHandsFreeMic = {
+                if (!hasMicPermission && !uiState.isHandsFreeMicOn) {
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    onToggleHandsFreeMic()
+                }
+            },
+            onOpenCallPrivacy = onOpenCallPrivacy?.let { opener ->
+                {
+                    onSetMenuOpen(false)
+                    opener()
+                }
+            },
         )
     }
 }

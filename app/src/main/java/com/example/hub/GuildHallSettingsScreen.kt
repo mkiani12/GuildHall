@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
@@ -129,6 +130,9 @@ fun SettingsScreen(
     onChangeMusicVolume: (Float) -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenUpdateDownload: (GitHubReleaseInfo) -> Unit,
+    isSignedIn: Boolean = false,
+    callPrivacySummary: String = "",
+    onOpenCallPrivacy: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -361,6 +365,66 @@ fun SettingsScreen(
                         },
                         switchTestTag = "settings_haptics_switch",
                     )
+                }
+
+                // 1b. VOICE & CALL PRIVACY SECTION
+                SettingsSectionCard(
+                    title = if (fa) "تماس صوتی و حریم خصوصی" else "Voice & Call Privacy",
+                    subtitle = if (fa) {
+                        "مدیریت چه کسانی می‌توانند تماس بگیرند، لیست استثناها و مزاحم نشوید در بازی"
+                    } else {
+                        "Telegram-style call permissions, call-ban list without blocking, and In-Match DND"
+                    },
+                    icon = Icons.Default.Security,
+                ) {
+                    if (isSignedIn) {
+                        if (callPrivacySummary.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ImperialJade.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, ImperialJade.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = callPrivacySummary,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        Button(
+                            onClick = {
+                                haptics.cardTap()
+                                onOpenCallPrivacy()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_open_call_privacy_btn"),
+                        ) {
+                            Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (fa) "مدیریت حریم خصوصی تماس‌ها" else "Manage Call Privacy",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = IvoryCardSurface,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (fa) {
+                                "برای مدیریت تماس‌های صوتی آنلاین دوستان، از بخش دوستان با حساب گوگل وارد شوید."
+                            } else {
+                                "Sign in with Google in Friends Hub to manage direct online friend call privacy."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
                 // 2. THEME & LOCALE SECTION

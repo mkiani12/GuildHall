@@ -131,12 +131,46 @@ data class WalkieAdaptiveBitrateState(
     fun reason(isPersian: Boolean): String = if (isPersian) reasonFa else reasonEn
 }
 
+enum class WalkieTransportMode {
+    LOCAL_NEARBY,
+    ONLINE_SERVER,
+}
+
+enum class WalkieVoiceSessionTarget {
+    LOCAL_NEARBY_CHINATOWN,
+    LOCAL_NEARBY_RISK,
+    DIRECT_ONLINE_CALL,
+    ONLINE_ROOM,
+    NONE,
+}
+
+/**
+ * Pure priority resolver ensuring that whenever the user is connected locally to nearby friends
+ * (and not actively inside an online room match/lounge), voice chat ALWAYS uses the Local Nearby
+ * P2P connection rather than routing through the cloud server.
+ */
+object WalkieSessionPriorityResolver {
+    fun resolve(
+        chinatownLocalActive: Boolean,
+        riskLocalActive: Boolean,
+        hasActiveDirectOnlineCall: Boolean,
+        onlineRoomVoiceActive: Boolean,
+    ): WalkieVoiceSessionTarget = when {
+        chinatownLocalActive -> WalkieVoiceSessionTarget.LOCAL_NEARBY_CHINATOWN
+        riskLocalActive -> WalkieVoiceSessionTarget.LOCAL_NEARBY_RISK
+        hasActiveDirectOnlineCall -> WalkieVoiceSessionTarget.DIRECT_ONLINE_CALL
+        onlineRoomVoiceActive -> WalkieVoiceSessionTarget.ONLINE_ROOM
+        else -> WalkieVoiceSessionTarget.NONE
+    }
+}
+
 @Immutable
 data class WalkiePeer(
     val playerId: String,
     val displayName: String,
     val avatarId: Int = 0,
     val isHost: Boolean = false,
+    val onlineUid: String? = null,
 )
 
 /**
@@ -180,6 +214,7 @@ data class WalkieActiveSpeaker(
 @Immutable
 data class WalkieUiState(
     val isSessionActive: Boolean = false,
+    val transportMode: WalkieTransportMode = WalkieTransportMode.LOCAL_NEARBY,
     val localPlayerId: String = "",
     val localDisplayName: String = "",
     val peers: List<WalkiePeer> = emptyList(),
@@ -191,6 +226,10 @@ data class WalkieUiState(
     val micBoost: Float = DEFAULT_MIC_BOOST,
     val noiseCancelEnabled: Boolean = DEFAULT_NOISE_CANCEL_ENABLED,
     val isTransmitting: Boolean = false,
+    val isHandsFreeMicOn: Boolean = false,
+    val isDirectFriendCall: Boolean = false,
+    val directCallId: String? = null,
+    val directCallStartedAtMs: Long? = null,
     val micLevel: Float = 0f,
     val activeSpeakers: List<WalkieActiveSpeaker> = emptyList(),
     val connectionHealth: WalkieConnectionHealth = WalkieConnectionHealth(),

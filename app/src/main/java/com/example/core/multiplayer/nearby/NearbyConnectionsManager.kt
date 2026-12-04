@@ -1,7 +1,15 @@
 package com.example.core.multiplayer.nearby
 
+import android.Manifest
+import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import com.example.core.registry.GameCatalog
 import com.example.core.voice.VoiceSignalPacket
 import com.example.core.voice.VoiceSignalType
@@ -10,6 +18,7 @@ import com.example.core.voice.WalkieVoiceFrame
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.PlayerAction
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.ConnectionInfo
@@ -29,9 +38,11 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -53,6 +64,7 @@ data class NearbyWirePacket(
     val senderName: String? = null,
     val senderPlayerId: String? = null,
     val senderAvatarId: Int? = null,
+    val senderOnlineUid: String? = null,
     val assignedPlayerId: String? = null,
     val noticeMessage: String? = null,
     val roster: List<LobbySeat>? = null,
@@ -77,6 +89,7 @@ enum class NearbyRole { IDLE, HOST, GUEST }
 
 data class NearbyConnectionUiState(
     val role: NearbyRole = NearbyRole.IDLE,
+    val activeGameId: String = GameCatalog.CHINATOWN_ID,
     val advertising: Boolean = false,
     val discovering: Boolean = false,
     val reconnecting: Boolean = false,
@@ -204,6 +217,104 @@ object NearbyTableBeacon {
     }
 }
 
+data class RadioHardwareSnapshot(
+    val bluetoothEnabled: Boolean? = null,
+    val wifiEnabled: Boolean? = null,
+    val locationEnabled: Boolean? = null,
+    val sdkInt: Int = 33,
+)
+
+/**
+ * Pure, testable permission & radio diagnostic helper for Google Play Services Nearby Connections.
+ * Eliminates SDK-version permission mismatches (e.g. requesting maxSdkVersion=32 ACCESS_FINE_LOCATION
+ * on Android 13+) and maps cryptic 8007 STATUS_RADIO_ERROR codes to clear, actionable recovery steps.
+ */
+object NearbyRadioHelper {
+    private const val STATUS_MISSING_PERM_START = 8030
+    private const val STATUS_MISSING_PERM_END = 8039
+
+    fun requiredPermissionsForSdk(sdkInt: Int): List<String> = buildList {
+        if (sdkInt >= Build.VERSION_CODES.S) {
+            add(Manifest.permission.BLUETOOTH_SCAN)
+            add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+        if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
+            add(Manifest.permission.NEARBY_WIFI_DEVICES)
+        }
+        // ACCESS_FINE_LOCATION has maxSdkVersion="32" in AndroidManifest.xml per Google Nearby docs
+        if (sdkInt <= Build.VERSION_CODES.S_V2) {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+    fun hasAllRequiredPermissions(context: Context): Boolean {
+        val required = requiredPermissionsForSdk(Build.VERSION.SDK_INT)
+        return required.all { perm ->
+            ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    fun captureRadioSnapshot(context: Context): RadioHardwareSnapshot {
+        val appCtx = context.applicationContext
+        val btEnabled = runCatching {
+            val mgr = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            mgr?.adapter?.isEnabled
+        }.getOrNull()
+        val wifiEnabled = runCatching {
+            val mgr = appCtx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            mgr?.isWifiEnabled
+        }.getOrNull()
+        val locationEnabled = runCatching {
+            val mgr = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            mgr?.let { LocationManagerCompat.isLocationEnabled(it) }
+        }.getOrNull()
+        return RadioHardwareSnapshot(
+            bluetoothEnabled = btEnabled,
+            wifiEnabled = wifiEnabled,
+            locationEnabled = locationEnabled,
+            sdkInt = Build.VERSION.SDK_INT,
+        )
+    }
+
+    fun isRetryableRadioError(statusCode: Int?): Boolean = when (statusCode) {
+        ConnectionsStatusCodes.STATUS_RADIO_ERROR,
+        ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING,
+        ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING,
+        ConnectionsStatusCodes.STATUS_ERROR,
+        -> true
+        else -> false
+    }
+
+    fun diagnoseRadioError(
+        isHosting: Boolean,
+        statusCode: Int?,
+        fallbackMessage: String?,
+        snapshot: RadioHardwareSnapshot,
+    ): String {
+        val verb = if (isHosting) "host" else "scan for"
+        if (statusCode != null && statusCode in STATUS_MISSING_PERM_START..STATUS_MISSING_PERM_END) {
+            return "Nearby Bluetooth & Wi-Fi permissions are required to $verb a local table. Please allow them in App Settings."
+        }
+        if (snapshot.bluetoothEnabled == false && snapshot.wifiEnabled == false) {
+            return "Bluetooth and Wi-Fi are turned off. Turn on Bluetooth and Wi-Fi, then tap ${if (isHosting) "Host Table" else "Scan"} again."
+        }
+        if (snapshot.bluetoothEnabled == false) {
+            return "Bluetooth is turned off. Turn on Bluetooth (along with Wi-Fi) so Nearby Connections can $verb local tables, then retry."
+        }
+        if (snapshot.sdkInt <= Build.VERSION_CODES.S_V2 && snapshot.locationEnabled == false) {
+            return "Location Services are turned off. Android 12 and below require Location ON for local Nearby play."
+        }
+        if (statusCode == ConnectionsStatusCodes.STATUS_RADIO_ERROR) {
+            if (snapshot.locationEnabled == false) {
+                return "Local radio could not start (Bluetooth/Wi-Fi/Location). Turn on Bluetooth, Wi-Fi, and Location Services, then tap retry."
+            }
+            return "Local Bluetooth/Wi-Fi radio is busy or unavailable. Toggle Bluetooth & Wi-Fi off/on (or disable active hotspot/VPN) and retry."
+        }
+        return "Could not $verb local table: ${fallbackMessage ?: "Check Bluetooth & Wi-Fi permissions."}"
+    }
+}
+
 /**
  * Local Bluetooth + Wi-Fi Direct / LAN transport powered by Google Play Services Nearby Connections (P2P_STAR).
  * Shared process-wide via [shared] so Chinatown and Risk never leave competing advertisements running.
@@ -221,6 +332,11 @@ class NearbyConnectionsManager(context: Context) {
         private const val GZIP_MAGIC_0: Byte = 0x47 // 'G'
         private const val GZIP_MAGIC_1: Byte = 0x5A // 'Z'
         private const val GZIP_THRESHOLD_BYTES = 512
+
+        private const val RADIO_SETTLE_DELAY_MS = 250L
+        private const val RADIO_RETRY_BACKOFF_1_MS = 450L
+        private const val RADIO_RETRY_BACKOFF_2_MS = 900L
+        private const val MAX_RADIO_RETRY_ATTEMPT = 2
 
         fun isAllowedPayloadSize(sizeBytes: Int, isVoiceFrame: Boolean): Boolean {
             if (sizeBytes <= 0) return false
@@ -337,12 +453,17 @@ class NearbyConnectionsManager(context: Context) {
     private var localPlayerName: String = "Player"
     private var localPlayerId: String = ""
     private var localAvatarId: Int = 0
+    private var localOnlineUid: String? = null
     private var activeGameId: String = GameCatalog.CHINATOWN_ID
     private var hostSessionNonce: String = ""
     private var hostInMatch: Boolean = false
     private var expectedMatchGuestCount: Int = 0
     private var autoReconnectTargetHostId: String? = null
     private var autoReconnectRequested: Boolean = false
+    private var radioLifecycleJob: Job? = null
+    private var hadActiveNearbyRadio: Boolean = false
+    @Volatile
+    private var radioOperationToken: Long = 0L
 
     init {
         ioScope.launch {
@@ -607,6 +728,7 @@ class NearbyConnectionsManager(context: Context) {
                                 senderName = localPlayerName,
                                 senderPlayerId = localPlayerId,
                                 senderAvatarId = localAvatarId,
+                                senderOnlineUid = localOnlineUid,
                             )
                         )
                     } else if (hostInMatch && updated.size >= expectedMatchGuestCount && _state.value.advertising) {
@@ -648,9 +770,10 @@ class NearbyConnectionsManager(context: Context) {
                 errorMessage = if (lostHost) "Connection to Host was lost. Tap Reconnect to resume." else null,
             )
 
-            // If a guest dropped mid-match, immediately resume in-match advertising so 1-tap reconnect finds us
+            // If a guest dropped mid-match, resume in-match advertising with retry/settle so 1-tap reconnect finds us
             if (_state.value.role == NearbyRole.HOST && hostInMatch && !wasStaleReplacedEndpoint && !_state.value.advertising) {
-                startHostBeaconAdvertising()
+                val token = ++radioOperationToken
+                launchHostBeaconAdvertising(token = token, attempt = 0, initialDelayMs = RADIO_SETTLE_DELAY_MS)
             }
 
             if (!wasStaleReplacedEndpoint) {
@@ -716,20 +839,54 @@ class NearbyConnectionsManager(context: Context) {
         playerId: String,
         avatarId: Int = 0,
         gameId: String = GameCatalog.CHINATOWN_ID,
+        onlineUid: String? = null,
     ) {
-        stopAll()
+        if (!NearbyRadioHelper.hasAllRequiredPermissions(appContext)) {
+            _state.value = _state.value.copy(
+                advertising = false,
+                errorMessage = "Nearby Bluetooth & Wi-Fi permissions are required to host a local table.",
+            )
+            return
+        }
+        val snapshot = NearbyRadioHelper.captureRadioSnapshot(appContext)
+        if (snapshot.bluetoothEnabled == false && snapshot.wifiEnabled == false) {
+            _state.value = _state.value.copy(
+                advertising = false,
+                errorMessage = NearbyRadioHelper.diagnoseRadioError(
+                    isHosting = true,
+                    statusCode = ConnectionsStatusCodes.STATUS_RADIO_ERROR,
+                    fallbackMessage = null,
+                    snapshot = snapshot,
+                ),
+            )
+            return
+        }
+
+        val needsSettleDelay = hasLiveRadioToReset()
+        resetSessionStateInternal(resetGmsRadios = needsSettleDelay)
+        val token = ++radioOperationToken
+        hadActiveNearbyRadio = true
+
         localPlayerName = hostDisplayName.ifBlank { "Host" }
         localPlayerId = playerId
         localAvatarId = avatarId
+        localOnlineUid = onlineUid?.trim()?.takeIf { it.isNotBlank() }?.take(128)
         activeGameId = gameId
         hostSessionNonce = UUID.randomUUID().toString().replace("-", "").take(6)
         hostInMatch = false
         _state.value = NearbyConnectionUiState(
             role = NearbyRole.HOST,
+            activeGameId = gameId,
             advertising = true,
             statusMessage = "Broadcasting \"$localPlayerName\" over Bluetooth & Wi-Fi...",
         )
-        startHostBeaconAdvertising()
+        // If Bluetooth is off while Wi-Fi is on, start directly with NON_DISRUPTIVE to avoid BT radio errors
+        val initialAttempt = if (snapshot.bluetoothEnabled == false && snapshot.wifiEnabled == true) 1 else 0
+        launchHostBeaconAdvertising(
+            token = token,
+            attempt = initialAttempt,
+            initialDelayMs = if (needsSettleDelay) RADIO_SETTLE_DELAY_MS else 0L,
+        )
     }
 
     /**
@@ -745,42 +902,102 @@ class NearbyConnectionsManager(context: Context) {
         hostInMatch = inMatch
         if (inMatch) {
             expectedMatchGuestCount = maxOf(expectedMatchGuestCount, _state.value.connectedEndpoints.size)
-            client.stopAdvertising()
+            radioLifecycleJob?.cancel()
+            runCatching { client.stopAdvertising() }
             _state.value = _state.value.copy(advertising = false)
             if (_state.value.connectedEndpoints.size < expectedMatchGuestCount) {
-                startHostBeaconAdvertising()
+                val token = ++radioOperationToken
+                launchHostBeaconAdvertising(token = token, attempt = 0, initialDelayMs = RADIO_SETTLE_DELAY_MS)
             }
         } else {
             expectedMatchGuestCount = 0
-            client.stopAdvertising()
-            startHostBeaconAdvertising()
+            radioLifecycleJob?.cancel()
+            runCatching { client.stopAdvertising() }
+            val token = ++radioOperationToken
+            launchHostBeaconAdvertising(token = token, attempt = 0, initialDelayMs = RADIO_SETTLE_DELAY_MS)
         }
     }
 
-    private fun startHostBeaconAdvertising() {
-        val options = AdvertisingOptions.Builder()
+    private fun buildAdvertisingOptionsForAttempt(attempt: Int): AdvertisingOptions = when (attempt) {
+        0 -> AdvertisingOptions.Builder()
             .setStrategy(Strategy.P2P_STAR)
             .setLowPower(false)
             .setConnectionType(ConnectionType.BALANCED)
             .build()
-        val beacon = NearbyTableBeacon.encode(
-            gameId = activeGameId,
-            hostPlayerId = localPlayerId,
-            sessionNonce = hostSessionNonce,
-            inMatch = hostInMatch,
-            displayName = localPlayerName,
-        )
-        client.startAdvertising(beacon, serviceIdFor(activeGameId), connectionLifecycleCallback, options)
-            .addOnSuccessListener {
-                _state.value = _state.value.copy(advertising = true)
+        1 -> AdvertisingOptions.Builder()
+            .setStrategy(Strategy.P2P_STAR)
+            .setConnectionType(ConnectionType.NON_DISRUPTIVE)
+            .build()
+        else -> AdvertisingOptions.Builder()
+            .setStrategy(Strategy.P2P_STAR)
+            .build()
+    }
+
+    private fun launchHostBeaconAdvertising(
+        token: Long,
+        attempt: Int,
+        initialDelayMs: Long,
+    ) {
+        radioLifecycleJob?.cancel()
+        radioLifecycleJob = ioScope.launch {
+            if (initialDelayMs > 0L) {
+                delay(initialDelayMs)
             }
-            .addOnFailureListener { e ->
-                Log.e(TAG, "Failed to start advertising", e)
-                _state.value = _state.value.copy(
-                    advertising = false,
-                    errorMessage = "Could not start hosting: ${e.localizedMessage ?: "Check Bluetooth & Wi-Fi permissions."}",
-                )
-            }
+            if (token != radioOperationToken || _state.value.role != NearbyRole.HOST) return@launch
+            val options = buildAdvertisingOptionsForAttempt(attempt)
+            val beacon = NearbyTableBeacon.encode(
+                gameId = activeGameId,
+                hostPlayerId = localPlayerId,
+                sessionNonce = hostSessionNonce,
+                inMatch = hostInMatch,
+                displayName = localPlayerName,
+            )
+            client.startAdvertising(beacon, serviceIdFor(activeGameId), connectionLifecycleCallback, options)
+                .addOnSuccessListener {
+                    if (token != radioOperationToken) return@addOnSuccessListener
+                    hadActiveNearbyRadio = true
+                    _state.value = _state.value.copy(
+                        advertising = true,
+                        statusMessage = "Broadcasting \"$localPlayerName\" over Bluetooth & Wi-Fi...",
+                        errorMessage = null,
+                    )
+                }
+                .addOnFailureListener { e ->
+                    if (token != radioOperationToken) return@addOnFailureListener
+                    val statusCode = (e as? ApiException)?.statusCode
+                    Log.w(TAG, "Host advertising attempt ${attempt + 1} failed (status=$statusCode): ${e.message}")
+                    if (NearbyRadioHelper.isRetryableRadioError(statusCode) && attempt < MAX_RADIO_RETRY_ATTEMPT) {
+                        runCatching { client.stopAdvertising() }
+                        runCatching { client.stopDiscovery() }
+                        if (_state.value.connectedEndpoints.isEmpty()) {
+                            runCatching { client.stopAllEndpoints() }
+                        }
+                        val nextAttempt = attempt + 1
+                        val backoffMs = if (nextAttempt == 1) RADIO_RETRY_BACKOFF_1_MS else RADIO_RETRY_BACKOFF_2_MS
+                        _state.value = _state.value.copy(
+                            advertising = true,
+                            statusMessage = "Resetting local radio (attempt ${nextAttempt + 1}/${MAX_RADIO_RETRY_ATTEMPT + 1})...",
+                            errorMessage = null,
+                        )
+                        launchHostBeaconAdvertising(
+                            token = token,
+                            attempt = nextAttempt,
+                            initialDelayMs = backoffMs,
+                        )
+                    } else {
+                        val snapshot = NearbyRadioHelper.captureRadioSnapshot(appContext)
+                        _state.value = _state.value.copy(
+                            advertising = false,
+                            errorMessage = NearbyRadioHelper.diagnoseRadioError(
+                                isHosting = true,
+                                statusCode = statusCode,
+                                fallbackMessage = e.localizedMessage,
+                                snapshot = snapshot,
+                            ),
+                        )
+                    }
+                }
+        }
     }
 
     fun startScanning(
@@ -788,31 +1005,55 @@ class NearbyConnectionsManager(context: Context) {
         playerId: String,
         avatarId: Int = 0,
         gameId: String = GameCatalog.CHINATOWN_ID,
+        onlineUid: String? = null,
     ) {
-        stopAll()
+        if (!NearbyRadioHelper.hasAllRequiredPermissions(appContext)) {
+            _state.value = _state.value.copy(
+                discovering = false,
+                errorMessage = "Nearby Bluetooth & Wi-Fi permissions are required to scan for local tables.",
+            )
+            return
+        }
+        val snapshot = NearbyRadioHelper.captureRadioSnapshot(appContext)
+        if (snapshot.bluetoothEnabled == false && snapshot.wifiEnabled == false) {
+            _state.value = _state.value.copy(
+                discovering = false,
+                errorMessage = NearbyRadioHelper.diagnoseRadioError(
+                    isHosting = false,
+                    statusCode = ConnectionsStatusCodes.STATUS_RADIO_ERROR,
+                    fallbackMessage = null,
+                    snapshot = snapshot,
+                ),
+            )
+            return
+        }
+
+        val needsSettleDelay = hasLiveRadioToReset()
+        resetSessionStateInternal(resetGmsRadios = needsSettleDelay)
+        val token = ++radioOperationToken
+        hadActiveNearbyRadio = true
+
         localPlayerName = guestDisplayName.ifBlank { "Player" }
         localPlayerId = playerId
         localAvatarId = avatarId
+        localOnlineUid = onlineUid?.trim()?.takeIf { it.isNotBlank() }?.take(128)
         activeGameId = gameId
         autoReconnectTargetHostId = null
         autoReconnectRequested = false
-        val options = DiscoveryOptions.Builder()
-            .setStrategy(Strategy.P2P_STAR)
-            .setLowPower(false)
-            .build()
         _state.value = NearbyConnectionUiState(
             role = NearbyRole.GUEST,
+            activeGameId = gameId,
             discovering = true,
             statusMessage = "Scanning nearby Bluetooth & Wi-Fi tables...",
         )
-        client.startDiscovery(serviceIdFor(gameId), discoveryCallback, options)
-            .addOnFailureListener { e ->
-                Log.e(TAG, "Failed to start discovery", e)
-                _state.value = _state.value.copy(
-                    discovering = false,
-                    errorMessage = "Could not scan nearby tables: ${e.localizedMessage ?: "Check Bluetooth & Wi-Fi permissions."}",
-                )
-            }
+        launchGuestDiscovery(
+            token = token,
+            gameId = gameId,
+            attempt = if (snapshot.bluetoothEnabled == false && snapshot.wifiEnabled == true) 1 else 0,
+            initialDelayMs = if (needsSettleDelay) RADIO_SETTLE_DELAY_MS else 0L,
+            isQuickReconnect = false,
+            knownHostName = null,
+        )
     }
 
     /**
@@ -824,26 +1065,35 @@ class NearbyConnectionsManager(context: Context) {
         playerId: String,
         avatarId: Int = 0,
         gameId: String = GameCatalog.CHINATOWN_ID,
+        onlineUid: String? = null,
     ) {
         val knownHostId = _state.value.connectedHostPlayerId
         val knownHostName = _state.value.connectedHostName
-        client.stopAdvertising()
-        client.stopDiscovery()
-        client.stopAllEndpoints()
+        val needsSettleDelay = hasLiveRadioToReset()
+        radioLifecycleJob?.cancel()
+        if (needsSettleDelay) {
+            runCatching { client.stopAdvertising() }
+            runCatching { client.stopDiscovery() }
+            runCatching { client.stopAllEndpoints() }
+        }
+        val token = ++radioOperationToken
+        hadActiveNearbyRadio = true
+
         pendingEndpointNames.clear()
         pendingHostIds.clear()
         localPlayerName = guestDisplayName.ifBlank { "Player" }
         localPlayerId = playerId
         localAvatarId = avatarId
+        if (!onlineUid.isNullOrBlank()) {
+            localOnlineUid = onlineUid.trim().take(128)
+        }
         activeGameId = gameId
         autoReconnectTargetHostId = knownHostId
         autoReconnectRequested = true
 
-        val options = DiscoveryOptions.Builder()
-            .setStrategy(Strategy.P2P_STAR)
-            .build()
         _state.value = _state.value.copy(
             role = NearbyRole.GUEST,
+            activeGameId = gameId,
             advertising = false,
             discovering = true,
             reconnecting = true,
@@ -857,15 +1107,121 @@ class NearbyConnectionsManager(context: Context) {
             },
             errorMessage = null,
         )
-        client.startDiscovery(serviceIdFor(gameId), discoveryCallback, options)
-            .addOnFailureListener { e ->
-                autoReconnectRequested = false
-                _state.value = _state.value.copy(
-                    discovering = false,
-                    reconnecting = false,
-                    errorMessage = "Reconnect scan failed: ${e.localizedMessage ?: "Check Bluetooth & Wi-Fi."}",
-                )
+        launchGuestDiscovery(
+            token = token,
+            gameId = gameId,
+            attempt = 1,
+            initialDelayMs = if (needsSettleDelay) RADIO_SETTLE_DELAY_MS else 0L,
+            isQuickReconnect = true,
+            knownHostName = knownHostName,
+        )
+    }
+
+    private fun launchGuestDiscovery(
+        token: Long,
+        gameId: String,
+        attempt: Int,
+        initialDelayMs: Long,
+        isQuickReconnect: Boolean,
+        knownHostName: String?,
+    ) {
+        radioLifecycleJob?.cancel()
+        radioLifecycleJob = ioScope.launch {
+            if (initialDelayMs > 0L) {
+                delay(initialDelayMs)
             }
+            if (token != radioOperationToken || _state.value.role != NearbyRole.GUEST) return@launch
+            val options = if (attempt == 0) {
+                DiscoveryOptions.Builder()
+                    .setStrategy(Strategy.P2P_STAR)
+                    .setLowPower(false)
+                    .build()
+            } else {
+                DiscoveryOptions.Builder()
+                    .setStrategy(Strategy.P2P_STAR)
+                    .build()
+            }
+            client.startDiscovery(serviceIdFor(gameId), discoveryCallback, options)
+                .addOnSuccessListener {
+                    if (token != radioOperationToken) return@addOnSuccessListener
+                    hadActiveNearbyRadio = true
+                    _state.value = _state.value.copy(
+                        discovering = true,
+                        statusMessage = if (isQuickReconnect && !knownHostName.isNullOrBlank()) {
+                            "Reconnecting to $knownHostName's table..."
+                        } else {
+                            "Scanning nearby Bluetooth & Wi-Fi tables..."
+                        },
+                        errorMessage = null,
+                    )
+                }
+                .addOnFailureListener { e ->
+                    if (token != radioOperationToken) return@addOnFailureListener
+                    val statusCode = (e as? ApiException)?.statusCode
+                    Log.w(TAG, "Guest discovery attempt ${attempt + 1} failed (status=$statusCode): ${e.message}")
+                    if (NearbyRadioHelper.isRetryableRadioError(statusCode) && attempt < MAX_RADIO_RETRY_ATTEMPT) {
+                        runCatching { client.stopAdvertising() }
+                        runCatching { client.stopDiscovery() }
+                        runCatching { client.stopAllEndpoints() }
+                        val nextAttempt = attempt + 1
+                        val backoffMs = if (nextAttempt == 1) RADIO_RETRY_BACKOFF_1_MS else RADIO_RETRY_BACKOFF_2_MS
+                        _state.value = _state.value.copy(
+                            discovering = true,
+                            statusMessage = "Resetting local radio (attempt ${nextAttempt + 1}/${MAX_RADIO_RETRY_ATTEMPT + 1})...",
+                            errorMessage = null,
+                        )
+                        launchGuestDiscovery(
+                            token = token,
+                            gameId = gameId,
+                            attempt = nextAttempt,
+                            initialDelayMs = backoffMs,
+                            isQuickReconnect = isQuickReconnect,
+                            knownHostName = knownHostName,
+                        )
+                    } else {
+                        autoReconnectRequested = false
+                        val snapshot = NearbyRadioHelper.captureRadioSnapshot(appContext)
+                        _state.value = _state.value.copy(
+                            discovering = false,
+                            reconnecting = false,
+                            errorMessage = NearbyRadioHelper.diagnoseRadioError(
+                                isHosting = false,
+                                statusCode = statusCode,
+                                fallbackMessage = e.localizedMessage,
+                                snapshot = snapshot,
+                            ),
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun hasLiveRadioToReset(): Boolean {
+        val cur = _state.value
+        return hadActiveNearbyRadio ||
+            cur.role != NearbyRole.IDLE ||
+            cur.advertising ||
+            cur.discovering ||
+            cur.connectedEndpoints.isNotEmpty()
+    }
+
+    private fun resetSessionStateInternal(resetGmsRadios: Boolean) {
+        radioLifecycleJob?.cancel()
+        radioLifecycleJob = null
+        if (resetGmsRadios) {
+            runCatching { client.stopAdvertising() }
+            runCatching { client.stopDiscovery() }
+            runCatching { client.stopAllEndpoints() }
+        }
+        pendingEndpointNames.clear()
+        pendingHostIds.clear()
+        endpointToPlayerId.clear()
+        playerIdToEndpoint.clear()
+        hostInMatch = false
+        expectedMatchGuestCount = 0
+        hostSessionNonce = ""
+        autoReconnectTargetHostId = null
+        autoReconnectRequested = false
     }
 
     fun connectToTable(endpointId: String, tableName: String, hostPlayerId: String? = null) {
@@ -1097,18 +1453,10 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     fun stopAll() {
-        client.stopAdvertising()
-        client.stopDiscovery()
-        client.stopAllEndpoints()
-        pendingEndpointNames.clear()
-        pendingHostIds.clear()
-        endpointToPlayerId.clear()
-        playerIdToEndpoint.clear()
-        hostInMatch = false
-        expectedMatchGuestCount = 0
-        hostSessionNonce = ""
-        autoReconnectTargetHostId = null
-        autoReconnectRequested = false
+        ++radioOperationToken
+        val shouldReset = hasLiveRadioToReset()
+        resetSessionStateInternal(resetGmsRadios = shouldReset)
+        hadActiveNearbyRadio = false
         _state.value = NearbyConnectionUiState()
     }
 }

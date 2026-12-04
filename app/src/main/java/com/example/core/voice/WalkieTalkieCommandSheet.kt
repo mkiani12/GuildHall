@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -108,8 +109,9 @@ internal data class WalkieStrings(val isPersian: Boolean) {
     val onAirTag: String get() = if (isPersian) "پخش" else "LIVE"
     val privateMicroTag: String get() = "1:1"
     val pttContentDesc: String get() = if (isPersian) "دکمه فشار برای صحبت واکی‌تاکی" else "Walkie-Talkie Push-to-Talk Button"
-    val localLinkTitle: String get() = if (isPersian) "کیفیت اتصال وای‌فای محلی" else "Local Wi-Fi Voice Link"
-    val signalContentDesc: String get() = if (isPersian) "وضعیت سیگنال و تاخیر صدای محلی" else "Local voice signal strength and latency"
+    val localLinkTitle: String get() = if (isPersian) "اتصال مستقیم محلی (بدون سرور)" else "Local Nearby P2P (Direct)"
+    val onlineLinkTitle: String get() = if (isPersian) "صدای سرور آنلاین" else "Online Server Voice"
+    val signalContentDesc: String get() = if (isPersian) "وضعیت سیگنال و تاخیر صدای محلی" else "Voice signal strength and latency"
     val staleLinkLabel: String get() = if (isPersian) "تاخیر بالا / ناپایدار" else "High jitter / stale"
     val audioControlsHeader: String get() = if (isPersian) "صدا و میکروفون" else "Audio & Microphone"
     val speakerAutoRouteHint: String get() = if (isPersian) {
@@ -124,6 +126,16 @@ internal data class WalkieStrings(val isPersian: Boolean) {
         "نویز پس‌زمینه را کم می‌کند؛ اگر صدای آرام قطع می‌شود خاموش کنید"
     } else {
         "Filters background rumble; turn off if quiet speech clips"
+    }
+    val handsFreeOnLabel: String get() = if (isPersian) "میکروفون آزاد: روشن" else "Hands-Free ON"
+    val handsFreeOffLabel: String get() = if (isPersian) "میکروفون آزاد (هندزفری)" else "Hands-Free Mic"
+    val directCallTitle: String get() = if (isPersian) "تماس صوتی آنلاین دوست" else "Direct Friend Voice Call"
+    val endDirectCallLabel: String get() = if (isPersian) "قطع تماس صوتی" else "End Voice Call"
+    val callPrivacyTitle: String get() = if (isPersian) "حریم خصوصی تماس‌ها" else "Call Privacy Settings"
+    val callPrivacySubtitle: String get() = if (isPersian) {
+        "تنظیم چه کسانی تماس بگیرند، مسدود کردن تماس و مزاحم نشوید"
+    } else {
+        "Manage who can ring you, call-ban list, and In-Match DND"
     }
     fun formatLatency(ms: Int?): String = when {
         ms == null -> if (isPersian) "..." else "..."
@@ -213,6 +225,8 @@ internal fun WalkieTalkieCommandSheet(
     onChangeVoiceVolume: (Float) -> Unit,
     onChangeMicBoost: (Float) -> Unit,
     onToggleNoiseCancel: (Boolean) -> Unit,
+    onToggleHandsFreeMic: () -> Unit = {},
+    onOpenCallPrivacy: (() -> Unit)? = null,
 ) {
     val haptics = rememberBoardHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -266,7 +280,7 @@ internal fun WalkieTalkieCommandSheet(
                     }
                     Column {
                         Text(
-                            text = strings.radioTitle,
+                            text = if (uiState.isDirectFriendCall) strings.directCallTitle else strings.radioTitle,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -365,7 +379,11 @@ internal fun WalkieTalkieCommandSheet(
                             )
                             Column {
                                 Text(
-                                    text = strings.localLinkTitle,
+                                    text = if (uiState.transportMode == WalkieTransportMode.LOCAL_NEARBY) {
+                                        strings.localLinkTitle
+                                    } else {
+                                        strings.onlineLinkTitle
+                                    },
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = IvoryCardSurface,
                                 )
@@ -479,6 +497,43 @@ internal fun WalkieTalkieCommandSheet(
             // Active Private Call or Outgoing Ring Action Banner
             when (val mode = uiState.channelMode) {
                 is WalkieChannelMode.PrivateCall -> {
+                    if (uiState.isDirectFriendCall) {
+                        Surface(
+                            onClick = {
+                                haptics.cardTap()
+                                onToggleHandsFreeMic()
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (uiState.isHandsFreeMicOn) ImperialJade else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                width = 1.5.dp,
+                                color = if (uiState.isHandsFreeMicOn) BurnishedGoldBright else BurnishedGold,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("walkie_sheet_hands_free_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.isHandsFreeMicOn) Icons.Default.Mic else Icons.Default.MicOff,
+                                    contentDescription = null,
+                                    tint = if (uiState.isHandsFreeMicOn) IvoryCardSurface else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (uiState.isHandsFreeMicOn) strings.handsFreeOnLabel else strings.handsFreeOffLabel,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = if (uiState.isHandsFreeMicOn) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
                     Button(
                         onClick = {
                             haptics.cardTap()
@@ -494,7 +549,7 @@ internal fun WalkieTalkieCommandSheet(
                         Icon(Icons.Default.CallEnd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = strings.hangUpToAll,
+                            text = if (uiState.isDirectFriendCall) strings.endDirectCallLabel else strings.hangUpToAll,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         )
                     }
@@ -983,6 +1038,49 @@ internal fun WalkieTalkieCommandSheet(
                                     tint = if (isMuted) LacquerRed else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            if (onOpenCallPrivacy != null) {
+                Surface(
+                    onClick = {
+                        haptics.cardTap()
+                        onOpenCallPrivacy()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("walkie_sheet_call_privacy_button"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = BurnishedGold,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.callPrivacyTitle,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = strings.callPrivacySubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

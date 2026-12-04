@@ -110,6 +110,8 @@ class WalkieTalkieController(
 
         val managerChanged = activeManager !== manager || activeOnlineTransport != null
         if (managerChanged) {
+            stopTransmit(playRogerBeep = false, force = true)
+            stopRingTimers()
             activeOnlineTransport?.close()
             activeOnlineTransport = null
             cancelManagerCollectors()
@@ -144,17 +146,22 @@ class WalkieTalkieController(
         _uiState.update { state ->
             state.copy(
                 isSessionActive = true,
+                transportMode = WalkieTransportMode.LOCAL_NEARBY,
                 localPlayerId = localPlayerId,
                 localDisplayName = localDisplayName.ifBlank { "Player" },
                 peers = remotePeers,
                 mutedPeerIds = state.mutedPeerIds.intersect(validPeerIds),
                 activeSpeakers = state.activeSpeakers.filter { it.playerId in validPeerIds },
-                channelMode = if (partnerMissing) WalkieChannelMode.All else state.channelMode,
+                channelMode = if (partnerMissing || state.isDirectFriendCall) WalkieChannelMode.All else state.channelMode,
+                isDirectFriendCall = false,
+                directCallId = null,
+                directCallStartedAtMs = null,
+                connectionHealth = if (managerChanged) WalkieConnectionHealth() else state.connectionHealth,
             )
         }
         if (partnerMissing) {
             stopRingTimers()
-            stopTransmit(playRogerBeep = false)
+            stopTransmit(playRogerBeep = false, force = true)
             postNotice(
                 en = "Partner left — returned to All channel.",
                 fa = "طرف مقابل خارج شد — بازگشت به کانال همگانی.",
@@ -186,8 +193,10 @@ class WalkieTalkieController(
 
         this.localAvatarId = localAvatarId
 
-        val roomChanged = activeOnlineTransport?.roomCode != cleanCode || activeManager != null
+        val expectedKey = "onlineRooms/$cleanCode"
+        val roomChanged = activeOnlineTransport?.transportKey != expectedKey || activeManager != null
         if (roomChanged) {
+            stopTransmit(playRogerBeep = false, force = true)
             cancelManagerCollectors()
             activeManager = null
             activeOnlineTransport?.close()
@@ -220,23 +229,114 @@ class WalkieTalkieController(
         _uiState.update { state ->
             state.copy(
                 isSessionActive = true,
+                transportMode = WalkieTransportMode.ONLINE_SERVER,
                 localPlayerId = localPlayerId,
                 localDisplayName = localDisplayName.ifBlank { "Player" },
                 peers = remotePeers,
                 mutedPeerIds = state.mutedPeerIds.intersect(validPeerIds),
                 activeSpeakers = state.activeSpeakers.filter { it.playerId in validPeerIds },
-                channelMode = if (partnerMissing) WalkieChannelMode.All else state.channelMode,
+                channelMode = if (partnerMissing || state.isDirectFriendCall) WalkieChannelMode.All else state.channelMode,
+                isDirectFriendCall = false,
+                directCallId = null,
+                directCallStartedAtMs = null,
+                connectionHealth = if (roomChanged) WalkieConnectionHealth() else state.connectionHealth,
             )
         }
         if (partnerMissing) {
             stopRingTimers()
-            stopTransmit(playRogerBeep = false)
+            stopTransmit(playRogerBeep = false, force = true)
             postNotice(
                 en = "Partner left — returned to All channel.",
                 fa = "طرف مقابل خارج شد — بازگشت به کانال همگانی.",
             )
         }
         refreshAdaptiveBitrate()
+    }
+
+    /**
+     * Attaches the voice engine to a live 1-to-1 Direct Online Friend Call (`/directCalls/{callId}/voicePackets`).
+     * Supports both Push-to-Talk and optional Hands-Free Live Mic mode.
+     */
+    fun syncDirectCallSession(
+        context: android.content.Context,
+        callId: String?,
+        localPlayerId: String,
+        localDisplayName: String,
+        localAvatarId: Int,
+        partnerPeer: WalkiePeer?,
+        blockedUidsProvider: () -> Set<String>,
+    ) {
+        val cleanCallId = callId?.trim().orEmpty()
+        if (cleanCallId.isBlank() || localPlayerId.isBlank() || partnerPeer == null) {
+            detachSession()
+            return
+        }
+
+        this.localAvatarId = localAvatarId
+        val expectedKey = "directCalls/$cleanCallId"
+        val callChanged = activeOnlineTransport?.transportKey != expectedKey || activeManager != null
+        if (callChanged) {
+            stopTransmit(playRogerBeep = false, force = true)
+            stopRingTimers()
+            cancelManagerCollectors()
+            activeManager = null
+            activeOnlineTransport?.close()
+            val directTransport = FirestoreWalkieTransport.forDirectCall(
+                context = context,
+                callId = cleanCallId,
+                localUid = localPlayerId,
+                blockedUidsProvider = blockedUidsProvider,
+                onIncomingFrame = ::handleIncomingFrame,
+                onIncomingSignal = ::handleIncomingSignal,
+            )
+            activeOnlineTransport = directTransport
+            transport = directTransport
+            directTransport.startListening()
+            audioEngine?.setOnlineMode(true)
+            audioEngine?.setDeafened(false)
+            audioEngine?.ensurePlaybackStarted()
+            ensureSpeakerSweepRunning()
+            ensurePingProbeRunning()
+            if (_uiState.value.radioSfxEnabled) {
+                soundManager?.play(BoardSfx.WALKIE_KEY_ON, volumeScale = 0.85f)
+            }
+        }
+
+        val now = clockMs()
+        _uiState.update { state ->
+            state.copy(
+                isSessionActive = true,
+                transportMode = WalkieTransportMode.ONLINE_SERVER,
+                localPlayerId = localPlayerId,
+                localDisplayName = localDisplayName.ifBlank { "Player" },
+                peers = listOf(partnerPeer),
+                channelMode = WalkieChannelMode.PrivateCall(
+                    partnerPeerId = partnerPeer.playerId,
+                    partnerName = partnerPeer.displayName,
+                    partnerAvatarId = partnerPeer.avatarId,
+                ),
+                isDirectFriendCall = true,
+                directCallId = cleanCallId,
+                directCallStartedAtMs = if (callChanged || state.directCallId != cleanCallId) now else state.directCallStartedAtMs ?: now,
+                isDeafened = if (callChanged) false else state.isDeafened,
+                mutedPeerIds = state.mutedPeerIds - partnerPeer.playerId,
+                isHandsFreeMicOn = if (callChanged) false else state.isHandsFreeMicOn,
+                connectionHealth = if (callChanged) WalkieConnectionHealth() else state.connectionHealth,
+            )
+        }
+        refreshAdaptiveBitrate()
+    }
+
+    /**
+     * Returns the connected local Nearby peer matching [onlineUid], if and only if the controller
+     * is currently attached to a Local Nearby P2P connection (never a server session).
+     */
+    fun findLocalPeerForOnlineUid(onlineUid: String?): WalkiePeer? {
+        val clean = onlineUid?.trim().orEmpty()
+        if (clean.isEmpty()) return null
+        val state = _uiState.value
+        if (!state.isSessionActive || state.transportMode != WalkieTransportMode.LOCAL_NEARBY) return null
+        return state.peers.firstOrNull { it.onlineUid == clean }
     }
 
     /** Direct test hook for pure JVM unit testing without NearbyConnectionsManager. */
@@ -281,7 +381,7 @@ class WalkieTalkieController(
     }
 
     fun detachSession() {
-        stopTransmit(playRogerBeep = false)
+        stopTransmit(playRogerBeep = false, force = true)
         stopRingTimers()
         cancelManagerCollectors()
         speakerSweepJob?.cancel()
@@ -350,16 +450,22 @@ class WalkieTalkieController(
                 transport?.sendVoiceFrame(frame)
             },
             onError = { msg ->
-                _uiState.update { it.copy(isTransmitting = false, micLevel = 0f) }
+                _uiState.update { it.copy(isTransmitting = false, isHandsFreeMicOn = false, micLevel = 0f) }
                 updateVoiceDucking()
                 postNotice(en = msg, fa = "دسترسی به میکروفون برای واکی‌تاکی لازم است.")
             },
         )
     }
 
-    fun stopTransmit(playRogerBeep: Boolean = true) {
+    fun stopTransmit(playRogerBeep: Boolean = true, force: Boolean = false) {
         val state = _uiState.value
-        if (!state.isTransmitting) return
+        if (!force && state.isHandsFreeMicOn) return
+        if (!state.isTransmitting) {
+            if (force && state.isHandsFreeMicOn) {
+                _uiState.update { it.copy(isHandsFreeMicOn = false) }
+            }
+            return
+        }
         audioEngine?.stopCapture()
 
         val targetId = (state.channelMode as? WalkieChannelMode.PrivateCall)?.partnerPeerId
@@ -375,8 +481,37 @@ class WalkieTalkieController(
         if (playRogerBeep && state.radioSfxEnabled) {
             soundManager?.play(BoardSfx.WALKIE_ROGER_BEEP, volumeScale = 0.80f)
         }
-        _uiState.update { it.copy(isTransmitting = false, micLevel = 0f) }
+        _uiState.update {
+            it.copy(
+                isTransmitting = false,
+                isHandsFreeMicOn = if (force) false else it.isHandsFreeMicOn,
+                micLevel = 0f,
+            )
+        }
         updateVoiceDucking()
+    }
+
+    /**
+     * Toggles continuous Hands-Free Live Mic mode (primarily used during Direct Online Friend Calls
+     * alongside Push-to-Talk). Uses the existing IMA-ADPCM + DTX silence suppression pipeline.
+     */
+    fun toggleHandsFreeMic() {
+        setHandsFreeMic(!_uiState.value.isHandsFreeMicOn)
+    }
+
+    fun setHandsFreeMic(enabled: Boolean) {
+        val state = _uiState.value
+        if (!state.isSessionActive) return
+        if (state.channelMode is WalkieChannelMode.IncomingRing) return
+        if (enabled) {
+            _uiState.update { it.copy(isHandsFreeMicOn = true) }
+            if (!state.isTransmitting) {
+                startTransmit()
+            }
+        } else {
+            _uiState.update { it.copy(isHandsFreeMicOn = false) }
+            stopTransmit(playRogerBeep = false, force = true)
+        }
     }
 
     // ==================== 1-TO-1 PRIVATE CALL SIGNALING ====================
@@ -503,7 +638,7 @@ class WalkieTalkieController(
     fun hangUpPrivateCall(silent: Boolean = false) {
         val state = _uiState.value
         val call = state.channelMode as? WalkieChannelMode.PrivateCall ?: return
-        stopTransmit(playRogerBeep = false)
+        stopTransmit(playRogerBeep = false, force = true)
         stopRingTimers()
         transport?.sendVoiceSignal(
             VoiceSignalPacket(
@@ -517,7 +652,7 @@ class WalkieTalkieController(
         if (!silent && state.radioSfxEnabled) {
             soundManager?.play(BoardSfx.WALKIE_ROGER_BEEP, volumeScale = 0.80f)
         }
-        _uiState.update { it.copy(channelMode = WalkieChannelMode.All) }
+        _uiState.update { it.copy(channelMode = WalkieChannelMode.All, isHandsFreeMicOn = false) }
         if (!silent) {
             postNotice(
                 en = "Returned to All channel.",

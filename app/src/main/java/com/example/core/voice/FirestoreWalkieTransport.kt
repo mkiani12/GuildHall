@@ -38,7 +38,12 @@ class FirestoreWalkieTransport(
     private val blockedUidsProvider: () -> Set<String>,
     private val onIncomingFrame: (WalkieVoiceFrame) -> Unit,
     private val onIncomingSignal: (VoiceSignalPacket) -> Unit,
+    val parentCollection: String = "onlineRooms",
+    private val idFieldName: String = "roomId",
 ) : WalkieTransport {
+
+    /** Unique transport key differentiating room voice vs direct friend call voice. */
+    val transportKey: String = "$parentCollection/$roomCode"
 
     constructor(
         context: Context,
@@ -47,6 +52,8 @@ class FirestoreWalkieTransport(
         blockedUidsProvider: () -> Set<String>,
         onIncomingFrame: (WalkieVoiceFrame) -> Unit,
         onIncomingSignal: (VoiceSignalPacket) -> Unit,
+        parentCollection: String = "onlineRooms",
+        idFieldName: String = "roomId",
     ) : this(
         db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -56,9 +63,29 @@ class FirestoreWalkieTransport(
         blockedUidsProvider = blockedUidsProvider,
         onIncomingFrame = onIncomingFrame,
         onIncomingSignal = onIncomingSignal,
+        parentCollection = parentCollection,
+        idFieldName = idFieldName,
     )
 
     companion object {
+        fun forDirectCall(
+            context: Context,
+            callId: String,
+            localUid: String,
+            blockedUidsProvider: () -> Set<String>,
+            onIncomingFrame: (WalkieVoiceFrame) -> Unit,
+            onIncomingSignal: (VoiceSignalPacket) -> Unit,
+        ): FirestoreWalkieTransport = FirestoreWalkieTransport(
+            context = context,
+            roomCode = callId,
+            localUid = localUid,
+            blockedUidsProvider = blockedUidsProvider,
+            onIncomingFrame = onIncomingFrame,
+            onIncomingSignal = onIncomingSignal,
+            parentCollection = "directCalls",
+            idFieldName = "callId",
+        )
+
         private const val MAX_FRAMES_PER_BATCH = 3
         private const val FIRST_BURST_FRAMES = 2
         private const val BURST_IDLE_GAP_MS = 350L
@@ -125,7 +152,7 @@ class FirestoreWalkieTransport(
     private var closed = false
 
     private val packetsCollection
-        get() = db.collection("onlineRooms").document(roomCode).collection("voicePackets")
+        get() = db.collection(parentCollection).document(roomCode).collection("voicePackets")
 
     fun startListening() {
         if (closed || listenerRegistration != null) return
@@ -224,7 +251,7 @@ class FirestoreWalkieTransport(
         val seq = seqCounter.incrementAndGet()
         val isPrivate = !signal.toPlayerId.isNullOrBlank()
         val payloadMap = mapOf(
-            "roomId" to roomCode,
+            idFieldName to roomCode,
             "senderUid" to localUid,
             "packetType" to "SIGNAL",
             "isPrivate" to isPrivate,
@@ -258,7 +285,7 @@ class FirestoreWalkieTransport(
         val packetId = "va_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val seq = seqCounter.incrementAndGet()
         val payloadMap = mapOf(
-            "roomId" to roomCode,
+            idFieldName to roomCode,
             "senderUid" to localUid,
             "packetType" to "AUDIO",
             "isPrivate" to first.isPrivate,

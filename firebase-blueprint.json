@@ -342,6 +342,72 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "roomId", "gameId", "won", "pointsAwarded", "createdAt"]
+    },
+    "CallPrivacySettings": {
+      "title": "CallPrivacySettings",
+      "description": "Owner-only Telegram-style call privacy settings controlling who can initiate direct voice calls and In-Match Do Not Disturb.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "whoCanCall": { "type": "string", "enum": ["FRIENDS", "NOBODY"] },
+        "inMatchDnd": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "whoCanCall", "inMatchDnd", "updatedAt"]
+    },
+    "CallException": {
+      "title": "CallException",
+      "description": "Owner-only per-friend call exception granting ALWAYS_ALLOW override or NEVER_ALLOW call-ban without blocking or unfriending.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string" },
+        "targetName": { "type": "string" },
+        "targetAvatarId": { "type": "integer" },
+        "rule": { "type": "string", "enum": ["ALWAYS_ALLOW", "NEVER_ALLOW"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUid", "targetName", "targetAvatarId", "rule", "createdAt", "updatedAt"]
+    },
+    "DirectCall": {
+      "title": "DirectCall",
+      "description": "Direct 1-to-1 online friend voice call session gated server-side by friendship, blocklists, call privacy tier, call-ban exceptions, and In-Match DND.",
+      "type": "object",
+      "properties": {
+        "callId": { "type": "string" },
+        "callerUid": { "type": "string" },
+        "callerName": { "type": "string" },
+        "callerAvatarId": { "type": "integer" },
+        "calleeUid": { "type": "string" },
+        "calleeName": { "type": "string" },
+        "calleeAvatarId": { "type": "integer" },
+        "participantUids": { "type": "array" },
+        "status": { "type": "string", "enum": ["RINGING", "ACTIVE", "DECLINED", "ENDED", "MISSED", "BUSY"] },
+        "endedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "callId", "callerUid", "callerName", "callerAvatarId",
+        "calleeUid", "calleeName", "calleeAvatarId",
+        "participantUids", "status", "endedByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "DirectCallVoicePacket": {
+      "title": "DirectCallVoicePacket",
+      "description": "Short-lived compressed IMA-ADPCM voice chunk or control signal relayed between the two participants of an active direct friend call.",
+      "type": "object",
+      "properties": {
+        "callId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "packetType": { "type": "string", "enum": ["AUDIO", "SIGNAL"] },
+        "isPrivate": { "type": "boolean" },
+        "targetUid": { "type": "string" },
+        "seq": { "type": "integer" },
+        "payload": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callId", "senderUid", "packetType", "isPrivate", "targetUid", "seq", "payload", "createdAt"]
     }
   },
   "firestore": {
@@ -404,6 +470,22 @@
     "/roomInvites/{inviteId}": {
       "schema": { "$ref": "#/entities/RoomInvite" },
       "description": "Direct game room invitations sent between signed-in GuildHall friends."
+    },
+    "/users/{userId}/callPrivacy/{docId}": {
+      "schema": { "$ref": "#/entities/CallPrivacySettings" },
+      "description": "Per-user private call privacy rules and In-Match DND setting (docId = settings)."
+    },
+    "/users/{userId}/callExceptions/{targetUid}": {
+      "schema": { "$ref": "#/entities/CallException" },
+      "description": "Per-user private Always Allow and Never Allow (Call-Ban) exception list."
+    },
+    "/directCalls/{callId}": {
+      "schema": { "$ref": "#/entities/DirectCall" },
+      "description": "Direct 1-to-1 online friend voice call signaling documents."
+    },
+    "/directCalls/{callId}/voicePackets/{packetId}": {
+      "schema": { "$ref": "#/entities/DirectCallVoicePacket" },
+      "description": "Short-lived Walkie-Talkie voice chunks and control signals for an active direct friend call."
     }
   }
 }

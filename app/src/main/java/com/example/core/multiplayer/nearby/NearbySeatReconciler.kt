@@ -38,8 +38,10 @@ object NearbySeatReconciler {
         incomingName: String,
         incomingAvatarId: Int,
         maxPlayers: Int,
+        incomingOnlineUid: String? = null,
     ): List<LobbySeat> {
         val cleanName = incomingName.trim().ifBlank { "Player" }.take(24)
+        val cleanOnlineUid = incomingOnlineUid?.trim()?.takeIf { it.isNotBlank() }?.take(128)
         val existingIdx = currentSeats.indexOfFirst { it.id == incomingPlayerId }
         if (existingIdx >= 0) {
             val existing = currentSeats[existingIdx]
@@ -48,6 +50,7 @@ object NearbySeatReconciler {
                     name = cleanName,
                     avatarId = incomingAvatarId,
                     ready = true,
+                    onlineUid = cleanOnlineUid ?: existing.onlineUid,
                 )
             }
         }
@@ -61,6 +64,7 @@ object NearbySeatReconciler {
             ready = true,
             host = false,
             avatarId = incomingAvatarId,
+            onlineUid = cleanOnlineUid,
         )
     }
 

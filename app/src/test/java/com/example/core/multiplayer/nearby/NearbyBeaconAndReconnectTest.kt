@@ -1,10 +1,12 @@
 package com.example.core.multiplayer.nearby
 
+import android.Manifest
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.profile.UserPreferencesStore
 import com.example.core.registry.GameCatalog
 import com.example.games.chinatown.model.LobbySeat
+import com.google.android.gms.nearby.connection.ConnectionsStatusCodes
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -271,5 +273,58 @@ class NearbyBeaconAndReconnectTest {
 
         assertTrue("Device ID must use gh_ prefix, got $first", first.startsWith("gh_"))
         assertEquals("Device ID must remain stable across calls/restarts", first, second)
+    }
+
+    @Test
+    fun nearbyRadioHelperSelectsExactSdkPermissionsAndDiagnosesRadioError8007() {
+        // Android 13+ (API 33+): must NOT request ACCESS_FINE_LOCATION (manifest maxSdkVersion=32)
+        val api34Perms = NearbyRadioHelper.requiredPermissionsForSdk(34)
+        assertTrue(Manifest.permission.BLUETOOTH_SCAN in api34Perms)
+        assertTrue(Manifest.permission.BLUETOOTH_ADVERTISE in api34Perms)
+        assertTrue(Manifest.permission.BLUETOOTH_CONNECT in api34Perms)
+        assertTrue(Manifest.permission.NEARBY_WIFI_DEVICES in api34Perms)
+        assertFalse(Manifest.permission.ACCESS_FINE_LOCATION in api34Perms)
+
+        // Android 12 (API 31-32): requires BT perms + ACCESS_FINE_LOCATION, not NEARBY_WIFI_DEVICES
+        val api31Perms = NearbyRadioHelper.requiredPermissionsForSdk(31)
+        assertTrue(Manifest.permission.BLUETOOTH_ADVERTISE in api31Perms)
+        assertTrue(Manifest.permission.ACCESS_FINE_LOCATION in api31Perms)
+        assertFalse(Manifest.permission.NEARBY_WIFI_DEVICES in api31Perms)
+
+        // Android 11 (API 30): requires ACCESS_FINE_LOCATION
+        val api30Perms = NearbyRadioHelper.requiredPermissionsForSdk(30)
+        assertEquals(listOf(Manifest.permission.ACCESS_FINE_LOCATION), api30Perms)
+
+        // STATUS_RADIO_ERROR (8007) and already-advertising/discovering must be retryable
+        assertTrue(NearbyRadioHelper.isRetryableRadioError(ConnectionsStatusCodes.STATUS_RADIO_ERROR))
+        assertTrue(NearbyRadioHelper.isRetryableRadioError(ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING))
+        assertTrue(NearbyRadioHelper.isRetryableRadioError(ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING))
+        assertFalse(NearbyRadioHelper.isRetryableRadioError(ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED))
+
+        // Diagnostics replace cryptic 8007 code with clear actionable steps
+        val btWifiOff = NearbyRadioHelper.diagnoseRadioError(
+            isHosting = true,
+            statusCode = ConnectionsStatusCodes.STATUS_RADIO_ERROR,
+            fallbackMessage = "8007: STATUS_RADIO_ERROR",
+            snapshot = RadioHardwareSnapshot(bluetoothEnabled = false, wifiEnabled = false, locationEnabled = true, sdkInt = 34),
+        )
+        assertTrue(btWifiOff.contains("Bluetooth and Wi-Fi are turned off"))
+        assertFalse(btWifiOff.contains("8007"))
+
+        val btOffOnly = NearbyRadioHelper.diagnoseRadioError(
+            isHosting = true,
+            statusCode = ConnectionsStatusCodes.STATUS_RADIO_ERROR,
+            fallbackMessage = "8007: STATUS_RADIO_ERROR",
+            snapshot = RadioHardwareSnapshot(bluetoothEnabled = false, wifiEnabled = true, locationEnabled = true, sdkInt = 34),
+        )
+        assertTrue(btOffOnly.contains("Bluetooth is turned off"))
+
+        val radiosBusy = NearbyRadioHelper.diagnoseRadioError(
+            isHosting = true,
+            statusCode = ConnectionsStatusCodes.STATUS_RADIO_ERROR,
+            fallbackMessage = "8007: STATUS_RADIO_ERROR",
+            snapshot = RadioHardwareSnapshot(bluetoothEnabled = true, wifiEnabled = true, locationEnabled = true, sdkInt = 34),
+        )
+        assertTrue(radiosBusy.contains("radio is busy or unavailable"))
     }
 }

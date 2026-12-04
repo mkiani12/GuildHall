@@ -14,6 +14,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -22,7 +25,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.runtime.remember
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -41,9 +43,14 @@ import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
 import com.example.core.missions.MissionEvent
 import com.example.core.voice.AndroidWalkieTelemetryProvider
+import com.example.core.voice.CallPrivacySettingsSheet
+import com.example.core.voice.DirectFriendCallOverlay
 import com.example.core.voice.WalkiePeer
+import com.example.core.voice.WalkieSessionPriorityResolver
 import com.example.core.voice.WalkieTalkieController
 import com.example.core.voice.WalkieTalkieFloatingOverlay
+import com.example.core.voice.WalkieVoiceSessionTarget
+import com.example.core.voice.formatCallPrivacySummary
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.ui.screens.InteractiveTutorialScreen
 import com.example.games.chinatown.ui.screens.MatchWorkspaceScreen
@@ -243,10 +250,25 @@ fun GuildHallApp(
     }
 
     val signedInUid = uiState.signedInUid ?: runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+    var showCallPrivacySheet by remember { mutableStateOf(false) }
+
+    // Keep live playerProfiles/{uid}.activeGameId in sync for server-side In-Match Do Not Disturb
+    LaunchedEffect(currentRoute) {
+        val activeGame = when (currentRoute) {
+            GuildHallRoutes.CHINATOWN_MATCH -> GameCatalog.CHINATOWN_ID
+            GuildHallRoutes.RISK_MATCH -> GameCatalog.RISK_ID
+            else -> ""
+        }
+        viewModel.setActiveMatchPresence(activeGame)
+    }
+
     val friendshipsList = (uiState.friendsState.friendshipsState as? OnlineUiState.Success)?.data.orEmpty()
-    val friendUids = remember(friendshipsList, signedInUid) {
+    val acceptedFriendships = remember(friendshipsList) {
+        friendshipsList.filter { it.status == "ACCEPTED" }
+    }
+    val friendUids = remember(acceptedFriendships, signedInUid) {
         if (signedInUid == null) emptySet()
-        else friendshipsList.filter { it.status == "ACCEPTED" }.map { it.otherUid(signedInUid) }.toSet()
+        else acceptedFriendships.map { it.otherUid(signedInUid) }.toSet()
     }
     val pendingFriendUids = remember(friendshipsList, signedInUid) {
         if (signedInUid == null) emptySet()
@@ -255,7 +277,9 @@ fun GuildHallApp(
 
     LaunchedEffect(
         currentRoute,
+        uiState.directCallState.activeCall,
         nearbyState.connectedEndpoints,
+        nearbyState.activeGameId,
         uiState.nearbyRoster,
         uiState.nearbyVoiceChatEnabled,
         uiState.onlineVoiceChatEnabled,
@@ -268,6 +292,7 @@ fun GuildHallApp(
         uiState.localDisplayName,
         uiState.localAvatarId,
         riskNearbyState.connectedEndpoints,
+        riskNearbyState.activeGameId,
         riskUiState.nearbyRoster,
         riskUiState.nearbyVoiceChatEnabled,
         riskUiState.gameState?.mode,
@@ -276,28 +301,45 @@ fun GuildHallApp(
         riskUiState.localDisplayName,
         riskUiState.localAvatarId,
     ) {
-        val chinatownLocalActive = uiState.nearbyVoiceChatEnabled &&
-            nearbyState.connectedEndpoints.isNotEmpty() && (
-                currentRoute == GuildHallRoutes.CHINATOWN_NEARBY ||
-                    (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.NEARBY_LOCAL)
-                )
-        val riskLocalActive = riskUiState.nearbyVoiceChatEnabled &&
-            riskNearbyState.connectedEndpoints.isNotEmpty() && (
-                currentRoute == GuildHallRoutes.RISK_NEARBY ||
-                    (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.NEARBY_LOCAL)
-                )
         val activeOnlineRoom = uiState.activeOnlineRoom
+        val isOnOnlineMatchOrLounge = (
+            currentRoute == GuildHallRoutes.ONLINE_LOUNGE_PATTERN &&
+                activeOnlineRoom != null &&
+                activeOnlineRoom.status == "LOBBY"
+            ) ||
+            (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.ONLINE) ||
+            (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.ONLINE)
+
+        val chinatownLocalConnected = nearbyState.connectedEndpoints.isNotEmpty() &&
+            nearbyState.activeGameId == GameCatalog.CHINATOWN_ID
+        val riskLocalConnected = riskNearbyState.connectedEndpoints.isNotEmpty() &&
+            riskNearbyState.activeGameId == GameCatalog.RISK_ID
+
+        val chinatownLocalActive = uiState.nearbyVoiceChatEnabled &&
+            chinatownLocalConnected &&
+            !isOnOnlineMatchOrLounge
+        val riskLocalActive = riskUiState.nearbyVoiceChatEnabled &&
+            riskLocalConnected &&
+            !isOnOnlineMatchOrLounge
+
         val onlineVoiceActive = uiState.onlineVoiceChatEnabled &&
             signedInUid != null &&
             activeOnlineRoom != null &&
-            activeOnlineRoom.status != "FINISHED" && (
-                (currentRoute == GuildHallRoutes.ONLINE_LOUNGE_PATTERN && activeOnlineRoom.status == "LOBBY") ||
-                    (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.ONLINE) ||
-                    (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.ONLINE)
-                )
+            activeOnlineRoom.status != "FINISHED" &&
+            isOnOnlineMatchOrLounge
 
-        when {
-            chinatownLocalActive -> {
+        val activeDirectCall = uiState.directCallState.activeCall
+
+        when (
+            WalkieSessionPriorityResolver.resolve(
+                chinatownLocalActive = chinatownLocalActive,
+                riskLocalActive = riskLocalActive,
+                hasActiveDirectOnlineCall = activeDirectCall != null && signedInUid != null,
+                onlineRoomVoiceActive = onlineVoiceActive,
+            )
+        ) {
+            WalkieVoiceSessionTarget.LOCAL_NEARBY_CHINATOWN -> {
+                val rosterUidById = uiState.nearbyRoster.associate { it.id to it.onlineUid }
                 val gamePlayers = uiState.gameState
                     ?.takeIf { it.modeEnum() == GameMode.NEARBY_LOCAL }
                     ?.players
@@ -308,6 +350,7 @@ fun GuildHallApp(
                             displayName = p.name,
                             avatarId = p.avatarId,
                             isHost = idx == 0,
+                            onlineUid = rosterUidById[p.id],
                         )
                     }
                     .orEmpty()
@@ -319,6 +362,7 @@ fun GuildHallApp(
                             displayName = seat.name,
                             avatarId = seat.avatarId,
                             isHost = seat.host,
+                            onlineUid = seat.onlineUid,
                         )
                     }
                 val fallbackPeers = nearbyState.connectedEndpoints.map { (epId, epName) ->
@@ -336,8 +380,17 @@ fun GuildHallApp(
                     localAvatarId = uiState.localAvatarId,
                     peers = peers,
                 )
+                // If an online server direct call was open with a friend who is now connected locally,
+                // close the redundant server call so voice stays strictly on the Local Nearby P2P link.
+                if (activeDirectCall != null && signedInUid != null) {
+                    val partnerUid = activeDirectCall.partnerUid(signedInUid)
+                    if (peers.any { it.onlineUid == partnerUid }) {
+                        viewModel.endActiveDirectCall()
+                    }
+                }
             }
-            riskLocalActive -> {
+            WalkieVoiceSessionTarget.LOCAL_NEARBY_RISK -> {
+                val rosterUidById = riskUiState.nearbyRoster.associate { it.id to it.onlineUid }
                 val gamePlayers = riskUiState.gameState
                     ?.takeIf { it.modeEnum() == GameMode.NEARBY_LOCAL }
                     ?.players
@@ -348,6 +401,7 @@ fun GuildHallApp(
                             displayName = p.name,
                             avatarId = p.avatarId,
                             isHost = idx == 0,
+                            onlineUid = rosterUidById[p.id],
                         )
                     }
                     .orEmpty()
@@ -359,6 +413,7 @@ fun GuildHallApp(
                             displayName = seat.name,
                             avatarId = seat.avatarId,
                             isHost = seat.host,
+                            onlineUid = seat.onlineUid,
                         )
                     }
                 val fallbackPeers = riskNearbyState.connectedEndpoints.map { (epId, epName) ->
@@ -376,8 +431,36 @@ fun GuildHallApp(
                     localAvatarId = riskUiState.localAvatarId,
                     peers = peers,
                 )
+                if (activeDirectCall != null && signedInUid != null) {
+                    val partnerUid = activeDirectCall.partnerUid(signedInUid)
+                    if (peers.any { it.onlineUid == partnerUid }) {
+                        viewModel.endActiveDirectCall()
+                    }
+                }
             }
-            onlineVoiceActive && activeOnlineRoom != null && signedInUid != null -> {
+            WalkieVoiceSessionTarget.DIRECT_ONLINE_CALL -> {
+                val call = activeDirectCall ?: return@LaunchedEffect
+                val uid = signedInUid ?: return@LaunchedEffect
+                val partnerPeer = WalkiePeer(
+                    playerId = call.partnerUid(uid),
+                    displayName = call.partnerName(uid),
+                    avatarId = call.partnerAvatarId(uid),
+                    isHost = false,
+                    onlineUid = call.partnerUid(uid),
+                )
+                walkieController.syncDirectCallSession(
+                    context = context.applicationContext,
+                    callId = call.callId,
+                    localPlayerId = uid,
+                    localDisplayName = uiState.localDisplayName,
+                    localAvatarId = uiState.localAvatarId,
+                    partnerPeer = partnerPeer,
+                    blockedUidsProvider = { viewModel.uiState.value.blockedUids },
+                )
+            }
+            WalkieVoiceSessionTarget.ONLINE_ROOM -> {
+                val room = activeOnlineRoom ?: return@LaunchedEffect
+                val uid = signedInUid ?: return@LaunchedEffect
                 val blocked = uiState.blockedUids
                 val chinatownOnlinePlayers = uiState.gameState
                     ?.takeIf { it.modeEnum() == GameMode.ONLINE }
@@ -388,7 +471,8 @@ fun GuildHallApp(
                             playerId = p.id,
                             displayName = p.name,
                             avatarId = p.avatarId,
-                            isHost = p.id == activeOnlineRoom.hostUid,
+                            isHost = p.id == room.hostUid,
+                            onlineUid = p.id,
                         )
                     }
                     .orEmpty()
@@ -401,18 +485,20 @@ fun GuildHallApp(
                             playerId = p.id,
                             displayName = p.name,
                             avatarId = p.avatarId,
-                            isHost = p.id == activeOnlineRoom.hostUid,
+                            isHost = p.id == room.hostUid,
+                            onlineUid = p.id,
                         )
                     }
                     .orEmpty()
-                val rosterPeers = activeOnlineRoom.roster
+                val rosterPeers = room.roster
                     .filter { !it.isBot && it.id !in blocked }
                     .map { seat ->
                         WalkiePeer(
                             playerId = seat.id,
                             displayName = seat.name,
                             avatarId = seat.avatarId,
-                            isHost = seat.id == activeOnlineRoom.hostUid,
+                            isHost = seat.id == room.hostUid,
+                            onlineUid = seat.id,
                         )
                     }
                 val onlinePeers = when {
@@ -422,15 +508,24 @@ fun GuildHallApp(
                 }
                 walkieController.syncOnlineSession(
                     context = context.applicationContext,
-                    roomCode = activeOnlineRoom.roomCode,
-                    localPlayerId = signedInUid,
+                    roomCode = room.roomCode,
+                    localPlayerId = uid,
                     localDisplayName = uiState.localDisplayName,
                     localAvatarId = uiState.localAvatarId,
                     peers = onlinePeers,
                     blockedUidsProvider = { viewModel.uiState.value.blockedUids },
                 )
             }
-            else -> walkieController.detachSession()
+            WalkieVoiceSessionTarget.NONE -> walkieController.detachSession()
+        }
+    }
+
+    val callFriendPreferringLocalNearby: (String, String, Int) -> Unit = { friendUid, friendName, friendAvatarId ->
+        val localPeer = walkieController.findLocalPeerForOnlineUid(friendUid)
+        if (localPeer != null) {
+            walkieController.requestPrivateCall(localPeer.playerId)
+        } else {
+            viewModel.initiateFriendCall(friendUid, friendName, friendAvatarId)
         }
     }
 
@@ -441,7 +536,7 @@ fun GuildHallApp(
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     viewModel.soundManager.pauseMusic()
-                    walkieController.stopTransmit(playRogerBeep = false)
+                    walkieController.stopTransmit(playRogerBeep = false, force = true)
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = false)
                 }
                 Lifecycle.Event.ON_RESUME -> {
@@ -566,6 +661,11 @@ fun GuildHallApp(
                             }
                         },
                         onDeclineRoomInvite = viewModel::declineRoomInvite,
+                        callBannedUids = uiState.callPrivacyState.callBannedUids,
+                        isDialingDirectCall = uiState.directCallState.isDialing,
+                        onCallFriend = callFriendPreferringLocalNearby,
+                        onToggleCallBanFriend = viewModel::toggleCallBanFriend,
+                        onOpenCallPrivacy = { showCallPrivacySheet = true },
                         onClearFriendsStatusMessage = viewModel::clearFriendsStatusMessage,
                     )
                 }
@@ -593,6 +693,9 @@ fun GuildHallApp(
                         onSendFriendRequest = viewModel::sendFriendRequestToPlayer,
                         onBlockPlayer = viewModel::blockPlayer,
                         onUnblockPlayer = viewModel::unblockPlayer,
+                        onCallFriend = callFriendPreferringLocalNearby,
+                        onToggleCallBanFriend = viewModel::toggleCallBanFriend,
+                        onOpenCallPrivacy = { showCallPrivacySheet = true },
                         onBack = {
                             viewModel.clearInspectedProfile()
                             navController.popBackStack()
@@ -620,6 +723,9 @@ fun GuildHallApp(
                         onOpenUpdateDownload = { _ ->
                             viewModel.openUpdateDialogIfAvailable()
                         },
+                        isSignedIn = signedInUid != null,
+                        callPrivacySummary = formatCallPrivacySummary(uiState.callPrivacyState, isPersian),
+                        onOpenCallPrivacy = { showCallPrivacySheet = true },
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -972,7 +1078,7 @@ fun GuildHallApp(
                 }
             }
 
-            // Global Floating Local Network Walkie-Talkie Overlay (active across all Nearby lobbies & local matches)
+            // Global Floating Walkie-Talkie & Live Direct Friend Voice Call Overlay
             WalkieTalkieFloatingOverlay(
                 uiState = walkieUiState,
                 isPersian = isPersian,
@@ -983,7 +1089,13 @@ fun GuildHallApp(
                 onCancelOutgoingCall = { walkieController.cancelOutgoingRing() },
                 onAnswerIncomingCall = walkieController::answerIncomingCall,
                 onDeclineIncomingCall = walkieController::declineIncomingCall,
-                onHangUpPrivateCall = { walkieController.hangUpPrivateCall() },
+                onHangUpPrivateCall = {
+                    if (walkieUiState.isDirectFriendCall) {
+                        viewModel.endActiveDirectCall()
+                    } else {
+                        walkieController.hangUpPrivateCall()
+                    }
+                },
                 onToggleMutePeer = walkieController::toggleMutePeer,
                 onToggleDeafen = walkieController::toggleDeafen,
                 onToggleRadioSfx = walkieController::toggleRadioSfx,
@@ -999,7 +1111,40 @@ fun GuildHallApp(
                     walkieController.setNoiseCancelEnabled(enabled)
                     viewModel.setWalkieNoiseCancelEnabled(enabled)
                 },
+                onToggleHandsFreeMic = walkieController::toggleHandsFreeMic,
+                onOpenCallPrivacy = if (signedInUid != null) {
+                    { showCallPrivacySheet = true }
+                } else {
+                    null
+                },
             )
+
+            // Global Incoming / Outgoing Direct Online Friend Call Banner & Neutral Notices
+            DirectFriendCallOverlay(
+                directCallState = uiState.directCallState,
+                soundManager = viewModel.soundManager,
+                isPersian = isPersian,
+                onAnswerIncoming = viewModel::answerIncomingDirectCall,
+                onDeclineIncoming = viewModel::declineIncomingDirectCall,
+                onCancelOutgoing = viewModel::cancelOutgoingDirectCall,
+                onDismissNotice = viewModel::clearDirectCallNotice,
+            )
+
+            // Global Telegram-Style Call Privacy Settings Sheet
+            if (showCallPrivacySheet && signedInUid != null) {
+                CallPrivacySettingsSheet(
+                    myUid = signedInUid,
+                    callPrivacyState = uiState.callPrivacyState,
+                    acceptedFriendships = acceptedFriendships,
+                    friendProfiles = uiState.friendsState.friendProfiles,
+                    blockedCount = uiState.blockedUsers.size,
+                    isPersian = isPersian,
+                    onDismiss = { showCallPrivacySheet = false },
+                    onUpdatePrivacy = viewModel::updateCallPrivacy,
+                    onSetException = viewModel::setCallException,
+                    onRemoveException = viewModel::removeCallException,
+                )
+            }
 
             // Global Daily Mission Completion & Profile Coin-Transfer Celebration Overlay
             uiState.activeMissionCelebration?.let { celebration ->

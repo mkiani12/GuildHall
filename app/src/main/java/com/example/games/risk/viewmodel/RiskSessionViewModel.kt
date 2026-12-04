@@ -353,6 +353,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun startNearbyHost() {
         viewModelScope.launch {
             val persistentId = prefs.getOrCreateDevicePlayerId()
+            val onlineUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
             _uiState.update { it.copy(localPlayerId = persistentId) }
             val cur = _uiState.value
             val hostSeat = LobbySeat(
@@ -362,6 +363,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 ready = true,
                 host = true,
                 avatarId = cur.localAvatarId,
+                onlineUid = onlineUid,
             )
             nearbyEndpointToPlayerId.clear()
             nearbyRawSeats.clear()
@@ -379,6 +381,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 playerId = persistentId,
                 avatarId = cur.localAvatarId,
                 gameId = GameCatalog.RISK_ID,
+                onlineUid = onlineUid,
             )
         }
     }
@@ -386,6 +389,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun startNearbyScan() {
         viewModelScope.launch {
             val persistentId = prefs.getOrCreateDevicePlayerId()
+            val onlineUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
             val cur = _uiState.value
             nearbyRawSeats.clear()
             _uiState.update {
@@ -401,6 +405,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 playerId = persistentId,
                 avatarId = cur.localAvatarId,
                 gameId = GameCatalog.RISK_ID,
+                onlineUid = onlineUid,
             )
         }
     }
@@ -410,12 +415,14 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (state.modeEnum() != GameMode.NEARBY_LOCAL || nearbyState.value.role == NearbyRole.HOST) return
         viewModelScope.launch {
             val persistentId = _uiState.value.localPlayerId.ifBlank { prefs.getOrCreateDevicePlayerId() }
+            val onlineUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
             val cur = _uiState.value
             nearbyManager.startQuickReconnect(
                 guestDisplayName = cur.localDisplayName,
                 playerId = persistentId,
                 avatarId = cur.localAvatarId,
                 gameId = GameCatalog.RISK_ID,
+                onlineUid = onlineUid,
             )
         }
     }
@@ -557,6 +564,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 incomingName = name,
                                 incomingAvatarId = avatar,
                                 maxPlayers = 6,
+                                incomingOnlineUid = packet.senderOnlineUid,
                             )
                             nearbyRawSeats.clear()
                             nearbyRawSeats.addAll(updatedSeats)

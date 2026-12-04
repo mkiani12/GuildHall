@@ -115,6 +115,15 @@ class FirestoreBlockRepository(private val db: FirebaseFirestore) {
             runCatching {
                 db.collection("friendships").document(pairId).delete().await()
             }
+            // Clear any stale call privacy exception (Always Allow / Never Allow) for the blocked user
+            runCatching {
+                db.collection("users")
+                    .document(myUid)
+                    .collection("callExceptions")
+                    .document(targetUid)
+                    .delete()
+                    .await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

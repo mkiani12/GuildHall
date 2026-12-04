@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -35,6 +36,9 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material.icons.filled.PhoneDisabled
+import androidx.compose.material.icons.filled.PhoneEnabled
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -127,6 +131,11 @@ fun FriendsHubTabContent(
     onOpenActiveRoom: (gameId: String) -> Unit = {},
     onResumeUnfinishedRoom: (OnlineRoomSummary) -> Unit = {},
     onOpenPlayerProfile: (String) -> Unit = {},
+    callBannedUids: Set<String> = emptySet(),
+    isDialingDirectCall: Boolean = false,
+    onCallFriend: (friendUid: String, friendName: String, friendAvatarId: Int) -> Unit = { _, _, _ -> },
+    onToggleCallBanFriend: (friendUid: String, friendName: String, friendAvatarId: Int) -> Unit = { _, _, _ -> },
+    onOpenCallPrivacy: () -> Unit = {},
     onClearStatusMessage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -189,6 +198,10 @@ fun FriendsHubTabContent(
                     }
                 },
                 isSignedIn = currentUser != null,
+                onOpenCallPrivacy = {
+                    haptics.cardTap()
+                    onOpenCallPrivacy()
+                },
                 onSignOut = {
                     GoogleAuthHelper.signOut(
                         credentialManager = credentialManager,
@@ -645,11 +658,21 @@ fun FriendsHubTabContent(
                                         friendName = friendName,
                                         friendAvatarId = friendAvatar,
                                         isOnline = isOnline,
+                                        isCallBanned = friendUid in callBannedUids,
+                                        isDialing = isDialingDirectCall,
                                         statusSubtitle = statusSubtitle,
                                         activeLobbyCode = activeOnlineRoom?.takeIf { it.status == "LOBBY" }?.roomCode,
                                         onProfileClick = {
                                             haptics.cardTap()
                                             onOpenPlayerProfile(friendUid)
+                                        },
+                                        onCallClick = {
+                                            haptics.cardTap()
+                                            onCallFriend(friendUid, friendName, friendAvatar)
+                                        },
+                                        onToggleCallBanClick = {
+                                            haptics.cardTap()
+                                            onToggleCallBanFriend(friendUid, friendName, friendAvatar)
                                         },
                                         onInviteClick = {
                                             haptics.cardTap()
@@ -694,6 +717,7 @@ fun FriendsHubTabContent(
 private fun FriendsHubHeroHeader(
     onlineFriendsCount: Int,
     isSignedIn: Boolean,
+    onOpenCallPrivacy: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -778,6 +802,16 @@ private fun FriendsHubHeroHeader(
             }
 
             if (isSignedIn) {
+                IconButton(
+                    onClick = onOpenCallPrivacy,
+                    modifier = Modifier.testTag("friends_call_privacy_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = if (strings.isPersian) "حریم خصوصی تماس‌ها" else "Call Privacy",
+                        tint = BurnishedGoldBright,
+                    )
+                }
                 IconButton(
                     onClick = onSignOut,
                     modifier = Modifier.testTag("friends_sign_out_btn"),
@@ -1079,123 +1113,222 @@ private fun FriendRowCard(
     friendName: String,
     friendAvatarId: Int,
     isOnline: Boolean,
+    isCallBanned: Boolean,
+    isDialing: Boolean,
     statusSubtitle: String,
     activeLobbyCode: String?,
     onProfileClick: () -> Unit,
+    onCallClick: () -> Unit,
+    onToggleCallBanClick: () -> Unit,
     onInviteClick: () -> Unit,
     onRemoveClick: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val fa = strings.isPersian
     val presenceDotColor = if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.2.dp, if (isOnline) MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline),
+        border = BorderStroke(
+            1.2.dp,
+            when {
+                isCallBanned -> LacquerRed.copy(alpha = 0.55f)
+                isOnline -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+                else -> MaterialTheme.colorScheme.outline
+            },
+        ),
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("friend_row_$friendUid"),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onProfileClick)
-                    .padding(vertical = 2.dp)
-                    .testTag("friend_open_profile_$friendUid"),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box {
-                    PixelAvatarMedallion(
-                        avatarId = friendAvatarId,
-                        ringColor = presenceDotColor,
-                        size = 48.dp,
-                        isActive = isOnline,
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onProfileClick)
+                        .padding(vertical = 2.dp)
+                        .testTag("friend_open_profile_$friendUid"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box {
+                        PixelAvatarMedallion(
+                            avatarId = friendAvatarId,
+                            ringColor = presenceDotColor,
+                            size = 48.dp,
+                            isActive = isOnline,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .align(Alignment.BottomEnd)
+                                .clip(CircleShape)
+                                .background(presenceDotColor)
+                                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = friendName,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (isCallBanned) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = LacquerRed.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, LacquerRed.copy(alpha = 0.5f)),
+                                ) {
+                                    Text(
+                                        text = if (fa) "تماس مسدود" else "Call-Banned",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = LacquerRed,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(presenceDotColor),
+                            )
+                            Text(
+                                text = statusSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = onRemoveClick,
+                    modifier = Modifier.testTag("remove_friend_btn_$friendUid"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PersonRemove,
+                        contentDescription = strings.removeFriendLabel,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(14.dp)
-                            .align(Alignment.BottomEnd)
-                            .clip(CircleShape)
-                            .background(presenceDotColor)
-                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                }
+            }
+
+            // Action Row: Voice Call + Room Invite + Call-Ban (without blocking)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onCallClick,
+                    enabled = isOnline && !isDialing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ImperialJade,
+                        contentColor = IvoryCardSurface,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("call_friend_btn_$friendUid"),
+                ) {
+                    Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (fa) "تماس" else "Call",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
                     )
                 }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                Button(
+                    onClick = onInviteClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (activeLobbyCode != null) ImperialJade else LacquerRed,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .height(48.dp)
+                        .testTag("invite_friend_btn_$friendUid"),
                 ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = friendName,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = if (activeLobbyCode != null) {
+                            String.format(strings.inviteToActiveRoomButton, activeLobbyCode)
+                        } else {
+                            strings.inviteToRoomButton
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(presenceDotColor),
-                        )
-                        Text(
-                            text = statusSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
-            }
 
-            Button(
-                onClick = onInviteClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (activeLobbyCode != null) ImperialJade else LacquerRed,
-                ),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("invite_friend_btn_$friendUid"),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = if (activeLobbyCode != null) {
-                        String.format(strings.inviteToActiveRoomButton, activeLobbyCode)
-                    } else {
-                        strings.inviteToRoomButton
-                    },
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                )
-            }
-
-            IconButton(
-                onClick = onRemoveClick,
-                modifier = Modifier.testTag("remove_friend_btn_$friendUid"),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PersonRemove,
-                    contentDescription = strings.removeFriendLabel,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
+                OutlinedButton(
+                    onClick = onToggleCallBanClick,
+                    border = BorderStroke(
+                        1.1.dp,
+                        if (isCallBanned) ImperialJade else LacquerRed.copy(alpha = 0.65f),
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("toggle_call_ban_btn_$friendUid"),
+                ) {
+                    Icon(
+                        imageVector = if (isCallBanned) Icons.Default.PhoneEnabled else Icons.Default.PhoneDisabled,
+                        contentDescription = if (isCallBanned) {
+                            if (fa) "اجازه تماس" else "Allow calls"
+                        } else {
+                            if (fa) "مسدود کردن تماس بدون بلاک" else "Ban from calling"
+                        },
+                        tint = if (isCallBanned) ImperialJade else LacquerRed,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

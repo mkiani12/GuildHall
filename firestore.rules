@@ -54,6 +54,34 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/users/$(uidB)/blockedUsers/$(uidA));
     }
 
+    function friendshipPairId(uidA, uidB) {
+      return uidA < uidB ? (uidA + '_' + uidB) : (uidB + '_' + uidA);
+    }
+
+    function isAcceptedFriend(uidA, uidB) {
+      let pairPath = /databases/$(database)/documents/friendships/$(friendshipPairId(uidA, uidB));
+      return exists(pairPath) && get(pairPath).data.status == 'ACCEPTED';
+    }
+
+    // Server-side Telegram-style call authorization gate (evaluates private callee rules without leaking them)
+    function canInitiateDirectCall(callerUid, calleeUid) {
+      let privacyPath = /databases/$(database)/documents/users/$(calleeUid)/callPrivacy/settings;
+      let exceptionPath = /databases/$(database)/documents/users/$(calleeUid)/callExceptions/$(callerUid);
+      let calleeProfilePath = /databases/$(database)/documents/playerProfiles/$(calleeUid);
+
+      let exceptionRule = exists(exceptionPath) ? get(exceptionPath).data.rule : '';
+      let hasPrivacy = exists(privacyPath);
+      let whoCanCall = hasPrivacy ? get(privacyPath).data.whoCanCall : 'FRIENDS';
+      let inMatchDnd = hasPrivacy ? get(privacyPath).data.inMatchDnd : false;
+      let calleeInMatch = exists(calleeProfilePath) && get(calleeProfilePath).data.activeGameId != '';
+
+      return !isBlockedBetween(callerUid, calleeUid) &&
+        isAcceptedFriend(callerUid, calleeUid) &&
+        exceptionRule != 'NEVER_ALLOW' &&
+        (whoCanCall == 'FRIENDS' || exceptionRule == 'ALWAYS_ALLOW') &&
+        (!inMatchDnd || !calleeInMatch);
+    }
+
     // Server-side 7-day escalating UTC Daily Free Coin reward table (25 -> 150 Guild Coins)
     function dailyCoinRewardForDay(streakDay) {
       return streakDay == 1 ? 25 :
@@ -401,6 +429,73 @@ service cloud.firestore {
         isValidId(data.blockedUid) &&
         data.blockedName is string && data.blockedName.size() >= 1 && data.blockedName.size() <= 40 &&
         data.blockedAvatarId is int && data.blockedAvatarId >= 0 && data.blockedAvatarId <= 29 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidCallPrivacySettings(data) {
+      return data.keys().hasAll(['userId', 'whoCanCall', 'inMatchDnd', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'whoCanCall', 'inMatchDnd', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        data.whoCanCall in ['FRIENDS', 'NOBODY'] &&
+        data.inMatchDnd is bool &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCallException(data) {
+      return data.keys().hasAll(['targetUid', 'targetName', 'targetAvatarId', 'rule', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['targetUid', 'targetName', 'targetAvatarId', 'rule', 'createdAt', 'updatedAt']) &&
+        isValidId(data.targetUid) &&
+        data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 40 &&
+        data.targetAvatarId is int && data.targetAvatarId >= 0 && data.targetAvatarId <= 29 &&
+        data.rule in ['ALWAYS_ALLOW', 'NEVER_ALLOW'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDirectCall(data) {
+      return data.keys().hasAll([
+          'callId', 'callerUid', 'callerName', 'callerAvatarId',
+          'calleeUid', 'calleeName', 'calleeAvatarId',
+          'participantUids', 'status', 'endedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'callId', 'callerUid', 'callerName', 'callerAvatarId',
+          'calleeUid', 'calleeName', 'calleeAvatarId',
+          'participantUids', 'status', 'endedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.callId) &&
+        isValidId(data.callerUid) &&
+        data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 40 &&
+        data.callerAvatarId is int && data.callerAvatarId >= 0 && data.callerAvatarId <= 29 &&
+        isValidId(data.calleeUid) &&
+        data.callerUid != data.calleeUid &&
+        data.calleeName is string && data.calleeName.size() >= 1 && data.calleeName.size() <= 40 &&
+        data.calleeAvatarId is int && data.calleeAvatarId >= 0 && data.calleeAvatarId <= 29 &&
+        data.participantUids is list && data.participantUids.size() == 2 &&
+        data.callerUid in data.participantUids &&
+        data.calleeUid in data.participantUids &&
+        data.participantUids[0] != data.participantUids[1] &&
+        data.status in ['RINGING', 'ACTIVE', 'DECLINED', 'ENDED', 'MISSED', 'BUSY'] &&
+        data.endedByUid is string &&
+        (data.endedByUid == '' || data.endedByUid in data.participantUids) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDirectCallVoicePacket(data) {
+      return data.keys().hasAll([
+          'callId', 'senderUid', 'packetType', 'isPrivate', 'targetUid', 'seq', 'payload', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'callId', 'senderUid', 'packetType', 'isPrivate', 'targetUid', 'seq', 'payload', 'createdAt'
+        ]) &&
+        isValidId(data.callId) &&
+        isValidId(data.senderUid) &&
+        data.packetType in ['AUDIO', 'SIGNAL'] &&
+        data.isPrivate is bool &&
+        data.targetUid is string && data.targetUid.size() <= 128 &&
+        data.seq is int && data.seq >= 0 && data.seq <= 100000000 &&
+        data.payload is string && data.payload.size() >= 1 && data.payload.size() <= 16000 &&
         data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -832,6 +927,59 @@ service cloud.firestore {
         request.auth.uid == userId;
     }
 
+    // Collection 3c: Per-User Private Call Privacy Settings (Owner-Only; Evaluated Server-Side on Call Create)
+    match /users/{userId}/callPrivacy/{docId} {
+      allow get: if isSignedIn() &&
+        request.auth.uid == userId &&
+        docId == 'settings';
+
+      allow list: if isSignedIn() &&
+        request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        docId == 'settings' &&
+        isValidCallPrivacySettings(incoming()) &&
+        incoming().userId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+        request.auth.uid == userId &&
+        docId == 'settings' &&
+        isValidCallPrivacySettings(incoming()) &&
+        incoming().userId == existing().userId;
+
+      allow delete: if false;
+    }
+
+    // Collection 3d: Per-User Private Call Exceptions (Always Allow & Never Allow / Call-Ban Without Blocking)
+    match /users/{userId}/callExceptions/{targetUid} {
+      allow get: if isSignedIn() &&
+        isValidId(targetUid) &&
+        request.auth.uid == userId;
+
+      allow list: if isSignedIn() &&
+        request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(targetUid) &&
+        request.auth.uid == userId &&
+        targetUid != userId &&
+        isValidCallException(incoming()) &&
+        incoming().targetUid == targetUid;
+
+      allow update: if isSignedIn() &&
+        isValidId(targetUid) &&
+        request.auth.uid == userId &&
+        targetUid != userId &&
+        isValidCallException(incoming()) &&
+        incoming().targetUid == existing().targetUid &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isSignedIn() &&
+        isValidId(targetUid) &&
+        request.auth.uid == userId;
+    }
+
     // Collection 7: Per-User Synced Daily Missions Board & Server-Verified Guild Coins Purse
     match /users/{userId}/dailyMissions/{docId} {
       allow get: if isSignedIn() &&
@@ -1182,6 +1330,119 @@ service cloud.firestore {
       allow delete: if isSignedIn() &&
         isValidId(inviteId) &&
         request.auth.uid in existing().participantUids;
+    }
+
+    // Collection 12: Direct 1-to-1 Online Friend Voice Calls (Zero-Trust Server Privacy Gate)
+    match /directCalls/{callId} {
+      allow get: if isSignedIn() &&
+        isValidId(callId) &&
+        request.auth.uid in existing().participantUids;
+
+      // Client MUST filter whereArrayContains('participantUids', uid).limit(20)
+      allow list: if isSignedIn() &&
+        request.query.limit <= 20 &&
+        request.auth.uid in existing().participantUids;
+
+      allow create: if isSignedIn() &&
+        isValidId(callId) &&
+        isValidDirectCall(incoming()) &&
+        incoming().callId == callId &&
+        incoming().callerUid == request.auth.uid &&
+        incoming().status == 'RINGING' &&
+        incoming().endedByUid == '' &&
+        canInitiateDirectCall(incoming().callerUid, incoming().calleeUid);
+
+      allow update: if isSignedIn() &&
+        isValidId(callId) &&
+        isValidDirectCall(incoming()) &&
+        request.auth.uid in existing().participantUids &&
+        existing().status in ['RINGING', 'ACTIVE'] &&
+        incoming().callId == existing().callId &&
+        incoming().callerUid == existing().callerUid &&
+        incoming().callerName == existing().callerName &&
+        incoming().callerAvatarId == existing().callerAvatarId &&
+        incoming().calleeUid == existing().calleeUid &&
+        incoming().calleeName == existing().calleeName &&
+        incoming().calleeAvatarId == existing().calleeAvatarId &&
+        incoming().participantUids == existing().participantUids &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedByUid', 'updatedAt']) &&
+        (
+          // Callee answers an incoming ring (re-verifies no block occurred mid-ring)
+          (
+            existing().status == 'RINGING' &&
+            incoming().status == 'ACTIVE' &&
+            request.auth.uid == existing().calleeUid &&
+            incoming().endedByUid == '' &&
+            !isBlockedBetween(existing().callerUid, existing().calleeUid)
+          ) ||
+          // Callee declines or marks busy
+          (
+            existing().status == 'RINGING' &&
+            incoming().status in ['DECLINED', 'BUSY'] &&
+            request.auth.uid == existing().calleeUid &&
+            incoming().endedByUid == request.auth.uid
+          ) ||
+          // Caller cancels or marks missed timeout
+          (
+            existing().status == 'RINGING' &&
+            incoming().status in ['ENDED', 'MISSED'] &&
+            request.auth.uid == existing().callerUid &&
+            incoming().endedByUid == request.auth.uid
+          ) ||
+          // Either participant hangs up an active (or ringing) call
+          (
+            incoming().status == 'ENDED' &&
+            incoming().endedByUid == request.auth.uid
+          )
+        );
+
+      allow delete: if isSignedIn() &&
+        isValidId(callId) &&
+        request.auth.uid in existing().participantUids &&
+        !(existing().status in ['RINGING', 'ACTIVE']);
+
+      // Collection 12b: Ephemeral Voice Audio & Signal Chunks for an Active Direct Friend Call
+      match /voicePackets/{packetId} {
+        allow get: if isSignedIn() &&
+          isValidId(callId) &&
+          isValidId(packetId) &&
+          exists(/databases/$(database)/documents/directCalls/$(callId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/directCalls/$(callId)).data.participantUids;
+
+        allow list: if isSignedIn() &&
+          isValidId(callId) &&
+          request.query.limit <= 60 &&
+          exists(/databases/$(database)/documents/directCalls/$(callId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/directCalls/$(callId)).data.participantUids;
+
+        allow create: if isSignedIn() &&
+          isValidId(callId) &&
+          isValidId(packetId) &&
+          isValidDirectCallVoicePacket(incoming()) &&
+          incoming().callId == callId &&
+          incoming().senderUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/directCalls/$(callId)) &&
+          get(/databases/$(database)/documents/directCalls/$(callId)).data.status == 'ACTIVE' &&
+          request.auth.uid in get(/databases/$(database)/documents/directCalls/$(callId)).data.participantUids &&
+          !isBlockedBetween(
+            get(/databases/$(database)/documents/directCalls/$(callId)).data.callerUid,
+            get(/databases/$(database)/documents/directCalls/$(callId)).data.calleeUid
+          );
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+          isValidId(callId) &&
+          isValidId(packetId) &&
+          (
+            existing().senderUid == request.auth.uid ||
+            (
+              exists(/databases/$(database)/documents/directCalls/$(callId)) &&
+              request.auth.uid in get(/databases/$(database)/documents/directCalls/$(callId)).data.participantUids
+            )
+          );
+      }
     }
   }
 }

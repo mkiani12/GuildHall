@@ -999,3 +999,369 @@ test("User matchHistory enforces per-user isolation and valid schema", async () 
     bobDb.collection("users").doc(ALICE_UID).collection("matchHistory").get()
   );
 });
+
+function pairId(uidA, uidB) {
+  return uidA < uidB ? `${uidA}_${uidB}` : `${uidB}_${uidA}`;
+}
+
+async function seedAcceptedFriendship(uidA, uidB) {
+  const ts = nowPast(4000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db
+      .collection("friendships")
+      .doc(pairId(uidA, uidB))
+      .set({
+        memberUids: [uidA, uidB].sort(),
+        requesterUid: uidA,
+        recipientUid: uidB,
+        requesterName: "Alice",
+        requesterAvatarId: 0,
+        recipientName: "Bob",
+        recipientAvatarId: 1,
+        status: "ACCEPTED",
+        createdAt: ts,
+        updatedAt: ts,
+      });
+  });
+}
+
+function makeDirectCallPayload(callId, callerUid, calleeUid, overrides = {}) {
+  const ts = nowPast(1500);
+  return {
+    callId,
+    callerUid,
+    callerName: "Alice",
+    callerAvatarId: 0,
+    calleeUid,
+    calleeName: "Bob",
+    calleeAvatarId: 1,
+    participantUids: [callerUid, calleeUid],
+    status: "RINGING",
+    endedByUid: "",
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
+test("CallPrivacy settings and callExceptions enforce strict owner-only isolation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = nowPast(1500);
+
+  // Unauthenticated denied
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("callPrivacy").doc("settings").get()
+  );
+
+  // Alice writes her own call privacy settings & call-ban exception
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("callPrivacy")
+      .doc("settings")
+      .set({
+        userId: ALICE_UID,
+        whoCanCall: "NOBODY",
+        inMatchDnd: true,
+        updatedAt: ts,
+      })
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("callExceptions")
+      .doc(BOB_UID)
+      .set({
+        targetUid: BOB_UID,
+        targetName: "Bob",
+        targetAvatarId: 1,
+        rule: "NEVER_ALLOW",
+        createdAt: ts,
+        updatedAt: ts,
+      })
+  );
+
+  // Bob CANNOT inspect Alice's privacy tier or call-ban list (zero leakage)
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("callPrivacy").doc("settings").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("callExceptions").doc(BOB_UID).get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("callExceptions").get()
+  );
+
+  // Alice cannot add herself to her own exception list or write an invalid rule
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("callExceptions")
+      .doc(ALICE_UID)
+      .set({
+        targetUid: ALICE_UID,
+        targetName: "Alice",
+        targetAvatarId: 0,
+        rule: "ALWAYS_ALLOW",
+        createdAt: ts,
+        updatedAt: ts,
+      })
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("callPrivacy")
+      .doc("settings")
+      .update({ whoCanCall: "EVERYONE", updatedAt: nowPast(500) })
+  );
+});
+
+test("DirectCall server-side privacy gate enforces Friendship, Nobody, AlwaysAllow, Call-Ban, Block, and In-Match DND", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const ts = nowPast(2000);
+
+  // 1. Non-friends cannot call each other
+  await assertFails(
+    aliceDb.collection("directCalls").doc("dc_not_friend").set(
+      makeDirectCallPayload("dc_not_friend", ALICE_UID, BOB_UID)
+    )
+  );
+
+  // 2. Once accepted friends, default privacy (no settings doc yet) allows calling
+  await seedAcceptedFriendship(ALICE_UID, BOB_UID);
+  await assertSucceeds(
+    aliceDb.collection("directCalls").doc("dc_default_ok").set(
+      makeDirectCallPayload("dc_default_ok", ALICE_UID, BOB_UID)
+    )
+  );
+
+  // 3. Call-Ban (NEVER_ALLOW) blocks Alice from calling Bob WITHOUT blocking or unfriending
+  await assertSucceeds(
+    bobDb
+      .collection("users")
+      .doc(BOB_UID)
+      .collection("callExceptions")
+      .doc(ALICE_UID)
+      .set({
+        targetUid: ALICE_UID,
+        targetName: "Alice",
+        targetAvatarId: 0,
+        rule: "NEVER_ALLOW",
+        createdAt: ts,
+        updatedAt: ts,
+      })
+  );
+  await assertFails(
+    aliceDb.collection("directCalls").doc("dc_callbanned").set(
+      makeDirectCallPayload("dc_callbanned", ALICE_UID, BOB_UID)
+    )
+  );
+  // Friendship still exists and Alice can still send a room invite while call-banned
+  await assertSucceeds(
+    aliceDb.collection("roomInvites").doc("inv_still_friends").set({
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderAvatarId: 0,
+      recipientUid: BOB_UID,
+      participantUids: [ALICE_UID, BOB_UID],
+      roomCode: ROOM_CODE,
+      gameId: "chinatown_1965",
+      status: "PENDING",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // 4. Bob sets whoCanCall = NOBODY -> blocks Carol (even as friend), allows Alice ONLY with ALWAYS_ALLOW
+  await seedAcceptedFriendship(CAROL_UID, BOB_UID);
+  await assertSucceeds(
+    bobDb
+      .collection("users")
+      .doc(BOB_UID)
+      .collection("callPrivacy")
+      .doc("settings")
+      .set({
+        userId: BOB_UID,
+        whoCanCall: "NOBODY",
+        inMatchDnd: false,
+        updatedAt: ts,
+      })
+  );
+  await assertFails(
+    carolDb.collection("directCalls").doc("dc_nobody_carol").set(
+      makeDirectCallPayload("dc_nobody_carol", CAROL_UID, BOB_UID)
+    )
+  );
+  await assertSucceeds(
+    bobDb
+      .collection("users")
+      .doc(BOB_UID)
+      .collection("callExceptions")
+      .doc(ALICE_UID)
+      .update({
+        rule: "ALWAYS_ALLOW",
+        updatedAt: nowPast(1000),
+      })
+  );
+  await assertSucceeds(
+    aliceDb.collection("directCalls").doc("dc_always_allow").set(
+      makeDirectCallPayload("dc_always_allow", ALICE_UID, BOB_UID)
+    )
+  );
+
+  // 5. In-Match DND blocks even ALWAYS_ALLOW callers while callee has an active game
+  await assertSucceeds(
+    bobDb
+      .collection("users")
+      .doc(BOB_UID)
+      .collection("callPrivacy")
+      .doc("settings")
+      .update({
+        inMatchDnd: true,
+        updatedAt: nowPast(800),
+      })
+  );
+  await assertSucceeds(
+    bobDb.collection("playerProfiles").doc(BOB_UID).set({
+      uid: BOB_UID,
+      friendCode: "BOB123",
+      displayName: "Bob",
+      avatarId: 1,
+      online: true,
+      statusText: "Playing Chinatown",
+      activeGameId: "chinatown_1965",
+      lastSeenAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("directCalls").doc("dc_dnd_match").set(
+      makeDirectCallPayload("dc_dnd_match", ALICE_UID, BOB_UID)
+    )
+  );
+  // Once Bob leaves the match (activeGameId == ''), Alice can call again
+  await assertSucceeds(
+    bobDb.collection("playerProfiles").doc(BOB_UID).update({
+      activeGameId: "",
+      statusText: "In GuildHall",
+      updatedAt: nowPast(500),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("directCalls").doc("dc_after_match").set(
+      makeDirectCallPayload("dc_after_match", ALICE_UID, BOB_UID)
+    )
+  );
+
+  // 6. Blocking ALWAYS overrides ALWAYS_ALLOW in both directions
+  await assertSucceeds(
+    bobDb
+      .collection("users")
+      .doc(BOB_UID)
+      .collection("blockedUsers")
+      .doc(ALICE_UID)
+      .set({
+        blockedUid: ALICE_UID,
+        blockedName: "Alice",
+        blockedAvatarId: 0,
+        createdAt: nowPast(400),
+      })
+  );
+  await assertFails(
+    aliceDb.collection("directCalls").doc("dc_blocked_overrides").set(
+      makeDirectCallPayload("dc_blocked_overrides", ALICE_UID, BOB_UID)
+    )
+  );
+});
+
+test("DirectCall lifecycle, scoped list query, and synchronous voicePackets revocation work", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  await seedAcceptedFriendship(ALICE_UID, BOB_UID);
+
+  const callId = "dc_live_101";
+  const callRefAlice = aliceDb.collection("directCalls").doc(callId);
+  const callRefBob = bobDb.collection("directCalls").doc(callId);
+
+  await assertSucceeds(callRefAlice.set(makeDirectCallPayload(callId, ALICE_UID, BOB_UID)));
+
+  // Scoped list query succeeds for participants; unfiltered fails; outsider denied
+  await assertSucceeds(
+    bobDb.collection("directCalls").where("participantUids", "array-contains", BOB_UID).limit(20).get()
+  );
+  await assertFails(bobDb.collection("directCalls").limit(20).get());
+  await assertFails(carolDb.collection("directCalls").doc(callId).get());
+
+  // Voice packets rejected while still RINGING
+  await assertFails(
+    callRefAlice.collection("voicePackets").doc("va_early").set({
+      callId,
+      senderUid: ALICE_UID,
+      packetType: "AUDIO",
+      isPrivate: true,
+      targetUid: BOB_UID,
+      seq: 1,
+      payload: "AQIDBA==",
+      createdAt: nowPast(800),
+    })
+  );
+
+  // Caller cannot self-answer; Callee answers -> ACTIVE
+  await assertFails(
+    callRefAlice.update({ status: "ACTIVE", endedByUid: "", updatedAt: nowPast(700) })
+  );
+  await assertSucceeds(
+    callRefBob.update({ status: "ACTIVE", endedByUid: "", updatedAt: nowPast(600) })
+  );
+
+  // While ACTIVE, both Alice and Bob can send/read/prune voicePackets; Carol cannot
+  await assertSucceeds(
+    callRefAlice.collection("voicePackets").doc("va_1").set({
+      callId,
+      senderUid: ALICE_UID,
+      packetType: "AUDIO",
+      isPrivate: true,
+      targetUid: BOB_UID,
+      seq: 1,
+      payload: "AQIDBA==",
+      createdAt: nowPast(500),
+    })
+  );
+  await assertSucceeds(
+    callRefBob.collection("voicePackets").orderBy("createdAt", "desc").limit(40).get()
+  );
+  await assertFails(
+    carolDb.collection("directCalls").doc(callId).collection("voicePackets").limit(10).get()
+  );
+  await assertSucceeds(callRefAlice.collection("voicePackets").doc("va_1").delete());
+
+  // Either participant ends call -> terminal lock + synchronous voicePackets denial
+  await assertSucceeds(
+    callRefAlice.update({ status: "ENDED", endedByUid: ALICE_UID, updatedAt: nowPast(300) })
+  );
+  await assertFails(
+    callRefBob.update({ status: "ACTIVE", endedByUid: "", updatedAt: nowPast(200) })
+  );
+  await assertFails(
+    callRefBob.collection("voicePackets").doc("va_after_end").set({
+      callId,
+      senderUid: BOB_UID,
+      packetType: "AUDIO",
+      isPrivate: true,
+      targetUid: ALICE_UID,
+      seq: 2,
+      payload: "AQIDBA==",
+      createdAt: nowPast(100),
+    })
+  );
+});

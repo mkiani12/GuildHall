@@ -1,7 +1,9 @@
 package com.example.games.chinatown.ui.screens
 
-import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,9 +63,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.multiplayer.nearby.NearbyRadioHelper
 import com.example.core.voice.NearbyHostVoicePolicyCard
 import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
@@ -313,19 +317,8 @@ fun PassAndPlayLobbyScreen(
 
 // ==================== 2. NEARBY LOCAL (WI-FI / BLUETOOTH) LOBBY ====================
 
-private fun requiredNearbyPermissions(): Array<String> {
-    return buildList {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            add(Manifest.permission.BLUETOOTH_SCAN)
-            add(Manifest.permission.BLUETOOTH_ADVERTISE)
-            add(Manifest.permission.BLUETOOTH_CONNECT)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            add(Manifest.permission.NEARBY_WIFI_DEVICES)
-        }
-        add(Manifest.permission.ACCESS_FINE_LOCATION)
-    }.toTypedArray()
-}
+private fun requiredNearbyPermissions(): Array<String> =
+    NearbyRadioHelper.requiredPermissionsForSdk(Build.VERSION.SDK_INT).toTypedArray()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -342,14 +335,14 @@ fun NearbyLocalLobbyScreen(
     onStopAndBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var permissionDeniedNote by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val anyGranted = results.values.any { it }
-        if (anyGranted) {
+    ) {
+        if (NearbyRadioHelper.hasAllRequiredPermissions(context)) {
             permissionDeniedNote = false
             pendingAction?.invoke()
         } else {
@@ -359,8 +352,13 @@ fun NearbyLocalLobbyScreen(
     }
 
     fun runWithNearbyPerms(action: () -> Unit) {
-        pendingAction = action
-        permLauncher.launch(requiredNearbyPermissions())
+        if (NearbyRadioHelper.hasAllRequiredPermissions(context)) {
+            permissionDeniedNote = false
+            action()
+        } else {
+            pendingAction = action
+            permLauncher.launch(requiredNearbyPermissions())
+        }
     }
 
     BackHandler(onBack = onStopAndBack)
@@ -431,6 +429,37 @@ fun NearbyLocalLobbyScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("nearby_open_bluetooth_settings_btn"),
+                                ) {
+                                    Text(if (strings.isPersian) "تنظیمات بلوتوث" else "Bluetooth")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("nearby_open_wifi_settings_btn"),
+                                ) {
+                                    Text(if (strings.isPersian) "تنظیمات وای‌فای" else "Wi-Fi")
+                                }
+                            }
                         }
                         if (permissionDeniedNote) {
                             Text(
@@ -438,6 +467,21 @@ fun NearbyLocalLobbyScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                data = Uri.fromParts("package", context.packageName, null)
+                                            }
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("nearby_open_app_settings_btn"),
+                            ) {
+                                Text(if (strings.isPersian) "باز کردن تنظیمات برنامه" else "Open App Permissions")
+                            }
                         }
                     }
                 }

@@ -1,6 +1,10 @@
 package com.example.core.voice
 
+import com.example.core.multiplayer.firebase.CallExceptionRule
+import com.example.core.multiplayer.firebase.CallPrivacyPolicyEvaluator
+import com.example.core.multiplayer.firebase.CallPrivacyWhoCanCall
 import com.example.core.multiplayer.nearby.NearbyConnectionsManager
+import com.example.core.multiplayer.nearby.NearbySeatReconciler
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -710,5 +714,225 @@ class WalkieTalkieTest {
             160,
         )
         assertArrayEquals(allocMix, mixDst)
+    }
+
+    @Test
+    fun handsFreeLiveMicPersistsAcrossPttReleaseAndClearsOnToggleOrDetach() {
+        val transport = FakeTransport()
+        val peerA = WalkiePeer("p1", "Alice", avatarId = 1, isHost = true)
+        val peerB = WalkiePeer("p2", "Bob", avatarId = 2)
+        val ctrl = WalkieTalkieController(audioEngine = null, soundManager = null)
+        try {
+            ctrl.attachCustomTransportForTest(transport, "p1", "Alice", listOf(peerA, peerB))
+
+            // Enable Hands-Free Live Mic -> latches transmit ON
+            ctrl.toggleHandsFreeMic()
+            assertTrue(ctrl.uiState.value.isHandsFreeMicOn)
+            assertTrue(ctrl.uiState.value.isTransmitting)
+
+            // Regular Push-to-Talk release (force = false) must NOT turn off latched Hands-Free Live Mic
+            ctrl.stopTransmit(playRogerBeep = false)
+            assertTrue(ctrl.uiState.value.isHandsFreeMicOn)
+            assertTrue(ctrl.uiState.value.isTransmitting)
+
+            // Toggling Hands-Free OFF cleanly stops transmission
+            ctrl.toggleHandsFreeMic()
+            assertFalse(ctrl.uiState.value.isHandsFreeMicOn)
+            assertFalse(ctrl.uiState.value.isTransmitting)
+
+            // Detaching session (e.g., direct call hang-up) always resets Hands-Free + transmit
+            ctrl.setHandsFreeMic(true)
+            assertTrue(ctrl.uiState.value.isHandsFreeMicOn)
+            assertTrue(ctrl.uiState.value.isTransmitting)
+
+            ctrl.detachSession()
+            assertFalse(ctrl.uiState.value.isSessionActive)
+            assertFalse(ctrl.uiState.value.isHandsFreeMicOn)
+            assertFalse(ctrl.uiState.value.isTransmitting)
+        } finally {
+            ctrl.release()
+        }
+    }
+
+    @Test
+    fun callPrivacyPolicyEvaluatorEnforcesTelegramTiersExceptionsDndAndBlockPrecedence() {
+        // 1. Default FRIENDS tier allows accepted friends and rejects non-friends
+        assertTrue(
+            CallPrivacyPolicyEvaluator.canFriendCallUser(
+                isBlockedBetween = false,
+                isAcceptedFriend = true,
+                whoCanCall = CallPrivacyWhoCanCall.FRIENDS,
+                exceptionRule = null,
+                inMatchDnd = false,
+                isUserInMatch = false,
+            ),
+        )
+        assertFalse(
+            CallPrivacyPolicyEvaluator.canFriendCallUser(
+                isBlockedBetween = false,
+                isAcceptedFriend = false,
+                whoCanCall = CallPrivacyWhoCanCall.FRIENDS,
+                exceptionRule = null,
+                inMatchDnd = false,
+                isUserInMatch = false,
+            ),
+        )
+
+        // 2. NOBODY tier rejects ordinary friends, but allows ALWAYS_ALLOW exception
+        assertFalse(
+            CallPrivacyPolicyEvaluator.canFriendCallUser(
+                isBlockedBetween = false,
+                isAcceptedFriend = true,
+                whoCanCall = CallPrivacyWhoCanCall.NOBODY,
+                exceptionRule = null,
+                inMatchDnd = false,
+                isUserInMatch = false,
+            ),
+        )
+        assertTrue(
+            CallPrivacyPolicyEvaluator.canFriendCallUser(
+                isBlockedBetween = false,
+                isAcceptedFriend = true,
+                whoCanCall = CallPrivacyWhoCanCall.NOBODY,
+                exceptionRule = CallExceptionRule.ALWAYS_ALLOW,
+                inMatchDnd = false,
+                isUserInMatch = false,
+            ),
+        )
+
+        // 3. NEVER_ALLOW (call-ban without blocking) overrides FRIENDS tier
+        assertFalse(
+            CallPrivacyPolicyEvaluator.canFriendCallUser(
+                isBlockedBetween = false,
+                isAcceptedFriend = true,
+                whoCanCall = CallPrivacyWhoCanCall.FRIENDS,
+                exceptionRule = CallExceptionRule.NEVER_ALLOW,
+                inMatchDnd = false,
+                isUserInMatch = false,
+            ),
+        )
+
+        // 4. In-Match DND silences calls only when user is actively in a match
+        assertFalse(
+            CallPrivacyPolicyEvaluator.canFriendCallUser(
+                isBlockedBetween = false,
+                isAcceptedFriend = true,
+                whoCanCall = CallPrivacyWhoCanCall.FRIENDS,
+                exceptionRule = CallExceptionRule.ALWAYS_ALLOW,
+                inMatchDnd = true,
+                isUserInMatch = true,
+            ),
+        )
+        assertTrue(
+            CallPrivacyPolicyEvaluator.canFriendCallUser(
+                isBlockedBetween = false,
+                isAcceptedFriend = true,
+                whoCanCall = CallPrivacyWhoCanCall.FRIENDS,
+                exceptionRule = null,
+                inMatchDnd = true,
+                isUserInMatch = false,
+            ),
+        )
+
+        // 5. Blocking ALWAYS overrides everything, including ALWAYS_ALLOW
+        assertFalse(
+            CallPrivacyPolicyEvaluator.canFriendCallUser(
+                isBlockedBetween = true,
+                isAcceptedFriend = true,
+                whoCanCall = CallPrivacyWhoCanCall.FRIENDS,
+                exceptionRule = CallExceptionRule.ALWAYS_ALLOW,
+                inMatchDnd = false,
+                isUserInMatch = false,
+            ),
+        )
+    }
+
+    @Test
+    fun localNearbyVoiceAlwaysTakesPriorityOverServerTransportsAndMatchesNearbyFriendUid() {
+        // 1. Local Nearby (Chinatown or Risk) ALWAYS beats server Direct Call and Online Room
+        assertEquals(
+            WalkieVoiceSessionTarget.LOCAL_NEARBY_CHINATOWN,
+            WalkieSessionPriorityResolver.resolve(
+                chinatownLocalActive = true,
+                riskLocalActive = false,
+                hasActiveDirectOnlineCall = true,
+                onlineRoomVoiceActive = true,
+            ),
+        )
+        assertEquals(
+            WalkieVoiceSessionTarget.LOCAL_NEARBY_RISK,
+            WalkieSessionPriorityResolver.resolve(
+                chinatownLocalActive = false,
+                riskLocalActive = true,
+                hasActiveDirectOnlineCall = true,
+                onlineRoomVoiceActive = true,
+            ),
+        )
+
+        // 2. When NOT connected locally, direct online calls and online rooms resolve normally
+        assertEquals(
+            WalkieVoiceSessionTarget.DIRECT_ONLINE_CALL,
+            WalkieSessionPriorityResolver.resolve(
+                chinatownLocalActive = false,
+                riskLocalActive = false,
+                hasActiveDirectOnlineCall = true,
+                onlineRoomVoiceActive = true,
+            ),
+        )
+        assertEquals(
+            WalkieVoiceSessionTarget.ONLINE_ROOM,
+            WalkieSessionPriorityResolver.resolve(
+                chinatownLocalActive = false,
+                riskLocalActive = false,
+                hasActiveDirectOnlineCall = false,
+                onlineRoomVoiceActive = true,
+            ),
+        )
+        assertEquals(
+            WalkieVoiceSessionTarget.NONE,
+            WalkieSessionPriorityResolver.resolve(
+                chinatownLocalActive = false,
+                riskLocalActive = false,
+                hasActiveDirectOnlineCall = false,
+                onlineRoomVoiceActive = false,
+            ),
+        )
+
+        // 3. Local Nearby session matches friends by onlineUid so calls stay on local P2P
+        val seats = NearbySeatReconciler.upsertLobbySeat(
+            currentSeats = emptyList(),
+            incomingPlayerId = "local_bob",
+            incomingName = "Bob",
+            incomingAvatarId = 4,
+            maxPlayers = 5,
+            incomingOnlineUid = "firebase_uid_bob",
+        )
+        assertEquals("firebase_uid_bob", seats.single().onlineUid)
+
+        val transport = FakeTransport()
+        val ctrl = WalkieTalkieController(audioEngine = null, soundManager = null)
+        try {
+            ctrl.attachCustomTransportForTest(
+                customTransport = transport,
+                localPlayerId = "local_alice",
+                localDisplayName = "Alice",
+                peers = listOf(
+                    WalkiePeer("local_alice", "Alice", isHost = true, onlineUid = "firebase_uid_alice"),
+                    WalkiePeer("local_bob", "Bob", avatarId = 4, onlineUid = "firebase_uid_bob"),
+                ),
+            )
+            assertEquals(WalkieTransportMode.LOCAL_NEARBY, ctrl.uiState.value.transportMode)
+            val matched = ctrl.findLocalPeerForOnlineUid("firebase_uid_bob")
+            assertNotNull(matched)
+            assertEquals("local_bob", matched!!.playerId)
+            assertNull(ctrl.findLocalPeerForOnlineUid("firebase_uid_remote_only"))
+
+            // Requesting private call to matched peer routes strictly through local transport
+            ctrl.requestPrivateCall(matched.playerId)
+            assertEquals(VoiceSignalType.CALL_REQUEST.name, transport.sentSignals.last().signalType)
+            assertEquals("local_bob", transport.sentSignals.last().toPlayerId)
+        } finally {
+            ctrl.release()
+        }
     }
 }

@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -40,6 +41,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PhoneDisabled
+import androidx.compose.material.icons.filled.PhoneEnabled
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -129,6 +133,9 @@ fun PlayerProfileScreen(
     onSendFriendRequest: (targetUid: String, targetName: String, targetAvatarId: Int) -> Unit,
     onBlockPlayer: (targetUid: String, displayName: String, avatarId: Int) -> Unit,
     onUnblockPlayer: (targetUid: String) -> Unit,
+    onCallFriend: (targetUid: String, displayName: String, avatarId: Int) -> Unit = { _, _, _ -> },
+    onToggleCallBanFriend: (targetUid: String, displayName: String, avatarId: Int) -> Unit = { _, _, _ -> },
+    onOpenCallPrivacy: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -253,6 +260,7 @@ fun PlayerProfileScreen(
                             showAvatarSheet = true
                         },
                         onClaimDailyFreeCoins = onClaimDailyFreeCoins,
+                        onOpenCallPrivacy = onOpenCallPrivacy,
                         onUnblockPlayer = onUnblockPlayer,
                     )
                 }
@@ -261,6 +269,7 @@ fun PlayerProfileScreen(
                 val rivalUid = targetUid ?: ""
                 val inspected = uiState.inspectedProfile
                 val isBlocked = rivalUid in uiState.blockedUids
+                val isCallBanned = rivalUid in uiState.callPrivacyState.callBannedUids
                 val friendships = (uiState.friendsState.friendshipsState as? OnlineUiState.Success)?.data.orEmpty()
                 val existingFriendship = friendships.firstOrNull {
                     it.requesterUid == rivalUid || it.recipientUid == rivalUid
@@ -283,9 +292,18 @@ fun PlayerProfileScreen(
                     isSignedIn = myUid != null,
                     friendStatus = friendStatus,
                     isBlocked = isBlocked,
+                    isCallBanned = isCallBanned,
                     onAddFriend = { name, avatar ->
                         haptics.cardTap()
                         onSendFriendRequest(rivalUid, name, avatar)
+                    },
+                    onCallFriend = { name, avatar ->
+                        haptics.cardTap()
+                        onCallFriend(rivalUid, name, avatar)
+                    },
+                    onToggleCallBan = { name, avatar ->
+                        haptics.cardTap()
+                        onToggleCallBanFriend(rivalUid, name, avatar)
                     },
                     onRequestBlock = {
                         haptics.cardTap()
@@ -484,6 +502,7 @@ private fun OwnAuthenticatedProfileContent(
     onCopyCode: () -> Unit,
     onEditAvatarAndName: () -> Unit,
     onClaimDailyFreeCoins: () -> Unit,
+    onOpenCallPrivacy: () -> Unit,
     onUnblockPlayer: (String) -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -659,6 +678,30 @@ private fun OwnAuthenticatedProfileContent(
                     Spacer(Modifier.width(7.dp))
                     Text(
                         text = if (strings.isPersian) "انتخاب آواتار پیکسلی و نام" else "Choose Pixel-Art Avatar & Name",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = IvoryCardSurface,
+                    )
+                }
+
+                // Call Privacy Quick Shortcut
+                OutlinedButton(
+                    onClick = onOpenCallPrivacy,
+                    border = BorderStroke(1.2.dp, ImperialJade),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("profile_call_privacy_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = null,
+                        tint = Color(0xFF7AF0C5),
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = if (strings.isPersian) "تنظیمات حریم خصوصی تماس‌ها" else "Call Privacy Settings",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = IvoryCardSurface,
                     )
@@ -889,7 +932,10 @@ private fun RivalProfileContent(
     isSignedIn: Boolean,
     friendStatus: String?,
     isBlocked: Boolean,
+    isCallBanned: Boolean,
     onAddFriend: (String, Int) -> Unit,
+    onCallFriend: (String, Int) -> Unit,
+    onToggleCallBan: (String, Int) -> Unit,
     onRequestBlock: () -> Unit,
     onUnblock: () -> Unit,
 ) {
@@ -1093,6 +1139,65 @@ private fun RivalProfileContent(
                             text = if (strings.isPersian) "مسدود کردن" else "Block Player",
                             color = LacquerRed,
                             fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            if (!isBlocked && friendStatus == "ACCEPTED") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = { onCallFriend(displayName, avatarId) },
+                        enabled = isOnline,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ImperialJade,
+                            contentColor = IvoryCardSurface,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("rival_profile_call_btn_$rivalUid"),
+                    ) {
+                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (strings.isPersian) "تماس صوتی" else "Voice Call",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onToggleCallBan(displayName, avatarId) },
+                        border = BorderStroke(
+                            1.3.dp,
+                            if (isCallBanned) ImperialJade else BurnishedGold,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("rival_profile_call_ban_btn_$rivalUid"),
+                    ) {
+                        Icon(
+                            imageVector = if (isCallBanned) Icons.Default.PhoneEnabled else Icons.Default.PhoneDisabled,
+                            contentDescription = null,
+                            tint = if (isCallBanned) ImperialJade else LacquerRed,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isCallBanned) {
+                                if (strings.isPersian) "اجازه تماس" else "Allow Calls"
+                            } else {
+                                if (strings.isPersian) "مسدود تماس" else "Ban Calls"
+                            },
+                            color = if (isCallBanned) ImperialJade else LacquerRed,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
                         )
                     }
                 }

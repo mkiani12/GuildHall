@@ -1,7 +1,9 @@
 package com.example.games.risk.ui.screens
 
-import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -112,6 +114,7 @@ import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
 import com.example.core.voice.NearbyHostVoicePolicyCard
+import com.example.core.multiplayer.nearby.NearbyRadioHelper
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskBotDifficulty
@@ -122,17 +125,8 @@ import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.riskFactionColor
 import com.example.games.risk.ui.riskFactionName
 
-private fun riskRequiredNearbyPermissions(): Array<String> = buildList {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        add(Manifest.permission.BLUETOOTH_SCAN)
-        add(Manifest.permission.BLUETOOTH_ADVERTISE)
-        add(Manifest.permission.BLUETOOTH_CONNECT)
-    }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        add(Manifest.permission.NEARBY_WIFI_DEVICES)
-    }
-    add(Manifest.permission.ACCESS_FINE_LOCATION)
-}.toTypedArray()
+private fun riskRequiredNearbyPermissions(): Array<String> =
+    NearbyRadioHelper.requiredPermissionsForSdk(Build.VERSION.SDK_INT).toTypedArray()
 
 private data class RiskOptionVisual<T>(
     val value: T,
@@ -1322,6 +1316,7 @@ fun RiskNearbyLobbyScreen(
 ) {
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { RiskStringBundle(appStrings.isPersian) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = rememberBoardHaptics()
     val isDark = LocalIsDarkTheme.current
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -1329,8 +1324,8 @@ fun RiskNearbyLobbyScreen(
 
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        if (results.values.any { it }) {
+    ) {
+        if (NearbyRadioHelper.hasAllRequiredPermissions(context)) {
             permissionDeniedNote = false
             pendingAction?.invoke()
         } else {
@@ -1340,8 +1335,13 @@ fun RiskNearbyLobbyScreen(
     }
 
     fun runWithPerms(action: () -> Unit) {
-        pendingAction = action
-        permLauncher.launch(riskRequiredNearbyPermissions())
+        if (NearbyRadioHelper.hasAllRequiredPermissions(context)) {
+            permissionDeniedNote = false
+            action()
+        } else {
+            pendingAction = action
+            permLauncher.launch(riskRequiredNearbyPermissions())
+        }
     }
 
     BackHandler(onBack = onStopAndBack)
@@ -1402,10 +1402,25 @@ fun RiskNearbyLobbyScreen(
                             }
                             if (permissionDeniedNote) {
                                 Text(
-                                    text = if (strings.isPersian) "دسترسی بلوتوث و مکان برای یافتن میزهای نزدیک لازم است." else "Bluetooth & Nearby Wi-Fi permissions are required to discover local tables.",
+                                    text = if (strings.isPersian) "دسترسی بلوتوث و دستگاه‌های نزدیک وای‌فای برای یافتن میزهای محلی لازم است." else "Bluetooth & Nearby Wi-Fi permissions are required to host or discover local tables.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                    data = Uri.fromParts("package", context.packageName, null)
+                                                }
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.testTag("risk_nearby_open_app_settings_btn"),
+                                ) {
+                                    Text(if (strings.isPersian) "باز کردن تنظیمات برنامه" else "Open App Permissions")
+                                }
                             }
                             if (nearbyState.errorMessage != null) {
                                 Text(
@@ -1413,6 +1428,37 @@ fun RiskNearbyLobbyScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("risk_nearby_open_bluetooth_settings_btn"),
+                                    ) {
+                                        Text(if (strings.isPersian) "تنظیمات بلوتوث" else "Bluetooth")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("risk_nearby_open_wifi_settings_btn"),
+                                    ) {
+                                        Text(if (strings.isPersian) "تنظیمات وای‌فای" else "Wi-Fi")
+                                    }
+                                }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

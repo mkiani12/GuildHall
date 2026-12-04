@@ -15,7 +15,15 @@ import com.example.core.update.GitHubReleaseInfo
 import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
 import com.example.core.multiplayer.firebase.BlockedUserRecord
+import com.example.core.multiplayer.firebase.CallExceptionRecord
+import com.example.core.multiplayer.firebase.CallExceptionRule
+import com.example.core.multiplayer.firebase.CallPrivacySettingsRecord
+import com.example.core.multiplayer.firebase.CallPrivacyWhoCanCall
+import com.example.core.multiplayer.firebase.DirectCallRecord
+import com.example.core.multiplayer.firebase.DirectCallStatus
+import com.example.core.multiplayer.firebase.DirectCallUnavailableException
 import com.example.core.multiplayer.firebase.FirestoreBlockRepository
+import com.example.core.multiplayer.firebase.FirestoreDirectCallRepository
 import com.example.core.multiplayer.firebase.FirestoreFriendsRepository
 import com.example.core.multiplayer.firebase.FirestoreLeaderboardRepository
 import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
@@ -125,6 +133,39 @@ data class InspectedProfileState(
     val errorMessage: String? = null,
 )
 
+data class CallPrivacyUiSnapshot(
+    val settings: CallPrivacySettingsRecord = CallPrivacySettingsRecord(),
+    val exceptions: List<CallExceptionRecord> = emptyList(),
+    val isBusy: Boolean = false,
+) {
+    val alwaysAllowList: List<CallExceptionRecord>
+        get() = exceptions.filter { it.ruleEnum() == CallExceptionRule.ALWAYS_ALLOW }
+
+    val neverAllowList: List<CallExceptionRecord>
+        get() = exceptions.filter { it.ruleEnum() == CallExceptionRule.NEVER_ALLOW }
+
+    val alwaysAllowUids: Set<String>
+        get() = alwaysAllowList.map { it.targetUid }.toSet()
+
+    val callBannedUids: Set<String>
+        get() = neverAllowList.map { it.targetUid }.toSet()
+
+    fun exceptionFor(uid: String): CallExceptionRule? =
+        exceptions.firstOrNull { it.targetUid == uid }?.ruleEnum()
+}
+
+data class DirectCallUiSnapshot(
+    val incomingCall: DirectCallRecord? = null,
+    val outgoingCall: DirectCallRecord? = null,
+    val activeCall: DirectCallRecord? = null,
+    val isDialing: Boolean = false,
+    val noticeEn: String? = null,
+    val noticeFa: String? = null,
+) {
+    fun notice(isPersian: Boolean): String? =
+        if (isPersian) noticeFa ?: noticeEn else noticeEn
+}
+
 data class SessionUiState(
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -177,11 +218,14 @@ data class SessionUiState(
     val archivedMatchSessionIds: Set<String> = emptySet(),
     // Real-Time Room Chat
     val roomChatState: RoomChatUiState = RoomChatUiState(),
-    // Friends, Invites & Blocking state
+    // Friends, Invites, Call Privacy & Blocking state
     val friendsState: FriendsUiSnapshot = FriendsUiSnapshot(),
     val blockedUsers: List<BlockedUserRecord> = emptyList(),
     val blockedUids: Set<String> = emptySet(),
     val inspectedProfile: InspectedProfileState = InspectedProfileState(),
+    val callPrivacyState: CallPrivacyUiSnapshot = CallPrivacyUiSnapshot(),
+    val directCallState: DirectCallUiSnapshot = DirectCallUiSnapshot(),
+    val activeMatchGameIdForPresence: String = "",
     // Global Leaderboard state
     val leaderboardFilter: LeaderboardGameFilter = LeaderboardGameFilter.ALL,
     val leaderboardState: OnlineUiState<List<LeaderboardEntry>> = OnlineUiState.Idle,
@@ -218,6 +262,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private var cachedLeaderboardRepo: FirestoreLeaderboardRepository? = null
     private var cachedBlockRepo: FirestoreBlockRepository? = null
     private var cachedDailyCoinRepo: FirestoreDailyCoinRepository? = null
+    private var cachedDirectCallRepo: FirestoreDirectCallRepository? = null
 
     private fun getFirestoreRepo(): FirestoreOnlineRepository? {
         cachedFirestoreRepo?.let { return it }
@@ -261,6 +306,13 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             ?.also { cachedDailyCoinRepo = it }
     }
 
+    private fun getDirectCallRepo(): FirestoreDirectCallRepository? {
+        cachedDirectCallRepo?.let { return it }
+        return runCatching { FirestoreDirectCallRepository(getApplication()) }
+            .getOrNull()
+            ?.also { cachedDirectCallRepo = it }
+    }
+
     private fun currentOnlineUser() = runCatching { Firebase.auth.currentUser }.getOrNull()
 
     private val _uiState = MutableStateFlow(SessionUiState())
@@ -282,6 +334,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private var missionRewardsJob: Job? = null
     private var dailyCoinsJob: Job? = null
     private var blockedUsersJob: Job? = null
+    private var callPrivacyJob: Job? = null
+    private var callExceptionsJob: Job? = null
+    private var directCallsJob: Job? = null
+    private var directCallTimeoutJob: Job? = null
+    private var directCallNoticeJob: Job? = null
     private var leaderboardJob: Job? = null
     private var myLeaderboardJob: Job? = null
     private var emptyRoomSweeperJob: Job? = null
@@ -290,6 +347,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private var observedFriendUidKey: List<String> = emptyList()
     private val seenChatMessageIds = mutableSetOf<String>()
     private var hasInitializedChatSnapshot = false
+    private val handledTerminalDirectCallIds = mutableSetOf<String>()
 
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
     private val nearbyRawSeats = mutableListOf<LobbySeat>()
@@ -1354,6 +1412,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             val localId = prefs.getOrCreateDevicePlayerId()
             val name = _uiState.value.localDisplayName.ifBlank { "Host" }
             val avatarId = _uiState.value.localAvatarId
+            val onlineUid = currentOnlineUser()?.uid
             nearbyEndpointToPlayerId.clear()
             val hostSeat = LobbySeat(
                 id = localId,
@@ -1362,6 +1421,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 ready = true,
                 host = true,
                 avatarId = avatarId,
+                onlineUid = onlineUid,
             )
             nearbyRawSeats.clear()
             nearbyRawSeats.add(hostSeat)
@@ -1373,7 +1433,13 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     gameState = null,
                 )
             }
-            nearbyManager.startHosting(name, localId, avatarId, gameId = GameCatalog.CHINATOWN_ID)
+            nearbyManager.startHosting(
+                hostDisplayName = name,
+                playerId = localId,
+                avatarId = avatarId,
+                gameId = GameCatalog.CHINATOWN_ID,
+                onlineUid = onlineUid,
+            )
         }
     }
 
@@ -1382,6 +1448,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             val localId = prefs.getOrCreateDevicePlayerId()
             val name = _uiState.value.localDisplayName.ifBlank { "Player" }
             val avatarId = _uiState.value.localAvatarId
+            val onlineUid = currentOnlineUser()?.uid
             nearbyRawSeats.clear()
             _uiState.update {
                 it.copy(
@@ -1391,7 +1458,13 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     gameState = null,
                 )
             }
-            nearbyManager.startScanning(name, localId, avatarId, gameId = GameCatalog.CHINATOWN_ID)
+            nearbyManager.startScanning(
+                guestDisplayName = name,
+                playerId = localId,
+                avatarId = avatarId,
+                gameId = GameCatalog.CHINATOWN_ID,
+                onlineUid = onlineUid,
+            )
         }
     }
 
@@ -1402,11 +1475,13 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             val localId = _uiState.value.localPlayerId.ifBlank { prefs.getOrCreateDevicePlayerId() }
             val name = _uiState.value.localDisplayName.ifBlank { "Player" }
             val avatarId = _uiState.value.localAvatarId
+            val onlineUid = currentOnlineUser()?.uid
             nearbyManager.startQuickReconnect(
                 guestDisplayName = name,
                 playerId = localId,
                 avatarId = avatarId,
                 gameId = GameCatalog.CHINATOWN_ID,
+                onlineUid = onlineUid,
             )
         }
     }
@@ -1536,6 +1611,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 incomingName = pname,
                                 incomingAvatarId = guestAvatar,
                                 maxPlayers = 5,
+                                incomingOnlineUid = packet.senderOnlineUid,
                             )
                             nearbyRawSeats.clear()
                             nearbyRawSeats.addAll(updatedSeats)
@@ -1864,6 +1940,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         startMissionsObserversForSignedInUser(uid)
         startDailyCoinObserver(uid)
         startBlockedUsersObserver(uid)
+        startDirectCallObservers(uid)
         startLeaderboardObservers(uid, _uiState.value.leaderboardFilter)
         // Ensure leaderboard identity is synced on sign-in
         viewModelScope.launch {
@@ -1901,6 +1978,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         roomChatJob?.cancel()
         emptyRoomSweeperJob?.cancel()
         blockedUsersJob?.cancel()
+        stopDirectCallObservers()
         leaderboardJob?.cancel()
         myLeaderboardJob?.cancel()
         pendingEmptyDestroyJobs.values.forEach { it.cancel() }
@@ -1929,6 +2007,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 roomChatState = RoomChatUiState(),
                 blockedUsers = emptyList(),
                 blockedUids = emptySet(),
+                callPrivacyState = CallPrivacyUiSnapshot(),
+                directCallState = DirectCallUiSnapshot(),
                 leaderboardState = OnlineUiState.Idle,
                 myLeaderboardEntry = null,
             )
@@ -1966,11 +2046,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             while (true) {
                 if (currentOnlineUser()?.uid != uid) break
                 val snap = _uiState.value
-                val (statusText, activeGameId) = when {
-                    snap.gameState != null -> "Playing Chinatown" to GameCatalog.CHINATOWN_ID
-                    snap.activeOnlineRoom?.status == "LOBBY" -> "In Room ${snap.activeOnlineRoom.roomCode}" to snap.activeOnlineRoom.gameId
-                    else -> "In GuildHall" to ""
-                }
+                val (statusText, activeGameId) = resolveCurrentPresence(snap)
                 repo.upsertPresence(
                     displayName = snap.localDisplayName.ifBlank { currentOnlineUser()?.displayName ?: "Guild Player" },
                     avatarId = snap.localAvatarId,
@@ -2077,6 +2153,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     suspend fun markOfflineAndStopSocialObservers() {
+        val activeCall = _uiState.value.directCallState.activeCall
+            ?: _uiState.value.directCallState.outgoingCall
+        if (activeCall != null) {
+            runCatching { getDirectCallRepo()?.updateDirectCallStatus(activeCall.callId, DirectCallStatus.ENDED) }
+        }
         val activeCode = _uiState.value.activeOnlineRoom?.roomCode ?: _uiState.value.activeOnlineRoomCode
         if (!activeCode.isNullOrBlank()) {
             runCatching { getFirestoreRepo()?.markPresenceLeft(activeCode) }
@@ -2100,17 +2181,41 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         stopOnlineObservers()
     }
 
+    private fun resolveCurrentPresence(snap: SessionUiState): Pair<String, String> {
+        val explicitMatch = snap.activeMatchGameIdForPresence
+        return when {
+            explicitMatch == GameCatalog.RISK_ID -> "Playing Risk" to GameCatalog.RISK_ID
+            explicitMatch == GameCatalog.CHINATOWN_ID || snap.gameState != null ->
+                "Playing Chinatown" to GameCatalog.CHINATOWN_ID
+            snap.activeOnlineRoom?.status == "LOBBY" ->
+                "In Room ${snap.activeOnlineRoom.roomCode}" to ""
+            else -> "In GuildHall" to ""
+        }
+    }
+
+    /**
+     * Updates the user's live presence `activeGameId` when entering or exiting a Chinatown or Risk match,
+     * keeping both friend presence badges and server-side In-Match Do Not Disturb accurate in real time.
+     */
+    fun setActiveMatchPresence(gameId: String) {
+        val cleanGameId = if (gameId in GameCatalog.registeredGameIds) gameId else ""
+        if (_uiState.value.activeMatchGameIdForPresence == cleanGameId) return
+        _uiState.update { it.copy(activeMatchGameIdForPresence = cleanGameId) }
+        syncPresenceIfSignedIn()
+    }
+
     private fun syncPresenceIfSignedIn() {
         val user = currentOnlineUser() ?: return
         val repo = getFriendsRepo() ?: return
         val snap = _uiState.value
+        val (statusText, activeGameId) = resolveCurrentPresence(snap)
         viewModelScope.launch {
             repo.upsertPresence(
                 displayName = snap.localDisplayName.ifBlank { user.displayName ?: "Guild Player" },
                 avatarId = snap.localAvatarId,
                 online = true,
-                statusText = if (snap.gameState != null) "Playing Chinatown" else "In GuildHall",
-                activeGameId = if (snap.gameState != null) GameCatalog.CHINATOWN_ID else "",
+                statusText = statusText,
+                activeGameId = activeGameId,
             )
         }
     }
@@ -2382,6 +2487,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val uid = currentOnlineUser()?.uid ?: return
         if (targetUid == uid) return
         viewModelScope.launch {
+            // Immediately terminate any active or ringing direct call with the user being blocked
+            terminateDirectCallWithUser(targetUid)
             repo.blockUser(targetUid, displayName, avatarId)
                 .onSuccess {
                     soundManager.play(BoardSfx.BUTTON_CLICK)
@@ -2405,6 +2512,472 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     postBanner(err.message ?: "Could not unblock player.")
                 }
         }
+    }
+
+    // ==================== CALL PRIVACY & DIRECT FRIEND VOICE CALLS ====================
+
+    private fun startDirectCallObservers(uid: String) {
+        stopDirectCallObservers()
+        val repo = getDirectCallRepo() ?: return
+
+        callPrivacyJob = viewModelScope.launch {
+            repo.observeMyCallPrivacy()
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                }
+                .collect { settings ->
+                    _uiState.update { cur ->
+                        cur.copy(callPrivacyState = cur.callPrivacyState.copy(settings = settings))
+                    }
+                }
+        }
+
+        callExceptionsJob = viewModelScope.launch {
+            repo.observeMyCallExceptions()
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                }
+                .collect { exceptions ->
+                    _uiState.update { cur ->
+                        cur.copy(callPrivacyState = cur.callPrivacyState.copy(exceptions = exceptions))
+                    }
+                }
+        }
+
+        directCallsJob = viewModelScope.launch {
+            repo.observeMyDirectCalls()
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                }
+                .collect { calls ->
+                    reconcileDirectCallsSnapshot(uid, calls)
+                }
+        }
+    }
+
+    private fun stopDirectCallObservers() {
+        callPrivacyJob?.cancel()
+        callExceptionsJob?.cancel()
+        directCallsJob?.cancel()
+        directCallTimeoutJob?.cancel()
+        directCallNoticeJob?.cancel()
+        callPrivacyJob = null
+        callExceptionsJob = null
+        directCallsJob = null
+        directCallTimeoutJob = null
+        directCallNoticeJob = null
+        handledTerminalDirectCallIds.clear()
+    }
+
+    private fun reconcileDirectCallsSnapshot(myUid: String, calls: List<DirectCallRecord>) {
+        val nowMs = System.currentTimeMillis()
+        val snap = _uiState.value
+        val prevState = snap.directCallState
+        val blocked = snap.blockedUids
+        val callBanned = snap.callPrivacyState.callBannedUids
+        val inMatchDnd = snap.callPrivacyState.settings.inMatchDnd
+        val currentlyInMatch = snap.activeMatchGameIdForPresence.isNotBlank() || snap.gameState != null
+
+        val active = calls.firstOrNull {
+            it.status == DirectCallStatus.ACTIVE && it.partnerUid(myUid) !in blocked
+        }
+
+        // Handle active call termination notice if our previous active call ended remotely
+        val prevActive = prevState.activeCall
+        if (prevActive != null && active?.callId != prevActive.callId) {
+            val matched = calls.firstOrNull { it.callId == prevActive.callId }
+            if (matched != null && matched.isTerminal() && matched.endedByUid != myUid &&
+                handledTerminalDirectCallIds.add(matched.callId)
+            ) {
+                val partner = prevActive.partnerName(myUid)
+                postDirectCallNotice(
+                    en = "Voice call with $partner ended.",
+                    fa = "تماس صوتی با $partner پایان یافت.",
+                )
+            }
+        }
+
+        // Check outgoing ring resolution
+        val prevOutgoing = prevState.outgoingCall
+        val freshOutgoing = calls.firstOrNull {
+            it.status == DirectCallStatus.RINGING &&
+                it.callerUid == myUid &&
+                (nowMs - it.updatedAtEpochMs()) <= DIRECT_CALL_STALE_RING_MS
+        }
+        if (prevOutgoing != null && freshOutgoing?.callId != prevOutgoing.callId && active?.callId != prevOutgoing.callId) {
+            directCallTimeoutJob?.cancel()
+            val matched = calls.firstOrNull { it.callId == prevOutgoing.callId }
+            if (matched != null && matched.isTerminal() && matched.endedByUid != myUid &&
+                handledTerminalDirectCallIds.add(matched.callId)
+            ) {
+                when (matched.status) {
+                    DirectCallStatus.DECLINED, DirectCallStatus.BUSY -> {
+                        postDirectCallNotice(
+                            en = "Calls unavailable — ${prevOutgoing.calleeName} isn't accepting calls right now.",
+                            fa = "تماس ممکن نیست — ${prevOutgoing.calleeName} در حال حاضر تماسی نمی‌پذیرد.",
+                        )
+                    }
+                    DirectCallStatus.MISSED -> {
+                        postDirectCallNotice(
+                            en = "No answer from ${prevOutgoing.calleeName}.",
+                            fa = "${prevOutgoing.calleeName} پاسخ نداد.",
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        // Inspect incoming rings
+        val incomingCandidates = calls.filter {
+            it.status == DirectCallStatus.RINGING &&
+                it.calleeUid == myUid &&
+                (nowMs - it.updatedAtEpochMs()) <= DIRECT_CALL_STALE_RING_MS
+        }
+
+        var nextIncoming: DirectCallRecord? = null
+        for (ring in incomingCandidates) {
+            val callerUid = ring.callerUid
+            if (callerUid in blocked || callerUid in callBanned) {
+                // Quietly decline blocked or call-banned callers
+                viewModelScope.launch {
+                    getDirectCallRepo()?.updateDirectCallStatus(ring.callId, DirectCallStatus.DECLINED)
+                }
+                continue
+            }
+            if (inMatchDnd && currentlyInMatch) {
+                // Local guard for Pass-and-Play / Nearby / Online matches when In-Match DND is ON
+                viewModelScope.launch {
+                    getDirectCallRepo()?.updateDirectCallStatus(ring.callId, DirectCallStatus.BUSY)
+                }
+                continue
+            }
+            if (active != null || freshOutgoing != null || nextIncoming != null) {
+                // Already busy on another call
+                viewModelScope.launch {
+                    getDirectCallRepo()?.updateDirectCallStatus(ring.callId, DirectCallStatus.BUSY)
+                }
+                continue
+            }
+            nextIncoming = ring
+        }
+
+        if (active != null) {
+            directCallTimeoutJob?.cancel()
+        }
+
+        _uiState.update { cur ->
+            cur.copy(
+                directCallState = cur.directCallState.copy(
+                    activeCall = active,
+                    outgoingCall = if (active != null) null else freshOutgoing,
+                    incomingCall = if (active != null) null else nextIncoming,
+                )
+            )
+        }
+    }
+
+    fun updateCallPrivacy(whoCanCall: CallPrivacyWhoCanCall, inMatchDnd: Boolean) {
+        val repo = getDirectCallRepo() ?: return
+        if (currentOnlineUser() == null) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(callPrivacyState = it.callPrivacyState.copy(isBusy = true))
+            }
+            repo.updateCallPrivacy(whoCanCall, inMatchDnd)
+                .onSuccess {
+                    soundManager.play(BoardSfx.BUTTON_CLICK)
+                    _uiState.update {
+                        it.copy(callPrivacyState = it.callPrivacyState.copy(isBusy = false))
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(callPrivacyState = it.callPrivacyState.copy(isBusy = false))
+                    }
+                    postBanner(err.message ?: "Could not save call privacy settings.")
+                }
+        }
+    }
+
+    fun setCallException(
+        targetUid: String,
+        targetName: String,
+        targetAvatarId: Int,
+        rule: CallExceptionRule,
+    ) {
+        val repo = getDirectCallRepo() ?: return
+        if (currentOnlineUser() == null) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(callPrivacyState = it.callPrivacyState.copy(isBusy = true))
+            }
+            if (rule == CallExceptionRule.NEVER_ALLOW) {
+                terminateDirectCallWithUser(targetUid)
+            }
+            repo.setCallException(targetUid, targetName, targetAvatarId, rule)
+                .onSuccess {
+                    soundManager.play(BoardSfx.BUTTON_CLICK)
+                    _uiState.update {
+                        it.copy(callPrivacyState = it.callPrivacyState.copy(isBusy = false))
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(callPrivacyState = it.callPrivacyState.copy(isBusy = false))
+                    }
+                    postBanner(err.message ?: "Could not update call exception.")
+                }
+        }
+    }
+
+    fun removeCallException(targetUid: String) {
+        val repo = getDirectCallRepo() ?: return
+        if (currentOnlineUser() == null) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(callPrivacyState = it.callPrivacyState.copy(isBusy = true))
+            }
+            repo.removeCallException(targetUid)
+                .onSuccess {
+                    soundManager.play(BoardSfx.BUTTON_CLICK)
+                    _uiState.update {
+                        it.copy(callPrivacyState = it.callPrivacyState.copy(isBusy = false))
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(callPrivacyState = it.callPrivacyState.copy(isBusy = false))
+                    }
+                    postBanner(err.message ?: "Could not remove call exception.")
+                }
+        }
+    }
+
+    /**
+     * Quick toggle to ban or unban a friend from calling you WITHOUT blocking or unfriending them.
+     */
+    fun toggleCallBanFriend(targetUid: String, targetName: String, targetAvatarId: Int) {
+        val isCurrentlyBanned = targetUid in _uiState.value.callPrivacyState.callBannedUids
+        if (isCurrentlyBanned) {
+            removeCallException(targetUid)
+            postDirectCallNotice(
+                en = "$targetName can call you again according to your Call Privacy.",
+                fa = "$targetName طبق تنظیمات حریم خصوصی می‌تواند با شما تماس بگیرد.",
+            )
+        } else {
+            setCallException(targetUid, targetName, targetAvatarId, CallExceptionRule.NEVER_ALLOW)
+            postDirectCallNotice(
+                en = "$targetName is banned from calling you (still friends).",
+                fa = "تماس $targetName مسدود شد (همچنان در لیست دوستان است).",
+            )
+        }
+    }
+
+    fun initiateFriendCall(friendUid: String, friendName: String, friendAvatarId: Int) {
+        val repo = getDirectCallRepo() ?: return
+        val user = currentOnlineUser()
+        if (user == null) {
+            postBanner("Sign in with Google to call online friends.")
+            return
+        }
+        val snap = _uiState.value
+        if (snap.directCallState.isDialing) return
+        if (friendUid in snap.blockedUids) {
+            postDirectCallNotice(
+                en = "Calls unavailable — $friendName isn't accepting calls right now.",
+                fa = "تماس ممکن نیست — $friendName در حال حاضر تماسی نمی‌پذیرد.",
+            )
+            return
+        }
+        val existingActive = snap.directCallState.activeCall
+        if (existingActive != null) {
+            if (existingActive.partnerUid(user.uid) == friendUid) return
+            endActiveDirectCall()
+        }
+        if (snap.directCallState.outgoingCall != null) {
+            cancelOutgoingDirectCall()
+        }
+
+        val myName = snap.localDisplayName.ifBlank { user.displayName ?: "Guild Player" }
+        val myAvatar = snap.localAvatarId
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(directCallState = it.directCallState.copy(isDialing = true))
+            }
+            repo.initiateDirectCall(
+                callerName = myName,
+                callerAvatarId = myAvatar,
+                calleeUid = friendUid,
+                calleeName = friendName,
+                calleeAvatarId = friendAvatarId,
+            ).onSuccess { call ->
+                soundManager.play(BoardSfx.WALKIE_KEY_ON, volumeScale = 0.85f)
+                _uiState.update {
+                    it.copy(
+                        directCallState = it.directCallState.copy(
+                            isDialing = false,
+                            outgoingCall = call,
+                        )
+                    )
+                }
+                startOutgoingDirectCallTimeout(call)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(directCallState = it.directCallState.copy(isDialing = false))
+                }
+                if (err is DirectCallUnavailableException) {
+                    // Privacy-preserving Telegram-style neutral unavailable notice
+                    postDirectCallNotice(
+                        en = "Calls unavailable — $friendName isn't accepting calls right now.",
+                        fa = "تماس ممکن نیست — $friendName در حال حاضر تماسی نمی‌پذیرد.",
+                    )
+                } else {
+                    postDirectCallNotice(
+                        en = err.message ?: "Could not start voice call.",
+                        fa = "برقراری تماس صوتی ممکن نشد.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startOutgoingDirectCallTimeout(call: DirectCallRecord) {
+        directCallTimeoutJob?.cancel()
+        directCallTimeoutJob = viewModelScope.launch {
+            delay(DIRECT_CALL_RING_TIMEOUT_MS)
+            val currentOutgoing = _uiState.value.directCallState.outgoingCall
+            if (currentOutgoing?.callId == call.callId) {
+                handledTerminalDirectCallIds.add(call.callId)
+                getDirectCallRepo()?.updateDirectCallStatus(call.callId, DirectCallStatus.MISSED)
+                _uiState.update {
+                    it.copy(directCallState = it.directCallState.copy(outgoingCall = null))
+                }
+                postDirectCallNotice(
+                    en = "No answer from ${call.calleeName}.",
+                    fa = "${call.calleeName} پاسخ نداد.",
+                )
+            }
+        }
+    }
+
+    fun cancelOutgoingDirectCall() {
+        val outgoing = _uiState.value.directCallState.outgoingCall ?: return
+        directCallTimeoutJob?.cancel()
+        handledTerminalDirectCallIds.add(outgoing.callId)
+        _uiState.update {
+            it.copy(directCallState = it.directCallState.copy(outgoingCall = null))
+        }
+        viewModelScope.launch {
+            getDirectCallRepo()?.updateDirectCallStatus(outgoing.callId, DirectCallStatus.ENDED)
+        }
+    }
+
+    fun answerIncomingDirectCall() {
+        val incoming = _uiState.value.directCallState.incomingCall ?: return
+        val repo = getDirectCallRepo() ?: return
+        viewModelScope.launch {
+            repo.answerDirectCall(incoming.callId)
+                .onSuccess {
+                    soundManager.play(BoardSfx.WALKIE_KEY_ON, volumeScale = 0.9f)
+                    _uiState.update {
+                        it.copy(
+                            directCallState = it.directCallState.copy(
+                                incomingCall = null,
+                                activeCall = incoming.copy(status = DirectCallStatus.ACTIVE),
+                            )
+                        )
+                    }
+                }
+                .onFailure {
+                    _uiState.update {
+                        it.copy(directCallState = it.directCallState.copy(incomingCall = null))
+                    }
+                    postDirectCallNotice(
+                        en = "Could not connect call.",
+                        fa = "اتصال به تماس ممکن نشد.",
+                    )
+                }
+        }
+    }
+
+    fun declineIncomingDirectCall() {
+        val incoming = _uiState.value.directCallState.incomingCall ?: return
+        handledTerminalDirectCallIds.add(incoming.callId)
+        _uiState.update {
+            it.copy(directCallState = it.directCallState.copy(incomingCall = null))
+        }
+        viewModelScope.launch {
+            getDirectCallRepo()?.updateDirectCallStatus(incoming.callId, DirectCallStatus.DECLINED)
+        }
+    }
+
+    fun endActiveDirectCall() {
+        val active = _uiState.value.directCallState.activeCall ?: return
+        handledTerminalDirectCallIds.add(active.callId)
+        soundManager.play(BoardSfx.WALKIE_ROGER_BEEP, volumeScale = 0.8f)
+        _uiState.update {
+            it.copy(directCallState = it.directCallState.copy(activeCall = null))
+        }
+        viewModelScope.launch {
+            getDirectCallRepo()?.updateDirectCallStatus(active.callId, DirectCallStatus.ENDED)
+        }
+    }
+
+    private suspend fun terminateDirectCallWithUser(targetUid: String) {
+        val myUid = currentOnlineUser()?.uid ?: return
+        val dc = _uiState.value.directCallState
+        val repo = getDirectCallRepo() ?: return
+        listOfNotNull(dc.activeCall, dc.outgoingCall, dc.incomingCall)
+            .filter { it.partnerUid(myUid) == targetUid }
+            .forEach { call ->
+                handledTerminalDirectCallIds.add(call.callId)
+                runCatching { repo.updateDirectCallStatus(call.callId, DirectCallStatus.ENDED) }
+            }
+        _uiState.update { cur ->
+            val st = cur.directCallState
+            cur.copy(
+                directCallState = st.copy(
+                    activeCall = st.activeCall?.takeUnless { it.partnerUid(myUid) == targetUid },
+                    outgoingCall = st.outgoingCall?.takeUnless { it.partnerUid(myUid) == targetUid },
+                    incomingCall = st.incomingCall?.takeUnless { it.partnerUid(myUid) == targetUid },
+                )
+            )
+        }
+    }
+
+    private fun postDirectCallNotice(en: String, fa: String) {
+        directCallNoticeJob?.cancel()
+        _uiState.update {
+            it.copy(directCallState = it.directCallState.copy(noticeEn = en, noticeFa = fa))
+        }
+        directCallNoticeJob = viewModelScope.launch {
+            delay(4_200L)
+            _uiState.update {
+                it.copy(directCallState = it.directCallState.copy(noticeEn = null, noticeFa = null))
+            }
+        }
+    }
+
+    fun clearDirectCallNotice() {
+        directCallNoticeJob?.cancel()
+        _uiState.update {
+            it.copy(directCallState = it.directCallState.copy(noticeEn = null, noticeFa = null))
+        }
+    }
+
+    companion object {
+        private const val DIRECT_CALL_RING_TIMEOUT_MS = 25_000L
+        private const val DIRECT_CALL_STALE_RING_MS = 90_000L
     }
 
     private fun startLeaderboardObservers(uid: String, filter: LeaderboardGameFilter) {
