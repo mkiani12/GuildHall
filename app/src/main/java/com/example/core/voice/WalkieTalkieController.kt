@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 /**
  * Transport abstraction so [WalkieTalkieController] can run seamlessly over
@@ -49,6 +51,8 @@ class WalkieTalkieController(
         private const val SPEAKER_BADGE_TIMEOUT_MS = 450L
         private const val RING_CHIME_INTERVAL_MS = 2_200L
         private const val NOTICE_DURATION_MS = 3_200L
+        private const val MIC_LEVEL_UI_MIN_INTERVAL_MS = 65L
+        private const val MIC_LEVEL_UI_MIN_DELTA = 0.06f
     }
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -61,6 +65,13 @@ class WalkieTalkieController(
     private var transport: WalkieTransport? = null
     private var localAvatarId: Int = 0
     private var probeRoundRobinIndex: Int = 0
+
+    // Tracks last-heard timestamps off StateFlow so 50 Hz audio frames don't trigger UI recompositions
+    private val speakerLastHeardMs = ConcurrentHashMap<String, Long>()
+    @Volatile
+    private var lastMicLevelUiEmitMs: Long = 0L
+    @Volatile
+    private var lastMicLevelUiValue: Float = 0f
 
     private var managerJobs: MutableList<Job> = mutableListOf()
     private var speakerSweepJob: Job? = null
@@ -108,6 +119,7 @@ class WalkieTalkieController(
                 override fun sendVoiceSignal(signal: VoiceSignalPacket) = manager.sendVoiceSignal(signal)
             }
             startManagerCollectors(manager)
+            audioEngine?.setOnlineMode(false)
             audioEngine?.ensurePlaybackStarted()
             ensureSpeakerSweepRunning()
             ensurePingProbeRunning()
@@ -190,6 +202,7 @@ class WalkieTalkieController(
             activeOnlineTransport = onlineTransport
             transport = onlineTransport
             onlineTransport.startListening()
+            audioEngine?.setOnlineMode(true)
             audioEngine?.ensurePlaybackStarted()
             ensureSpeakerSweepRunning()
             ensurePingProbeRunning()
@@ -253,11 +266,13 @@ class WalkieTalkieController(
     fun refreshAdaptiveBitrate() {
         val state = _uiState.value
         val telemetry = runCatching { telemetryProvider?.invoke() }.getOrNull() ?: WalkieDeviceTelemetry()
+        val isOnline = activeOnlineTransport != null
         val next = WalkieBitrateSelector.select(
             telemetry = telemetry,
             health = state.connectionHealth,
             peerCount = state.peers.size,
             currentProfile = state.adaptiveBitrate.profile,
+            isOnline = isOnline,
         )
         audioEngine?.setBitrateProfile(next.profile)
         if (next != state.adaptiveBitrate) {
@@ -273,10 +288,12 @@ class WalkieTalkieController(
         speakerSweepJob = null
         pingProbeJob?.cancel()
         pingProbeJob = null
+        speakerLastHeardMs.clear()
         activeManager = null
         activeOnlineTransport?.close()
         activeOnlineTransport = null
         transport = null
+        audioEngine?.setOnlineMode(false)
         audioEngine?.stopPlayback()
         updateVoiceDucking(isTransmitting = false, hasSpeakers = false)
         _uiState.update {
@@ -308,6 +325,8 @@ class WalkieTalkieController(
         if (state.radioSfxEnabled) {
             soundManager?.play(BoardSfx.WALKIE_KEY_ON, volumeScale = 0.85f)
         }
+        lastMicLevelUiEmitMs = 0L
+        lastMicLevelUiValue = 0.12f
         _uiState.update { it.copy(isTransmitting = true, micLevel = 0.12f) }
         updateVoiceDucking(isTransmitting = true, hasSpeakers = state.activeSpeakers.isNotEmpty())
 
@@ -316,8 +335,15 @@ class WalkieTalkieController(
             isPrivate = isPrivate,
             targetPlayerId = targetId,
             onMicLevel = { level ->
-                _uiState.update { cur ->
-                    if (cur.isTransmitting) cur.copy(micLevel = level) else cur
+                val now = clockMs()
+                val elapsed = now - lastMicLevelUiEmitMs
+                val delta = abs(level - lastMicLevelUiValue)
+                if (level == 0f || elapsed >= MIC_LEVEL_UI_MIN_INTERVAL_MS || delta >= MIC_LEVEL_UI_MIN_DELTA) {
+                    lastMicLevelUiEmitMs = now
+                    lastMicLevelUiValue = level
+                    _uiState.update { cur ->
+                        if (cur.isTransmitting) cur.copy(micLevel = level) else cur
+                    }
                 }
             },
             onFrameReady = { frame ->
@@ -508,6 +534,7 @@ class WalkieTalkieController(
                 state.mutedPeerIds - peerId
             } else {
                 audioEngine?.clearPeerBuffer(peerId)
+                speakerLastHeardMs.remove(peerId)
                 state.mutedPeerIds + peerId
             }
             state.copy(
@@ -521,6 +548,9 @@ class WalkieTalkieController(
         _uiState.update { state ->
             val nextDeafen = !state.isDeafened
             audioEngine?.setDeafened(nextDeafen)
+            if (nextDeafen) {
+                speakerLastHeardMs.clear()
+            }
             state.copy(
                 isDeafened = nextDeafen,
                 activeSpeakers = if (nextDeafen) emptyList() else state.activeSpeakers,
@@ -597,22 +627,29 @@ class WalkieTalkieController(
         audioEngine?.enqueueIncomingFrame(frame)
 
         val now = clockMs()
-        val peer = state.peers.firstOrNull { it.playerId == frame.senderPlayerId }
-        val displayName = peer?.displayName ?: "Player"
-        val avatarId = peer?.avatarId ?: 0
-        _uiState.update { cur ->
-            val updated = cur.activeSpeakers
-                .filterNot { it.playerId == frame.senderPlayerId } +
-                WalkieActiveSpeaker(
-                    playerId = frame.senderPlayerId,
-                    displayName = displayName,
-                    avatarId = avatarId,
-                    isPrivate = frame.isPrivate,
-                    lastHeardAtMs = now,
-                )
-            cur.copy(activeSpeakers = updated)
+        speakerLastHeardMs[frame.senderPlayerId] = now
+
+        // Only emit a UI state update when the speaker joins or switches channel scope, avoiding
+        // 25-50 Hz Compose recomposition storms during active speech.
+        val existingSpeaker = state.activeSpeakers.firstOrNull { it.playerId == frame.senderPlayerId }
+        if (existingSpeaker == null || existingSpeaker.isPrivate != frame.isPrivate) {
+            val peer = state.peers.firstOrNull { it.playerId == frame.senderPlayerId }
+            val displayName = peer?.displayName ?: "Player"
+            val avatarId = peer?.avatarId ?: 0
+            _uiState.update { cur ->
+                val updated = cur.activeSpeakers
+                    .filterNot { it.playerId == frame.senderPlayerId } +
+                    WalkieActiveSpeaker(
+                        playerId = frame.senderPlayerId,
+                        displayName = displayName,
+                        avatarId = avatarId,
+                        isPrivate = frame.isPrivate,
+                        lastHeardAtMs = now,
+                    )
+                cur.copy(activeSpeakers = updated)
+            }
+            updateVoiceDucking()
         }
-        updateVoiceDucking()
     }
 
     fun handleIncomingSignal(signal: VoiceSignalPacket) {
@@ -622,10 +659,13 @@ class WalkieTalkieController(
 
         when (type) {
             VoiceSignalType.TALK_STOP -> {
-                _uiState.update { cur ->
-                    cur.copy(activeSpeakers = cur.activeSpeakers.filterNot { it.playerId == signal.fromPlayerId })
+                speakerLastHeardMs.remove(signal.fromPlayerId)
+                if (state.activeSpeakers.any { it.playerId == signal.fromPlayerId }) {
+                    _uiState.update { cur ->
+                        cur.copy(activeSpeakers = cur.activeSpeakers.filterNot { it.playerId == signal.fromPlayerId })
+                    }
+                    updateVoiceDucking()
                 }
-                updateVoiceDucking()
             }
 
             VoiceSignalType.CALL_REQUEST -> {
@@ -776,6 +816,7 @@ class WalkieTalkieController(
 
     fun handlePeerDisconnected(peerId: String) {
         audioEngine?.clearPeerBuffer(peerId)
+        speakerLastHeardMs.remove(peerId)
         val state = _uiState.value
         val affected = when (val mode = state.channelMode) {
             is WalkieChannelMode.PrivateCall -> mode.partnerPeerId == peerId
@@ -841,9 +882,19 @@ class WalkieTalkieController(
                 delay(200L)
                 val now = clockMs()
                 val cur = _uiState.value.activeSpeakers
-                if (cur.isNotEmpty() && cur.any { now - it.lastHeardAtMs > SPEAKER_BADGE_TIMEOUT_MS }) {
+                if (cur.isNotEmpty() && cur.any {
+                        val lastSeen = speakerLastHeardMs[it.playerId] ?: it.lastHeardAtMs
+                        now - lastSeen > SPEAKER_BADGE_TIMEOUT_MS
+                    }
+                ) {
                     _uiState.update { st ->
-                        st.copy(activeSpeakers = st.activeSpeakers.filter { now - it.lastHeardAtMs <= SPEAKER_BADGE_TIMEOUT_MS })
+                        val active = st.activeSpeakers.filter { speaker ->
+                            val lastSeen = speakerLastHeardMs[speaker.playerId] ?: speaker.lastHeardAtMs
+                            val keep = now - lastSeen <= SPEAKER_BADGE_TIMEOUT_MS
+                            if (!keep) speakerLastHeardMs.remove(speaker.playerId)
+                            keep
+                        }
+                        st.copy(activeSpeakers = active)
                     }
                     updateVoiceDucking()
                 }
@@ -903,7 +954,7 @@ class WalkieTalkieController(
     private fun ensurePingProbeRunning() {
         if (pingProbeJob?.isActive == true) return
         pingProbeJob = scope.launch {
-            delay(350L) // Brief settle right after connect before initial RTT measurement
+            delay(150L) // Brief settle right after connect before initial RTT measurement
             while (isActive) {
                 sendPingProbeNow()
                 delay(PING_INTERVAL_MS)

@@ -96,6 +96,7 @@ import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
@@ -949,6 +950,9 @@ private fun PrivacyCurtainOverlay(
     onReveal: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val isDark = LocalIsDarkTheme.current
+    val cardBg = if (isDark) Color(0xFF231815) else IvoryCardSurface
+    val accent = if (isDark) BurnishedGoldBright else LacquerRed
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -957,7 +961,10 @@ private fun PrivacyCurtainOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+            colors = CardDefaults.cardColors(
+                containerColor = cardBg,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
             border = BorderStroke(2.dp, BurnishedGold),
             shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth(),
@@ -976,11 +983,12 @@ private fun PrivacyCurtainOverlay(
                 Text(
                     text = "${strings.yearBadge(year)} · ${strings.phaseTitle(phase)}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = LacquerRed,
+                    color = accent,
                 )
                 Text(
                     text = "${strings.handDeviceTo} ${player.name}",
                     style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
                 Text(
@@ -992,13 +1000,16 @@ private fun PrivacyCurtainOverlay(
                 Spacer(Modifier.height(6.dp))
                 Button(
                     onClick = onReveal,
-                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LacquerRed,
+                        contentColor = IvoryCardSurface,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .testTag("reveal_privacy_curtain_button"),
                 ) {
-                    Text(String.format(strings.revealHandButton, player.name))
+                    Text(String.format(strings.revealHandButton, player.name), color = IvoryCardSurface)
                 }
             }
         }
@@ -1011,6 +1022,14 @@ private fun YearEndIncomeOverlay(
     onAdvance: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val isDark = LocalIsDarkTheme.current
+    val cardBg = if (isDark) Color(0xFF211714) else IvoryCardSurface
+    val rowBg = if (isDark) Color(0xFF2D201B) else ParchmentSurface
+    val rowBorder = if (isDark) BurnishedGold.copy(alpha = 0.28f) else HairlineSepia
+    val accent = if (isDark) BurnishedGoldBright else LacquerRed
+    val jadeAccent = if (isDark) Color(0xFF7BE0B8) else ImperialJade
+    val goldAccent = if (isDark) BurnishedGoldBright else BurnishedGold
+
     val chains = remember(gameState.boardLots) {
         ChinatownEngine.computeAllBusinessChains(gameState.boardLots)
     }
@@ -1022,7 +1041,10 @@ private fun YearEndIncomeOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+            colors = CardDefaults.cardColors(
+                containerColor = cardBg,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
             border = BorderStroke(2.dp, BurnishedGold),
             shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth(),
@@ -1037,24 +1059,28 @@ private fun YearEndIncomeOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Default.AccountBalance, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Default.AccountBalance, contentDescription = null, tint = goldAccent, modifier = Modifier.size(28.dp))
                     Column {
                         Text(
                             text = String.format(strings.yearIncomeLedgerTitle, strings.digits(gameState.year)),
                             style = MaterialTheme.typography.headlineMedium,
-                            color = LacquerRed,
+                            color = accent,
                         )
-                        Text(strings.allBusinessesPaidOut, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = strings.allBusinessesPaidOut,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
-                HorizontalDivider(color = HairlineSepia)
+                HorizontalDivider(color = rowBorder)
 
                 gameState.players.forEach { player ->
                     val playerChains = chains.filter { it.ownerId == player.id }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = ParchmentSurface,
-                        border = BorderStroke(1.dp, HairlineSepia),
+                        color = rowBg,
+                        border = BorderStroke(1.dp, rowBorder),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -1073,13 +1099,17 @@ private fun YearEndIncomeOverlay(
                                         size = 30.dp,
                                         isBot = player.isBot,
                                     )
-                                    Text(player.name, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = player.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
                                     if (player.isBot) BotChipTag()
                                 }
                                 Text(
                                     text = "+${strings.formatUsd(player.lastRoundIncome)}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = ImperialJade,
+                                    color = jadeAccent,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
@@ -1104,6 +1134,7 @@ private fun YearEndIncomeOverlay(
                                         Text(
                                             text = "${biz?.let { strings.businessName(it) } ?: chain.businessType} ($statusLabel): ${strings.formatUsd(chain.payout)}",
                                             style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
                                 }
@@ -1111,7 +1142,7 @@ private fun YearEndIncomeOverlay(
                             Text(
                                 text = "${strings.newFortuneLabel}: ${strings.formatUsd(player.cash)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = BurnishedGold,
+                                color = goldAccent,
                             )
                         }
                     }

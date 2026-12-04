@@ -100,10 +100,38 @@ class ChinatownEngineTest {
 
     @Test
     fun shopBagHas90TilesAndOfficialPayoutsMatchRules() {
+        assertEquals(12, BusinessType.entries.size)
         assertEquals(90, BusinessType.entries.sumOf { it.tileCount })
+        // Official Chinatown distribution: 3 businesses of each maxSize (3, 4, 5, 6), each with maxSize + 3 tiles
+        assertEquals(
+            mapOf(3 to 3, 4 to 3, 5 to 3, 6 to 3),
+            BusinessType.entries.groupingBy { it.maxSize }.eachCount(),
+        )
+        BusinessType.entries.forEach { biz ->
+            assertEquals("Tile count for ${biz.name} must be maxSize + 3", biz.maxSize + 3, biz.tileCount)
+        }
+        assertEquals(
+            setOf(BusinessType.PHOTO_STUDIO, BusinessType.TEA_HOUSE, BusinessType.SEAFOOD),
+            BusinessType.entries.filter { it.maxSize == 3 }.toSet(),
+        )
+        assertEquals(
+            setOf(BusinessType.JEWELLERY, BusinessType.TROPICAL_FISH, BusinessType.FLORIST),
+            BusinessType.entries.filter { it.maxSize == 4 }.toSet(),
+        )
+        assertEquals(
+            setOf(BusinessType.TAKE_OUT, BusinessType.LAUNDRY, BusinessType.DIM_SUM),
+            BusinessType.entries.filter { it.maxSize == 5 }.toSet(),
+        )
+        assertEquals(
+            setOf(BusinessType.ANTIQUES, BusinessType.FACTORY, BusinessType.RESTAURANT),
+            BusinessType.entries.filter { it.maxSize == 6 }.toSet(),
+        )
         assertEquals(10_000, ChinatownEngine.payoutFor(BusinessType.RESTAURANT, 1))
         assertEquals(40_000, ChinatownEngine.payoutFor(BusinessType.RESTAURANT, 3))
         assertEquals(50_000, ChinatownEngine.payoutFor(BusinessType.TEA_HOUSE, 3))
+        assertEquals(50_000, ChinatownEngine.payoutFor(BusinessType.SEAFOOD, 3))
+        assertEquals(80_000, ChinatownEngine.payoutFor(BusinessType.FLORIST, 4))
+        assertEquals(110_000, ChinatownEngine.payoutFor(BusinessType.LAUNDRY, 5))
         assertEquals(140_000, ChinatownEngine.payoutFor(BusinessType.RESTAURANT, 6))
     }
 

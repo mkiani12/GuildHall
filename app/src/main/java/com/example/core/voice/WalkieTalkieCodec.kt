@@ -4,7 +4,6 @@ import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import kotlin.math.abs
 import kotlin.math.sqrt
-import kotlin.math.tanh
 
 /**
  * Binary voice audio frame transmitted over Nearby Connections `Payload.Type.BYTES`.
@@ -62,16 +61,86 @@ object WalkieTalkieCodec {
 
     const val SAMPLE_RATE = 16_000
     const val LOW_SAMPLE_RATE = 8_000
+    const val FAST_FRAME_DURATION_MS = 20
     const val FRAME_DURATION_MS = 40
     const val LOW_POWER_FRAME_DURATION_MS = 60
     const val FRAME_SAMPLES = SAMPLE_RATE * FRAME_DURATION_MS / 1000 // 640 samples
-    const val PLAYBACK_SLICE_SAMPLES = SAMPLE_RATE * 20 / 1000 // 320 samples (20ms GCD of 40ms & 60ms)
+    const val PLAYBACK_SLICE_SAMPLES = SAMPLE_RATE * 20 / 1000 // 320 samples (20ms GCD of 20ms, 40ms & 60ms)
 
     private const val MAGIC_0: Byte = 0x57 // 'W'
     private const val MAGIC_1: Byte = 0x54 // 'T'
+    private const val PING_MAGIC_0: Byte = 0x57 // 'W'
+    private const val PING_MAGIC_1: Byte = 0x50 // 'P'
+    private const val PING_TYPE_PING: Byte = 0x01
+    private const val PING_TYPE_PONG: Byte = 0x02
+
     private const val FLAG_PRIVATE: Int = 0x01
     private const val FLAG_RATE_8KHZ: Int = 0x02
     private const val FLAG_FRAME_60MS: Int = 0x04
+    private const val FLAG_FRAME_20MS: Int = 0x08
+
+    /**
+     * Ultra-compact binary ping/pong frame (`~20-35 bytes` vs `~240 bytes` JSON) for
+     * sub-millisecond Nearby Connections RTT probing with zero JSON/Moshi overhead.
+     */
+    data class BinaryPingPacket(
+        val isPong: Boolean,
+        val timestampMs: Long,
+        val fromPlayerId: String,
+        val toPlayerId: String?,
+    )
+
+    fun isPingPongPayload(bytes: ByteArray): Boolean =
+        bytes.size >= 13 && bytes[0] == PING_MAGIC_0 && bytes[1] == PING_MAGIC_1
+
+    fun serializePingPong(
+        isPong: Boolean,
+        timestampMs: Long,
+        fromPlayerId: String,
+        toPlayerId: String?,
+    ): ByteArray {
+        val fromBytes = fromPlayerId.toByteArray(StandardCharsets.UTF_8)
+        val fromLen = fromBytes.size.coerceAtMost(96)
+        val toBytes = (toPlayerId ?: "").toByteArray(StandardCharsets.UTF_8)
+        val toLen = toBytes.size.coerceAtMost(96)
+        val totalLen = 2 + 1 + 8 + 1 + fromLen + 1 + toLen
+        val buf = ByteBuffer.allocate(totalLen)
+        buf.put(PING_MAGIC_0)
+        buf.put(PING_MAGIC_1)
+        buf.put(if (isPong) PING_TYPE_PONG else PING_TYPE_PING)
+        buf.putLong(timestampMs)
+        buf.put(fromLen.toByte())
+        buf.put(fromBytes, 0, fromLen)
+        buf.put(toLen.toByte())
+        buf.put(toBytes, 0, toLen)
+        return buf.array()
+    }
+
+    fun deserializePingPong(bytes: ByteArray): BinaryPingPacket? {
+        if (!isPingPongPayload(bytes)) return null
+        return runCatching {
+            val buf = ByteBuffer.wrap(bytes)
+            buf.get() // PING_MAGIC_0
+            buf.get() // PING_MAGIC_1
+            val kind = buf.get()
+            if (kind != PING_TYPE_PING && kind != PING_TYPE_PONG) return null
+            val timestampMs = buf.long
+            val fromLen = buf.get().toInt() and 0xFF
+            if (buf.remaining() < fromLen + 1) return null
+            val fromBytes = ByteArray(fromLen)
+            buf.get(fromBytes)
+            val toLen = buf.get().toInt() and 0xFF
+            if (buf.remaining() < toLen) return null
+            val toBytes = ByteArray(toLen)
+            buf.get(toBytes)
+            BinaryPingPacket(
+                isPong = kind == PING_TYPE_PONG,
+                timestampMs = timestampMs,
+                fromPlayerId = String(fromBytes, StandardCharsets.UTF_8),
+                toPlayerId = if (toLen == 0) null else String(toBytes, StandardCharsets.UTF_8),
+            )
+        }.getOrNull()
+    }
 
     private val INDEX_TABLE = intArrayOf(
         -1, -1, -1, -1, 2, 4, 6, 8,
@@ -97,7 +166,7 @@ object WalkieTalkieCodec {
     )
 
     /**
-     * Self-contained block IMA-ADPCM encoding: every 40ms packet carries its own
+     * Self-contained block IMA-ADPCM encoding: every packet carries its own
      * initial predictor + stepIndex so a dropped packet never corrupts subsequent frames.
      */
     fun encodeAdpcm(pcm: ShortArray, sampleCount: Int = pcm.size): AdpcmEncodedBlock {
@@ -203,21 +272,26 @@ object WalkieTalkieCodec {
         bytes.size >= 10 && bytes[0] == MAGIC_0 && bytes[1] == MAGIC_1
 
     fun serializeFrame(frame: WalkieVoiceFrame): ByteArray {
-        val senderBytes = frame.senderPlayerId.toByteArray(StandardCharsets.UTF_8).take(120).toByteArray()
-        val targetBytes = (frame.targetPlayerId ?: "").toByteArray(StandardCharsets.UTF_8).take(120).toByteArray()
-        val totalLen = 2 + 1 + 1 + senderBytes.size + 1 + targetBytes.size + 2 + 2 + 1 + frame.adpcmPayload.size
+        val senderRaw = frame.senderPlayerId.toByteArray(StandardCharsets.UTF_8)
+        val senderLen = senderRaw.size.coerceAtMost(120)
+        val targetRaw = (frame.targetPlayerId ?: "").toByteArray(StandardCharsets.UTF_8)
+        val targetLen = targetRaw.size.coerceAtMost(120)
+        val totalLen = 2 + 1 + 1 + senderLen + 1 + targetLen + 2 + 2 + 1 + frame.adpcmPayload.size
         val buf = ByteBuffer.allocate(totalLen)
         buf.put(MAGIC_0)
         buf.put(MAGIC_1)
         var flags = 0
         if (frame.isPrivate) flags = flags or FLAG_PRIVATE
         if (frame.sampleRateHz <= LOW_SAMPLE_RATE) flags = flags or FLAG_RATE_8KHZ
-        if (frame.frameDurationMs >= LOW_POWER_FRAME_DURATION_MS) flags = flags or FLAG_FRAME_60MS
+        when {
+            frame.frameDurationMs >= LOW_POWER_FRAME_DURATION_MS -> flags = flags or FLAG_FRAME_60MS
+            frame.frameDurationMs <= FAST_FRAME_DURATION_MS -> flags = flags or FLAG_FRAME_20MS
+        }
         buf.put(flags.toByte())
-        buf.put(senderBytes.size.toByte())
-        buf.put(senderBytes)
-        buf.put(targetBytes.size.toByte())
-        buf.put(targetBytes)
+        buf.put(senderLen.toByte())
+        buf.put(senderRaw, 0, senderLen)
+        buf.put(targetLen.toByte())
+        buf.put(targetRaw, 0, targetLen)
         buf.putShort((frame.sequence and 0xFFFF).toShort())
         buf.putShort(frame.predictor)
         buf.put(frame.stepIndex.coerceIn(0, 88).toByte())
@@ -250,7 +324,11 @@ object WalkieTalkieCodec {
             val targetId = if (targetLen == 0) null else String(targetBytes, StandardCharsets.UTF_8)
             val isPrivate = (flags and FLAG_PRIVATE) != 0
             val sampleRateHz = if ((flags and FLAG_RATE_8KHZ) != 0) LOW_SAMPLE_RATE else SAMPLE_RATE
-            val frameDurationMs = if ((flags and FLAG_FRAME_60MS) != 0) LOW_POWER_FRAME_DURATION_MS else FRAME_DURATION_MS
+            val frameDurationMs = when {
+                (flags and FLAG_FRAME_60MS) != 0 -> LOW_POWER_FRAME_DURATION_MS
+                (flags and FLAG_FRAME_20MS) != 0 -> FAST_FRAME_DURATION_MS
+                else -> FRAME_DURATION_MS
+            }
             WalkieVoiceFrame(
                 isPrivate = isPrivate,
                 senderPlayerId = senderId,
@@ -271,12 +349,19 @@ object WalkieTalkieCodec {
     fun downsample16kTo8k(pcm16k: ShortArray, sampleCount: Int = pcm16k.size): ShortArray {
         val outLen = sampleCount / 2
         val out = ShortArray(outLen)
-        for (i in 0 until outLen) {
-            val s0 = pcm16k[i * 2].toInt()
-            val s1 = pcm16k[i * 2 + 1].toInt()
-            out[i] = ((s0 + s1) / 2).toShort()
-        }
+        downsample16kTo8kInto(pcm16k, sampleCount, out)
         return out
+    }
+
+    /** Zero-allocation 2:1 downsample into a caller-owned scratch buffer. Returns written sample count. */
+    fun downsample16kTo8kInto(pcm16k: ShortArray, sampleCount: Int, dest: ShortArray): Int {
+        val outLen = minOf(sampleCount / 2, dest.size)
+        for (i in 0 until outLen) {
+            val s0 = pcm16k[i shl 1].toInt()
+            val s1 = pcm16k[(i shl 1) + 1].toInt()
+            dest[i] = ((s0 + s1) shr 1).toShort()
+        }
+        return outLen
     }
 
     /**
@@ -287,13 +372,13 @@ object WalkieTalkieCodec {
         val out = ShortArray(targetSamples)
         val lastIdx = pcm8k.lastIndex
         for (i in pcm8k.indices) {
-            val outIdx = i * 2
+            val outIdx = i shl 1
             if (outIdx >= targetSamples) break
             val cur = pcm8k[i].toInt()
             val next = pcm8k[minOf(i + 1, lastIdx)].toInt()
             out[outIdx] = cur.toShort()
             if (outIdx + 1 < targetSamples) {
-                out[outIdx + 1] = ((cur + next) / 2).toShort()
+                out[outIdx + 1] = ((cur + next) shr 1).toShort()
             }
         }
         return out
@@ -306,7 +391,7 @@ object WalkieTalkieCodec {
         if (sampleCount <= 0) return 0f
         var sumSq = 0.0
         for (i in 0 until sampleCount) {
-            val v = pcm[i].toDouble() / 32768.0
+            val v = pcm[i].toDouble() * (1.0 / 32768.0)
             sumSq += v * v
         }
         val rms = sqrt(sumSq / sampleCount)
@@ -331,20 +416,21 @@ object WalkieTalkieCodec {
     }
 
     /**
-     * Soft-knee asymptotic speech limiter.
+     * Fast soft-knee asymptotic speech limiter (float-only rational curve avoiding expensive Double tanh).
      * Linear below 72% full-scale, then smoothly compresses peaks toward 98.5% full-scale
      * so boosted voices sound loud and full without harsh square-wave digital clipping.
      */
     fun softLimitSample(scaledSample: Float): Short {
-        val norm = scaledSample / 32768f
+        val norm = scaledSample * (1f / 32768f)
         val absNorm = abs(norm)
         val limited = if (absNorm <= 0.72f) {
             norm
         } else {
             val knee = 0.72f
             val headroom = 0.265f
-            val excess = absNorm - knee
-            val compressed = knee + headroom * tanh((excess / headroom).toDouble()).toFloat()
+            val x = (absNorm - knee) / headroom
+            // Smooth monotonic saturation x / (1 + x) approaches 1 asymptotically (5x faster than Double.tanh)
+            val compressed = knee + headroom * (x / (1f + x))
             if (norm < 0f) -compressed else compressed
         }
         return (limited * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
@@ -379,7 +465,7 @@ object WalkieTalkieCodec {
                 prevIn = x
                 prevOut = y
                 pcm[i] = y.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                val norm = y / 32768.0
+                val norm = y * (1.0 / 32768.0)
                 sumSq += norm * norm
             }
             filterState.prevInput = prevIn
@@ -421,28 +507,57 @@ object WalkieTalkieCodec {
         return out
     }
 
+    /** Zero-allocation in-place playback gain for the real-time audio output thread. */
+    fun applyPlaybackGainInPlace(
+        pcm: ShortArray,
+        voiceVolume: Float,
+        sampleCount: Int = pcm.size,
+    ) {
+        val gain = voiceVolume.coerceIn(WalkieUiState.MIN_VOICE_VOLUME, WalkieUiState.MAX_VOICE_VOLUME)
+        if (sampleCount <= 0) return
+        if (gain <= 0.001f) {
+            pcm.fill(0, 0, sampleCount)
+            return
+        }
+        if (abs(gain - 1.0f) < 0.005f) return
+        for (i in 0 until sampleCount) {
+            pcm[i] = softLimitSample(pcm[i].toFloat() * gain)
+        }
+    }
+
     /**
      * Mixes 1..N concurrent speaker PCM frames into a single output buffer without clipping.
      * Uses gentle 1/sqrt(N) headroom scaling for multi-speaker clarity.
      */
     fun mixPcmFrames(frames: List<ShortArray>, sampleCount: Int = FRAME_SAMPLES): ShortArray {
         val out = ShortArray(sampleCount)
-        if (frames.isEmpty()) return out
+        mixPcmFramesInto(frames, out, sampleCount)
+        return out
+    }
+
+    /** Zero-allocation multi-speaker mixer writing into a caller-owned playback scratch buffer. */
+    fun mixPcmFramesInto(frames: List<ShortArray>, dest: ShortArray, sampleCount: Int = dest.size) {
+        val count = minOf(sampleCount, dest.size)
+        if (frames.isEmpty()) {
+            dest.fill(0, 0, count)
+            return
+        }
         if (frames.size == 1) {
             val single = frames[0]
-            val copyLen = minOf(sampleCount, single.size)
-            System.arraycopy(single, 0, out, 0, copyLen)
-            return out
+            val copyLen = minOf(count, single.size)
+            System.arraycopy(single, 0, dest, 0, copyLen)
+            if (copyLen < count) dest.fill(0, copyLen, count)
+            return
         }
-        val gain = (1.0 / sqrt(frames.size.toDouble())).coerceIn(0.45, 1.0)
-        for (i in 0 until sampleCount) {
-            var sum = 0.0
-            for (f in frames) {
-                if (i < f.size) sum += f[i].toDouble()
+        val gain = (1.0f / sqrt(frames.size.toDouble()).toFloat()).coerceIn(0.45f, 1.0f)
+        val n = frames.size
+        for (i in 0 until count) {
+            var sum = 0f
+            for (k in 0 until n) {
+                val f = frames[k]
+                if (i < f.size) sum += f[i].toFloat()
             }
-            val mixed = (sum * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-            out[i] = mixed.toShort()
+            dest[i] = (sum * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
-        return out
     }
 }

@@ -94,6 +94,7 @@ import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
+import com.example.core.theme.MutedSepiaText
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.clanColor
 import com.example.games.chinatown.engine.ChinatownBoardLayout
@@ -305,7 +306,10 @@ fun EndGameVictoryOverlay(
             contentAlignment = Alignment.Center,
         ) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = IvoryCardSurface.copy(alpha = 0.96f)),
+                colors = CardDefaults.cardColors(
+                    containerColor = IvoryCardSurface.copy(alpha = 0.96f),
+                    contentColor = MahoganyInk,
+                ),
                 border = BorderStroke(2.2.dp, BurnishedGold),
                 shape = RoundedCornerShape(24.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 14.dp),
@@ -734,7 +738,7 @@ fun EndGameVictoryOverlay(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.5.sp,
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MutedSepiaText,
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -930,7 +934,7 @@ private fun WinnerStatCard(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MutedSepiaText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -978,7 +982,7 @@ private fun TableHighlightPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MutedSepiaText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1067,7 +1071,7 @@ private fun StandingLeaderboardRow(
                                 "${strings.digits(entry.ownedPlots)} ${strings.plotsUnit} · " +
                                 "${strings.digits(entry.dealsClosed)} ${strings.dealsUnit}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MutedSepiaText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

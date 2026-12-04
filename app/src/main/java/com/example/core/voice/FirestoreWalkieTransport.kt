@@ -59,8 +59,10 @@ class FirestoreWalkieTransport(
     )
 
     companion object {
-        private const val MAX_FRAMES_PER_BATCH = 6
-        private const val FLUSH_DELAY_MS = 220L
+        private const val MAX_FRAMES_PER_BATCH = 3
+        private const val FIRST_BURST_FRAMES = 2
+        private const val BURST_IDLE_GAP_MS = 350L
+        private const val FLUSH_DELAY_MS = 100L
         private const val MAX_SEEN_IDS = 200
         private const val PRUNE_DELAY_MS = 18_000L
 
@@ -115,6 +117,7 @@ class FirestoreWalkieTransport(
     private val bufferLock = Any()
     private val pendingFrames = mutableListOf<WalkieVoiceFrame>()
     private var flushJob: Job? = null
+    private var lastBatchSentAtMs: Long = 0L
     private var listenerRegistration: ListenerRegistration? = null
     private val seenPacketIds = LinkedHashSet<String>()
     private val startedAtEpochSec: Long = (System.currentTimeMillis() / 1000L) - 3L
@@ -185,10 +188,17 @@ class FirestoreWalkieTransport(
         if (closed) return
         var batchToSend: List<WalkieVoiceFrame>? = null
         synchronized(bufferLock) {
+            val now = System.currentTimeMillis()
+            val targetBatchSize = if (now - lastBatchSentAtMs > BURST_IDLE_GAP_MS) {
+                FIRST_BURST_FRAMES
+            } else {
+                MAX_FRAMES_PER_BATCH
+            }
             pendingFrames.add(frame)
-            if (pendingFrames.size >= MAX_FRAMES_PER_BATCH) {
+            if (pendingFrames.size >= targetBatchSize) {
                 batchToSend = pendingFrames.toList()
                 pendingFrames.clear()
+                lastBatchSentAtMs = now
                 flushJob?.cancel()
                 flushJob = null
             } else if (flushJob?.isActive != true) {
@@ -231,6 +241,7 @@ class FirestoreWalkieTransport(
             if (pendingFrames.isEmpty()) return
             val copy = pendingFrames.toList()
             pendingFrames.clear()
+            lastBatchSentAtMs = System.currentTimeMillis()
             flushJob = null
             copy
         }

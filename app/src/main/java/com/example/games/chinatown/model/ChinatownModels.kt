@@ -24,18 +24,22 @@ enum class BusinessType(
     val tileCount: Int,
     val colorHex: Long,
 ) {
+    // Size 3 businesses (6 tiles each = 18 tiles)
     PHOTO_STUDIO("Photo Studio", "PHO", 3, 6, 0xFF4E6E81L),
     TEA_HOUSE("Tea House", "TEA", 3, 6, 0xFF2D7D5AL),
-    JEWELLERY("Jewellery", "JEW", 3, 6, 0xFF7B4B94L),
-    FLORIST("Florist", "FLR", 3, 6, 0xFFC75B7AL),
+    SEAFOOD("Seafood", "SEA", 3, 6, 0xFF195E83L),
 
-    TAKE_OUT("Take Out", "TKO", 4, 7, 0xFFD47A2CL),
+    // Size 4 businesses (7 tiles each = 21 tiles)
+    JEWELLERY("Jewellery", "JEW", 4, 7, 0xFF7B4B94L),
     TROPICAL_FISH("Tropical Fish", "FSH", 4, 7, 0xFF1F8A9CL),
-    LAUNDRY("Laundry", "LND", 4, 7, 0xFF3E64A8L),
+    FLORIST("Florist", "FLR", 4, 7, 0xFFC75B7AL),
 
-    SEAFOOD("Seafood", "SEA", 5, 9, 0xFF195E83L),
-    DIM_SUM("Dim Sum", "DIM", 5, 9, 0xFFB84A39L),
+    // Size 5 businesses (8 tiles each = 24 tiles)
+    TAKE_OUT("Take Out", "TKO", 5, 8, 0xFFD47A2CL),
+    LAUNDRY("Laundry", "LND", 5, 8, 0xFF3E64A8L),
+    DIM_SUM("Dim Sum", "DIM", 5, 8, 0xFFB84A39L),
 
+    // Size 6 businesses (9 tiles each = 27 tiles)
     ANTIQUES("Antiques", "ANT", 6, 9, 0xFF8A6525L),
     FACTORY("Factory", "FAC", 6, 9, 0xFF5A524CL),
     RESTAURANT("Restaurant", "RST", 6, 9, 0xFFA31C1CL);

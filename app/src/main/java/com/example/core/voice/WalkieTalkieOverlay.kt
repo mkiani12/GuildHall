@@ -97,7 +97,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private const val HOLD_ACTIVATION_DELAY_MS = 145L
+private const val HOLD_ACTIVATION_DELAY_MS = 105L
 private const val DOUBLE_TAP_WINDOW_MS = 300L
 
 /**

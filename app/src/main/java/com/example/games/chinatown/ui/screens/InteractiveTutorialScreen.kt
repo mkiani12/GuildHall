@@ -91,6 +91,7 @@ import com.example.core.theme.BoardWoodFrame
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.BurnishedGoldContainer
+import com.example.core.theme.GuildHallTheme
 import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.ImperialJadeContainer
@@ -151,6 +152,7 @@ fun InteractiveTutorialScreen(
         }
     }
 
+    GuildHallTheme(isPersian = strings.isPersian, darkTheme = false) {
     Scaffold(
         containerColor = RicePaperBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -396,6 +398,7 @@ fun InteractiveTutorialScreen(
                 }
             }
         }
+    }
     }
 }
 

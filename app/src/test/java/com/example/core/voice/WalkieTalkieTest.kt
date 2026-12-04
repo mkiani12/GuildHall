@@ -1,9 +1,12 @@
 package com.example.core.voice
 
+import com.example.core.multiplayer.nearby.NearbyConnectionsManager
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -557,5 +560,155 @@ class WalkieTalkieTest {
         } finally {
             ctrl.release()
         }
+    }
+
+    @Test
+    fun fast20msVoiceFrameAndBinaryPingPongRoundTripCompactly() {
+        // 1. HIGH bitrate profile uses 20ms low-latency framing (320 samples @ 16kHz -> 160 bytes ADPCM)
+        assertEquals(WalkieTalkieCodec.FAST_FRAME_DURATION_MS, WalkieBitrateProfile.HIGH.frameDurationMs)
+        val pcm20ms = ShortArray(WalkieTalkieCodec.PLAYBACK_SLICE_SAMPLES) { i ->
+            val t = i.toDouble() / WalkieTalkieCodec.SAMPLE_RATE
+            (sin(2.0 * PI * 440.0 * t) * 10_000.0).toInt().toShort()
+        }
+        val enc = WalkieTalkieCodec.encodeAdpcm(pcm20ms, pcm20ms.size)
+        assertEquals(160, enc.payload.size)
+
+        val fastFrame = WalkieVoiceFrame(
+            isPrivate = false,
+            senderPlayerId = "p1",
+            targetPlayerId = null,
+            sequence = 99,
+            predictor = enc.initialPredictor,
+            stepIndex = enc.initialStepIndex,
+            adpcmPayload = enc.payload,
+            sampleRateHz = WalkieBitrateProfile.HIGH.sampleRateHz,
+            frameDurationMs = WalkieBitrateProfile.HIGH.frameDurationMs,
+        )
+        val raw = WalkieTalkieCodec.serializeFrame(fastFrame)
+        val parsed = WalkieTalkieCodec.deserializeFrame(raw)
+        assertNotNull(parsed)
+        assertEquals(20, parsed!!.frameDurationMs)
+        assertEquals(16_000, parsed.sampleRateHz)
+        assertEquals(fastFrame, parsed)
+
+        // 2. Binary "WP" Ping/Pong framing is ultra-compact (< 35 bytes) and round-trips accurately
+        val pingBytes = WalkieTalkieCodec.serializePingPong(
+            isPong = false,
+            timestampMs = 1_735_000_123_456L,
+            fromPlayerId = "p_guest",
+            toPlayerId = "p_host",
+        )
+        assertTrue("Binary ping packet should be tiny, was ${pingBytes.size} bytes", pingBytes.size < 35)
+        assertTrue(WalkieTalkieCodec.isPingPongPayload(pingBytes))
+        assertFalse(WalkieTalkieCodec.isVoiceFramePayload(pingBytes))
+
+        val decodedPing = WalkieTalkieCodec.deserializePingPong(pingBytes)
+        assertNotNull(decodedPing)
+        assertFalse(decodedPing!!.isPong)
+        assertEquals(1_735_000_123_456L, decodedPing.timestampMs)
+        assertEquals("p_guest", decodedPing.fromPlayerId)
+        assertEquals("p_host", decodedPing.toPlayerId)
+
+        val pongBytes = WalkieTalkieCodec.serializePingPong(
+            isPong = true,
+            timestampMs = decodedPing.timestampMs,
+            fromPlayerId = "p_host",
+            toPlayerId = decodedPing.fromPlayerId,
+        )
+        val decodedPong = WalkieTalkieCodec.deserializePingPong(pongBytes)
+        assertNotNull(decodedPong)
+        assertTrue(decodedPong!!.isPong)
+        assertEquals(decodedPing.timestampMs, decodedPong.timestampMs)
+        assertEquals("p_host", decodedPong.fromPlayerId)
+        assertEquals("p_guest", decodedPong.toPlayerId)
+    }
+
+    @Test
+    fun nearbyWireGzipCompressionShrinksLargeStatePacketsAndPassesSmallJsonThrough() {
+        // Small JSON stays uncompressed
+        val smallJson = "{\"type\":\"PING\",\"seq\":1}".toByteArray(Charsets.UTF_8)
+        val smallOut = NearbyConnectionsManager.compressWireJsonIfBeneficial(smallJson)
+        assertArrayEquals(smallJson, smallOut)
+        assertArrayEquals(smallJson, NearbyConnectionsManager.decompressWireJsonIfNeeded(smallOut))
+
+        // Large Chinatown-like JSON state compresses > 5x and restores bit-for-bit identically
+        val largeJson = buildString {
+            append("{\"type\":\"STATE_SYNC\",\"plots\":[")
+            repeat(85) { idx ->
+                if (idx > 0) append(',')
+                append("{\"id\":$idx,\"block\":\"A\",\"owner\":\"player_1\",\"shopType\":\"RESTAURANT\",\"connected\":true}")
+            }
+            append("]}")
+        }.toByteArray(Charsets.UTF_8)
+
+        val compressed = NearbyConnectionsManager.compressWireJsonIfBeneficial(largeJson)
+        assertTrue(
+            "Expected >5x compression on large JSON (${largeJson.size} -> ${compressed.size})",
+            compressed.size * 5 < largeJson.size,
+        )
+        val restored = NearbyConnectionsManager.decompressWireJsonIfNeeded(compressed)
+        assertNotNull(restored)
+        assertArrayEquals(largeJson, restored)
+    }
+
+    @Test
+    fun zeroAllocCodecHelpersOnlineCapAndRecompositionFreeSpeakerTrackingWork() {
+        // 1. Online mode caps bitrate selector to MEDIUM (32 kbps) for faster Firestore uploads
+        val optimalHealth = WalkieConnectionHealth(quality = WalkieSignalQuality.EXCELLENT, latencyMs = 20, isStale = false)
+        val optimalTel = WalkieDeviceTelemetry(batteryPercent = 95, isCharging = true, isPowerSaveMode = false, linkBandwidthKbps = 80_000)
+        val onlinePick = WalkieBitrateSelector.select(
+            telemetry = optimalTel,
+            health = optimalHealth,
+            peerCount = 1,
+            currentProfile = WalkieBitrateProfile.HIGH,
+            isOnline = true,
+        )
+        assertEquals(WalkieBitrateProfile.MEDIUM, onlinePick.profile)
+
+        // 2. Repeated incoming voice frames from the same speaker do NOT mutate WalkieUiState reference
+        var fakeNow = 20_000L
+        val transport = FakeTransport()
+        val ctrl = WalkieTalkieController(audioEngine = null, soundManager = null, clockMs = { fakeNow })
+        try {
+            ctrl.attachCustomTransportForTest(
+                customTransport = transport,
+                localPlayerId = "p1",
+                localDisplayName = "Alice",
+                peers = listOf(WalkiePeer("p1", "Alice", isHost = true), WalkiePeer("p2", "Bob")),
+            )
+            ctrl.handleIncomingFrame(WalkieVoiceFrame(false, "p2", null, 1, 0, 0, byteArrayOf(1, 2, 3), 16_000, 20))
+            val stateAfterFirstFrame = ctrl.uiState.value
+            assertEquals(1, stateAfterFirstFrame.activeSpeakers.size)
+
+            fakeNow += 20L
+            ctrl.handleIncomingFrame(WalkieVoiceFrame(false, "p2", null, 2, 0, 0, byteArrayOf(1, 2, 3), 16_000, 20))
+            fakeNow += 20L
+            ctrl.handleIncomingFrame(WalkieVoiceFrame(false, "p2", null, 3, 0, 0, byteArrayOf(1, 2, 3), 16_000, 20))
+
+            assertSame(
+                "Consecutive frames from an already-active speaker should not emit redundant UI state copies",
+                stateAfterFirstFrame,
+                ctrl.uiState.value,
+            )
+        } finally {
+            ctrl.release()
+        }
+
+        // 3. Zero-allocation downsample & mixer match allocating variants exactly
+        val src16k = ShortArray(320) { (it * 37).toShort() }
+        val dst8k = ShortArray(160)
+        val written = WalkieTalkieCodec.downsample16kTo8kInto(src16k, src16k.size, dst8k)
+        assertEquals(160, written)
+        assertArrayEquals(WalkieTalkieCodec.downsample16kTo8k(src16k), dst8k)
+
+        val mixDst = ShortArray(160)
+        WalkieTalkieCodec.mixPcmFramesInto(listOf(dst8k, dst8k), mixDst, 160)
+        WalkieTalkieCodec.applyPlaybackGainInPlace(mixDst, 1.5f, 160)
+        val allocMix = WalkieTalkieCodec.applyPlaybackGain(
+            WalkieTalkieCodec.mixPcmFrames(listOf(dst8k, dst8k), 160),
+            1.5f,
+            160,
+        )
+        assertArrayEquals(allocMix, mixDst)
     }
 }

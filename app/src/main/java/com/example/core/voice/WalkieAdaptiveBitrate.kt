@@ -30,6 +30,7 @@ object WalkieBitrateSelector {
         health: WalkieConnectionHealth,
         peerCount: Int,
         currentProfile: WalkieBitrateProfile,
+        isOnline: Boolean = false,
     ): WalkieAdaptiveBitrateState {
         val rtt = health.latencyMs
         val bw = telemetry.linkBandwidthKbps
@@ -60,7 +61,7 @@ object WalkieBitrateSelector {
             )
         }
 
-        // 2. Downgrade / hold at MEDIUM (8kHz / 40ms, 50% bandwidth) for moderate battery, moderate RTT/BW, or large tables
+        // 2. Downgrade / hold at MEDIUM (8kHz / 40ms, 50% bandwidth) for online rooms, moderate battery, moderate RTT/BW, or large tables
         val moderateNetwork = (rtt != null && rtt > RTT_MEDIUM_MS) ||
             (bw != null && bw in 1..BANDWIDTH_MODERATE_KBPS)
         val largeTable = peerCount >= 4
@@ -69,8 +70,9 @@ object WalkieBitrateSelector {
         val holdMediumFromHigh = currentProfile == WalkieBitrateProfile.MEDIUM &&
             rtt != null && rtt > RTT_UPGRADE_TO_HIGH_MS
 
-        if (moderateBattery || moderateNetwork || largeTable || holdMediumFromLow || holdMediumFromHigh) {
+        if (isOnline || moderateBattery || moderateNetwork || largeTable || holdMediumFromLow || holdMediumFromHigh) {
             val (reasonEn, reasonFa) = when {
+                isOnline -> "Online room · Low-latency 32k" to "اتاق آنلاین · تاخیر کم ۳۲k"
                 moderateBattery -> "Battery saver (${telemetry.batteryPercent}%)" to "بهینه‌سازی باتری (${telemetry.batteryPercent}%)"
                 largeTable -> "Multi-speaker table optimization" to "بهینه‌سازی میز شلوغ"
                 rtt != null && rtt > RTT_MEDIUM_MS -> "Moderate latency (${rtt}ms)" to "تاخیر متوسط (${rtt}ms)"
@@ -87,7 +89,7 @@ object WalkieBitrateSelector {
             )
         }
 
-        // 3. Optimal conditions -> HIGH (16kHz / 40ms HD speech)
+        // 3. Optimal local conditions -> HIGH (16kHz / 20ms low-latency HD speech)
         val (reasonEn, reasonFa) = if (telemetry.isCharging) {
             "HD voice · Charging" to "صدای HD · در حال شارژ"
         } else {
@@ -106,12 +108,25 @@ object WalkieBitrateSelector {
 
 /**
  * Reads real Android battery level, charging/power-save state, and active network bandwidth
- * without requiring any extra dangerous permissions.
+ * without requiring any extra dangerous permissions. Caches snapshots for 5 seconds to avoid
+ * repeated Binder IPC on the ping loop.
  */
 class AndroidWalkieTelemetryProvider(context: Context) {
     private val appContext = context.applicationContext
 
+    @Volatile
+    private var cachedSnapshot: WalkieDeviceTelemetry? = null
+
+    @Volatile
+    private var cachedAtMs: Long = 0L
+
     fun snapshot(): WalkieDeviceTelemetry {
+        val now = System.currentTimeMillis()
+        val cached = cachedSnapshot
+        if (cached != null && now - cachedAtMs < CACHE_TTL_MS) {
+            return cached
+        }
+
         val batteryIntent = runCatching {
             appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         }.getOrNull()
@@ -149,11 +164,18 @@ class AndroidWalkieTelemetryProvider(context: Context) {
             }
         }.getOrNull()
 
-        return WalkieDeviceTelemetry(
+        val fresh = WalkieDeviceTelemetry(
             batteryPercent = batteryPct,
             isCharging = isCharging,
             isPowerSaveMode = isPowerSave,
             linkBandwidthKbps = bandwidthKbps,
         )
+        cachedSnapshot = fresh
+        cachedAtMs = now
+        return fresh
+    }
+
+    companion object {
+        private const val CACHE_TTL_MS = 5_000L
     }
 }

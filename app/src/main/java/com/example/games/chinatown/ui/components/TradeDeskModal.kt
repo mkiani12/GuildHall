@@ -79,6 +79,7 @@ import com.example.core.i18n.AppStrings
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.GuildHallTheme
 import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
@@ -218,6 +219,7 @@ fun ParchmentTradeDeskModal(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        GuildHallTheme(isPersian = strings.isPersian, darkTheme = false) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -233,6 +235,7 @@ fun ParchmentTradeDeskModal(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = Color(0xFFF5EAD2),
+                contentColor = MahoganyInk,
                 border = BorderStroke(2.5.dp, BurnishedGold),
                 shadowElevation = 14.dp,
                 modifier = Modifier
@@ -789,6 +792,7 @@ fun ParchmentTradeDeskModal(
                     }
                 }
             }
+        }
         }
     }
 }

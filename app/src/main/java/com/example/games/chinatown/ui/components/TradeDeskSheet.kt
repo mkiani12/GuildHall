@@ -49,6 +49,7 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.profile.BotChipTag
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.BurnishedGoldContainer
 import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
@@ -172,7 +173,7 @@ fun TradeDeskPanel(
                 onOpenTradeDeskModal()
             },
             shape = RoundedCornerShape(14.dp),
-            color = Color(0xFFF4E6C6),
+            color = if (isDark) Color(0xFF372419) else Color(0xFFF4E6C6),
             border = BorderStroke(1.8.dp, BurnishedGold),
             shadowElevation = 3.dp,
             modifier = Modifier
@@ -209,20 +210,20 @@ fun TradeDeskPanel(
                         Text(
                             text = strings.openTradeDeskModal,
                             style = MaterialTheme.typography.titleSmall,
-                            color = LacquerRed,
+                            color = if (isDark) BurnishedGoldBright else LacquerRed,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
                             text = strings.dragDropHint,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF5D4837),
+                            color = if (isDark) Color(0xFFE5D4BE) else Color(0xFF5D4837),
                         )
                     }
                 }
                 Icon(
                     imageVector = Icons.Default.SwapHoriz,
                     contentDescription = strings.openTradeDeskModal,
-                    tint = LacquerRed,
+                    tint = if (isDark) BurnishedGoldBright else LacquerRed,
                 )
             }
         }
@@ -231,8 +232,8 @@ fun TradeDeskPanel(
         if (incomingOffers.isNotEmpty()) {
             Text(
                 text = "${strings.incomingOffersHeader} (${strings.digits(incomingOffers.size)})",
-                style = MaterialTheme.typography.labelLarge,
-                color = LacquerRed,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = if (isDark) BurnishedGoldBright else LacquerRed,
             )
             incomingOffers.forEach { offer ->
                 TradeOfferCard(
@@ -303,7 +304,7 @@ fun TradeDeskPanel(
                 if (isFullScreen) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = BurnishedGoldContainer.copy(alpha = 0.65f),
+                        color = if (isDark) Color(0xFF39281A) else BurnishedGoldContainer.copy(alpha = 0.65f),
                         border = BorderStroke(1.dp, BurnishedGold),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -312,7 +313,7 @@ fun TradeDeskPanel(
                         Text(
                             text = strings.fullScreenTradeBanner,
                             style = MaterialTheme.typography.labelSmall,
-                            color = LacquerRed,
+                            color = if (isDark) BurnishedGoldBright else LacquerRed,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         )
@@ -379,8 +380,8 @@ fun TradeDeskPanel(
                         )
                         Text(
                             text = "${strings.youGiveHeader} (${viewingPlayer.name})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = LacquerRed,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (isDark) Color(0xFFFF8A80) else LacquerRed,
                         )
                     }
                     CashSliderRow(
@@ -496,8 +497,8 @@ fun TradeDeskPanel(
                         )
                         Text(
                             text = "${strings.youReceiveHeader} (${selectedPartner.name})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ImperialJade,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (isDark) Color(0xFF7BE0B8) else ImperialJade,
                         )
                     }
                     CashSliderRow(
@@ -632,17 +633,18 @@ private fun CashSliderRow(
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
+    val isDark = LocalIsDarkTheme.current
     val safeMax = maxAmount.coerceAtLeast(0)
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 text = strings.formatUsd(amount),
                 style = MaterialTheme.typography.labelMedium,
-                color = BurnishedGold,
+                color = if (isDark) BurnishedGoldBright else BurnishedGold,
                 fontWeight = FontWeight.Bold,
             )
         }
@@ -780,15 +782,32 @@ private fun TradeOfferCard(
     onCounter: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val isDark = LocalIsDarkTheme.current
     val from = gameState.playerById(offer.fromPlayerId)
     val to = gameState.playerById(offer.toPlayerId)
     val counterparty = if (isIncoming) from else to
 
+    val cardBg = when {
+        isIncoming && isDark -> Color(0xFF30231B)
+        isIncoming -> BurnishedGoldContainer.copy(alpha = 0.55f)
+        isDark -> Color(0xFF281C18)
+        else -> IvoryCardSurface
+    }
+    val innerBoxBg = if (isDark) Color(0xFF1F1613) else IvoryCardSurface
+    val cardBorder = if (isIncoming) BurnishedGold else if (isDark) BurnishedGold.copy(alpha = 0.30f) else HairlineSepia
+    val headerTint = if (isDark) BurnishedGoldBright else LacquerRed
+    val givesTint = if (isDark) Color(0xFFFF8A80) else LacquerRed
+    val requestsTint = if (isDark) Color(0xFF7BE0B8) else ImperialJade
+    val bodyInk = MaterialTheme.colorScheme.onSurface
+    val outlineButtonContent = if (isDark) IvoryCardSurface else LacquerRed
+    val outlineButtonBorder = if (isDark) BurnishedGold.copy(alpha = 0.65f) else LacquerRed.copy(alpha = 0.55f)
+
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = if (isIncoming) BurnishedGoldContainer.copy(alpha = 0.55f) else IvoryCardSurface
+            containerColor = cardBg,
+            contentColor = bodyInk,
         ),
-        border = BorderStroke(1.5.dp, if (isIncoming) BurnishedGold else HairlineSepia),
+        border = BorderStroke(1.5.dp, cardBorder),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -811,8 +830,8 @@ private fun TradeOfferCard(
                 Text(
                     text = if (isIncoming) "${from?.name ?: ""} ${strings.offersYouSuffix}"
                     else "${strings.offerSentToPrefix} ${to?.name ?: ""}:",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = LacquerRed,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = headerTint,
                     modifier = Modifier.weight(1f),
                 )
                 if (counterparty?.isBot == true) {
@@ -820,36 +839,48 @@ private fun TradeOfferCard(
                 }
             }
 
-            // Side-by-side balance sheet box
+            // Side-by-side balance sheet box with guaranteed high contrast in both Light & Dark themes
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = IvoryCardSurface,
-                    border = BorderStroke(1.dp, LacquerRed.copy(alpha = 0.35f)),
+                    color = innerBoxBg,
+                    contentColor = bodyInk,
+                    border = BorderStroke(1.dp, givesTint.copy(alpha = 0.45f)),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(strings.givesLabel, style = MaterialTheme.typography.labelSmall, color = LacquerRed)
+                    Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = strings.givesLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = givesTint,
+                        )
                         Text(
                             text = formatAssets(strings, offer.offeredCash, offer.offeredLots, offer.offeredShops),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = bodyInk,
                         )
                     }
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = IvoryCardSurface,
-                    border = BorderStroke(1.dp, ImperialJade.copy(alpha = 0.35f)),
+                    color = innerBoxBg,
+                    contentColor = bodyInk,
+                    border = BorderStroke(1.dp, requestsTint.copy(alpha = 0.45f)),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(strings.requestsLabel, style = MaterialTheme.typography.labelSmall, color = ImperialJade)
+                    Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = strings.requestsLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = requestsTint,
+                        )
                         Text(
                             text = formatAssets(strings, offer.requestedCash, offer.requestedLots, offer.requestedShops),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = bodyInk,
                         )
                     }
                 }
@@ -862,35 +893,49 @@ private fun TradeOfferCard(
                 if (isIncoming) {
                     Button(
                         onClick = onAccept,
-                        colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ImperialJade,
+                            contentColor = IvoryCardSurface,
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("accept_trade_${offer.offerId}"),
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(strings.acceptButton)
+                        Text(strings.acceptButton, color = IvoryCardSurface)
                     }
                     OutlinedButton(
                         onClick = onCounter,
+                        border = BorderStroke(1.2.dp, outlineButtonBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = outlineButtonContent),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("counter_trade_${offer.offerId}"),
                     ) {
-                        Text(strings.counterButton)
+                        Text(strings.counterButton, color = outlineButtonContent, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(
                         onClick = onDecline,
+                        border = BorderStroke(1.2.dp, outlineButtonBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = outlineButtonContent),
                         modifier = Modifier.testTag("decline_trade_${offer.offerId}"),
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = strings.cancelLabel, modifier = Modifier.size(16.dp))
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.cancelLabel,
+                            tint = outlineButtonContent,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                 } else {
                     OutlinedButton(
                         onClick = onDecline,
+                        border = BorderStroke(1.2.dp, outlineButtonBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = outlineButtonContent),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(strings.withdrawOfferButton)
+                        Text(strings.withdrawOfferButton, color = outlineButtonContent)
                     }
                 }
             }

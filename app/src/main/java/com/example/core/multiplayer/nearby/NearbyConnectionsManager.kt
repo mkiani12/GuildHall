@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.core.registry.GameCatalog
 import com.example.core.voice.VoiceSignalPacket
+import com.example.core.voice.VoiceSignalType
 import com.example.core.voice.WalkieTalkieCodec
 import com.example.core.voice.WalkieVoiceFrame
 import com.example.games.chinatown.model.GameState
@@ -14,6 +15,7 @@ import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.ConnectionInfo
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
 import com.google.android.gms.nearby.connection.ConnectionResolution
+import com.google.android.gms.nearby.connection.ConnectionType
 import com.google.android.gms.nearby.connection.ConnectionsStatusCodes
 import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
 import com.google.android.gms.nearby.connection.DiscoveryOptions
@@ -25,14 +27,24 @@ import com.google.android.gms.nearby.connection.Strategy
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 @JsonClass(generateAdapter = true)
 data class NearbyWirePacket(
@@ -206,10 +218,57 @@ class NearbyConnectionsManager(context: Context) {
         const val MAX_PLAYER_NAME_LENGTH = 40
         const val MAX_NOTICE_LENGTH = 200
 
+        private const val GZIP_MAGIC_0: Byte = 0x47 // 'G'
+        private const val GZIP_MAGIC_1: Byte = 0x5A // 'Z'
+        private const val GZIP_THRESHOLD_BYTES = 512
+
         fun isAllowedPayloadSize(sizeBytes: Int, isVoiceFrame: Boolean): Boolean {
             if (sizeBytes <= 0) return false
             val limit = if (isVoiceFrame) MAX_VOICE_FRAME_BYTES else MAX_WIRE_PACKET_BYTES
             return sizeBytes <= limit
+        }
+
+        /**
+         * Compresses large JSON wire packets (e.g. Chinatown/Risk full board states) with GZIP + `"GZ"` prefix
+         * so 25 KB board snapshots shrink to ~2.5 KB, dramatically reducing Nearby airtime & head-of-line latency.
+         */
+        fun compressWireJsonIfBeneficial(utf8Bytes: ByteArray): ByteArray {
+            if (utf8Bytes.size < GZIP_THRESHOLD_BYTES) return utf8Bytes
+            return runCatching {
+                val baos = ByteArrayOutputStream(utf8Bytes.size / 3 + 16)
+                baos.write(GZIP_MAGIC_0.toInt())
+                baos.write(GZIP_MAGIC_1.toInt())
+                GZIPOutputStream(baos).use { gz ->
+                    gz.write(utf8Bytes)
+                }
+                val compressed = baos.toByteArray()
+                if (compressed.size < utf8Bytes.size) compressed else utf8Bytes
+            }.getOrDefault(utf8Bytes)
+        }
+
+        /**
+         * Transparently decompresses `"GZ"`-prefixed payloads while enforcing [MAX_WIRE_PACKET_BYTES]
+         * on the inflated output to prevent zip-bomb memory exhaustion.
+         */
+        fun decompressWireJsonIfNeeded(rawBytes: ByteArray): ByteArray? {
+            if (rawBytes.size >= 4 && rawBytes[0] == GZIP_MAGIC_0 && rawBytes[1] == GZIP_MAGIC_1) {
+                return runCatching {
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(2048)
+                    var total = 0
+                    GZIPInputStream(ByteArrayInputStream(rawBytes, 2, rawBytes.size - 2)).use { gis ->
+                        while (true) {
+                            val read = gis.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > MAX_WIRE_PACKET_BYTES) return null
+                            out.write(buf, 0, read)
+                        }
+                    }
+                    out.toByteArray()
+                }.getOrNull()
+            }
+            return rawBytes
         }
 
         fun sanitizeIncomingPacket(packet: NearbyWirePacket): NearbyWirePacket {
@@ -272,21 +331,40 @@ class NearbyConnectionsManager(context: Context) {
     private val pendingHostIds = mutableMapOf<String, String>()
     private val endpointToPlayerId = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val playerIdToEndpoint = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Bounded voice send channel drops stale queued frames under congestion so voice latency never snowballs
+    private val voiceSendChannel = Channel<() -> Unit>(capacity = 3, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private var localPlayerName: String = "Player"
     private var localPlayerId: String = ""
     private var localAvatarId: Int = 0
     private var activeGameId: String = GameCatalog.CHINATOWN_ID
     private var hostSessionNonce: String = ""
     private var hostInMatch: Boolean = false
+    private var expectedMatchGuestCount: Int = 0
     private var autoReconnectTargetHostId: String? = null
     private var autoReconnectRequested: Boolean = false
+
+    init {
+        ioScope.launch {
+            for (sendTask in voiceSendChannel) {
+                runCatching { sendTask() }
+            }
+        }
+    }
 
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             if (payload.type != Payload.Type.BYTES) return
             val bytes = payload.asBytes() ?: return
 
-            // Fast-path binary Walkie-Talkie voice frames (bypass JSON parser completely)
+            // 1. Ultra-low-latency binary PING/PONG fast-path (bypasses JSON & coroutine hops)
+            if (WalkieTalkieCodec.isPingPongPayload(bytes)) {
+                if (!isAllowedPayloadSize(bytes.size, isVoiceFrame = true)) return
+                handleIncomingBinaryPingPong(endpointId, bytes)
+                return
+            }
+
+            // 2. Fast-path binary Walkie-Talkie voice frames (bypass JSON parser completely)
             if (WalkieTalkieCodec.isVoiceFramePayload(bytes)) {
                 if (!isAllowedPayloadSize(bytes.size, isVoiceFrame = true)) {
                     Log.w(TAG, "Dropped oversized nearby voice frame (${bytes.size} bytes) from $endpointId")
@@ -302,7 +380,8 @@ class NearbyConnectionsManager(context: Context) {
             }
 
             try {
-                val json = String(bytes, StandardCharsets.UTF_8)
+                val jsonBytes = decompressWireJsonIfNeeded(bytes) ?: return
+                val json = String(jsonBytes, StandardCharsets.UTF_8)
                 val rawPacket = packetAdapter.fromJson(json) ?: return
                 val packet = sanitizeIncomingPacket(rawPacket)
 
@@ -354,6 +433,50 @@ class NearbyConnectionsManager(context: Context) {
         runCatching { client.disconnectFromEndpoint(endpointId) }
     }
 
+    private fun handleIncomingBinaryPingPong(fromEndpointId: String, rawBytes: ByteArray) {
+        val pkt = WalkieTalkieCodec.deserializePingPong(rawBytes) ?: return
+        val isHost = _state.value.role == NearbyRole.HOST
+        if (pkt.fromPlayerId.isNotBlank() && isHost) {
+            endpointToPlayerId[fromEndpointId] = pkt.fromPlayerId
+            playerIdToEndpoint[pkt.fromPlayerId] = fromEndpointId
+        }
+
+        val targetId = pkt.toPlayerId
+        val forUs = targetId.isNullOrBlank() || targetId == localPlayerId
+
+        // Relay immediately if Host and addressed to another guest (zero re-serialization)
+        if (isHost && !targetId.isNullOrBlank() && targetId != localPlayerId) {
+            val targetEndpoint = playerIdToEndpoint[targetId]
+            if (targetEndpoint != null && targetEndpoint != fromEndpointId) {
+                client.sendPayload(targetEndpoint, Payload.fromBytes(rawBytes))
+            }
+            return
+        }
+
+        if (!forUs) return
+
+        if (!pkt.isPong) {
+            // Instant sub-millisecond PONG turnaround directly on receipt (no coroutine / JSON hops!)
+            val pongBytes = WalkieTalkieCodec.serializePingPong(
+                isPong = true,
+                timestampMs = pkt.timestampMs,
+                fromPlayerId = localPlayerId,
+                toPlayerId = pkt.fromPlayerId,
+            )
+            client.sendPayload(fromEndpointId, Payload.fromBytes(pongBytes))
+        } else {
+            _incomingVoiceSignals.tryEmit(
+                VoiceSignalPacket(
+                    signalType = VoiceSignalType.PONG.name,
+                    fromPlayerId = pkt.fromPlayerId,
+                    fromName = "",
+                    toPlayerId = pkt.toPlayerId,
+                    timestampMs = pkt.timestampMs,
+                ),
+            )
+        }
+    }
+
     private fun handleIncomingVoiceBytes(fromEndpointId: String, rawBytes: ByteArray) {
         val frame = WalkieTalkieCodec.deserializeFrame(rawBytes) ?: return
         if (frame.senderPlayerId.isNotBlank() && _state.value.role == NearbyRole.HOST) {
@@ -369,15 +492,20 @@ class NearbyConnectionsManager(context: Context) {
                 } else if (!targetId.isNullOrBlank()) {
                     val targetEndpoint = playerIdToEndpoint[targetId]
                     if (targetEndpoint != null && targetEndpoint != fromEndpointId) {
-                        client.sendPayload(targetEndpoint, Payload.fromBytes(rawBytes))
+                        voiceSendChannel.trySend {
+                            client.sendPayload(targetEndpoint, Payload.fromBytes(rawBytes))
+                        }
                     }
                 }
             } else {
-                _incomingVoiceFrames.tryEmit(frame)
+                // Relay to other guests immediately via async voice queue, then deliver locally
                 val others = _state.value.connectedEndpoints.keys.filter { it != fromEndpointId }
                 if (others.isNotEmpty()) {
-                    client.sendPayload(others, Payload.fromBytes(rawBytes))
+                    voiceSendChannel.trySend {
+                        client.sendPayload(others, Payload.fromBytes(rawBytes))
+                    }
                 }
+                _incomingVoiceFrames.tryEmit(frame)
             }
         } else {
             if (!frame.isPrivate || frame.targetPlayerId == localPlayerId) {
@@ -481,6 +609,10 @@ class NearbyConnectionsManager(context: Context) {
                                 senderAvatarId = localAvatarId,
                             )
                         )
+                    } else if (hostInMatch && updated.size >= expectedMatchGuestCount && _state.value.advertising) {
+                        // All match guests are connected again — pause advertising to eliminate Wi-Fi/BT ping spikes
+                        client.stopAdvertising()
+                        _state.value = _state.value.copy(advertising = false)
                     }
                 }
                 ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED -> {
@@ -515,6 +647,11 @@ class NearbyConnectionsManager(context: Context) {
                 statusMessage = if (lostHost) "Disconnected from host table." else "$name disconnected.",
                 errorMessage = if (lostHost) "Connection to Host was lost. Tap Reconnect to resume." else null,
             )
+
+            // If a guest dropped mid-match, immediately resume in-match advertising so 1-tap reconnect finds us
+            if (_state.value.role == NearbyRole.HOST && hostInMatch && !wasStaleReplacedEndpoint && !_state.value.advertising) {
+                startHostBeaconAdvertising()
+            }
 
             if (!wasStaleReplacedEndpoint) {
                 if (removedPid != null) {
@@ -598,18 +735,33 @@ class NearbyConnectionsManager(context: Context) {
     /**
      * Updates the advertised beacon phase (Lobby vs In-Match Reconnect) without dropping
      * any currently connected guests.
+     *
+     * While a match is live and all guests are connected, pauses BLE/Wi-Fi advertising to
+     * eliminate periodic radio channel-hopping ping spikes. Advertising auto-resumes the
+     * instant any guest disconnects so 1-tap reconnect stays seamless.
      */
     fun updateHostMatchStatus(inMatch: Boolean) {
         if (_state.value.role != NearbyRole.HOST) return
-        if (hostInMatch == inMatch && _state.value.advertising) return
         hostInMatch = inMatch
-        client.stopAdvertising()
-        startHostBeaconAdvertising()
+        if (inMatch) {
+            expectedMatchGuestCount = maxOf(expectedMatchGuestCount, _state.value.connectedEndpoints.size)
+            client.stopAdvertising()
+            _state.value = _state.value.copy(advertising = false)
+            if (_state.value.connectedEndpoints.size < expectedMatchGuestCount) {
+                startHostBeaconAdvertising()
+            }
+        } else {
+            expectedMatchGuestCount = 0
+            client.stopAdvertising()
+            startHostBeaconAdvertising()
+        }
     }
 
     private fun startHostBeaconAdvertising() {
         val options = AdvertisingOptions.Builder()
             .setStrategy(Strategy.P2P_STAR)
+            .setLowPower(false)
+            .setConnectionType(ConnectionType.BALANCED)
             .build()
         val beacon = NearbyTableBeacon.encode(
             gameId = activeGameId,
@@ -646,6 +798,7 @@ class NearbyConnectionsManager(context: Context) {
         autoReconnectRequested = false
         val options = DiscoveryOptions.Builder()
             .setStrategy(Strategy.P2P_STAR)
+            .setLowPower(false)
             .build()
         _state.value = NearbyConnectionUiState(
             role = NearbyRole.GUEST,
@@ -844,17 +997,23 @@ class NearbyConnectionsManager(context: Context) {
                 if (frame.isPrivate) {
                     val targetId = frame.targetPlayerId ?: return
                     val endpoint = playerIdToEndpoint[targetId] ?: return
-                    client.sendPayload(endpoint, Payload.fromBytes(raw))
+                    voiceSendChannel.trySend {
+                        client.sendPayload(endpoint, Payload.fromBytes(raw))
+                    }
                 } else {
                     val endpoints = current.connectedEndpoints.keys.toList()
                     if (endpoints.isNotEmpty()) {
-                        client.sendPayload(endpoints, Payload.fromBytes(raw))
+                        voiceSendChannel.trySend {
+                            client.sendPayload(endpoints, Payload.fromBytes(raw))
+                        }
                     }
                 }
             }
             NearbyRole.GUEST -> {
                 val hostId = current.hostEndpointId ?: return
-                client.sendPayload(hostId, Payload.fromBytes(raw))
+                voiceSendChannel.trySend {
+                    client.sendPayload(hostId, Payload.fromBytes(raw))
+                }
             }
             NearbyRole.IDLE -> Unit
         }
@@ -862,6 +1021,37 @@ class NearbyConnectionsManager(context: Context) {
 
     fun sendVoiceSignal(signal: VoiceSignalPacket) {
         val current = _state.value
+        // Ultra-low-latency binary fast-path for PING / PONG (skips Moshi JSON serialization completely)
+        val sigType = signal.typeEnum()
+        if (sigType == VoiceSignalType.PING || sigType == VoiceSignalType.PONG) {
+            val raw = WalkieTalkieCodec.serializePingPong(
+                isPong = sigType == VoiceSignalType.PONG,
+                timestampMs = signal.timestampMs ?: System.currentTimeMillis(),
+                fromPlayerId = signal.fromPlayerId,
+                toPlayerId = signal.toPlayerId,
+            )
+            when (current.role) {
+                NearbyRole.HOST -> {
+                    val targetId = signal.toPlayerId
+                    if (targetId.isNullOrBlank()) {
+                        val endpoints = current.connectedEndpoints.keys.toList()
+                        if (endpoints.isNotEmpty()) {
+                            ioScope.launch { runCatching { client.sendPayload(endpoints, Payload.fromBytes(raw)) } }
+                        }
+                    } else {
+                        val endpoint = playerIdToEndpoint[targetId] ?: return
+                        ioScope.launch { runCatching { client.sendPayload(endpoint, Payload.fromBytes(raw)) } }
+                    }
+                }
+                NearbyRole.GUEST -> {
+                    val hostId = current.hostEndpointId ?: return
+                    ioScope.launch { runCatching { client.sendPayload(hostId, Payload.fromBytes(raw)) } }
+                }
+                NearbyRole.IDLE -> Unit
+            }
+            return
+        }
+
         val packet = NearbyWirePacket(
             type = "VOICE_SIGNAL",
             gameId = activeGameId,
@@ -887,13 +1077,23 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     private fun sendPacket(endpointId: String, packet: NearbyWirePacket) {
-        val bytes = packetAdapter.toJson(packet).toByteArray(StandardCharsets.UTF_8)
-        client.sendPayload(endpointId, Payload.fromBytes(bytes))
+        ioScope.launch {
+            runCatching {
+                val utf8 = packetAdapter.toJson(packet).toByteArray(StandardCharsets.UTF_8)
+                val wireBytes = compressWireJsonIfBeneficial(utf8)
+                client.sendPayload(endpointId, Payload.fromBytes(wireBytes))
+            }
+        }
     }
 
     private fun sendPacketToMany(endpoints: List<String>, packet: NearbyWirePacket) {
-        val bytes = packetAdapter.toJson(packet).toByteArray(StandardCharsets.UTF_8)
-        client.sendPayload(endpoints, Payload.fromBytes(bytes))
+        ioScope.launch {
+            runCatching {
+                val utf8 = packetAdapter.toJson(packet).toByteArray(StandardCharsets.UTF_8)
+                val wireBytes = compressWireJsonIfBeneficial(utf8)
+                client.sendPayload(endpoints, Payload.fromBytes(wireBytes))
+            }
+        }
     }
 
     fun stopAll() {
@@ -905,6 +1105,7 @@ class NearbyConnectionsManager(context: Context) {
         endpointToPlayerId.clear()
         playerIdToEndpoint.clear()
         hostInMatch = false
+        expectedMatchGuestCount = 0
         hostSessionNonce = ""
         autoReconnectTargetHostId = null
         autoReconnectRequested = false

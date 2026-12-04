@@ -51,6 +51,7 @@ import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.games.chinatown.engine.ChinatownBoardLayout
@@ -111,17 +112,24 @@ fun ShopTileToken(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
+    val isDark = LocalIsDarkTheme.current
     val baseColor = Color(businessType.colorHex)
     val maxPayout = ChinatownEngine.payoutFor(businessType, businessType.maxSize)
+    val tileSurface = when {
+        selected && isDark -> Color(0xFF3E291D)
+        selected -> BurnishedGoldContainer
+        isDark -> Color(0xFF2B1E1A)
+        else -> IvoryCardSurface
+    }
 
     val cardModifier = modifier
         .width(104.dp)
         .shadow(if (selected) 6.dp else 2.dp, RoundedCornerShape(12.dp))
         .clip(RoundedCornerShape(12.dp))
-        .background(if (selected) BurnishedGoldContainer else IvoryCardSurface)
+        .background(tileSurface)
         .border(
             width = if (selected) 2.2.dp else 1.2.dp,
-            color = if (selected) LacquerRed else baseColor.copy(alpha = 0.7f),
+            color = if (selected) LacquerRed else baseColor.copy(alpha = if (isDark) 0.82f else 0.7f),
             shape = RoundedCornerShape(12.dp),
         )
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
@@ -198,7 +206,7 @@ fun ShopTileToken(
         Text(
             text = strings.formatShortUsd(maxPayout),
             style = MaterialTheme.typography.labelSmall,
-            color = BurnishedGold,
+            color = if (isDark) BurnishedGoldBright else BurnishedGold,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 5.dp),
         )
@@ -219,17 +227,22 @@ fun BuildingDeedCard(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
+    val isDark = LocalIsDarkTheme.current
     val spec = ChinatownBoardLayout.lotById[lotId]
     val blockLetter = spec?.let { strings.blockLetter(it.blockId) } ?: ""
     val blockName = spec?.let { strings.blockName(it.blockId) } ?: ""
+    val unselectedBg = if (isDark) Color(0xFF2B1E1A) else IvoryCardSurface
+    val unselectedBorder = if (isDark) BurnishedGold.copy(alpha = 0.42f) else HairlineSepia
+    val unselectedInk = if (isDark) IvoryCardSurface else MahoganyInk
+    val unselectedSubInk = if (isDark) Color(0xFFD5C1AE) else Color(0xFF5D4837)
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) selectedColor else IvoryCardSurface,
+        color = if (selected) selectedColor else unselectedBg,
         border = BorderStroke(
             width = if (selected) 2.2.dp else 1.2.dp,
-            color = if (selected) BurnishedGoldBright else HairlineSepia,
+            color = if (selected) BurnishedGoldBright else unselectedBorder,
         ),
         shadowElevation = if (selected) 5.dp else 1.5.dp,
         modifier = modifier
@@ -248,12 +261,12 @@ fun BuildingDeedCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = if (selected) BurnishedGoldBright else ParchmentSurface,
+                    color = if (selected) BurnishedGoldBright else if (isDark) Color(0xFF3E2C25) else ParchmentSurface,
                 ) {
                     Text(
                         text = blockLetter,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MahoganyInk,
+                        color = if (selected) MahoganyInk else if (isDark) BurnishedGoldBright else MahoganyInk,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                     )
@@ -276,13 +289,13 @@ fun BuildingDeedCard(
             Text(
                 text = strings.digits(lotId),
                 style = MaterialTheme.typography.headlineMedium,
-                color = if (selected) IvoryCardSurface else MahoganyInk,
+                color = if (selected) IvoryCardSurface else unselectedInk,
                 fontWeight = FontWeight.Bold,
             )
             if (builtBusiness != null) {
                 Surface(
                     shape = RoundedCornerShape(5.dp),
-                    color = if (selected) MahoganyInk.copy(alpha = 0.72f) else Color(builtBusiness.colorHex).copy(alpha = 0.16f),
+                    color = if (selected) MahoganyInk.copy(alpha = 0.72f) else Color(builtBusiness.colorHex).copy(alpha = if (isDark) 0.28f else 0.16f),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
@@ -297,7 +310,7 @@ fun BuildingDeedCard(
                         Text(
                             text = strings.businessShort(builtBusiness),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) IvoryCardSurface else Color(builtBusiness.colorHex),
+                            color = if (selected) IvoryCardSurface else if (isDark) IvoryCardSurface else Color(builtBusiness.colorHex),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -307,7 +320,7 @@ fun BuildingDeedCard(
                 Text(
                     text = blockName,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) IvoryCardSurface.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (selected) IvoryCardSurface.copy(alpha = 0.90f) else unselectedSubInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

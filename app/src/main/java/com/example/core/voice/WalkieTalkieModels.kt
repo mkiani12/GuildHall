@@ -85,7 +85,7 @@ enum class WalkieBitrateProfile(
 ) {
     HIGH(
         sampleRateHz = 16_000,
-        frameDurationMs = 40,
+        frameDurationMs = 20,
         targetKbps = 64,
         enableVadSilenceSuppression = false,
         badgeEn = "HD · 64 kbps",

@@ -333,7 +333,7 @@ fun MatchConsolePane(
                                 onToggleDoneTrading = onToggleDoneTrading,
                                 onOpenTradeDeskModal = onOpenTradeDeskModal,
                                 isFullScreen = fullScreenMode,
-                                showDoneTradingHeader = fullScreenMode,
+                                showDoneTradingHeader = false,
                             )
                             2 -> LedgerFeedPanel(gameState = gameState)
                             3 -> ClansStandingsPanel(

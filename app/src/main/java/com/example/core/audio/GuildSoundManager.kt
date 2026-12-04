@@ -7,11 +7,13 @@ import android.media.SoundPool
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
@@ -115,7 +117,11 @@ class GuildSoundManager(context: Context) {
     private val loadedIds = ConcurrentHashMap.newKeySet<Int>()
 
     private val musicLock = Any()
+    private val wavWriteLock = Any()
     private var musicPlayer: MediaPlayer? = null
+    private var musicPlayerPrepared: Boolean = false
+    private var loadedTrack: GuildMusicTrack? = null
+    private var musicLoadJob: Job? = null
 
     @Volatile
     private var currentTrack: GuildMusicTrack = GuildMusicTrack.OFF
@@ -187,18 +193,33 @@ class GuildSoundManager(context: Context) {
 
     fun setMusicTrack(track: GuildMusicTrack) {
         if (released) return
-        val changed = currentTrack != track
-        currentTrack = track
-        if (track == GuildMusicTrack.OFF) {
-            stopMusicInternal()
-            return
-        }
-        if (!changed && musicPlayer?.isPlaying == true) {
-            applyMusicVolumeInternal()
-            return
-        }
-        scope.launch {
-            startTrackOnIo(track)
+        synchronized(musicLock) {
+            val changed = currentTrack != track
+            currentTrack = track
+            if (track == GuildMusicTrack.OFF) {
+                musicLoadJob?.cancel()
+                musicLoadJob = null
+                stopMusicUnlocked()
+                return
+            }
+            val player = musicPlayer
+            if (!changed && player != null && musicPlayerPrepared && loadedTrack == track) {
+                val v = effectiveMusicGain()
+                runCatching {
+                    player.setVolume(v, v)
+                    if (!pausedByLifecycle && !player.isPlaying) {
+                        player.start()
+                    }
+                }
+                return
+            }
+            if (!changed && musicLoadJob?.isActive == true) {
+                return
+            }
+            musicLoadJob?.cancel()
+            musicLoadJob = scope.launch {
+                startTrackOnIo(track)
+            }
         }
     }
 
@@ -222,9 +243,12 @@ class GuildSoundManager(context: Context) {
     fun pauseMusic() {
         pausedByLifecycle = true
         synchronized(musicLock) {
-            runCatching {
-                if (musicPlayer?.isPlaying == true) {
-                    musicPlayer?.pause()
+            val player = musicPlayer
+            if (player != null && musicPlayerPrepared) {
+                runCatching {
+                    if (player.isPlaying) {
+                        player.pause()
+                    }
                 }
             }
         }
@@ -236,7 +260,7 @@ class GuildSoundManager(context: Context) {
         if (released || track == GuildMusicTrack.OFF) return
         synchronized(musicLock) {
             val player = musicPlayer
-            if (player != null) {
+            if (player != null && musicPlayerPrepared && loadedTrack == track) {
                 runCatching {
                     val v = effectiveMusicGain()
                     player.setVolume(v, v)
@@ -244,69 +268,113 @@ class GuildSoundManager(context: Context) {
                 }
                 return
             }
+            if (musicLoadJob?.isActive == true) return
+            musicLoadJob = scope.launch { startTrackOnIo(track) }
         }
-        scope.launch { startTrackOnIo(track) }
     }
 
     private fun startTrackOnIo(track: GuildMusicTrack) {
         if (released || track == GuildMusicTrack.OFF) return
         val wavFile = runCatching {
-            val musicDir = File(appContext.cacheDir, "guildhall_bgm_v2").apply { mkdirs() }
-            val file = File(musicDir, track.fileName)
-            if (!file.exists() || file.length() < 1024L) {
-                val samples = GuildMusicSynthesizer.synthesizeLoop(track)
-                writeWavFile(file, samples, MUSIC_SAMPLE_RATE)
+            synchronized(wavWriteLock) {
+                val musicDir = File(appContext.cacheDir, "guildhall_bgm_v2").apply { mkdirs() }
+                val file = File(musicDir, track.fileName)
+                if (!file.exists() || file.length() < 1024L) {
+                    val samples = GuildMusicSynthesizer.synthesizeLoop(track)
+                    writeWavFileAtomic(file, samples, MUSIC_SAMPLE_RATE)
+                }
+                file
             }
-            file
         }.getOrNull() ?: return
 
         if (released || currentTrack != track) return
 
         synchronized(musicLock) {
+            if (released || currentTrack != track) return
             stopMusicUnlocked()
-            runCatching {
+
+            var createdPlayer: MediaPlayer? = null
+            val ok = runCatching {
                 val attrs = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
-                val player = MediaPlayer().apply {
-                    setAudioAttributes(attrs)
-                    setDataSource(wavFile.absolutePath)
-                    isLooping = true
-                    val v = effectiveMusicGain()
-                    setVolume(v, v)
-                    prepare()
-                    if (!pausedByLifecycle && !released && currentTrack == track) {
-                        start()
+                val player = MediaPlayer()
+                createdPlayer = player
+
+                // Order matters for Android's native MediaPlayer state machine:
+                // 1) setDataSource moves IDLE (state 1, mPlayer=0x0) -> INITIALIZED (state 2, mPlayer!=0x0)
+                FileInputStream(wavFile).use { fis ->
+                    player.setDataSource(fis.fd)
+                }
+                // 2) setAudioAttributes invokes native setParameter safely now that mPlayer is initialized
+                player.setAudioAttributes(attrs)
+                player.setOnErrorListener { mp, _, _ ->
+                    synchronized(musicLock) {
+                        if (musicPlayer === mp) {
+                            musicPlayerPrepared = false
+                            loadedTrack = null
+                            musicPlayer = null
+                        }
                     }
+                    runCatching { mp.release() }
+                    true
+                }
+                // 3) prepare transitions INITIALIZED -> PREPARED before setting looping/volume/start
+                player.prepare()
+                player.isLooping = true
+                val v = effectiveMusicGain()
+                player.setVolume(v, v)
+                if (!pausedByLifecycle && !released && currentTrack == track) {
+                    player.start()
                 }
                 musicPlayer = player
+                musicPlayerPrepared = true
+                loadedTrack = track
+                true
+            }.getOrDefault(false)
+
+            if (!ok) {
+                runCatching { createdPlayer?.release() }
+                musicPlayer = null
+                musicPlayerPrepared = false
+                loadedTrack = null
             }
         }
     }
 
     private fun applyMusicVolumeInternal() {
         synchronized(musicLock) {
-            val v = effectiveMusicGain()
-            runCatching { musicPlayer?.setVolume(v, v) }
+            val player = musicPlayer
+            if (player != null && musicPlayerPrepared) {
+                val v = effectiveMusicGain()
+                runCatching { player.setVolume(v, v) }
+            }
         }
     }
 
     private fun stopMusicInternal() {
         synchronized(musicLock) {
+            musicLoadJob?.cancel()
+            musicLoadJob = null
             stopMusicUnlocked()
         }
     }
 
     private fun stopMusicUnlocked() {
-        runCatching {
-            musicPlayer?.let { p ->
-                if (p.isPlaying) p.stop()
-                p.reset()
-                p.release()
-            }
-        }
+        val player = musicPlayer
+        val wasPrepared = musicPlayerPrepared
         musicPlayer = null
+        musicPlayerPrepared = false
+        loadedTrack = null
+        if (player != null) {
+            runCatching {
+                if (wasPrepared && player.isPlaying) {
+                    player.stop()
+                }
+            }
+            runCatching { player.release() }
+        }
     }
 
     fun play(sfx: BoardSfx, volumeScale: Float = 1f, rate: Float = 1f) {
@@ -965,6 +1033,18 @@ private object ChinatownSfxSynthesizer {
             out[i] = scaled.toShort()
         }
         return out
+    }
+}
+
+private fun writeWavFileAtomic(target: File, pcm: ShortArray, sampleRate: Int) {
+    val tmp = File(target.parentFile, "${target.name}.tmp")
+    writeWavFile(tmp, pcm, sampleRate)
+    if (target.exists()) {
+        target.delete()
+    }
+    if (!tmp.renameTo(target)) {
+        writeWavFile(target, pcm, sampleRate)
+        tmp.delete()
     }
 }
 
