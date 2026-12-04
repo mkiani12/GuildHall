@@ -90,6 +90,8 @@ import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
 import com.example.games.chinatown.ui.components.RulesReferenceBottomSheet
+import com.example.games.mars.ui.MarsStringBundle
+import com.example.games.mars.ui.screens.MarsRulesCodexDialog
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
 
@@ -670,6 +672,10 @@ fun GameLauncherScreen(
                 strings = remember(strings.isPersian) { RiskStringBundle(strings.isPersian) },
                 onDismiss = { showRulesSheet = false },
             )
+            GameCatalog.MARS_ID -> MarsRulesCodexDialog(
+                strings = remember(strings.isPersian) { MarsStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
         }
     }
 
@@ -833,7 +839,7 @@ private fun BentoSecondaryPlayModeCard(
         ),
         borderWidth = 1.4.dp,
         elevation = 7.dp,
-        modifier = modifier.heightIn(min = 166.dp),
+        modifier = modifier.heightIn(min = 188.dp),
     ) {
         Box(
             modifier = Modifier
@@ -843,7 +849,7 @@ private fun BentoSecondaryPlayModeCard(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(14.dp),
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
@@ -875,7 +881,9 @@ private fun BentoSecondaryPlayModeCard(
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Spacer(Modifier.height(16.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
                         text = badge,
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -896,7 +904,7 @@ private fun BentoSecondaryPlayModeCard(
                     )
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.5.sp),
                         color = IvoryCardSurface.copy(alpha = 0.80f),
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,

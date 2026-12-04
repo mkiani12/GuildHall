@@ -508,30 +508,52 @@ private fun OwnAuthenticatedProfileContent(
     val strings = LocalAppStrings.current
     val avatarSpec = remember(avatarId) { PixelAvatarCatalog.specFor(avatarId) }
 
-    // Compute overall, Risk, and Chinatown win rates combining authoritative leaderboard + match history
+    // Compute overall and per-game win rates dynamically from GameCatalog + authoritative leaderboard + match history
     val totalMatches = maxOf(leaderboardEntry?.onlineMatches ?: 0, cloudMatches.size)
     val totalWins = maxOf(leaderboardEntry?.onlineWins ?: 0, cloudMatches.count { it.rank == 1 })
     val overallWinRate = if (totalMatches > 0) (totalWins * 100) / totalMatches else 0
 
-    val riskMatches = maxOf(
-        leaderboardEntry?.riskMatches ?: 0,
-        cloudMatches.count { it.gameId == GameCatalog.RISK_ID },
+    data class GameWinStat(
+        val gameId: String,
+        val title: String,
+        val wins: Int,
+        val matches: Int,
+        val winRate: Int,
+        val accent: Color,
     )
-    val riskWins = maxOf(
-        leaderboardEntry?.riskWins ?: 0,
-        cloudMatches.count { it.gameId == GameCatalog.RISK_ID && it.rank == 1 },
-    )
-    val riskWinRate = if (riskMatches > 0) (riskWins * 100) / riskMatches else 0
 
-    val chinatownMatches = maxOf(
-        leaderboardEntry?.chinatownMatches ?: 0,
-        cloudMatches.count { it.gameId == GameCatalog.CHINATOWN_ID },
-    )
-    val chinatownWins = maxOf(
-        leaderboardEntry?.chinatownWins ?: 0,
-        cloudMatches.count { it.gameId == GameCatalog.CHINATOWN_ID && it.rank == 1 },
-    )
-    val chinatownWinRate = if (chinatownMatches > 0) (chinatownWins * 100) / chinatownMatches else 0
+    val perGameStats = remember(leaderboardEntry, cloudMatches, strings.isPersian) {
+        GameCatalog.allGames.mapIndexed { idx, descriptor ->
+            val lbMatches = when (descriptor.gameId) {
+                GameCatalog.RISK_ID -> leaderboardEntry?.riskMatches ?: 0
+                GameCatalog.CHINATOWN_ID -> leaderboardEntry?.chinatownMatches ?: 0
+                GameCatalog.MARS_ID -> leaderboardEntry?.marsMatches ?: 0
+                else -> 0
+            }
+            val lbWins = when (descriptor.gameId) {
+                GameCatalog.RISK_ID -> leaderboardEntry?.riskWins ?: 0
+                GameCatalog.CHINATOWN_ID -> leaderboardEntry?.chinatownWins ?: 0
+                GameCatalog.MARS_ID -> leaderboardEntry?.marsWins ?: 0
+                else -> 0
+            }
+            val matches = maxOf(lbMatches, cloudMatches.count { it.gameId == descriptor.gameId })
+            val wins = maxOf(lbWins, cloudMatches.count { it.gameId == descriptor.gameId && it.rank == 1 })
+            val rate = if (matches > 0) (wins * 100) / matches else 0
+            val accent = when (idx % 3) {
+                0 -> LacquerRed
+                1 -> ImperialJade
+                else -> BurnishedGold
+            }
+            GameWinStat(
+                gameId = descriptor.gameId,
+                title = descriptor.title(strings.isPersian),
+                wins = wins,
+                matches = matches,
+                winRate = rate,
+                accent = accent,
+            )
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -787,24 +809,24 @@ private fun OwnAuthenticatedProfileContent(
                 modifier = Modifier.weight(1f),
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            ProfileStatTile(
-                title = if (strings.isPersian) "ریسک" else "Risk Win Rate",
-                value = "${strings.digits(riskWinRate)}%",
-                subtitle = "${strings.digits(riskWins)}W / ${strings.digits(riskMatches)}G",
-                accent = LacquerRed,
-                modifier = Modifier.weight(1f),
-            )
-            ProfileStatTile(
-                title = if (strings.isPersian) "چایناتاون" else "Chinatown Win Rate",
-                value = "${strings.digits(chinatownWinRate)}%",
-                subtitle = "${strings.digits(chinatownWins)}W / ${strings.digits(chinatownMatches)}G",
-                accent = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
-            )
+        perGameStats.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { stat ->
+                    ProfileStatTile(
+                        title = stat.title,
+                        value = "${strings.digits(stat.winRate)}%",
+                        subtitle = "${strings.digits(stat.wins)}W / ${strings.digits(stat.matches)}G",
+                        accent = stat.accent,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
         }
 
         // 4. Match History
@@ -960,8 +982,7 @@ private fun RivalProfileContent(
 
     val avatarSpec = remember(avatarId) { PixelAvatarCatalog.specFor(avatarId) }
     val overallWinRate = entry?.winRatePercent() ?: 0
-    val riskWinRate = entry?.riskWinRatePercent ?: 0
-    val chinatownWinRate = entry?.chinatownWinRatePercent ?: 0
+    var showBanCallsConfirm by remember(rivalUid) { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -1171,7 +1192,13 @@ private fun RivalProfileContent(
                         )
                     }
                     OutlinedButton(
-                        onClick = { onToggleCallBan(displayName, avatarId) },
+                        onClick = {
+                            if (isCallBanned) {
+                                onToggleCallBan(displayName, avatarId)
+                            } else {
+                                showBanCallsConfirm = true
+                            }
+                        },
                         border = BorderStroke(
                             1.3.dp,
                             if (isCallBanned) ImperialJade else BurnishedGold,
@@ -1224,25 +1251,102 @@ private fun RivalProfileContent(
                 modifier = Modifier.weight(1f),
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            ProfileStatTile(
-                title = if (strings.isPersian) "ریسک" else "Risk",
-                value = "${strings.digits(riskWinRate)}%",
-                subtitle = "${strings.digits(entry?.riskWins ?: 0)}W / ${strings.digits(entry?.riskMatches ?: 0)}G",
-                accent = LacquerRed,
-                modifier = Modifier.weight(1f),
-            )
-            ProfileStatTile(
-                title = if (strings.isPersian) "چایناتاون" else "Chinatown",
-                value = "${strings.digits(chinatownWinRate)}%",
-                subtitle = "${strings.digits(entry?.chinatownWins ?: 0)}W / ${strings.digits(entry?.chinatownMatches ?: 0)}G",
-                accent = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
-            )
+        val rivalGameTiles = remember(entry, strings.isPersian) {
+            GameCatalog.allGames.mapIndexed { idx, descriptor ->
+                val wins = when (descriptor.gameId) {
+                    GameCatalog.RISK_ID -> entry?.riskWins ?: 0
+                    GameCatalog.CHINATOWN_ID -> entry?.chinatownWins ?: 0
+                    GameCatalog.MARS_ID -> entry?.marsWins ?: 0
+                    else -> 0
+                }
+                val matches = when (descriptor.gameId) {
+                    GameCatalog.RISK_ID -> entry?.riskMatches ?: 0
+                    GameCatalog.CHINATOWN_ID -> entry?.chinatownMatches ?: 0
+                    GameCatalog.MARS_ID -> entry?.marsMatches ?: 0
+                    else -> 0
+                }
+                val rate = if (matches > 0) (wins * 100) / matches else 0
+                val accent = when (idx % 3) {
+                    0 -> LacquerRed
+                    1 -> ImperialJade
+                    else -> BurnishedGold
+                }
+                Triple(descriptor.title(strings.isPersian), "${strings.digits(rate)}%", "${strings.digits(wins)}W / ${strings.digits(matches)}G") to accent
+            }
         }
+        rivalGameTiles.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { (labels, accent) ->
+                    ProfileStatTile(
+                        title = labels.first,
+                        value = labels.second,
+                        subtitle = labels.third,
+                        accent = accent,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+
+    if (showBanCallsConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBanCallsConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("rival_confirm_call_ban_dialog"),
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.PhoneDisabled,
+                    contentDescription = null,
+                    tint = LacquerRed,
+                )
+            },
+            title = {
+                Text(
+                    text = if (strings.isPersian) "مسدود کردن تماس‌های $displayName؟" else "Ban Calls from $displayName?",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Text(
+                    text = if (strings.isPersian) {
+                        "$displayName همچنان دوست شما باقی می‌ماند اما تماس‌های صوتی او به‌طور خودکار رد می‌شوند."
+                    } else {
+                        "$displayName will stay on your friends list, but they will not be able to call you until you allow calls again."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBanCallsConfirm = false
+                        onToggleCallBan(displayName, avatarId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed, contentColor = IvoryCardSurface),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("rival_confirm_call_ban_btn"),
+                ) {
+                    Text(
+                        text = if (strings.isPersian) "مسدود کردن تماس" else "Ban Calls",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBanCallsConfirm = false }) {
+                    Text(strings.cancelLabel)
+                }
+            },
+        )
     }
 }
 

@@ -128,6 +128,11 @@ service cloud.firestore {
         'risk_claim_1_continent': 115,
         'risk_conquer_12_territories': 145,
         'risk_win_1_match': 170,
+        'mars_play_5_projects': 65,
+        'mars_raise_terraform_5': 70,
+        'mars_claim_1_milestone': 105,
+        'mars_play_1_match': 115,
+        'mars_win_1_match': 175,
         'daily_chest_bonus': 100
       };
       return templateId in rewards ? rewards[templateId] : 0;
@@ -168,7 +173,9 @@ service cloud.firestore {
       return phase in [
         'DEAL_LOTS', 'DRAW_SHOPS', 'TRADE', 'BUILD', 'INCOME', 'GAME_OVER',
         'SETUP_CLAIM', 'SETUP_REINFORCE', 'SETUP_CAPITALS',
-        'REINFORCE', 'STARTING_MANEUVER', 'ATTACK', 'OCCUPY', 'PLACE_AIRFIELD', 'FORTIFY'
+        'REINFORCE', 'STARTING_MANEUVER', 'ATTACK', 'OCCUPY', 'PLACE_AIRFIELD', 'FORTIFY',
+        'MARS_CORP_SELECT', 'MARS_RESEARCH_DRAFT', 'MARS_RESEARCH_BUY',
+        'MARS_ACTION', 'MARS_PRODUCTION', 'MARS_FINAL_GREENERY', 'MARS_GAME_OVER'
       ];
     }
 
@@ -201,7 +208,26 @@ service cloud.firestore {
         'RISK_END_TURN',
         'RISK_HEARTBEAT',
         'RISK_DISCONNECT',
-        'RISK_RECLAIM_SEAT'
+        'RISK_RECLAIM_SEAT',
+        'MARS_CONFIRM_CORP_AND_CARDS',
+        'MARS_PICK_DRAFT_CARD',
+        'MARS_CONFIRM_RESEARCH_BUY',
+        'MARS_PLAY_PROJECT_CARD',
+        'MARS_ACTIVATE_CARD_ACTION',
+        'MARS_USE_STANDARD_PROJECT',
+        'MARS_CONVERT_PLANTS_TO_GREENERY',
+        'MARS_CONVERT_HEAT_TO_TEMP',
+        'MARS_CLAIM_MILESTONE',
+        'MARS_FUND_AWARD',
+        'MARS_RESOLVE_HEX_PROMPT',
+        'MARS_RESOLVE_TARGET_PLAYER_PROMPT',
+        'MARS_RESOLVE_CARD_PROMPT',
+        'MARS_RESOLVE_SELL_PATENTS',
+        'MARS_RESOLVE_ELECTRO_CATAPULT',
+        'MARS_SKIP_OPTIONAL_PROMPT',
+        'MARS_END_TURN',
+        'MARS_PASS_GENERATION',
+        'MARS_FINISH_FINAL_GREENERY'
       ];
     }
 
@@ -211,7 +237,7 @@ service cloud.firestore {
 
     // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
-      return gameId in ['chinatown_1965', 'risk_world'];
+      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars'];
     }
 
     function isValidMissionGameId(gameId) {
@@ -337,7 +363,7 @@ service cloud.firestore {
         data.winnerName is string && data.winnerName.size() >= 1 && data.winnerName.size() <= 40 &&
         data.finalCash is int && data.finalCash >= 0 && data.finalCash <= 50000000 &&
         data.rank is int && data.rank >= 1 && data.rank <= 6 &&
-        data.playerCount is int && data.playerCount >= 2 && data.playerCount <= 6 &&
+        data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 6 &&
         data.completedBusinesses is int && data.completedBusinesses >= 0 && data.completedBusinesses <= 42 &&
         data.createdAt is timestamp && data.createdAt <= request.time;
     }
@@ -375,6 +401,7 @@ service cloud.firestore {
           'totalOnlineWins', 'totalOnlineMatches', 'ratingPoints',
           'riskWins', 'riskMatches', 'riskPoints',
           'chinatownWins', 'chinatownMatches', 'chinatownPoints',
+          'marsWins', 'marsMatches', 'marsPoints',
           'lastMatchRoomId', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
@@ -389,12 +416,16 @@ service cloud.firestore {
         data.chinatownWins is int && data.chinatownWins >= 0 && data.chinatownWins <= 100000 &&
         data.chinatownMatches is int && data.chinatownMatches >= 0 && data.chinatownMatches <= 100000 &&
         data.chinatownPoints is int && data.chinatownPoints >= 0 && data.chinatownPoints <= 10000000 &&
+        (!('marsWins' in data) || (data.marsWins is int && data.marsWins >= 0 && data.marsWins <= 100000)) &&
+        (!('marsMatches' in data) || (data.marsMatches is int && data.marsMatches >= 0 && data.marsMatches <= 100000)) &&
+        (!('marsPoints' in data) || (data.marsPoints is int && data.marsPoints >= 0 && data.marsPoints <= 10000000)) &&
         data.totalOnlineWins <= data.totalOnlineMatches &&
         data.riskWins <= data.riskMatches &&
         data.chinatownWins <= data.chinatownMatches &&
-        data.totalOnlineMatches == data.riskMatches + data.chinatownMatches &&
-        data.totalOnlineWins == data.riskWins + data.chinatownWins &&
-        data.ratingPoints == data.riskPoints + data.chinatownPoints &&
+        data.get('marsWins', 0) <= data.get('marsMatches', 0) &&
+        data.totalOnlineMatches == data.riskMatches + data.chinatownMatches + data.get('marsMatches', 0) &&
+        data.totalOnlineWins == data.riskWins + data.chinatownWins + data.get('marsWins', 0) &&
+        data.ratingPoints == data.riskPoints + data.chinatownPoints + data.get('marsPoints', 0) &&
         (!('lastMatchRoomId' in data) || data.lastMatchRoomId == '' || isValidRoomCode(data.lastMatchRoomId)) &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -410,7 +441,7 @@ service cloud.firestore {
         data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
-    function hasMatchingNewMatchReceipt(userId, roomId, pointsDelta, wonDelta, riskMatchDelta, ctMatchDelta) {
+    function hasMatchingNewMatchReceipt(userId, roomId, pointsDelta, wonDelta, riskMatchDelta, ctMatchDelta, marsMatchDelta) {
       let receiptPath = /databases/$(database)/documents/users/$(userId)/onlineMatchReceipts/$(roomId);
       return isValidRoomCode(roomId) &&
         !exists(receiptPath) &&
@@ -418,8 +449,9 @@ service cloud.firestore {
         getAfter(receiptPath).data.pointsAwarded == pointsDelta &&
         getAfter(receiptPath).data.won == (wonDelta == 1) &&
         (
-          (riskMatchDelta == 1 && ctMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'risk_world') ||
-          (ctMatchDelta == 1 && riskMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'chinatown_1965')
+          (riskMatchDelta == 1 && ctMatchDelta == 0 && marsMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'risk_world') ||
+          (ctMatchDelta == 1 && riskMatchDelta == 0 && marsMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'chinatown_1965') ||
+          (marsMatchDelta == 1 && riskMatchDelta == 0 && ctMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'terraforming_mars')
         );
     }
 
@@ -657,7 +689,7 @@ service cloud.firestore {
         incoming().roster.size() == 1 &&
         incoming().status == 'LOBBY' &&
         incoming().year == 1 &&
-        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE'] &&
+        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT'] &&
         incoming().revision == 0;
 
       function canUpdateRoomPresence(inc, ext, uid) {
@@ -1201,7 +1233,8 @@ service cloud.firestore {
               incoming().ratingPoints,
               incoming().totalOnlineWins,
               incoming().riskMatches,
-              incoming().chinatownMatches
+              incoming().chinatownMatches,
+              incoming().get('marsMatches', 0)
             )
           )
         );
@@ -1223,6 +1256,9 @@ service cloud.firestore {
             incoming().chinatownMatches == existing().chinatownMatches &&
             incoming().chinatownWins == existing().chinatownWins &&
             incoming().chinatownPoints == existing().chinatownPoints &&
+            incoming().get('marsMatches', 0) == existing().get('marsMatches', 0) &&
+            incoming().get('marsWins', 0) == existing().get('marsWins', 0) &&
+            incoming().get('marsPoints', 0) == existing().get('marsPoints', 0) &&
             incoming().get('lastMatchRoomId', '') == existing().get('lastMatchRoomId', '')
           ) ||
           // Single-match stat increment verified atomically against a newly created finished-room receipt
@@ -1238,6 +1274,9 @@ service cloud.firestore {
             incoming().chinatownMatches >= existing().chinatownMatches &&
             incoming().chinatownWins >= existing().chinatownWins &&
             incoming().chinatownPoints >= existing().chinatownPoints &&
+            incoming().get('marsMatches', 0) >= existing().get('marsMatches', 0) &&
+            incoming().get('marsWins', 0) >= existing().get('marsWins', 0) &&
+            incoming().get('marsPoints', 0) >= existing().get('marsPoints', 0) &&
             'lastMatchRoomId' in incoming() &&
             incoming().lastMatchRoomId != existing().get('lastMatchRoomId', '') &&
             hasMatchingNewMatchReceipt(
@@ -1246,7 +1285,8 @@ service cloud.firestore {
               incoming().ratingPoints - existing().ratingPoints,
               incoming().totalOnlineWins - existing().totalOnlineWins,
               incoming().riskMatches - existing().riskMatches,
-              incoming().chinatownMatches - existing().chinatownMatches
+              incoming().chinatownMatches - existing().chinatownMatches,
+              incoming().get('marsMatches', 0) - existing().get('marsMatches', 0)
             )
           )
         );

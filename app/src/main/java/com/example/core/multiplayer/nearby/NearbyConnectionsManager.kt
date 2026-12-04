@@ -72,6 +72,8 @@ data class NearbyWirePacket(
     val action: PlayerAction? = null,
     val riskStateJson: String? = null,
     val riskActionJson: String? = null,
+    val marsStateJson: String? = null,
+    val marsActionJson: String? = null,
     val voiceSignal: VoiceSignalPacket? = null,
     val voiceChatEnabled: Boolean? = null,
 )
@@ -247,6 +249,9 @@ object NearbyRadioHelper {
             add(Manifest.permission.ACCESS_FINE_LOCATION)
         }
     }
+
+    fun requiredPermissions(): Array<String> =
+        requiredPermissionsForSdk(Build.VERSION.SDK_INT).toTypedArray()
 
     fun hasAllRequiredPermissions(context: Context): Boolean {
         val required = requiredPermissionsForSdk(Build.VERSION.SDK_INT)
@@ -1342,6 +1347,40 @@ class NearbyConnectionsManager(context: Context) {
         sendPacket(
             hostId,
             NearbyWirePacket(type = "PLAYER_ACTION", gameId = GameCatalog.RISK_ID, riskActionJson = riskActionJson),
+        )
+    }
+
+    fun broadcastMarsState(marsStateJson: String, voiceChatEnabled: Boolean? = null) {
+        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        sendPacketToMany(
+            endpoints,
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = GameCatalog.MARS_ID,
+                marsStateJson = marsStateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    fun sendMarsStateToEndpoint(endpointId: String, marsStateJson: String, voiceChatEnabled: Boolean? = null) {
+        sendPacket(
+            endpointId,
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = GameCatalog.MARS_ID,
+                marsStateJson = marsStateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    fun sendMarsActionToHost(marsActionJson: String) {
+        val hostId = _state.value.hostEndpointId ?: return
+        sendPacket(
+            hostId,
+            NearbyWirePacket(type = "PLAYER_ACTION", gameId = GameCatalog.MARS_ID, marsActionJson = marsActionJson),
         )
     }
 

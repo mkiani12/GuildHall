@@ -1365,3 +1365,165 @@ test("DirectCall lifecycle, scoped list query, and synchronous voicePackets revo
     })
   );
 });
+
+test("Terraforming Mars online room, actions, solo matchHistory, mission rewards, and leaderboard receipts succeed", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const marsRoom = "MARS99";
+  const ts = nowPast(2000);
+  const today = utcDayKey(0);
+
+  // 1. Create Terraforming Mars online room in MARS_CORP_SELECT
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(marsRoom).set(
+      makeRoomPayload({
+        gameId: "terraforming_mars",
+        roomCode: marsRoom,
+        phase: "MARS_CORP_SELECT",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts match -> MARS_ACTION
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(marsRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1800),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(marsRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "MARS_ACTION",
+      revision: 1,
+      boardState: { json: "{\"generation\":1}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Bob submits MARS_PLAY_PROJECT_CARD action
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(marsRoom)
+      .collection("actions")
+      .doc("mars_act_1")
+      .set({
+        roomId: marsRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "MARS_PLAY_PROJECT_CARD",
+        payload: { actionJson: "{\"kind\":\"PLAY_PROJECT_CARD\"}" },
+        processed: false,
+        createdAt: nowPast(1400),
+        updatedAt: nowPast(1400),
+      })
+  );
+
+  // 4. Host finishes Mars match -> MARS_GAME_OVER + FINISHED
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(marsRoom).update({
+      status: "FINISHED",
+      year: 11,
+      phase: "MARS_GAME_OVER",
+      revision: 2,
+      boardState: { json: "{\"generation\":11,\"phase\":\"MARS_GAME_OVER\"}" },
+      updatedAt: nowPast(1200),
+    })
+  );
+
+  // 5. Alice records Mars online leaderboard receipt + stats atomically
+  const receiptRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("onlineMatchReceipts")
+    .doc(marsRoom);
+  const lbRef = aliceDb.collection("leaderboard").doc(ALICE_UID);
+  const lbBatch = aliceDb.batch();
+  lbBatch.set(receiptRef, {
+    userId: ALICE_UID,
+    roomId: marsRoom,
+    gameId: "terraforming_mars",
+    won: true,
+    pointsAwarded: 120,
+    createdAt: nowPast(1000),
+  });
+  lbBatch.set(lbRef, {
+    uid: ALICE_UID,
+    displayName: "Alice",
+    avatarId: 0,
+    totalOnlineWins: 1,
+    totalOnlineMatches: 1,
+    ratingPoints: 120,
+    riskWins: 0,
+    riskMatches: 0,
+    riskPoints: 0,
+    chinatownWins: 0,
+    chinatownMatches: 0,
+    chinatownPoints: 0,
+    marsWins: 1,
+    marsMatches: 1,
+    marsPoints: 120,
+    lastMatchRoomId: marsRoom,
+    updatedAt: nowPast(1000),
+  });
+  await assertSucceeds(lbBatch.commit());
+
+  // 6. Alice saves a 1-player 14-Generation Solo Mars matchHistory record
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("mars_solo_1")
+      .set({
+        gameId: "terraforming_mars",
+        mode: "PASS_AND_PLAY",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 84,
+        rank: 1,
+        playerCount: 1,
+        completedBusinesses: 14,
+        createdAt: ts,
+      })
+  );
+
+  // 7. Alice claims a Mars daily mission reward (mars_play_5_projects = 65 coins)
+  const walletRef = aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current");
+  await assertSucceeds(walletRef.set(makeInitialMissionsPayload(ALICE_UID)));
+  const marsSlotId = `${today}_slot0`;
+  const missionBatch = aliceDb.batch();
+  missionBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc(marsSlotId),
+    {
+      userId: ALICE_UID,
+      dayKey: today,
+      rewardType: "MISSION_CLAIM",
+      slotIndex: 0,
+      templateId: "mars_play_5_projects",
+      gameId: "terraforming_mars",
+      missionTitle: "Project Pipeline",
+      coinsAwarded: 65,
+      createdAt: nowPast(600),
+    }
+  );
+  missionBatch.update(walletRef, {
+    guildCoins: 65,
+    totalMissionsCompleted: 1,
+    streakDays: 1,
+    lastCompletedDayKey: today,
+    lastRewardId: marsSlotId,
+    updatedAt: nowPast(600),
+  });
+  await assertSucceeds(missionBatch.commit());
+});
+

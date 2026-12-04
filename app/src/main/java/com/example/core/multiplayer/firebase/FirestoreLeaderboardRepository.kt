@@ -32,7 +32,8 @@ enum class LeaderboardGameFilter(
 ) {
     ALL("ratingPoints", "All Games", "همه بازی‌ها"),
     RISK("riskPoints", "Risk", "ریسک"),
-    CHINATOWN("chinatownPoints", "Chinatown", "محله چینی‌ها");
+    CHINATOWN("chinatownPoints", "Chinatown", "محله چینی‌ها"),
+    MARS("marsPoints", "Mars", "مریخ");
 
     fun label(isPersian: Boolean): String = if (isPersian) labelFa else labelEn
 }
@@ -53,6 +54,9 @@ data class LeaderboardEntry(
     val chinatownWins: Int = 0,
     val chinatownMatches: Int = 0,
     val chinatownPoints: Int = 0,
+    val marsWins: Int = 0,
+    val marsMatches: Int = 0,
+    val marsPoints: Int = 0,
     val lastMatchRoomId: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -60,18 +64,21 @@ data class LeaderboardEntry(
         LeaderboardGameFilter.ALL -> totalOnlineWins
         LeaderboardGameFilter.RISK -> riskWins
         LeaderboardGameFilter.CHINATOWN -> chinatownWins
+        LeaderboardGameFilter.MARS -> marsWins
     }
 
     fun matchesFor(filter: LeaderboardGameFilter): Int = when (filter) {
         LeaderboardGameFilter.ALL -> totalOnlineMatches
         LeaderboardGameFilter.RISK -> riskMatches
         LeaderboardGameFilter.CHINATOWN -> chinatownMatches
+        LeaderboardGameFilter.MARS -> marsMatches
     }
 
     fun pointsFor(filter: LeaderboardGameFilter): Int = when (filter) {
         LeaderboardGameFilter.ALL -> ratingPoints
         LeaderboardGameFilter.RISK -> riskPoints
         LeaderboardGameFilter.CHINATOWN -> chinatownPoints
+        LeaderboardGameFilter.MARS -> marsPoints
     }
 
     fun winRatePercent(filter: LeaderboardGameFilter = LeaderboardGameFilter.ALL): Int {
@@ -84,6 +91,7 @@ data class LeaderboardEntry(
     val onlineMatches: Int get() = totalOnlineMatches
     val riskWinRatePercent: Int get() = winRatePercent(LeaderboardGameFilter.RISK)
     val chinatownWinRatePercent: Int get() = winRatePercent(LeaderboardGameFilter.CHINATOWN)
+    val marsWinRatePercent: Int get() = winRatePercent(LeaderboardGameFilter.MARS)
 }
 
 /**
@@ -216,6 +224,9 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                         "chinatownWins" to 0,
                         "chinatownMatches" to 0,
                         "chinatownPoints" to 0,
+                        "marsWins" to 0,
+                        "marsMatches" to 0,
+                        "marsPoints" to 0,
                         "lastMatchRoomId" to "",
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
@@ -259,13 +270,19 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                 .document(normalizedRoomCode)
             val cleanName = displayName.trim().ifBlank { "Guild Player" }.take(40)
             val safeAvatar = avatarId.coerceIn(0, 29)
-            val normalizedGameId = if (gameId == GameCatalog.RISK_ID) GameCatalog.RISK_ID else GameCatalog.CHINATOWN_ID
+            val normalizedGameId = when (gameId) {
+                GameCatalog.RISK_ID -> GameCatalog.RISK_ID
+                GameCatalog.MARS_ID -> GameCatalog.MARS_ID
+                else -> GameCatalog.CHINATOWN_ID
+            }
             val pointsDelta = calculateOnlineRatingPoints(
                 won = won,
                 playerCount = playerCount,
                 rank = rank,
             )
             val isRisk = normalizedGameId == GameCatalog.RISK_ID
+            val isMars = normalizedGameId == GameCatalog.MARS_ID
+            val isChinatown = normalizedGameId == GameCatalog.CHINATOWN_ID
             val existingSnap = docRef.get().await()
             val cur = if (existingSnap.exists()) parseEntry(existingSnap) else null
 
@@ -273,13 +290,17 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
             val nextRiskWins = (cur?.riskWins ?: 0) + if (isRisk && won) 1 else 0
             val nextRiskPoints = (cur?.riskPoints ?: 0) + if (isRisk) pointsDelta else 0
 
-            val nextCtMatches = (cur?.chinatownMatches ?: 0) + if (!isRisk) 1 else 0
-            val nextCtWins = (cur?.chinatownWins ?: 0) + if (!isRisk && won) 1 else 0
-            val nextCtPoints = (cur?.chinatownPoints ?: 0) + if (!isRisk) pointsDelta else 0
+            val nextCtMatches = (cur?.chinatownMatches ?: 0) + if (isChinatown) 1 else 0
+            val nextCtWins = (cur?.chinatownWins ?: 0) + if (isChinatown && won) 1 else 0
+            val nextCtPoints = (cur?.chinatownPoints ?: 0) + if (isChinatown) pointsDelta else 0
 
-            val nextTotalMatches = nextRiskMatches + nextCtMatches
-            val nextTotalWins = nextRiskWins + nextCtWins
-            val nextTotalPoints = nextRiskPoints + nextCtPoints
+            val nextMarsMatches = (cur?.marsMatches ?: 0) + if (isMars) 1 else 0
+            val nextMarsWins = (cur?.marsWins ?: 0) + if (isMars && won) 1 else 0
+            val nextMarsPoints = (cur?.marsPoints ?: 0) + if (isMars) pointsDelta else 0
+
+            val nextTotalMatches = nextRiskMatches + nextCtMatches + nextMarsMatches
+            val nextTotalWins = nextRiskWins + nextCtWins + nextMarsWins
+            val nextTotalPoints = nextRiskPoints + nextCtPoints + nextMarsPoints
 
             val receiptPayload = mapOf(
                 "userId" to uid,
@@ -303,6 +324,9 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                 "chinatownWins" to nextCtWins,
                 "chinatownMatches" to nextCtMatches,
                 "chinatownPoints" to nextCtPoints,
+                "marsWins" to nextMarsWins,
+                "marsMatches" to nextMarsMatches,
+                "marsPoints" to nextMarsPoints,
                 "lastMatchRoomId" to normalizedRoomCode,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
@@ -329,6 +353,9 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                     chinatownWins = nextCtWins,
                     chinatownMatches = nextCtMatches,
                     chinatownPoints = nextCtPoints,
+                    marsWins = nextMarsWins,
+                    marsMatches = nextMarsMatches,
+                    marsPoints = nextMarsPoints,
                     lastMatchRoomId = normalizedRoomCode,
                 )
             )
@@ -357,6 +384,9 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
             chinatownWins = (data["chinatownWins"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
             chinatownMatches = (data["chinatownMatches"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
             chinatownPoints = (data["chinatownPoints"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+            marsWins = (data["marsWins"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+            marsMatches = (data["marsMatches"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+            marsPoints = (data["marsPoints"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
             lastMatchRoomId = (data["lastMatchRoomId"] as? String).orEmpty(),
             updatedAt = data["updatedAt"] as? Timestamp,
         )

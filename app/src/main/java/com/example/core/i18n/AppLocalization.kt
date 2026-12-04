@@ -545,12 +545,27 @@ interface AppStrings {
         GamePhase.GAME_OVER -> "رده‌بندی نهایی"
     }
 
-    fun tutorialCardCopyFor(gameId: String): Triple<String, String, String> =
-        if (gameId == com.example.core.registry.GameCatalog.RISK_ID) {
-            Triple(riskTutorialCardBadge, riskTutorialCardTitle, riskTutorialCardSubtitle)
+    fun tutorialCardCopyFor(gameId: String): Triple<String, String, String> = when (gameId) {
+        com.example.core.registry.GameCatalog.RISK_ID -> Triple(
+            riskTutorialCardBadge,
+            riskTutorialCardTitle,
+            riskTutorialCardSubtitle,
+        )
+        com.example.core.registry.GameCatalog.MARS_ID -> if (isPersian) {
+            Triple(
+                "آکادمی زمینی‌سازی · ۵ گام",
+                "آموزش تعاملی زمینی‌سازی مریخ",
+                "شاخص‌های جهانی، تولید ۶گانه، ۲۰۸ کارت پروژه، نقشه ۶۱خانه‌ای تارسیس و حالت تک‌نفره ۱۴ نسلی.",
+            )
         } else {
-            Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)
+            Triple(
+                "THARSIS ACADEMY · 5 STEPS",
+                "Interactive Terraforming Mars Guide",
+                "Learn global tracks, 6-resource production, 208 project cards, Tharsis hexes, and 14-Gen Solo.",
+            )
         }
+        else -> Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)
+    }
 
     fun phaseHint(phase: GamePhase): String = if (!isPersian) phase.shortHint else when (phase) {
         GamePhase.DEAL_LOTS -> "سندهای زمین دلخواه را برای تصاحب انتخاب کنید"
@@ -631,13 +646,13 @@ object EnglishStrings : AppStrings {
     override val chooseYourTable = "CHOOSE YOUR TABLE"
     override val modeNearbyBadge = "OFFLINE MULTI-DEVICE"
     override val modeNearbyTitle = "Local Wi-Fi & Bluetooth"
-    override val modeNearbySubtitle = "Connect 3–5 phones around the table offline via Bluetooth & local Wi-Fi."
+    override val modeNearbySubtitle = "Connect nearby phones around the table offline via Bluetooth & local Wi-Fi."
     override val modePassBadge = "INSTANT START"
     override val modePassTitle = "Pass-and-Play Table"
-    override val modePassSubtitle = "Play classic 6-year Chinatown on one device with private hand-off curtains."
+    override val modePassSubtitle = "Play on one shared device with private turn hand-off curtains."
     override val modeOnlineBadge = "CLOUD MULTIPLAYER"
     override val modeOnlineTitle = "Live Online Rooms"
-    override val modeOnlineSubtitle = "Create or join a 6-letter cloud room with Google Sign-In & live trade sync."
+    override val modeOnlineSubtitle = "Create or join a 6-letter cloud room with Google Sign-In & live sync."
     override val editTraderNameTitle = "Trader Name"
     override val displayNameLabel = "Display Name"
     override val saveLabel = "Save"
@@ -670,12 +685,12 @@ object EnglishStrings : AppStrings {
     override val clanSuffix = "Clan"
     override val readyCaps = "READY"
     override val signInOnlineTitle = "Sign In for Live Online Play"
-    override val signInOnlineBody = "Host private 6-letter Chinatown tables across cities, sync real-time trades, and archive your Year 6 fortunes."
+    override val signInOnlineBody = "Host private 6-letter rooms across cities, sync turns in real time, and archive your match history."
     override val signInWithGoogle = "Sign in with Google"
     override val signedInAs = "Signed in as"
     override val roomInviteCode = "ROOM INVITE CODE"
-    override val shareCodeHint = "Share this 6-character code with 2–4 friends to join."
-    override val waitingHostStart = "Waiting for the room host to deal Year 1..."
+    override val shareCodeHint = "Share this 6-character code with friends to join your table."
+    override val waitingHostStart = "Waiting for the room host to start the match..."
     override val closeLobby = "Close Lobby"
     override val leaveLobby = "Leave Lobby"
     override val createPrivateRoom = "Create Private Room"
@@ -684,7 +699,7 @@ object EnglishStrings : AppStrings {
     override val tabMyRooms = "My Rooms"
     override val tabCareerLedger = "Career Ledger"
     override val noActiveRooms = "No active online tables yet. Create a room or enter a friend's 6-character code above."
-    override val noHistoryYet = "Finish an online match to record your Year 6 fortune here."
+    override val noHistoryYet = "Finish an online match to record your results in your career ledger."
     override val openCaps = "OPEN"
     override val winnerLabel = "Winner"
     override val completedShopsUnit = "completed shops"
@@ -1061,13 +1076,13 @@ object PersianStrings : AppStrings {
     override val chooseYourTable = "میز بازی را انتخاب کنید"
     override val modeNearbyBadge = "چندنفره آفلاین نزدیک"
     override val modeNearbyTitle = "وای‌فای محلی و بلوتوث"
-    override val modeNearbySubtitle = "۳ تا ۵ گوشی را بدون اینترنت با بلوتوث و وای‌فای مستقیم دور میز متصل کنید."
+    override val modeNearbySubtitle = "گوشی‌های نزدیک را بدون اینترنت با بلوتوث و وای‌فای محلی دور میز متصل کنید."
     override val modePassBadge = "شروع فوری"
     override val modePassTitle = "بازی نوبتی روی یک گوشی"
-    override val modePassSubtitle = "بازی کلاسیک ۶ ساله محله چینی‌ها روی یک دستگاه با پرده حفظ حریم کارت‌ها."
+    override val modePassSubtitle = "روی یک دستگاه مشترک با پرده حفظ حریم نوبت‌ها بازی کنید."
     override val modeOnlineBadge = "چندنفره آنلاین ابری"
     override val modeOnlineTitle = "اتاق‌های زنده آنلاین"
-    override val modeOnlineSubtitle = "با ورود گوگل اتاق ۶ حرفی بسازید یا وارد شوید و آنلاین معامله کنید."
+    override val modeOnlineSubtitle = "با ورود گوگل اتاق ۶ حرفی بسازید یا وارد شوید و به‌صورت زنده بازی کنید."
     override val editTraderNameTitle = "نام تاجر"
     override val displayNameLabel = "نام نمایشی"
     override val saveLabel = "ذخیره"
@@ -1100,12 +1115,12 @@ object PersianStrings : AppStrings {
     override val clanSuffix = "خاندان"
     override val readyCaps = "آماده"
     override val signInOnlineTitle = "ورود برای بازی آنلاین زنده"
-    override val signInOnlineBody = "اتاق خصوصی ۶ حرفی بسازید، معاملات را هم‌زمان هماهنگ کنید و رکورد ثروت سال ششم را ذخیره کنید."
+    override val signInOnlineBody = "اتاق خصوصی ۶ حرفی بسازید، نوبت‌ها را هم‌زمان هماهنگ کنید و کارنامه مسابقات خود را ذخیره کنید."
     override val signInWithGoogle = "ورود با حساب گوگل"
     override val signedInAs = "وارد شده با نام"
     override val roomInviteCode = "کد دعوت اتاق"
-    override val shareCodeHint = "این کد ۶ کاراکتری را برای ۲ تا ۴ دوست بفرستید تا وارد شوند."
-    override val waitingHostStart = "در انتظار شروع سال اول توسط میزبان..."
+    override val shareCodeHint = "این کد ۶ کاراکتری را برای دوستانتان بفرستید تا به میز بپیوندند."
+    override val waitingHostStart = "در انتظار شروع مسابقه توسط میزبان اتاق..."
     override val closeLobby = "بستن اتاق"
     override val leaveLobby = "خروج از اتاق"
     override val createPrivateRoom = "ساخت اتاق خصوصی"
@@ -1114,7 +1129,7 @@ object PersianStrings : AppStrings {
     override val tabMyRooms = "اتاق‌های من"
     override val tabCareerLedger = "کارنامه بازی‌ها"
     override val noActiveRooms = "هنوز اتاق فعالی ندارید. بالا اتاق بسازید یا کد ۶ حرفی دوستتان را وارد کنید."
-    override val noHistoryYet = "یک بازی آنلاین را تا سال ششم تمام کنید تا کارنامه شما اینجا ثبت شود."
+    override val noHistoryYet = "یک مسابقه آنلاین را به پایان برسانید تا نتیجه آن در کارنامه شما ثبت شود."
     override val openCaps = "ورود"
     override val winnerLabel = "برنده"
     override val completedShopsUnit = "کسب‌وکار تکمیل‌شده"

@@ -30,6 +30,11 @@ enum class AchievementId {
     RISK_CARD_STRATEGIST,
     RISK_BLITZ_COMMANDER,
     RISK_GLOBAL_VICTOR,
+    MARS_FIRST_MISSION,
+    MARS_TERRAFORM_MASTER,
+    MARS_SOLO_CONQUEROR,
+    MARS_MILESTONE_HUNTER,
+    MARS_VP_CENTURY,
 }
 
 data class AchievementSpec(
@@ -197,6 +202,51 @@ object AchievementCatalog {
             descEn = "Win a match of Risk: Global Conquest via Domination or Secret Mission.",
             descFa = "در یک مسابقه ریسک: فتح جهان از طریق سلطه جهانی یا مأموریت مخفی پیروز شوید.",
             gameId = GameCatalog.RISK_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MARS_FIRST_MISSION,
+            tier = AchievementTier.BRONZE,
+            titleEn = "Red Horizon",
+            titleFa = "افق سرخ",
+            descEn = "Complete your first expedition in Terraforming Mars.",
+            descFa = "نخستین مأموریت خود در زمینی‌سازی مریخ را به پایان برسانید.",
+            gameId = GameCatalog.MARS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MARS_MILESTONE_HUNTER,
+            tier = AchievementTier.SILVER,
+            titleEn = "Tharsis Pioneer",
+            titleFa = "پیشگام تارسیس",
+            descEn = "Reach a Terraform Rating of 40 or higher in a single Mars match.",
+            descFa = "در یک بازی زمینی‌سازی مریخ به رتبه TR ۴۰ یا بالاتر برسید.",
+            gameId = GameCatalog.MARS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MARS_SOLO_CONQUEROR,
+            tier = AchievementTier.GOLD,
+            titleEn = "14-Gen Solo Victor",
+            titleFa = "فاتح تک‌نفره ۱۴ نسلی",
+            descEn = "Terraform Mars completely within 14 generations in Solo mode.",
+            descFa = "در حالت تک‌نفره تا پایان نسل چهاردهم مریخ را کاملاً زمینی‌سازی کنید.",
+            gameId = GameCatalog.MARS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MARS_VP_CENTURY,
+            tier = AchievementTier.GOLD,
+            titleEn = "Centurion Architect",
+            titleFa = "معمار صد امتیازی",
+            descEn = "Score 100 or more Victory Points in a Terraforming Mars match.",
+            descFa = "در یک بازی زمینی‌سازی مریخ ۱۰۰ امتیاز یا بیشتر کسب کنید.",
+            gameId = GameCatalog.MARS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MARS_TERRAFORM_MASTER,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Architect of Mars",
+            titleFa = "معمار بزرگ مریخ",
+            descEn = "Win a match of Terraforming Mars (Solo or Multiplayer).",
+            descFa = "در یک مسابقه زمینی‌سازی مریخ (تک‌نفره یا چندنفره) پیروز شوید.",
+            gameId = GameCatalog.MARS_ID,
         ),
     )
 
@@ -375,6 +425,61 @@ object AchievementEvaluator {
         val matchMilestones = mutableListOf<UnlockedBadgeAward>()
 
         for (spec in AchievementCatalog.byGame(GameCatalog.RISK_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Terraforming Mars achievements for the local director summary.
+     */
+    fun evaluateMarsMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        isSolo: Boolean,
+        localVp: Int,
+        localTr: Int,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        earned.add(AchievementId.MARS_FIRST_MISSION)
+        if (localTr >= 40) earned.add(AchievementId.MARS_MILESTONE_HUNTER)
+        if (isSolo && won) earned.add(AchievementId.MARS_SOLO_CONQUEROR)
+        if (localVp >= 100) earned.add(AchievementId.MARS_VP_CENTURY)
+        if (won) earned.add(AchievementId.MARS_TERRAFORM_MASTER)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.MARS_ID)) {
             if (spec.id !in earned) continue
             val isFirst = spec.id.name !in existingState.unlockedIds
             val award = UnlockedBadgeAward(

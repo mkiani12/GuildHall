@@ -171,7 +171,11 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "isBot" to false,
                 "ready" to true,
             )
-            val initialPhase = if (resolvedGameId == GameCatalog.RISK_ID) "REINFORCE" else GamePhase.DEAL_LOTS.name
+            val initialPhase = when (resolvedGameId) {
+                GameCatalog.RISK_ID -> "REINFORCE"
+                GameCatalog.MARS_ID -> "MARS_CORP_SELECT"
+                else -> GamePhase.DEAL_LOTS.name
+            }
             val payload = mapOf<String, Any?>(
                 "gameId" to resolvedGameId,
                 "roomCode" to code,
@@ -799,7 +803,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "winnerName" to record.winnerName.trim().ifBlank { "Winner" }.take(40),
                 "finalCash" to record.finalCash.coerceIn(0, 50_000_000),
                 "rank" to record.rank.coerceIn(1, 6),
-                "playerCount" to record.playerCount.coerceIn(2, 6),
+                "playerCount" to record.playerCount.coerceIn(1, 6),
                 "completedBusinesses" to record.completedBusinesses.coerceIn(0, 42),
                 "createdAt" to FieldValue.serverTimestamp(),
             )

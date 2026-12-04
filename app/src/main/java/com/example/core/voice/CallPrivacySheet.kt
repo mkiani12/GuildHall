@@ -390,9 +390,9 @@ fun CallPrivacySettingsSheet(
                         )
                         Text(
                             text = if (isPersian) {
-                                "هنگام بازی چایناتاون یا ریسک، تماس‌های دوستان را مسدود می‌کند"
+                                "هنگام حضور در هر مسابقه فعال، تماس‌های ورودی دوستان به‌طور خودکار بی‌صدا می‌شوند"
                             } else {
-                                "Automatically silence incoming friend calls during Chinatown & Risk matches"
+                                "Automatically silence incoming friend calls while you are in an active match"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

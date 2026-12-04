@@ -25,6 +25,9 @@ enum class MissionObjectiveType {
     WIN_BATTLES,
     CLAIM_CONTINENT,
     TRADE_WAR_CARDS,
+    MARS_PLAY_PROJECTS,
+    MARS_RAISE_TERRAFORM,
+    MARS_CLAIM_MILESTONE,
 }
 
 data class DailyMissionTemplate(
@@ -157,6 +160,21 @@ sealed interface MissionEvent {
     data class WarCardsTraded(
         override val gameId: String = GameCatalog.RISK_ID,
         val count: Int = 1,
+    ) : MissionEvent
+
+    data class MarsProjectPlayed(
+        val count: Int = 1,
+        override val gameId: String = GameCatalog.MARS_ID,
+    ) : MissionEvent
+
+    data class MarsTerraformRaised(
+        val steps: Int = 1,
+        override val gameId: String = GameCatalog.MARS_ID,
+    ) : MissionEvent
+
+    data class MarsMilestoneClaimed(
+        val count: Int = 1,
+        override val gameId: String = GameCatalog.MARS_ID,
     ) : MissionEvent
 }
 
@@ -419,6 +437,68 @@ object DailyMissionCatalog {
             titleFa = "فاتح جهان",
             descEn = "Win 1 match of Risk: Global Conquest (Domination or Secret Mission).",
             descFa = "۱ مسابقه ریسک: فتح جهان (سلطه جهانی یا مأموریت مخفی) را ببرید.",
+        ),
+
+        // TERRAFORMING MARS DAILY MISSIONS
+        DailyMissionTemplate(
+            id = "mars_play_5_projects",
+            gameId = GameCatalog.MARS_ID,
+            objectiveType = MissionObjectiveType.MARS_PLAY_PROJECTS,
+            difficulty = MissionDifficulty.EASY,
+            target = 5,
+            coinReward = 65,
+            titleEn = "Martian Engineer",
+            titleFa = "مهندس مریخی",
+            descEn = "Play 5 Project Cards in Terraforming Mars.",
+            descFa = "۵ کارت پروژه در بازی زمینی‌سازی مریخ اجرا کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "mars_raise_terraform_5",
+            gameId = GameCatalog.MARS_ID,
+            objectiveType = MissionObjectiveType.MARS_RAISE_TERRAFORM,
+            difficulty = MissionDifficulty.EASY,
+            target = 5,
+            coinReward = 70,
+            titleEn = "Atmospheric Pioneer",
+            titleFa = "پیشگام جوّسازی",
+            descEn = "Raise Temperature, Oxygen, or Oceans 5 times in Terraforming Mars.",
+            descFa = "۵ گام دما، اکسیژن یا اقیانوس‌ها را در زمینی‌سازی مریخ افزایش دهید.",
+        ),
+        DailyMissionTemplate(
+            id = "mars_claim_1_milestone",
+            gameId = GameCatalog.MARS_ID,
+            objectiveType = MissionObjectiveType.MARS_CLAIM_MILESTONE,
+            difficulty = MissionDifficulty.MEDIUM,
+            target = 1,
+            coinReward = 105,
+            titleEn = "Tharsis Trailblazer",
+            titleFa = "پیشرو تارسیس",
+            descEn = "Claim 1 Milestone in Terraforming Mars.",
+            descFa = "۱ افتخار (Milestone) را در زمینی‌سازی مریخ تصاحب کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "mars_play_1_match",
+            gameId = GameCatalog.MARS_ID,
+            objectiveType = MissionObjectiveType.PLAY_MATCH,
+            difficulty = MissionDifficulty.MEDIUM,
+            target = 1,
+            coinReward = 115,
+            titleEn = "Red Planet Expedition",
+            titleFa = "سفر سیاره سرخ",
+            descEn = "Complete 1 match of Terraforming Mars (Solo or Multiplayer).",
+            descFa = "۱ بازی زمینی‌سازی مریخ (تک‌نفره یا چندنفره) را به پایان برسانید.",
+        ),
+        DailyMissionTemplate(
+            id = "mars_win_1_match",
+            gameId = GameCatalog.MARS_ID,
+            objectiveType = MissionObjectiveType.WIN_MATCH,
+            difficulty = MissionDifficulty.EPIC,
+            target = 1,
+            coinReward = 175,
+            titleEn = "Architect of Mars",
+            titleFa = "معمار مریخ",
+            descEn = "Win 1 match of Terraforming Mars (Multiplayer or 14-Gen Solo).",
+            descFa = "در ۱ مسابقه زمینی‌سازی مریخ (چندنفره یا تک‌نفره ۱۴ نسلی) پیروز شوید.",
         ),
     )
 
@@ -826,6 +906,18 @@ object DailyMissionManager {
         }
         MissionObjectiveType.TRADE_WAR_CARDS -> when (event) {
             is MissionEvent.WarCardsTraded -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.MARS_PLAY_PROJECTS -> when (event) {
+            is MissionEvent.MarsProjectPlayed -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.MARS_RAISE_TERRAFORM -> when (event) {
+            is MissionEvent.MarsTerraformRaised -> event.steps.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.MARS_CLAIM_MILESTONE -> when (event) {
+            is MissionEvent.MarsMilestoneClaimed -> event.count.coerceAtLeast(0)
             else -> 0
         }
     }

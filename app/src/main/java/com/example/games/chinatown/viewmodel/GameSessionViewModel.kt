@@ -745,6 +745,75 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordMarsMatchCompletion(summary: com.example.games.mars.viewmodel.MarsMatchCompletionSummary) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateMarsMatchEnd(
+            playerName = summary.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = summary.wonMatch,
+            isSolo = summary.isSolo,
+            localVp = summary.localVp,
+            localTr = summary.localTr,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (summary.mode) {
+                "ONLINE" -> GameMode.ONLINE.name
+                "NEARBY_LOCAL" -> GameMode.NEARBY_LOCAL.name
+                else -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "mars_${summary.sessionId}",
+                gameId = GameCatalog.MARS_ID,
+                mode = storageMode,
+                playerName = summary.localPlayerName,
+                winnerName = summary.winnerName,
+                finalCash = summary.localVp * 1000,
+                rank = summary.localRank,
+                playerCount = summary.playerCount.coerceIn(1, 5),
+                completedBusinesses = summary.localTr.coerceIn(0, 42),
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.MARS_ID,
+                        mode = storageMode,
+                        playerName = summary.localPlayerName,
+                        winnerName = summary.winnerName,
+                        finalCash = summary.localVp * 1000,
+                        rank = summary.localRank,
+                        playerCount = summary.playerCount.coerceIn(1, 5),
+                        completedBusinesses = summary.localTr.coerceIn(0, 42),
+                    )
+                )
+                if (storageMode == GameMode.ONLINE.name && !summary.isSolo) {
+                    val verifiedRoomCode = summary.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.MARS_ID,
+                            won = summary.wonMatch,
+                            playerCount = summary.playerCount,
+                            rank = summary.localRank,
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: summary.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun dismissMissionCelebration() {
         _uiState.update { it.copy(activeMissionCelebration = null) }
     }
@@ -2185,6 +2254,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val explicitMatch = snap.activeMatchGameIdForPresence
         return when {
             explicitMatch == GameCatalog.RISK_ID -> "Playing Risk" to GameCatalog.RISK_ID
+            explicitMatch == GameCatalog.MARS_ID -> "Playing Terraforming Mars" to GameCatalog.MARS_ID
             explicitMatch == GameCatalog.CHINATOWN_ID || snap.gameState != null ->
                 "Playing Chinatown" to GameCatalog.CHINATOWN_ID
             snap.activeOnlineRoom?.status == "LOBBY" ->

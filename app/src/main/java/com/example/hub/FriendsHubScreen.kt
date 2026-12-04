@@ -98,6 +98,7 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
+import com.example.core.ui.LiveBeaconDot
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.google.firebase.Firebase
@@ -153,6 +154,8 @@ fun FriendsHubTabContent(
     var friendCodeInput by remember { mutableStateOf("") }
     var copiedFeedback by remember { mutableStateOf(false) }
     var inviteTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // uid to name
+    var pendingCallBanTarget by remember { mutableStateOf<Triple<String, String, Int>?>(null) } // uid, name, avatar
+    var pendingRemoveFriendTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // friendshipId, name
 
     LaunchedEffect(Unit) {
         GoogleAuthHelper.attemptAutoSignIn(
@@ -172,6 +175,18 @@ fun FriendsHubTabContent(
         )
     }
 
+    val acceptedFriendsSummary = remember(friendsState.friendshipsState, friendsState.friendProfiles, currentUser?.uid) {
+        val myUid = currentUser?.uid ?: return@remember 0 to 0
+        val accepted = (friendsState.friendshipsState as? OnlineUiState.Success)
+            ?.data
+            ?.filter { it.status == "ACCEPTED" }
+            .orEmpty()
+        val online = accepted.count { f ->
+            friendsState.friendProfiles[f.otherUid(myUid)]?.isEffectivelyOnline() == true
+        }
+        online to accepted.size
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -187,16 +202,8 @@ fun FriendsHubTabContent(
         ) {
             // 1. Mahogany & Brass Friends Hub Header (status-bar safe)
             FriendsHubHeroHeader(
-                onlineFriendsCount = run {
-                    val myUid = currentUser?.uid ?: return@run 0
-                    val accepted = (friendsState.friendshipsState as? OnlineUiState.Success)
-                        ?.data
-                        ?.filter { it.status == "ACCEPTED" }
-                        .orEmpty()
-                    accepted.count { f ->
-                        friendsState.friendProfiles[f.otherUid(myUid)]?.isEffectivelyOnline() == true
-                    }
-                },
+                onlineFriendsCount = acceptedFriendsSummary.first,
+                totalFriendsCount = acceptedFriendsSummary.second,
                 isSignedIn = currentUser != null,
                 onOpenCallPrivacy = {
                     haptics.cardTap()
@@ -672,7 +679,12 @@ fun FriendsHubTabContent(
                                         },
                                         onToggleCallBanClick = {
                                             haptics.cardTap()
-                                            onToggleCallBanFriend(friendUid, friendName, friendAvatar)
+                                            if (friendUid in callBannedUids) {
+                                                // Restoring call access is non-destructive -> apply immediately
+                                                onToggleCallBanFriend(friendUid, friendName, friendAvatar)
+                                            } else {
+                                                pendingCallBanTarget = Triple(friendUid, friendName, friendAvatar)
+                                            }
                                         },
                                         onInviteClick = {
                                             haptics.cardTap()
@@ -684,7 +696,7 @@ fun FriendsHubTabContent(
                                         },
                                         onRemoveClick = {
                                             haptics.cardTap()
-                                            onRemoveOrDeclineFriendship(friendship.id)
+                                            pendingRemoveFriendTarget = friendship.id to friendName
                                         },
                                     )
                                 }
@@ -711,11 +723,124 @@ fun FriendsHubTabContent(
             onDismiss = { inviteTarget = null },
         )
     }
+
+    // Confirm Ban Calls Dialog (destructive action guard)
+    pendingCallBanTarget?.let { (uid, name, avatar) ->
+        AlertDialog(
+            onDismissRequest = { pendingCallBanTarget = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("confirm_call_ban_dialog"),
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.PhoneDisabled,
+                    contentDescription = null,
+                    tint = LacquerRed,
+                )
+            },
+            title = {
+                Text(
+                    text = if (strings.isPersian) "مسدود کردن تماس‌های $name؟" else "Ban Calls from $name?",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Text(
+                    text = if (strings.isPersian) {
+                        "$name همچنان در فهرست دوستان شما باقی می‌ماند و می‌توانید با هم بازی کنید، اما تماس‌های صوتی او به‌طور خودکار رد می‌شوند."
+                    } else {
+                        "$name will remain on your friends list and can still join your games, but they will not be able to call you until you allow calls again."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        pendingCallBanTarget = null
+                        onToggleCallBanFriend(uid, name, avatar)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed, contentColor = IvoryCardSurface),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("confirm_call_ban_btn"),
+                ) {
+                    Text(
+                        text = if (strings.isPersian) "مسدود کردن تماس" else "Ban Calls",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCallBanTarget = null }) {
+                    Text(strings.cancelLabel)
+                }
+            },
+        )
+    }
+
+    // Confirm Remove Friend Dialog (destructive action guard)
+    pendingRemoveFriendTarget?.let { (friendshipId, name) ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoveFriendTarget = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("confirm_remove_friend_dialog"),
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.PersonRemove,
+                    contentDescription = null,
+                    tint = LacquerRed,
+                )
+            },
+            title = {
+                Text(
+                    text = if (strings.isPersian) "حذف $name از دوستان؟" else "Remove $name from Friends?",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Text(
+                    text = if (strings.isPersian) {
+                        "$name از فهرست دوستان شما حذف می‌شود و برای دعوت یا تماس مستقیم باید دوباره درخواست دوستی بفرستید."
+                    } else {
+                        "$name will be removed from your friends list. You will need to send a new friend request to reconnect or place direct calls."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        haptics.cardTap()
+                        pendingRemoveFriendTarget = null
+                        onRemoveOrDeclineFriendship(friendshipId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed, contentColor = IvoryCardSurface),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("confirm_remove_friend_btn"),
+                ) {
+                    Text(
+                        text = if (strings.isPersian) "حذف دوست" else "Remove Friend",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveFriendTarget = null }) {
+                    Text(strings.cancelLabel)
+                }
+            },
+        )
+    }
 }
 
 @Composable
 private fun FriendsHubHeroHeader(
     onlineFriendsCount: Int,
+    totalFriendsCount: Int,
     isSignedIn: Boolean,
     onOpenCallPrivacy: () -> Unit,
     onSignOut: () -> Unit,
@@ -744,83 +869,137 @@ private fun FriendsHubHeroHeader(
             )
         }
 
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = LacquerRed,
-                border = BorderStroke(1.5.dp, BurnishedGoldBright),
-                modifier = Modifier.size(48.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Groups,
-                        contentDescription = strings.friendsHubTitle,
-                        tint = BurnishedGoldBright,
-                        modifier = Modifier.size(26.dp),
-                    )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = LacquerRed,
+                    border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                    modifier = Modifier.size(46.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Groups,
+                            contentDescription = strings.friendsHubTitle,
+                            tint = BurnishedGoldBright,
+                            modifier = Modifier.size(25.dp),
+                        )
+                    }
                 }
-            }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
                         text = strings.friendsHubTitle,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = IvoryCardSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (isSignedIn) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = ImperialJade.copy(alpha = 0.9f),
-                            border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
+                    Text(
+                        text = strings.friendsHubSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IvoryCardSurface.copy(alpha = 0.80f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (isSignedIn) {
+                    IconButton(
+                        onClick = onOpenCallPrivacy,
+                        modifier = Modifier.testTag("friends_call_privacy_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = if (strings.isPersian) "حریم خصوصی تماس‌ها" else "Call Privacy",
+                            tint = BurnishedGoldBright,
+                        )
+                    }
+                    IconButton(
+                        onClick = onSignOut,
+                        modifier = Modifier.testTag("friends_sign_out_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = "Sign out",
+                            tint = BurnishedGoldBright,
+                        )
+                    }
+                }
+            }
+
+            // Dedicated live status pill row below title (zero horizontal crowding / wrapping)
+            if (isSignedIn) {
+                val hasOnline = onlineFriendsCount > 0
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (hasOnline) ImperialJade.copy(alpha = 0.92f) else Color(0xFF281613),
+                        border = BorderStroke(
+                            1.dp,
+                            if (hasOnline) Color(0xFF8BF3CE) else BurnishedGold.copy(alpha = 0.45f),
+                        ),
+                        modifier = Modifier.testTag("friends_online_status_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            if (hasOnline) {
+                                LiveBeaconDot(color = Color(0xFFA7F3D0), size = 7.dp)
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(IvoryCardSurface.copy(alpha = 0.45f)),
+                                )
+                            }
                             Text(
                                 text = String.format(strings.onlineCountFormat, strings.digits(onlineFriendsCount)),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = IvoryCardSurface,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (hasOnline) IvoryCardSurface else IvoryCardSurface.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
-                }
-                Text(
-                    text = strings.friendsHubSubtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = IvoryCardSurface.copy(alpha = 0.84f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
 
-            if (isSignedIn) {
-                IconButton(
-                    onClick = onOpenCallPrivacy,
-                    modifier = Modifier.testTag("friends_call_privacy_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Security,
-                        contentDescription = if (strings.isPersian) "حریم خصوصی تماس‌ها" else "Call Privacy",
-                        tint = BurnishedGoldBright,
-                    )
-                }
-                IconButton(
-                    onClick = onSignOut,
-                    modifier = Modifier.testTag("friends_sign_out_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = "Sign out",
-                        tint = BurnishedGoldBright,
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFF281613).copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) {
+                                "${strings.digits(totalFriendsCount)} دوست"
+                            } else {
+                                "$totalFriendsCount ${if (totalFriendsCount == 1) "Friend" else "Friends"}"
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = BurnishedGoldBright,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                        )
+                    }
                 }
             }
         }

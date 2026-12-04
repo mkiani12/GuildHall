@@ -58,6 +58,12 @@ import com.example.games.chinatown.ui.screens.NearbyLocalLobbyScreen
 import com.example.games.chinatown.ui.screens.PassAndPlayLobbyScreen
 import com.example.games.chinatown.viewmodel.GameSessionViewModel
 import com.example.games.chinatown.viewmodel.OnlineUiState
+import com.example.games.mars.model.MarsPlayMode
+import com.example.games.mars.ui.screens.MarsInteractiveTutorialScreen
+import com.example.games.mars.ui.screens.MarsMatchWorkspaceScreen
+import com.example.games.mars.ui.screens.MarsNearbyLobbyScreen
+import com.example.games.mars.ui.screens.MarsPassAndPlaySetupScreen
+import com.example.games.mars.viewmodel.MarsSessionViewModel
 import com.example.games.risk.ui.screens.RiskInteractiveTutorialScreen
 import com.example.games.risk.ui.screens.RiskMatchWorkspaceScreen
 import com.example.games.risk.ui.screens.RiskNearbyLobbyScreen
@@ -87,6 +93,10 @@ object GuildHallRoutes {
     const val RISK_PASS_AND_PLAY = "risk_pass_and_play"
     const val RISK_NEARBY = "risk_nearby"
     const val RISK_MATCH = "risk_match"
+    const val MARS_TUTORIAL = "mars_tutorial"
+    const val MARS_PASS_AND_PLAY = "mars_pass_and_play"
+    const val MARS_NEARBY = "mars_nearby"
+    const val MARS_MATCH = "mars_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
     fun playerProfile(uid: String? = null): String =
@@ -118,12 +128,15 @@ class MainActivity : ComponentActivity() {
 fun GuildHallApp(
     viewModel: GameSessionViewModel = viewModel(),
     riskViewModel: RiskSessionViewModel = viewModel(),
+    marsViewModel: MarsSessionViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val nearbyState by viewModel.nearbyState.collectAsStateWithLifecycle()
     val riskUiState by riskViewModel.uiState.collectAsStateWithLifecycle()
     val riskNearbyState by riskViewModel.nearbyState.collectAsStateWithLifecycle()
+    val marsUiState by marsViewModel.uiState.collectAsStateWithLifecycle()
+    val marsNearbyState by marsViewModel.nearbyState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -179,7 +192,28 @@ fun GuildHallApp(
         }
     }
 
-    // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts Chinatown or Risk
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match history with MarsSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        marsViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        marsViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        marsViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(marsViewModel) {
+        marsViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(marsViewModel) {
+        marsViewModel.matchCompletions.collect { summary ->
+            viewModel.recordMarsMatchCompletion(summary)
+        }
+    }
+
+    // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts a game
     LaunchedEffect(uiState.gameState?.sessionId) {
         if (uiState.gameState != null &&
             navController.currentDestination?.route != GuildHallRoutes.CHINATOWN_MATCH
@@ -194,6 +228,15 @@ fun GuildHallApp(
             navController.currentDestination?.route != GuildHallRoutes.RISK_MATCH
         ) {
             navController.navigate(GuildHallRoutes.RISK_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
+    LaunchedEffect(marsUiState.matchState?.matchId) {
+        if (marsUiState.matchState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.MARS_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.MARS_MATCH) {
                 launchSingleTop = true
             }
         }
@@ -257,6 +300,7 @@ fun GuildHallApp(
         val activeGame = when (currentRoute) {
             GuildHallRoutes.CHINATOWN_MATCH -> GameCatalog.CHINATOWN_ID
             GuildHallRoutes.RISK_MATCH -> GameCatalog.RISK_ID
+            GuildHallRoutes.MARS_MATCH -> GameCatalog.MARS_ID
             else -> ""
         }
         viewModel.setActiveMatchPresence(activeGame)
@@ -300,6 +344,15 @@ fun GuildHallApp(
         riskUiState.localPlayerId,
         riskUiState.localDisplayName,
         riskUiState.localAvatarId,
+        marsNearbyState.connectedEndpoints,
+        marsNearbyState.activeGameId,
+        marsUiState.nearbyRoster,
+        marsUiState.nearbyVoiceChatEnabled,
+        marsUiState.matchState?.mode,
+        marsUiState.matchState?.players,
+        marsUiState.localPlayerId,
+        marsUiState.localDisplayName,
+        marsUiState.localAvatarId,
     ) {
         val activeOnlineRoom = uiState.activeOnlineRoom
         val isOnOnlineMatchOrLounge = (
@@ -308,18 +361,24 @@ fun GuildHallApp(
                 activeOnlineRoom.status == "LOBBY"
             ) ||
             (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.ONLINE) ||
-            (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.ONLINE)
+            (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.ONLINE) ||
+            (currentRoute == GuildHallRoutes.MARS_MATCH && marsUiState.matchState?.mode == MarsPlayMode.ONLINE)
 
         val chinatownLocalConnected = nearbyState.connectedEndpoints.isNotEmpty() &&
             nearbyState.activeGameId == GameCatalog.CHINATOWN_ID
         val riskLocalConnected = riskNearbyState.connectedEndpoints.isNotEmpty() &&
             riskNearbyState.activeGameId == GameCatalog.RISK_ID
+        val marsLocalConnected = marsNearbyState.connectedEndpoints.isNotEmpty() &&
+            marsNearbyState.activeGameId == GameCatalog.MARS_ID
 
         val chinatownLocalActive = uiState.nearbyVoiceChatEnabled &&
             chinatownLocalConnected &&
             !isOnOnlineMatchOrLounge
         val riskLocalActive = riskUiState.nearbyVoiceChatEnabled &&
             riskLocalConnected &&
+            !isOnOnlineMatchOrLounge
+        val marsLocalActive = marsUiState.nearbyVoiceChatEnabled &&
+            marsLocalConnected &&
             !isOnOnlineMatchOrLounge
 
         val onlineVoiceActive = uiState.onlineVoiceChatEnabled &&
@@ -336,6 +395,7 @@ fun GuildHallApp(
                 riskLocalActive = riskLocalActive,
                 hasActiveDirectOnlineCall = activeDirectCall != null && signedInUid != null,
                 onlineRoomVoiceActive = onlineVoiceActive,
+                marsLocalActive = marsLocalActive,
             )
         ) {
             WalkieVoiceSessionTarget.LOCAL_NEARBY_CHINATOWN -> {
@@ -438,6 +498,55 @@ fun GuildHallApp(
                     }
                 }
             }
+            WalkieVoiceSessionTarget.LOCAL_NEARBY_MARS -> {
+                val rosterUidById = marsUiState.nearbyRoster.associate { it.id to it.onlineUid }
+                val gamePlayers = marsUiState.matchState
+                    ?.takeIf { it.mode == MarsPlayMode.NEARBY_LOCAL }
+                    ?.players
+                    ?.filter { !it.isBot }
+                    ?.mapIndexed { idx, p ->
+                        WalkiePeer(
+                            playerId = p.id,
+                            displayName = p.name,
+                            avatarId = p.avatarId,
+                            isHost = idx == 0,
+                            onlineUid = p.onlineUid ?: rosterUidById[p.id],
+                        )
+                    }
+                    .orEmpty()
+                val rosterPeers = marsUiState.nearbyRoster
+                    .filter { !it.isBot }
+                    .map { seat ->
+                        WalkiePeer(
+                            playerId = seat.id,
+                            displayName = seat.name,
+                            avatarId = seat.avatarId,
+                            isHost = seat.host,
+                            onlineUid = seat.onlineUid,
+                        )
+                    }
+                val fallbackPeers = marsNearbyState.connectedEndpoints.map { (epId, epName) ->
+                    WalkiePeer(playerId = epId, displayName = epName, isHost = epId == marsNearbyState.hostEndpointId)
+                }
+                val peers = when {
+                    gamePlayers.any { it.playerId != marsUiState.localPlayerId } -> gamePlayers
+                    rosterPeers.any { it.playerId != marsUiState.localPlayerId } -> rosterPeers
+                    else -> fallbackPeers
+                }
+                walkieController.syncNearbySession(
+                    manager = marsViewModel.nearbyManager,
+                    localPlayerId = marsUiState.localPlayerId,
+                    localDisplayName = marsUiState.localDisplayName,
+                    localAvatarId = marsUiState.localAvatarId,
+                    peers = peers,
+                )
+                if (activeDirectCall != null && signedInUid != null) {
+                    val partnerUid = activeDirectCall.partnerUid(signedInUid)
+                    if (peers.any { it.onlineUid == partnerUid }) {
+                        viewModel.endActiveDirectCall()
+                    }
+                }
+            }
             WalkieVoiceSessionTarget.DIRECT_ONLINE_CALL -> {
                 val call = activeDirectCall ?: return@LaunchedEffect
                 val uid = signedInUid ?: return@LaunchedEffect
@@ -490,6 +599,21 @@ fun GuildHallApp(
                         )
                     }
                     .orEmpty()
+                val marsOnlinePlayers = marsUiState.matchState
+                    ?.takeIf { it.mode == MarsPlayMode.ONLINE }
+                    ?.players
+                    ?.filter { !it.isBot && (it.onlineUid ?: it.id) !in blocked }
+                    ?.map { p ->
+                        val peerUid = p.onlineUid ?: p.id
+                        WalkiePeer(
+                            playerId = peerUid,
+                            displayName = p.name,
+                            avatarId = p.avatarId,
+                            isHost = peerUid == room.hostUid,
+                            onlineUid = peerUid,
+                        )
+                    }
+                    .orEmpty()
                 val rosterPeers = room.roster
                     .filter { !it.isBot && it.id !in blocked }
                     .map { seat ->
@@ -502,6 +626,7 @@ fun GuildHallApp(
                         )
                     }
                 val onlinePeers = when {
+                    currentRoute == GuildHallRoutes.MARS_MATCH && marsOnlinePlayers.isNotEmpty() -> marsOnlinePlayers
                     currentRoute == GuildHallRoutes.RISK_MATCH && riskOnlinePlayers.isNotEmpty() -> riskOnlinePlayers
                     currentRoute == GuildHallRoutes.CHINATOWN_MATCH && chinatownOnlinePlayers.isNotEmpty() -> chinatownOnlinePlayers
                     else -> rosterPeers
@@ -754,6 +879,11 @@ fun GuildHallApp(
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.RISK_PASS_AND_PLAY)
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
+                                GameCatalog.MARS_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.MARS_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.MARS_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
                         },
@@ -763,6 +893,9 @@ fun GuildHallApp(
                                     launchSingleTop = true
                                 }
                                 GameCatalog.RISK_ID -> navController.navigate(GuildHallRoutes.RISK_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.MARS_ID -> navController.navigate(GuildHallRoutes.MARS_TUTORIAL) {
                                     launchSingleTop = true
                                 }
                             }
@@ -802,10 +935,10 @@ fun GuildHallApp(
                         onOpenRoom = viewModel::openOnlineRoom,
                         onStartOnlineMatch = {
                             val activeRoom = uiState.activeOnlineRoom
-                            if (activeRoom != null && activeRoom.gameId == GameCatalog.RISK_ID) {
-                                riskViewModel.startOnlineRiskMatchAsHost(activeRoom)
-                            } else {
-                                viewModel.startOnlineMatchAsHost()
+                            when (activeRoom?.gameId) {
+                                GameCatalog.RISK_ID -> riskViewModel.startOnlineRiskMatchAsHost(activeRoom)
+                                GameCatalog.MARS_ID -> marsViewModel.startOnlineMatchAsHost(activeRoom)
+                                else -> viewModel.startOnlineMatchAsHost()
                             }
                         },
                         onLeaveLobby = { viewModel.leaveActiveOnlineLobby(terminateIfHost = false) },
@@ -1072,6 +1205,57 @@ fun GuildHallApp(
                         onTerminateMatchAsHost = {
                             riskViewModel.exitMatchToHub()
                             viewModel.terminateActiveOnlineRoomAsHost()
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.MARS_TUTORIAL) {
+                    MarsInteractiveTutorialScreen(
+                        onComplete = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.MARS_ID))
+                            navController.popBackStack()
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.MARS_PASS_AND_PLAY) {
+                    MarsPassAndPlaySetupScreen(
+                        uiState = marsUiState,
+                        viewModel = marsViewModel,
+                        onStartMatch = {
+                            navController.navigate(GuildHallRoutes.MARS_MATCH) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.MARS_NEARBY) {
+                    MarsNearbyLobbyScreen(
+                        uiState = marsUiState,
+                        nearbyState = marsNearbyState,
+                        viewModel = marsViewModel,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.MARS_MATCH) {
+                    MarsMatchWorkspaceScreen(
+                        uiState = marsUiState,
+                        viewModel = marsViewModel,
+                        onExitToHub = {
+                            marsViewModel.leaveMatch()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.MARS_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                }
+                            }
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
                         },
                     )

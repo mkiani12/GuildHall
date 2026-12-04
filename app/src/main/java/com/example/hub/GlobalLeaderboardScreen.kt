@@ -229,9 +229,10 @@ fun GlobalLeaderboardTabContent(
                     LeaderboardGameFilter.entries.forEach { filter ->
                         val selected = filter == selectedFilter
                         val label = when (filter) {
-                            LeaderboardGameFilter.ALL -> if (strings.isPersian) "همه بازی‌ها" else "All Games"
+                            LeaderboardGameFilter.ALL -> if (strings.isPersian) "همه" else "All"
                             LeaderboardGameFilter.RISK -> if (strings.isPersian) "ریسک" else "Risk"
                             LeaderboardGameFilter.CHINATOWN -> if (strings.isPersian) "چایناتاون" else "Chinatown"
+                            LeaderboardGameFilter.MARS -> if (strings.isPersian) "مریخ" else "Mars"
                         }
                         Surface(
                             onClick = {
@@ -320,9 +321,9 @@ fun GlobalLeaderboardTabContent(
                                     )
                                     Text(
                                         text = if (strings.isPersian) {
-                                            "اولین بازی آنلاین خود را تمام کنید تا نامتان در صدر جدول ثبت شود!"
+                                            "اولین مسابقه آنلاین خود را در هر یک از بازی‌ها تمام کنید تا در صدر جدول ثبت شوید!"
                                         } else {
-                                            "Complete an online match in Risk or Chinatown to claim the #1 spot!"
+                                            "Complete an online match in any GuildHall game to claim the #1 spot!"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,

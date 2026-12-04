@@ -1156,10 +1156,10 @@ private fun OnlineWaitingRoomCard(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    val startLabel = if (room.gameId == GameCatalog.RISK_ID) {
-                        if (strings.isPersian) "آغاز نبرد جهانی" else "Launch Global Conquest"
-                    } else {
-                        strings.dealYear1Label
+                    val startLabel = when (room.gameId) {
+                        GameCatalog.RISK_ID -> if (strings.isPersian) "آغاز نبرد جهانی" else "Launch Global Conquest"
+                        GameCatalog.MARS_ID -> if (strings.isPersian) "آغاز زمینی‌سازی مریخ" else "Launch Terraforming Mars"
+                        else -> strings.dealYear1Label
                     }
                     Text(
                         text = if (room.roster.size >= gameDesc.minPlayers) {

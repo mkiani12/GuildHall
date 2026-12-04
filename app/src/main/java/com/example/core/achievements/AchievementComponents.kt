@@ -129,6 +129,11 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.RISK_CARD_STRATEGIST -> Icons.Default.Style
     AchievementId.RISK_BLITZ_COMMANDER -> Icons.Default.Bolt
     AchievementId.RISK_GLOBAL_VICTOR -> Icons.Default.EmojiEvents
+    AchievementId.MARS_FIRST_MISSION -> Icons.Default.Public
+    AchievementId.MARS_TERRAFORM_MASTER -> Icons.Default.AutoAwesome
+    AchievementId.MARS_SOLO_CONQUEROR -> Icons.Default.MilitaryTech
+    AchievementId.MARS_MILESTONE_HUNTER -> Icons.Default.WorkspacePremium
+    AchievementId.MARS_VP_CENTURY -> Icons.Default.EmojiEvents
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {

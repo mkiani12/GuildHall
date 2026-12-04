@@ -109,6 +109,7 @@ object GameCatalog {
 
     const val CHINATOWN_ID = "chinatown_1965"
     const val RISK_ID = "risk_world"
+    const val MARS_ID = "terraforming_mars"
 
     val allGames: List<GameDescriptor> = listOf(
         GameDescriptor(
@@ -147,6 +148,28 @@ object GameCatalog {
             minPlayers = 2,
             maxPlayers = 6,
             estimatedMinutes = 35,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = MARS_ID,
+            category = GameCategory.BOARD_GAMES,
+            titleEn = "Terraforming Mars",
+            titleFa = "زمینی‌سازی مریخ",
+            subtitleEn = "Lead rival megacorporations across 208 projects, 12 corps, and the 61-hex Tharsis atlas.",
+            subtitleFa = "رهبری ابرشرکت‌ها در ۲۰۸ پروژه، ۱۲ شرکت و نقشه ۶۱خانه‌ای تارسیس.",
+            badgeEn = "THARSIS · 208 CARDS",
+            badgeFa = "تارسیس · ۲۰۸ کارت",
+            iconRes = R.drawable.img_mars_icon,
+            bannerRes = R.drawable.img_mars_hero,
+            minPlayers = 1,
+            maxPlayers = 5,
+            estimatedMinutes = 45,
             supportedModes = listOf(
                 GuildPlayMode.NEARBY_LOCAL,
                 GuildPlayMode.PASS_AND_PLAY,

@@ -139,6 +139,7 @@ enum class WalkieTransportMode {
 enum class WalkieVoiceSessionTarget {
     LOCAL_NEARBY_CHINATOWN,
     LOCAL_NEARBY_RISK,
+    LOCAL_NEARBY_MARS,
     DIRECT_ONLINE_CALL,
     ONLINE_ROOM,
     NONE,
@@ -155,9 +156,11 @@ object WalkieSessionPriorityResolver {
         riskLocalActive: Boolean,
         hasActiveDirectOnlineCall: Boolean,
         onlineRoomVoiceActive: Boolean,
+        marsLocalActive: Boolean = false,
     ): WalkieVoiceSessionTarget = when {
         chinatownLocalActive -> WalkieVoiceSessionTarget.LOCAL_NEARBY_CHINATOWN
         riskLocalActive -> WalkieVoiceSessionTarget.LOCAL_NEARBY_RISK
+        marsLocalActive -> WalkieVoiceSessionTarget.LOCAL_NEARBY_MARS
         hasActiveDirectOnlineCall -> WalkieVoiceSessionTarget.DIRECT_ONLINE_CALL
         onlineRoomVoiceActive -> WalkieVoiceSessionTarget.ONLINE_ROOM
         else -> WalkieVoiceSessionTarget.NONE
