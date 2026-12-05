@@ -1,6 +1,9 @@
 package com.example.games.risk.ui
 
 import androidx.compose.ui.graphics.Color
+import com.example.games.risk.model.RiskDiplomacyEvent
+import com.example.games.risk.model.RiskDiplomacyReason
+import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskVictoryMode
@@ -386,6 +389,84 @@ data class RiskStringBundle(
     val nearbyLostConnectionSubtitle: String get() = if (isPersian) "برای بازپس‌گیری صندلی خود دوباره متصل شوید" else "Tap to rejoin your exact seat without duplicating"
     val nearbyReconnectBtn: String get() = if (isPersian) "اتصال مجدد" else "Reconnect"
     val nearbyReconnectingLabel: String get() = if (isPersian) "در حال یافتن میزبان..." else "Searching for host..."
+
+    // Diplomacy, Pacts & Strategic Betrayal
+    val alliancePactLabel: String get() = if (isPersian) "پیمان اتحاد" else "Alliance Pact"
+    val proposeAllianceBtn: String get() = if (isPersian) "پیشنهاد اتحاد" else "Propose Pact"
+    val acceptPactBtn: String get() = if (isPersian) "پذیرش اتحاد" else "Accept Pact"
+    val declinePactBtn: String get() = if (isPersian) "رد" else "Decline"
+    val breakAllianceBtn: String get() = if (isPersian) "لغو پیمان" else "End Pact"
+    val proposalPendingTag: String get() = if (isPersian) "در انتظار..." else "Pending..."
+    val selectCommonEnemyTitle: String get() = if (isPersian) "هدف مشترک را برگزینید" else "Select Common Rival"
+
+    fun alliedWithTag(partnerName: String): String =
+        if (isPersian) "هم‌پیمان با $partnerName" else "Allied w/ $partnerName"
+
+    fun alliedAgainstTag(enemyName: String): String =
+        if (isPersian) "هدف: $enemyName" else "vs $enemyName"
+
+    fun betrayalsTag(count: Int): String =
+        if (isPersian) "${digits(count)} پیمان‌شکنی" else "${digits(count)} Betrayal" + if (count == 1) "" else "s"
+
+    fun incomingProposalBannerTitle(fromName: String): String =
+        if (isPersian) "$fromName پیشنهاد پیمان اتحاد داده است" else "$fromName proposes an Alliance Pact"
+
+    fun incomingProposalBannerTarget(enemyName: String?): String = when {
+        enemyName.isNullOrBlank() -> if (isPersian) "پیمان عدم تجاوز متقابل" else "Mutual non-aggression pact"
+        isPersian -> "هدف مشترک: $enemyName"
+        else -> "Coordinated front against $enemyName"
+    }
+
+    fun allyBetrayalWarning(allyName: String): String =
+        if (isPersian) "هشدار: حمله به متحد ($allyName) پیمان‌شکنی محسوب می‌شود و پیمان را می‌شکند!"
+        else "Betrayal Warning: Attacking ally $allyName will shatter your pact!"
+
+    fun diplomacyReasonText(reasonCode: String): String = when (reasonCode) {
+        RiskDiplomacyReason.STOP_LEADER -> if (isPersian) "برای مهار صدرنشین" else "To contain the leader"
+        RiskDiplomacyReason.CONTAIN_OBJECTIVES -> if (isPersian) "برای توقف پیروزی اهداف" else "To block imminent victory"
+        RiskDiplomacyReason.SECURE_FLANK -> if (isPersian) "برای امن‌سازی مرزها" else "To secure shared borders"
+        RiskDiplomacyReason.THREAT_NEUTRALIZED -> if (isPersian) "تهدید مشترک برطرف شد" else "Common threat neutralized"
+        RiskDiplomacyReason.ALLY_BECAME_LEADER -> if (isPersian) "متحد به تهدید اول تبدیل شد" else "Ally became top threat"
+        RiskDiplomacyReason.WINNING_STRIKE -> if (isPersian) "ضربه سرنوشت‌ساز پیروزی" else "Decisive winning opportunity"
+        RiskDiplomacyReason.OPPORTUNISTIC_BETRAYAL -> if (isPersian) "چرخش تاکتیکی در نبرد" else "Tactical shift of allegiance"
+        RiskDiplomacyReason.BORDER_BUILDUP -> if (isPersian) "تجمع مشکوک نیرو در مرز" else "Suspicious border buildup"
+        RiskDiplomacyReason.BOXED_IN -> if (isPersian) "نیاز به مسیر پیشروی جدید" else "Need expansion corridor"
+        RiskDiplomacyReason.PLAYER_INITIATED -> if (isPersian) "پیشنهاد مستقیم فرمانده" else "Commander initiative"
+        else -> ""
+    }
+
+    fun diplomacyEventText(event: RiskDiplomacyEvent, state: RiskGameState): String {
+        val actor = state.playerById(event.actorId)?.name ?: event.actorId
+        val target = state.playerById(event.targetPlayerId)?.name ?: event.targetPlayerId
+        val enemy = event.commonEnemyId?.let { state.playerById(it)?.name }
+        val reasonNote = diplomacyReasonText(event.reasonCode)
+        return when (event.type) {
+            "PROPOSED" -> if (isPersian) {
+                if (enemy != null) "$actor به $target پیشنهاد اتحاد علیه $enemy داد."
+                else "$actor به $target پیشنهاد پیمان اتحاد داد."
+            } else {
+                if (enemy != null) "$actor proposed a pact to $target against $enemy."
+                else "$actor proposed a non-aggression pact to $target."
+            }
+            "ACCEPTED" -> if (isPersian) {
+                if (enemy != null) "$actor و $target علیه $enemy هم‌پیمان شدند!"
+                else "$actor و $target پیمان اتحاد بستند!"
+            } else {
+                if (enemy != null) "$actor & $target forged an alliance against $enemy!"
+                else "$actor & $target formed an alliance pact!"
+            }
+            "DECLINED" -> if (isPersian) "$actor پیشنهاد اتحاد $target را رد کرد." else "$actor declined $target's alliance offer."
+            "BROKEN" -> {
+                val base = if (isPersian) "$actor پیمان با $target را لغو کرد." else "$actor dissolved the pact with $target."
+                if (reasonNote.isNotBlank()) "$base ($reasonNote)" else base
+            }
+            "BETRAYAL" -> {
+                val base = if (isPersian) "پیمان‌شکنی! $actor به متحد خود $target حمله کرد!" else "BETRAYAL! $actor attacked ally $target!"
+                if (reasonNote.isNotBlank()) "$base — $reasonNote" else base
+            }
+            else -> if (isPersian) "رویداد دیپلماتیک: $actor" else "Diplomatic update: $actor"
+        }
+    }
 
     // Tutorial
     val tutorialTitle: String get() = if (isPersian) "آموزش تعاملی ریسک" else "Risk Field Training"

@@ -15,6 +15,10 @@ import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionTypes
+import com.example.games.risk.model.RiskAlliancePact
+import com.example.games.risk.model.RiskAllianceProposal
+import com.example.games.risk.model.RiskBetrayalRecord
+import com.example.games.risk.model.RiskDiplomacyReason
 import com.example.games.risk.model.RiskLogEntry
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskTerritoryState
@@ -34,7 +38,11 @@ import com.example.games.risk.ui.components.RiskBattleAnimationEvent
 import com.example.games.risk.ui.components.RiskBattleAnimationOverlay
 import com.example.games.risk.ui.components.RiskBottomCommandDock
 import com.example.games.risk.ui.components.RiskCollapsibleHistoryLog
+import com.example.games.risk.ui.components.RiskCommandersRosterSheet
 import com.example.games.risk.ui.components.RiskDiceRollerPanel
+import com.example.games.risk.ui.components.RiskDiplomacyProposalBanner
+import com.example.games.risk.ui.components.matchesFilter
+import com.example.games.risk.ui.components.RiskHistoryFilter
 import com.example.games.risk.viewmodel.RiskUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -619,6 +627,125 @@ class RiskHistoryAndDiceRollerTest {
         composeTestRule.onNodeWithTag("risk_battle_overlay_dismiss").performClick()
         composeTestRule.waitForIdle()
         assertEquals(1, dismissCount)
+    }
+
+    @Test
+    fun diplomacyBannerBetrayalWarningAndRosterPactControlsRenderAndRespondCorrectly() {
+        val strings = RiskStringBundle(isPersian = false)
+        val base = RiskEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Human", 0, ready = true, host = true, avatarId = 0, isBot = false),
+                LobbySeat("p2", "General Vance", 1, ready = true, host = false, avatarId = 1, isBot = true),
+                LobbySeat("p3", "Marshal Aria", 2, ready = true, host = false, avatarId = 2, isBot = true),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            random = Random(91),
+        )
+        val customTerritories = RiskWorldAtlas.territories.associate { def ->
+            when (def.id) {
+                "alaska" -> def.id to RiskTerritoryState(def.id, "p1", 6)
+                "kamchatka" -> def.id to RiskTerritoryState(def.id, "p2", 2)
+                else -> def.id to RiskTerritoryState(def.id, "p3", 2)
+            }
+        }
+        val proposal = RiskAllianceProposal(
+            id = "prop_ui_1",
+            fromPlayerId = "p3",
+            toPlayerId = "p1",
+            targetPlayerId = "p2",
+            proposedTurn = 2,
+            reasonCode = RiskDiplomacyReason.STOP_LEADER,
+        )
+        val alliedState = base.copy(
+            phase = RiskPhase.ATTACK.name,
+            activePlayerIndex = 0,
+            territories = customTerritories,
+            alliances = listOf(RiskAlliancePact("p1", "p2", targetPlayerId = "p3", formedTurn = 1, reasonCode = RiskDiplomacyReason.STOP_LEADER)),
+            allianceProposals = listOf(proposal),
+            betrayals = listOf(RiskBetrayalRecord("p3", "p2", turn = 1, reasonCode = RiskDiplomacyReason.OPPORTUNISTIC_BETRAYAL)),
+            players = base.players.map { it.copy(reinforcementsRemaining = 0) },
+        )
+
+        var respondedAccept: Boolean? = null
+        var proposedPartner: String? = null
+        var brokenPartner: String? = null
+        var showRoster by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                androidx.compose.foundation.layout.Column {
+                    RiskDiplomacyProposalBanner(
+                        state = alliedState,
+                        proposal = proposal,
+                        strings = strings,
+                        onRespond = { _, accept -> respondedAccept = accept },
+                    )
+                    RiskBottomCommandDock(
+                        uiState = RiskUiState(
+                            gameState = alliedState,
+                            selectedOriginId = "alaska",
+                            selectedTargetId = "kamchatka",
+                        ),
+                        state = alliedState,
+                        strings = strings,
+                        canLocalAct = true,
+                        onSetDeployBatch = {},
+                        onUndoLastReinforce = {},
+                        onUndoAllReinforce = {},
+                        onConfirmReinforce = {},
+                        onOpenCards = {},
+                        onSelectAttackDice = {},
+                        onRollAttack = {},
+                        onAutoBlitz = {},
+                        onConfirmOccupy = {},
+                        onEndAttack = {},
+                        onConfirmFortify = {},
+                        onSkipFortify = {},
+                        onClearSelection = {},
+                    )
+                }
+                if (showRoster) {
+                    RiskCommandersRosterSheet(
+                        state = alliedState,
+                        strings = strings,
+                        localPlayerId = "p1",
+                        hostPlayerId = "p1",
+                        canHostKick = false,
+                        onKickPlayerToBot = {},
+                        onReclaimLocalSeat = {},
+                        onProposeAlliance = { partner, _ -> proposedPartner = partner },
+                        onRespondAlliance = { _, accept -> respondedAccept = accept },
+                        onBreakAlliance = { partner -> brokenPartner = partner },
+                        onDismiss = { showRoster = false },
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        // 1. Incoming proposal banner renders and responds
+        composeTestRule.onNodeWithTag("risk_diplomacy_proposal_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_ally_betrayal_warning").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_accept_alliance_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, respondedAccept)
+
+        // 2. Roster sheet shows End Pact for ally p2 and Accept/Decline for incoming proposal from p3
+        showRoster = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("risk_commanders_roster_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_break_alliance_p2").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("p2", brokenPartner)
+
+        // 3. History log filter includes DIPLOMACY in ALL & MOVES and betrayal entries in BATTLES
+        val pactLog = RiskLogEntry("d1", 2, "Human and General Vance forged a non-aggression pact.", "DIPLOMACY")
+        val betrayalLog = RiskLogEntry("d2", 3, "BETRAYAL! Marshal Aria broke faith and attacked ally Human!", "DIPLOMACY")
+        assertTrue(pactLog.matchesFilter(RiskHistoryFilter.ALL))
+        assertTrue(pactLog.matchesFilter(RiskHistoryFilter.MOVES))
+        assertFalse(pactLog.matchesFilter(RiskHistoryFilter.BATTLES))
+        assertTrue(betrayalLog.matchesFilter(RiskHistoryFilter.BATTLES))
+        assertEquals(null, proposedPartner)
     }
 }
 

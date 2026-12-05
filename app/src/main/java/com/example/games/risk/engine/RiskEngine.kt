@@ -6,12 +6,17 @@ import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionOutcome
 import com.example.games.risk.model.RiskActionTypes
 import com.example.games.risk.model.RiskAirfieldToken
+import com.example.games.risk.model.RiskAlliancePact
+import com.example.games.risk.model.RiskAllianceProposal
 import com.example.games.risk.model.RiskBattleReport
 import com.example.games.risk.model.RiskBattleRoundRoll
+import com.example.games.risk.model.RiskBetrayalRecord
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskCardType
 import com.example.games.risk.model.RiskContinent
+import com.example.games.risk.model.RiskDiplomacyEvent
+import com.example.games.risk.model.RiskDiplomacyReason
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskLogEntry
 import com.example.games.risk.model.RiskMissionKind
@@ -570,11 +575,51 @@ object RiskEngine {
         action: RiskAction,
         random: Random = Random.Default,
     ): RiskActionOutcome {
-        if (state.phaseEnum() == RiskPhase.GAME_OVER) {
+        val currentPhase = state.phaseEnum()
+        if (currentPhase == RiskPhase.GAME_OVER) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Match is already finished.")
         }
         val active = state.activePlayer()
             ?: return RiskActionOutcome(state, accepted = false, errorMessage = "No active player.")
+
+        val isDiplomacyAction = action.actionType == RiskActionTypes.PROPOSE_ALLIANCE ||
+            action.actionType == RiskActionTypes.RESPOND_ALLIANCE ||
+            action.actionType == RiskActionTypes.BREAK_ALLIANCE
+        if (isDiplomacyAction) {
+            if (currentPhase in setOf(RiskPhase.SETUP_CLAIM, RiskPhase.SETUP_REINFORCE, RiskPhase.SETUP_CAPITALS, RiskPhase.GAME_OVER)) {
+                return RiskActionOutcome(state, accepted = false, errorMessage = "Diplomacy unlocks once setup is complete.")
+            }
+            val actorId = action.senderId.ifBlank { active.id }
+            val actor = state.playerById(actorId)
+            if (actor == null || actor.isEliminated) {
+                return RiskActionOutcome(state, accepted = false, errorMessage = "Only living commanders can conduct diplomacy.")
+            }
+            return when (action.actionType) {
+                RiskActionTypes.PROPOSE_ALLIANCE -> handleProposeAlliance(
+                    state = state,
+                    actor = actor,
+                    toPlayerId = action.toId ?: action.targetPlayerId,
+                    targetPlayerId = if (action.toId != null) action.targetPlayerId else null,
+                    reasonCode = action.reasonCode,
+                )
+                RiskActionTypes.RESPOND_ALLIANCE -> handleRespondAlliance(
+                    state = state,
+                    actor = actor,
+                    proposalId = action.proposalId,
+                    fromIdFallback = action.fromId,
+                    accept = action.accept,
+                    reasonCode = action.reasonCode,
+                )
+                RiskActionTypes.BREAK_ALLIANCE -> handleBreakAlliance(
+                    state = state,
+                    actor = actor,
+                    partnerId = action.toId ?: action.targetPlayerId,
+                    reasonCode = action.reasonCode,
+                )
+                else -> RiskActionOutcome(state, accepted = false, errorMessage = "Unknown diplomacy action.")
+            }
+        }
+
         if (action.senderId.isNotBlank() && action.senderId != active.id) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "It is ${active.name}'s turn.")
         }
@@ -599,6 +644,7 @@ object RiskEngine {
                 random = random,
                 manualAttackerDice = action.manualAttackerDice,
                 manualDefenderDice = action.manualDefenderDice,
+                diplomacyReasonCode = action.reasonCode,
             )
             RiskActionTypes.BLITZ -> handleAttack(
                 state = state,
@@ -610,6 +656,7 @@ object RiskEngine {
                 stopAt = action.stopAtArmies,
                 maxRounds = action.maxRounds,
                 random = random,
+                diplomacyReasonCode = action.reasonCode,
             )
             RiskActionTypes.OCCUPY -> handleOccupy(state, active, action.count)
             RiskActionTypes.END_ATTACK -> handleEndAttack(state, active)
@@ -619,6 +666,206 @@ object RiskEngine {
             RiskActionTypes.SKIP_FORTIFY, RiskActionTypes.END_TURN -> handleEndTurn(state, active, random)
             else -> RiskActionOutcome(state, accepted = false, errorMessage = "Unknown Risk action: ${action.actionType}")
         }
+    }
+
+    // ==================== DIPLOMACY & NON-AGGRESSION PACTS ====================
+
+    private fun handleProposeAlliance(
+        state: RiskGameState,
+        actor: RiskPlayerState,
+        toPlayerId: String?,
+        targetPlayerId: String?,
+        reasonCode: String?,
+    ): RiskActionOutcome {
+        if (state.livingPlayerCount() < 3) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Alliances require at least 3 active commanders.")
+        }
+        val toId = toPlayerId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Choose a commander to propose a pact to.")
+        if (toId == actor.id) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "You cannot ally with yourself.")
+        }
+        val partner = state.playerById(toId)
+        if (partner == null || partner.isEliminated) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Target commander is unavailable.")
+        }
+        if (state.areAllied(actor.id, toId)) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "You already hold a pact with ${partner.name}.")
+        }
+        val alreadyPending = state.allianceProposals.any {
+            (it.fromPlayerId == actor.id && it.toPlayerId == toId) ||
+                (it.fromPlayerId == toId && it.toPlayerId == actor.id)
+        }
+        if (alreadyPending) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "An alliance proposal is already pending with ${partner.name}.")
+        }
+        val cooldownUntil = state.diplomacyCooldowns["${actor.id}->$toId"] ?: 0
+        if (cooldownUntil > state.turnNumber) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Diplomatic cooldown active with ${partner.name}.")
+        }
+
+        val cleanTarget = targetPlayerId?.takeIf { tid ->
+            val target = state.playerById(tid)
+            target != null && !target.isEliminated && tid != actor.id && tid != toId
+        }
+        val cleanReason = reasonCode?.takeIf { it.isNotBlank() } ?: RiskDiplomacyReason.STOP_LEADER
+        val proposal = RiskAllianceProposal(
+            id = "pact_${UUID.randomUUID().toString().take(8)}",
+            fromPlayerId = actor.id,
+            toPlayerId = toId,
+            targetPlayerId = cleanTarget,
+            proposedTurn = state.turnNumber,
+            reasonCode = cleanReason,
+        )
+        val enemyName = cleanTarget?.let { state.playerById(it)?.name }
+        val logText = if (enemyName != null) {
+            "${actor.name} proposed a non-aggression pact to ${partner.name} against $enemyName."
+        } else {
+            "${actor.name} proposed a non-aggression pact to ${partner.name}."
+        }
+        return RiskActionOutcome(
+            state = state.copy(
+                allianceProposals = state.allianceProposals + proposal,
+                lastProposalTurnByPlayer = state.lastProposalTurnByPlayer + (actor.id to state.turnNumber),
+                revision = state.revision + 1,
+                battleLog = appendLog(state.battleLog, state.turnNumber, logText, "DIPLOMACY"),
+            ),
+            diplomacyEvent = RiskDiplomacyEvent(
+                type = "PROPOSED",
+                actorId = actor.id,
+                targetPlayerId = toId,
+                commonEnemyId = cleanTarget,
+                reasonCode = cleanReason,
+            ),
+        )
+    }
+
+    private fun handleRespondAlliance(
+        state: RiskGameState,
+        actor: RiskPlayerState,
+        proposalId: String?,
+        fromIdFallback: String?,
+        accept: Boolean,
+        reasonCode: String?,
+    ): RiskActionOutcome {
+        val proposal = state.allianceProposals.firstOrNull { prop ->
+            prop.toPlayerId == actor.id && when {
+                !proposalId.isNullOrBlank() -> prop.id == proposalId
+                !fromIdFallback.isNullOrBlank() -> prop.fromPlayerId == fromIdFallback
+                else -> false
+            }
+        } ?: return RiskActionOutcome(state, accepted = false, errorMessage = "No matching alliance proposal found.")
+
+        val proposer = state.playerById(proposal.fromPlayerId)
+        val withoutProposal = state.allianceProposals.filterNot { it.id == proposal.id }
+
+        if (accept) {
+            if (state.livingPlayerCount() < 3) {
+                return RiskActionOutcome(state, accepted = false, errorMessage = "Alliances require at least 3 active commanders.")
+            }
+            if (proposer == null || proposer.isEliminated) {
+                return RiskActionOutcome(state, accepted = false, errorMessage = "Proposing commander is no longer active.")
+            }
+            if (state.areAllied(actor.id, proposer.id)) {
+                return RiskActionOutcome(state, accepted = false, errorMessage = "Pact already active.")
+            }
+            val (a, b) = if (actor.id <= proposer.id) actor.id to proposer.id else proposer.id to actor.id
+            val cleanTarget = proposal.targetPlayerId?.takeIf { tid ->
+                val t = state.playerById(tid)
+                t != null && !t.isEliminated && tid != actor.id && tid != proposer.id
+            }
+            val pact = RiskAlliancePact(
+                playerAId = a,
+                playerBId = b,
+                targetPlayerId = cleanTarget,
+                formedTurn = state.turnNumber,
+                reasonCode = proposal.reasonCode,
+            )
+            val cleanedProposals = withoutProposal.filterNot {
+                (it.fromPlayerId == actor.id && it.toPlayerId == proposer.id) ||
+                    (it.fromPlayerId == proposer.id && it.toPlayerId == actor.id)
+            }
+            val enemySuffix = cleanTarget?.let { state.playerById(it)?.name }?.let { " against $it" }.orEmpty()
+            val logText = "${actor.name} and ${proposer.name} forged a non-aggression pact$enemySuffix."
+            return RiskActionOutcome(
+                state = state.copy(
+                    alliances = state.alliances + pact,
+                    allianceProposals = cleanedProposals,
+                    revision = state.revision + 1,
+                    battleLog = appendLog(state.battleLog, state.turnNumber, logText, "DIPLOMACY"),
+                ),
+                diplomacyEvent = RiskDiplomacyEvent(
+                    type = "ACCEPTED",
+                    actorId = actor.id,
+                    targetPlayerId = proposer.id,
+                    commonEnemyId = cleanTarget,
+                    reasonCode = pact.reasonCode,
+                ),
+            )
+        }
+
+        val cleanReason = reasonCode?.takeIf { it.isNotBlank() } ?: proposal.reasonCode
+        val proposerName = proposer?.name ?: proposal.fromPlayerId
+        val nextCooldowns = state.diplomacyCooldowns + ("${proposal.fromPlayerId}->${actor.id}" to (state.turnNumber + 3))
+        return RiskActionOutcome(
+            state = state.copy(
+                allianceProposals = withoutProposal,
+                diplomacyCooldowns = nextCooldowns,
+                revision = state.revision + 1,
+                battleLog = appendLog(
+                    state.battleLog,
+                    state.turnNumber,
+                    "${actor.name} declined $proposerName's alliance proposal.",
+                    "DIPLOMACY",
+                ),
+            ),
+            diplomacyEvent = RiskDiplomacyEvent(
+                type = "DECLINED",
+                actorId = actor.id,
+                targetPlayerId = proposal.fromPlayerId,
+                commonEnemyId = proposal.targetPlayerId,
+                reasonCode = cleanReason,
+            ),
+        )
+    }
+
+    private fun handleBreakAlliance(
+        state: RiskGameState,
+        actor: RiskPlayerState,
+        partnerId: String?,
+        reasonCode: String?,
+    ): RiskActionOutcome {
+        val partner = state.playerById(partnerId)
+            ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Choose an allied commander.")
+        val pact = state.allianceBetween(actor.id, partner.id)
+            ?: return RiskActionOutcome(state, accepted = false, errorMessage = "No active pact with ${partner.name}.")
+
+        val cleanReason = reasonCode?.takeIf { it.isNotBlank() } ?: RiskDiplomacyReason.THREAT_NEUTRALIZED
+        val updatedAlliances = state.alliances.filterNot { it.involves(actor.id) && it.involves(partner.id) }
+        val updatedCooldowns = state.diplomacyCooldowns + mapOf(
+            "${actor.id}->${partner.id}" to (state.turnNumber + 3),
+            "${partner.id}->${actor.id}" to (state.turnNumber + 3),
+            "break:${actor.id}->${partner.id}" to state.turnNumber,
+        )
+        return RiskActionOutcome(
+            state = state.copy(
+                alliances = updatedAlliances,
+                diplomacyCooldowns = updatedCooldowns,
+                revision = state.revision + 1,
+                battleLog = appendLog(
+                    state.battleLog,
+                    state.turnNumber,
+                    "${actor.name} dissolved the alliance pact with ${partner.name}.",
+                    "DIPLOMACY",
+                ),
+            ),
+            diplomacyEvent = RiskDiplomacyEvent(
+                type = "BROKEN",
+                actorId = actor.id,
+                targetPlayerId = partner.id,
+                commonEnemyId = pact.targetPlayerId,
+                reasonCode = cleanReason,
+            ),
+        )
     }
 
     private fun handlePlaceCapital(
@@ -1118,6 +1365,7 @@ object RiskEngine {
         maxRounds: Int? = null,
         manualAttackerDice: List<Int> = emptyList(),
         manualDefenderDice: List<Int> = emptyList(),
+        diplomacyReasonCode: String? = null,
     ): RiskActionOutcome {
         if (state.phaseEnum() != RiskPhase.ATTACK) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Attacks are only allowed in Attack phase.")
@@ -1143,6 +1391,57 @@ object RiskEngine {
 
         val isRevised = state.isRevisedMode()
         val defenderState = state.playerById(defenderId)
+        val existingPact = state.allianceBetween(active.id, defenderId)
+        val recentBreakTurn = state.diplomacyCooldowns["break:${active.id}->$defenderId"]
+        val isBetrayalAttack = existingPact != null || (recentBreakTurn != null && recentBreakTurn >= state.turnNumber - 1)
+        val cleanBetrayalReason = diplomacyReasonCode?.takeIf { it.isNotBlank() } ?: RiskDiplomacyReason.OPPORTUNISTIC_BETRAYAL
+        val alreadyRecordedBetrayal = isBetrayalAttack && state.betrayals.any {
+            it.betrayerId == active.id && it.victimId == defenderId && it.turn == state.turnNumber
+        }
+        val alliancesAfterAttack = if (isBetrayalAttack) {
+            state.alliances.filterNot { it.involves(active.id) && it.involves(defenderId) }
+        } else state.alliances
+        val proposalsAfterAttack = if (isBetrayalAttack) {
+            state.allianceProposals.filterNot {
+                (it.fromPlayerId == active.id && it.toPlayerId == defenderId) ||
+                    (it.fromPlayerId == defenderId && it.toPlayerId == active.id)
+            }
+        } else state.allianceProposals
+        val betrayalsAfterAttack = if (isBetrayalAttack && !alreadyRecordedBetrayal) {
+            state.betrayals + RiskBetrayalRecord(
+                betrayerId = active.id,
+                victimId = defenderId,
+                turn = state.turnNumber,
+                reasonCode = cleanBetrayalReason,
+            )
+        } else state.betrayals
+        val cooldownsAfterAttack = if (isBetrayalAttack) {
+            state.diplomacyCooldowns
+                .minus("break:${active.id}->$defenderId") +
+                mapOf(
+                    "${active.id}->$defenderId" to (state.turnNumber + 4),
+                    "$defenderId->${active.id}" to (state.turnNumber + 4),
+                )
+        } else state.diplomacyCooldowns
+        val emittedBetrayalEvent = if (isBetrayalAttack && !alreadyRecordedBetrayal) {
+            RiskDiplomacyEvent(
+                type = "BETRAYAL",
+                actorId = active.id,
+                targetPlayerId = defenderId,
+                commonEnemyId = existingPact?.targetPlayerId,
+                reasonCode = cleanBetrayalReason,
+            )
+        } else null
+        var workingLog = state.battleLog
+        if (emittedBetrayalEvent != null) {
+            val victimName = defenderState?.name ?: defenderId
+            workingLog = appendLog(
+                workingLog,
+                state.turnNumber,
+                "BETRAYAL! ${active.name} broke faith and attacked ally $victimName!",
+                "DIPLOMACY",
+            )
+        }
         val isCapitalDefense = isRevised && state.isAnyCapital(tId)
         val atkHasBonusDie = isRevised && active.hasReward(RiskRewardType.BONUS_ATTACK_DIE)
         val defHasBonusDie = isRevised && defenderState?.hasReward(RiskRewardType.BONUS_DEFENSE_DIE) == true
@@ -1300,10 +1599,18 @@ object RiskEngine {
                 lastBattleReport = battleReport,
                 activeAttackOriginId = if (atkArmies >= 2) fId else null,
                 activeAttackTargetId = if (atkArmies >= 2) tId else null,
+                alliances = alliancesAfterAttack,
+                allianceProposals = proposalsAfterAttack,
+                betrayals = betrayalsAfterAttack,
+                diplomacyCooldowns = cooldownsAfterAttack,
                 revision = state.revision + 1,
-                battleLog = appendLog(state.battleLog, state.turnNumber, summary, "BATTLE"),
+                battleLog = appendLog(workingLog, state.turnNumber, summary, "BATTLE"),
             )
-            return RiskActionOutcome(nextState, battleReport = battleReport)
+            return RiskActionOutcome(
+                state = nextState,
+                battleReport = battleReport,
+                diplomacyEvent = emittedBetrayalEvent,
+            )
         }
 
         // Conquered!
@@ -1359,14 +1666,41 @@ object RiskEngine {
             }
         }
 
+        var postConquestLog = appendLog(workingLog, state.turnNumber, logMsg, "CONQUEST")
+        val remainingLivingCount = updatedPlayers.count { !it.isEliminated }
+        val (finalAlliances, finalProposals) = when {
+            remainingLivingCount <= 2 -> {
+                if (alliancesAfterAttack.isNotEmpty()) {
+                    postConquestLog = appendLog(
+                        postConquestLog,
+                        state.turnNumber,
+                        "Final showdown — all remaining alliance pacts dissolved.",
+                        "DIPLOMACY",
+                    )
+                }
+                emptyList<RiskAlliancePact>() to emptyList<RiskAllianceProposal>()
+            }
+            !defenderStillAlive -> {
+                alliancesAfterAttack.filterNot { it.involves(defenderId) } to
+                    proposalsAfterAttack.filterNot {
+                        it.fromPlayerId == defenderId || it.toPlayerId == defenderId
+                    }
+            }
+            else -> alliancesAfterAttack to proposalsAfterAttack
+        }
+
         val baseConquestState = state.copy(
             territories = tempTerritories,
             players = updatedPlayers,
             airfields = updatedAirfields,
+            alliances = finalAlliances,
+            allianceProposals = finalProposals,
+            betrayals = betrayalsAfterAttack,
+            diplomacyCooldowns = cooldownsAfterAttack,
             conqueredTerritoryThisTurn = true,
             lastBattleReport = battleReport,
             revision = state.revision + 1,
-            battleLog = appendLog(state.battleLog, state.turnNumber, logMsg, "CONQUEST"),
+            battleLog = postConquestLog,
         )
 
         // Check immediate Victory (including reclaiming own Home Capital when holding 3 Objectives!)
@@ -1387,6 +1721,7 @@ object RiskEngine {
                 battleReport = battleReport,
                 territoryConqueredId = tId,
                 newlyFinished = true,
+                diplomacyEvent = emittedBetrayalEvent,
             )
         }
 
@@ -1425,6 +1760,7 @@ object RiskEngine {
             state = finalState,
             battleReport = battleReport,
             territoryConqueredId = tId,
+            diplomacyEvent = emittedBetrayalEvent,
         )
     }
 
@@ -1801,6 +2137,25 @@ object RiskEngine {
             } else p
         }
 
+        val livingIds = playersForNextTurn.filter { !it.isEliminated }.map { it.id }.toSet()
+        val endTurnAlliances = if (livingIds.size <= 2) {
+            emptyList()
+        } else {
+            state.alliances.filter { it.playerAId in livingIds && it.playerBId in livingIds }
+        }
+        val endTurnProposals = if (livingIds.size <= 2) {
+            emptyList()
+        } else {
+            state.allianceProposals.filter { prop ->
+                prop.fromPlayerId in livingIds &&
+                    prop.toPlayerId in livingIds &&
+                    (nextTurn - prop.proposedTurn) < 2
+            }
+        }
+        val endTurnCooldowns = state.diplomacyCooldowns.filter { (key, untilTurn) ->
+            if (key.startsWith("break:")) untilTurn >= nextTurn - 1 else untilTurn > nextTurn
+        }
+
         val cardNote = when {
             earnedCard != null && state.isRevisedMode() -> " (${active.name} earned a ${earnedCard.stars}★ Card)"
             earnedCard != null -> " (${active.name} earned 1 War Card)"
@@ -1815,6 +2170,9 @@ object RiskEngine {
             players = playersForNextTurn,
             cardDeck = deck,
             discardPile = discard,
+            alliances = endTurnAlliances,
+            allianceProposals = endTurnProposals,
+            diplomacyCooldowns = endTurnCooldowns,
             conqueredTerritoryThisTurn = false,
             fortifiedThisTurn = false,
             pendingOccupy = null,

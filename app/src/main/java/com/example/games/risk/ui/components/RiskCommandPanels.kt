@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -105,10 +107,12 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.ui.LiveBeaconDot
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskWorldAtlas
+import com.example.games.risk.model.RiskAllianceProposal
 import com.example.games.risk.model.RiskBattleReport
 import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskCardType
 import com.example.games.risk.model.RiskContinent
+import com.example.games.risk.model.RiskDiplomacyEvent
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskPlayerState
@@ -152,6 +156,9 @@ fun RiskTopWarHud(
     val myCardsCount = viewingPlayer?.cards?.size ?: active?.cards?.size ?: 0
     val mustTradeCards = !state.isRevisedMode() && myCardsCount >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
     val reconnectingCount = state.players.count { !it.isEliminated && !it.isBot && it.disconnectedAtEpochMs != null }
+    val incomingProposalsCount = if (viewingPlayer != null && !viewingPlayer.isBot) {
+        state.allianceProposals.count { it.toPlayerId == viewingPlayer.id }
+    } else 0
     val claimableObjCount = if (state.isRevisedMode() && viewingPlayer != null && active?.id == viewingPlayer.id && !viewingPlayer.isBot) {
         RiskEngine.claimableObjectivesFor(state, viewingPlayer.id).size
     } else 0
@@ -278,13 +285,18 @@ fun RiskTopWarHud(
                     )
                     HudPillChip(
                         icon = Icons.Default.Groups,
-                        label = if (reconnectingCount > 0) {
-                            "${strings.commandersRosterBtn} (${strings.digits(reconnectingCount)}!)"
-                        } else {
-                            "${strings.commandersRosterBtn} (${strings.digits(state.players.count { !it.isEliminated })})"
+                        label = when {
+                            reconnectingCount > 0 -> "${strings.commandersRosterBtn} (${strings.digits(reconnectingCount)}!)"
+                            incomingProposalsCount > 0 -> "${strings.commandersRosterBtn} (${strings.digits(state.players.count { !it.isEliminated })} · +${strings.digits(incomingProposalsCount)})"
+                            else -> "${strings.commandersRosterBtn} (${strings.digits(state.players.count { !it.isEliminated })})"
                         },
-                        highlighted = reconnectingCount > 0,
-                        accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
+                        highlighted = reconnectingCount > 0 || incomingProposalsCount > 0,
+                        accent = when {
+                            reconnectingCount > 0 -> BurnishedGoldBright
+                            incomingProposalsCount > 0 -> ImperialJade
+                            else -> Color(0xFFD2B48C)
+                        },
+                        activeContainerColor = if (incomingProposalsCount > 0 && reconnectingCount == 0) ImperialJade else LacquerRed,
                         onClick = onOpenCommanders,
                         testTag = "risk_hud_commanders_btn",
                     )
@@ -458,9 +470,18 @@ fun RiskTopWarHud(
                     )
                     HudPillChip(
                         icon = Icons.Default.Groups,
-                        label = strings.commandersRosterBtn,
-                        highlighted = reconnectingCount > 0,
-                        accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
+                        label = if (incomingProposalsCount > 0) {
+                            "${strings.commandersRosterBtn} (+${strings.digits(incomingProposalsCount)})"
+                        } else {
+                            strings.commandersRosterBtn
+                        },
+                        highlighted = reconnectingCount > 0 || incomingProposalsCount > 0,
+                        accent = when {
+                            reconnectingCount > 0 -> BurnishedGoldBright
+                            incomingProposalsCount > 0 -> ImperialJade
+                            else -> Color(0xFFD2B48C)
+                        },
+                        activeContainerColor = if (incomingProposalsCount > 0 && reconnectingCount == 0) ImperialJade else LacquerRed,
                         onClick = onOpenCommanders,
                         testTag = "risk_hud_commanders_btn",
                     )
@@ -1351,6 +1372,39 @@ private fun RiskCommandPhaseBody(
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         ) {
                             Text(strings.closeBtn, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+
+                val targetOwnerId = state.territories[targetDef.id]?.ownerId
+                val targetAllyName = if (active != null && targetOwnerId != null && state.areAllied(active.id, targetOwnerId)) {
+                    state.playerById(targetOwnerId)?.name
+                } else null
+                if (targetAllyName != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = LacquerRed.copy(alpha = 0.16f),
+                        border = BorderStroke(1.5.dp, LacquerRed),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("risk_ally_betrayal_warning"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = LacquerRed,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = strings.allyBetrayalWarning(targetAllyName),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                 }
@@ -2551,10 +2605,173 @@ fun RiskReconnectCountdownStrip(
 }
 
 /**
- * Modal Commanders Roster showing live connection status, 1:30 reconnect countdowns, bot difficulty
- * tiers, Host "Replace with Bot" kick controls, and returning-player "Reclaim Seat" actions.
+ * Floating banner shown at top-center of the war map when a commander proposes a non-aggression
+ * pact to the local human player.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RiskDiplomacyProposalBanner(
+    state: RiskGameState,
+    proposal: RiskAllianceProposal,
+    strings: RiskStringBundle,
+    onRespond: (proposalId: String, accept: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberBoardHaptics()
+    val proposer = state.playerById(proposal.fromPlayerId)
+    val proposerColor = proposer?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
+    val enemyName = proposal.targetPlayerId?.let { state.playerById(it)?.name }
+    val reasonLabel = strings.diplomacyReasonText(proposal.reasonCode)
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MahoganyInk.copy(alpha = 0.96f),
+        border = BorderStroke(1.6.dp, BurnishedGoldBright),
+        shadowElevation = 10.dp,
+        modifier = modifier
+            .widthIn(max = 520.dp)
+            .testTag("risk_diplomacy_proposal_banner"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(proposerColor),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = strings.incomingProposalBannerTitle(proposer?.name ?: proposal.fromPlayerId),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = IvoryCardSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOfNotNull(
+                        strings.incomingProposalBannerTarget(enemyName),
+                        reasonLabel.takeIf { it.isNotBlank() },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BurnishedGoldBright,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    haptics.cardTap()
+                    onRespond(proposal.id, false)
+                },
+                border = BorderStroke(1.2.dp, LacquerRed),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("risk_decline_alliance_btn"),
+            ) {
+                Icon(Icons.Default.Close, contentDescription = null, tint = LacquerRed, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = strings.declinePactBtn,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = IvoryCardSurface,
+                    maxLines = 1,
+                )
+            }
+            Button(
+                onClick = {
+                    haptics.milestoneConfirm()
+                    onRespond(proposal.id, true)
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ImperialJade,
+                    contentColor = IvoryCardSurface,
+                ),
+                border = BorderStroke(1.dp, BurnishedGoldBright),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("risk_accept_alliance_btn"),
+            ) {
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = strings.acceptPactBtn,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact auto-dismissing banner announcing diplomatic pacts, dissolutions, and betrayals.
+ */
+@Composable
+fun RiskDiplomacyNoticeToast(
+    state: RiskGameState,
+    event: RiskDiplomacyEvent?,
+    strings: RiskStringBundle,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (event == null) return
+    LaunchedEffect(event) {
+        delay(4500L)
+        onDismiss()
+    }
+    val isBetrayalOrBreak = event.type == "BETRAYAL" || event.type == "BROKEN"
+    val borderColor = when {
+        event.type == "BETRAYAL" -> LacquerRed
+        event.type == "ACCEPTED" -> ImperialJade
+        isBetrayalOrBreak -> BurnishedGold
+        else -> BurnishedGoldBright
+    }
+    Surface(
+        onClick = onDismiss,
+        shape = RoundedCornerShape(14.dp),
+        color = MahoganyInk.copy(alpha = 0.94f),
+        border = BorderStroke(1.5.dp, borderColor),
+        shadowElevation = 8.dp,
+        modifier = modifier
+            .widthIn(max = 460.dp)
+            .testTag("risk_diplomacy_notice_toast"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = if (event.type == "BETRAYAL") Icons.Default.Warning else Icons.Default.Groups,
+                contentDescription = null,
+                tint = borderColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = strings.diplomacyEventText(event, state),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = IvoryCardSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/**
+ * Modal Commanders Roster showing live connection status, 1:30 reconnect countdowns, bot difficulty
+ * tiers, active alliance pacts / betrayals, Host "Replace with Bot" kick controls, and
+ * returning-player "Reclaim Seat" actions.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RiskCommandersRosterSheet(
     state: RiskGameState,
@@ -2570,11 +2787,22 @@ fun RiskCommandersRosterSheet(
     onViewPlayerProfile: (String) -> Unit = {},
     onKickPlayerToBot: (String) -> Unit,
     onReclaimLocalSeat: () -> Unit,
+    onProposeAlliance: (partnerId: String, commonEnemyId: String?) -> Unit = { _, _ -> },
+    onRespondAlliance: (proposalId: String, accept: Boolean) -> Unit = { _, _ -> },
+    onBreakAlliance: (partnerId: String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberBoardHaptics()
     var pendingKickPlayer by remember { mutableStateOf<RiskPlayerState?>(null) }
+    var pendingProposalPartner by remember { mutableStateOf<RiskPlayerState?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val localSeat = state.playerById(localPlayerId)
+    val canLocalDiplomacy = state.livingPlayerCount() >= 3 &&
+        localSeat != null &&
+        !localSeat.isEliminated &&
+        !localSeat.isBot &&
+        state.phaseEnum() !in setOf(RiskPhase.SETUP_CLAIM, RiskPhase.SETUP_REINFORCE, RiskPhase.SETUP_CAPITALS, RiskPhase.GAME_OVER)
 
     LaunchedEffect(state.players) {
         while (state.players.any { it.disconnectedAtEpochMs != null }) {
@@ -2773,6 +3001,180 @@ fun RiskCommandersRosterSheet(
                                             )
                                         }
                                     }
+
+                                    // Active alliances & betrayal reputation chips
+                                    val playerPacts = state.alliances.filter { it.involves(player.id) }
+                                    val betrayalCount = state.betrayalCountBy(player.id)
+                                    if (playerPacts.isNotEmpty() || betrayalCount > 0) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.padding(top = 2.dp),
+                                        ) {
+                                            playerPacts.forEach { pact ->
+                                                val partnerId = pact.partnerOf(player.id) ?: return@forEach
+                                                val partnerName = state.playerById(partnerId)?.name ?: partnerId
+                                                val enemyName = pact.targetPlayerId?.let { state.playerById(it)?.name }
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = ImperialJade,
+                                                    border = BorderStroke(0.8.dp, BurnishedGoldBright.copy(alpha = 0.65f)),
+                                                ) {
+                                                    val tagText = if (enemyName != null) {
+                                                        "${strings.alliedWithTag(partnerName)} (${strings.alliedAgainstTag(enemyName)})"
+                                                    } else {
+                                                        strings.alliedWithTag(partnerName)
+                                                    }
+                                                    Text(
+                                                        text = tagText,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                                        color = IvoryCardSurface,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                            if (betrayalCount > 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = LacquerRed,
+                                                    border = BorderStroke(0.8.dp, BurnishedGoldBright.copy(alpha = 0.65f)),
+                                                ) {
+                                                    Text(
+                                                        text = strings.betrayalsTag(betrayalCount),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                                        color = IvoryCardSurface,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (canLocalDiplomacy && !player.isEliminated && !isLocalSeat && localPlayerId != null) {
+                                val incomingFromPlayer = state.allianceProposals.firstOrNull {
+                                    it.fromPlayerId == player.id && it.toPlayerId == localPlayerId
+                                }
+                                val outgoingToPlayer = state.allianceProposals.firstOrNull {
+                                    it.fromPlayerId == localPlayerId && it.toPlayerId == player.id
+                                }
+                                val isAlliedWithLocal = state.areAllied(localPlayerId, player.id)
+                                val cooldownActive = (state.diplomacyCooldowns["$localPlayerId->${player.id}"] ?: 0) > state.turnNumber
+
+                                when {
+                                    incomingFromPlayer != null -> {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Button(
+                                                onClick = {
+                                                    haptics.milestoneConfirm()
+                                                    onRespondAlliance(incomingFromPlayer.id, true)
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                                modifier = Modifier
+                                                    .height(42.dp)
+                                                    .testTag("risk_roster_accept_${player.id}"),
+                                            ) {
+                                                Text(
+                                                    text = strings.acceptPactBtn,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    haptics.cardTap()
+                                                    onRespondAlliance(incomingFromPlayer.id, false)
+                                                },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = LacquerRed,
+                                                    contentColor = IvoryCardSurface,
+                                                ),
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                                modifier = Modifier
+                                                    .height(42.dp)
+                                                    .testTag("risk_roster_decline_${player.id}"),
+                                            ) {
+                                                Text(
+                                                    text = strings.declinePactBtn,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    outgoingToPlayer != null -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = BurnishedGold.copy(alpha = 0.18f),
+                                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                                            modifier = Modifier.testTag("risk_roster_pending_${player.id}"),
+                                        ) {
+                                            Text(
+                                                text = strings.proposalPendingTag,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = BurnishedGold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                    isAlliedWithLocal -> {
+                                        Button(
+                                            onClick = {
+                                                haptics.cardTap()
+                                                onBreakAlliance(player.id)
+                                            },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = LacquerRed,
+                                                contentColor = IvoryCardSurface,
+                                            ),
+                                            border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                            modifier = Modifier
+                                                .height(42.dp)
+                                                .testTag("risk_break_alliance_${player.id}"),
+                                        ) {
+                                            Text(
+                                                text = strings.breakAllianceBtn,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    !cooldownActive -> {
+                                        Button(
+                                            onClick = {
+                                                haptics.cardTap()
+                                                val otherRivals = state.players.filter {
+                                                    !it.isEliminated && it.id != localPlayerId && it.id != player.id
+                                                }
+                                                if (otherRivals.size == 1) {
+                                                    onProposeAlliance(player.id, otherRivals.first().id)
+                                                } else {
+                                                    pendingProposalPartner = player
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = BurnishedGold,
+                                                contentColor = MahoganyInk,
+                                            ),
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                                            modifier = Modifier
+                                                .height(42.dp)
+                                                .testTag("risk_propose_alliance_${player.id}"),
+                                        ) {
+                                            Text(
+                                                text = strings.proposeAllianceBtn,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -2909,6 +3311,57 @@ fun RiskCommandersRosterSheet(
                     Text(strings.cancelBtn)
                 }
             },
+        )
+    }
+
+    pendingProposalPartner?.let { partner ->
+        val rivalTargets = state.players.filter {
+            !it.isEliminated && it.id != localPlayerId && it.id != partner.id
+        }
+        AlertDialog(
+            onDismissRequest = { pendingProposalPartner = null },
+            title = {
+                Text(
+                    text = "${strings.selectCommonEnemyTitle} (${partner.name})",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rivalTargets.forEach { rival ->
+                        val rColor = riskFactionColor(rival.colorIndex)
+                        Button(
+                            onClick = {
+                                haptics.cardTap()
+                                onProposeAlliance(partner.id, rival.id)
+                                pendingProposalPartner = null
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = rColor,
+                                contentColor = IvoryCardSurface,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("risk_select_pact_target_${rival.id}"),
+                        ) {
+                            Text(
+                                text = "${strings.alliedAgainstTag(rival.name)} (${strings.digits(RiskEngine.territoryCountFor(state, rival.id))} ${strings.territoriesLabel})",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingProposalPartner = null }) {
+                    Text(strings.cancelBtn)
+                }
+            },
+            confirmButton = {},
         )
     }
 }

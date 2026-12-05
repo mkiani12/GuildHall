@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Shield
@@ -81,9 +82,11 @@ enum class RiskHistoryFilter {
 
 fun RiskLogEntry.matchesFilter(filter: RiskHistoryFilter): Boolean = when (filter) {
     RiskHistoryFilter.ALL -> true
-    RiskHistoryFilter.BATTLES -> category == "BATTLE" || category == "CONQUEST" || category == "VICTORY"
+    RiskHistoryFilter.BATTLES ->
+        category == "BATTLE" || category == "CONQUEST" || category == "VICTORY" ||
+            (category == "DIPLOMACY" && summary.startsWith("BETRAYAL", ignoreCase = true))
     RiskHistoryFilter.REINFORCE -> category == "REINFORCE" || category == "CARD"
-    RiskHistoryFilter.MOVES -> category == "MOVE" || category == "INFO"
+    RiskHistoryFilter.MOVES -> category == "MOVE" || category == "INFO" || category == "DIPLOMACY"
 }
 
 /**
@@ -143,7 +146,7 @@ fun RiskCollapsibleHistoryLog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val latestVisual = latestEntry?.let { categoryVisual(it.category) }
+                val latestVisual = latestEntry?.let { categoryVisual(it.category, it.summary) }
                     ?: CategoryVisual(Icons.Default.History, BurnishedGold)
 
                 Box(
@@ -304,13 +307,18 @@ private data class CategoryVisual(
     val accent: Color,
 )
 
-private fun categoryVisual(category: String): CategoryVisual = when (category) {
+private fun categoryVisual(category: String, summary: String = ""): CategoryVisual = when (category) {
     "BATTLE" -> CategoryVisual(Icons.Default.Casino, LacquerRed)
     "CONQUEST" -> CategoryVisual(Icons.Default.Flag, BurnishedGoldBright)
     "VICTORY" -> CategoryVisual(Icons.Default.EmojiEvents, BurnishedGoldBright)
     "REINFORCE" -> CategoryVisual(Icons.Default.Shield, ImperialJade)
     "CARD" -> CategoryVisual(Icons.Default.Style, Color(0xFFD99B29))
     "MOVE" -> CategoryVisual(Icons.AutoMirrored.Filled.CompareArrows, Color(0xFF3E6FA8))
+    "DIPLOMACY" -> if (summary.startsWith("BETRAYAL", ignoreCase = true)) {
+        CategoryVisual(Icons.Default.Groups, LacquerRed)
+    } else {
+        CategoryVisual(Icons.Default.Groups, ImperialJade)
+    }
     else -> CategoryVisual(Icons.Default.Info, BurnishedGold)
 }
 
@@ -319,7 +327,7 @@ private fun HistoryEntryRow(
     entry: RiskLogEntry,
     strings: RiskStringBundle,
 ) {
-    val visual = categoryVisual(entry.category)
+    val visual = categoryVisual(entry.category, entry.summary)
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),

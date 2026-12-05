@@ -296,20 +296,20 @@ enum class RiskBotDifficulty(
     EASY(
         titleEn = "Easy",
         titleFa = "آسان",
-        descEn = "Relaxed pace with cautious, forgiving moves",
-        descFa = "آرام و محتاط، مناسب برای بازی سبک",
+        descEn = "Cautious attacks, basic alliances against runaway leaders, rarely betrays",
+        descFa = "حملات محتاطانه، اتحاد ساده برابر صدرنشین و وفاداری بالا",
     ),
     MEDIUM(
         titleEn = "Medium",
         titleFa = "متوسط",
-        descEn = "Balanced continent control and steady attacks",
-        descFa = "متعادل در فتح قاره‌ها و حملات حساب‌شده",
+        descEn = "Calculated odds, anti-leader pacts & strategic betrayal on major shifts",
+        descFa = "محاسبه شانس نبرد، اتحاد ضد صدرنشین و تغییر موضع هوشمند",
     ),
     HARD(
         titleEn = "Hard",
         titleFa = "سخت",
-        descEn = "Ruthless chokepoint defense, mission hunting & card sweeps",
-        descFa = "هوشمند در دفاع گلوگاه‌ها، مأموریت‌ها و شکار کارت‌ها",
+        descEn = "Master strategist: probability combat, containment pacts & ruthless timing",
+        descFa = "استراتژیست حرفه‌ای: شانس نبرد دقیق، ائتلاف مهار و خیانت حساب‌شده",
     );
 
     fun title(isPersian: Boolean): String = if (isPersian) titleFa else titleEn
@@ -505,6 +505,71 @@ data class RiskReinforcementPlacement(
     val count: Int,
 )
 
+/** Canonical reason codes shared across diplomatic pacts, dissolutions, and betrayals. */
+object RiskDiplomacyReason {
+    const val STOP_LEADER = "STOP_LEADER"
+    const val CONTAIN_OBJECTIVES = "CONTAIN_OBJECTIVES"
+    const val SECURE_FLANK = "SECURE_FLANK"
+    const val THREAT_NEUTRALIZED = "THREAT_NEUTRALIZED"
+    const val ALLY_BECAME_LEADER = "ALLY_BECAME_LEADER"
+    const val WINNING_STRIKE = "WINNING_STRIKE"
+    const val OPPORTUNISTIC_BETRAYAL = "OPPORTUNISTIC_BETRAYAL"
+    const val BORDER_BUILDUP = "BORDER_BUILDUP"
+    const val BOXED_IN = "BOXED_IN"
+    const val PLAYER_INITIATED = "PLAYER_INITIATED"
+}
+
+/** Active mutual non-aggression and coordination pact between two living commanders. */
+@Immutable
+@JsonClass(generateAdapter = true)
+data class RiskAlliancePact(
+    val playerAId: String,
+    val playerBId: String,
+    val targetPlayerId: String? = null,
+    val formedTurn: Int = 1,
+    val reasonCode: String = RiskDiplomacyReason.STOP_LEADER,
+) {
+    fun involves(playerId: String): Boolean = playerAId == playerId || playerBId == playerId
+
+    fun partnerOf(playerId: String): String? = when (playerId) {
+        playerAId -> playerBId
+        playerBId -> playerAId
+        else -> null
+    }
+}
+
+/** Pending alliance offer awaiting acceptance or decline by [toPlayerId]. */
+@Immutable
+@JsonClass(generateAdapter = true)
+data class RiskAllianceProposal(
+    val id: String,
+    val fromPlayerId: String,
+    val toPlayerId: String,
+    val targetPlayerId: String? = null,
+    val proposedTurn: Int = 1,
+    val reasonCode: String = RiskDiplomacyReason.STOP_LEADER,
+)
+
+/** Historical record of an overt betrayal for bot memory and reputation scoring. */
+@Immutable
+@JsonClass(generateAdapter = true)
+data class RiskBetrayalRecord(
+    val betrayerId: String,
+    val victimId: String,
+    val turn: Int,
+    val reasonCode: String = RiskDiplomacyReason.OPPORTUNISTIC_BETRAYAL,
+)
+
+/** Transient diplomacy event emitted by [RiskEngine] for UI notifications and SFX. */
+@Immutable
+data class RiskDiplomacyEvent(
+    val type: String, // "PROPOSED", "ACCEPTED", "DECLINED", "BROKEN", "BETRAYAL"
+    val actorId: String,
+    val targetPlayerId: String,
+    val commonEnemyId: String? = null,
+    val reasonCode: String = "",
+)
+
 @Immutable
 @JsonClass(generateAdapter = true)
 data class RiskGameState(
@@ -541,6 +606,12 @@ data class RiskGameState(
     // Synced live attack selection so remote players with Auto-Zoom ON follow the attacker's focus
     val activeAttackOriginId: String? = null,
     val activeAttackTargetId: String? = null,
+    // Diplomacy, active pacts, and betrayal memory
+    val alliances: List<RiskAlliancePact> = emptyList(),
+    val allianceProposals: List<RiskAllianceProposal> = emptyList(),
+    val betrayals: List<RiskBetrayalRecord> = emptyList(),
+    val diplomacyCooldowns: Map<String, Int> = emptyMap(),
+    val lastProposalTurnByPlayer: Map<String, Int> = emptyMap(),
 ) {
     fun phaseEnum(): RiskPhase =
         RiskPhase.entries.firstOrNull { it.name == phase } ?: RiskPhase.REINFORCE
@@ -562,6 +633,28 @@ data class RiskGameState(
     fun activePlayer(): RiskPlayerState? = players.getOrNull(activePlayerIndex)
 
     fun playerById(id: String?): RiskPlayerState? = players.firstOrNull { it.id == id }
+
+    fun livingPlayerCount(): Int = players.count { !it.isEliminated }
+
+    fun allianceBetween(aId: String?, bId: String?): RiskAlliancePact? {
+        if (aId.isNullOrBlank() || bId.isNullOrBlank() || aId == bId) return null
+        return alliances.firstOrNull { it.involves(aId) && it.involves(bId) }
+    }
+
+    fun areAllied(aId: String?, bId: String?): Boolean = allianceBetween(aId, bId) != null
+
+    fun alliesOf(playerId: String): Set<String> =
+        alliances.mapNotNull { it.partnerOf(playerId) }.toSet()
+
+    fun hasBetrayed(betrayerId: String, victimId: String, withinTurns: Int? = null): Boolean =
+        betrayals.any { rec ->
+            rec.betrayerId == betrayerId &&
+                rec.victimId == victimId &&
+                (withinTurns == null || (turnNumber - rec.turn) <= withinTurns)
+        }
+
+    fun betrayalCountBy(playerId: String): Int =
+        betrayals.count { it.betrayerId == playerId }
 
     fun isCityTerritory(territoryId: String): Boolean = territoryId in cityTerritoryIds
 
@@ -595,6 +688,9 @@ object RiskActionTypes {
     const val FORTIFY = "RISK_FORTIFY"
     const val SKIP_FORTIFY = "RISK_SKIP_FORTIFY"
     const val END_TURN = "RISK_END_TURN"
+    const val PROPOSE_ALLIANCE = "RISK_PROPOSE_ALLIANCE"
+    const val RESPOND_ALLIANCE = "RISK_RESPOND_ALLIANCE"
+    const val BREAK_ALLIANCE = "RISK_BREAK_ALLIANCE"
     const val HEARTBEAT = "RISK_HEARTBEAT"
     const val DISCONNECT = "RISK_DISCONNECT"
     const val RECLAIM_SEAT = "RISK_RECLAIM_SEAT"
@@ -618,11 +714,15 @@ data class RiskAction(
     val manualAttackerDice: List<Int> = emptyList(),
     val manualDefenderDice: List<Int> = emptyList(),
     val autoFinalize: Boolean = true,
+    val targetPlayerId: String? = null,
+    val proposalId: String? = null,
+    val accept: Boolean = true,
+    val reasonCode: String? = null,
 )
 
 /**
  * Side-effect summary emitted by RiskEngine after applying an action so ViewModels can
- * update Daily Missions, sound effects, objective reveals, and battle visual cues accurately.
+ * update Daily Missions, sound effects, objective reveals, diplomacy alerts, and battle visual cues accurately.
  */
 data class RiskActionOutcome(
     val state: RiskGameState,
@@ -634,4 +734,5 @@ data class RiskActionOutcome(
     val continentsBonusEarnedCount: Int = 0,
     val claimedObjective: RiskObjectiveCard? = null,
     val newlyFinished: Boolean = false,
+    val diplomacyEvent: RiskDiplomacyEvent? = null,
 )

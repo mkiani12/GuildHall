@@ -2,10 +2,14 @@ package com.example.games.risk.engine
 
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskAirfieldToken
+import com.example.games.risk.model.RiskAlliancePact
+import com.example.games.risk.model.RiskAllianceProposal
 import com.example.games.risk.model.RiskBattleReport
 import com.example.games.risk.model.RiskBattleRoundRoll
+import com.example.games.risk.model.RiskBetrayalRecord
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskCard
+import com.example.games.risk.model.RiskDiplomacyReason
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskLogEntry
 import com.example.games.risk.model.RiskObjectiveCard
@@ -52,6 +56,10 @@ object RiskStateCodec {
             "manualAttackerDice" to action.manualAttackerDice.takeIf { it.isNotEmpty() },
             "manualDefenderDice" to action.manualDefenderDice.takeIf { it.isNotEmpty() },
             "autoFinalize" to action.autoFinalize,
+            "targetPlayerId" to action.targetPlayerId,
+            "proposalId" to action.proposalId,
+            "accept" to action.accept,
+            "reasonCode" to action.reasonCode,
         )
         return map.filterValues { it != null }.mapValues { it.value!! }
     }
@@ -73,6 +81,10 @@ object RiskStateCodec {
             manualAttackerDice = (payload["manualAttackerDice"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
             manualDefenderDice = (payload["manualDefenderDice"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
             autoFinalize = payload["autoFinalize"] as? Boolean ?: true,
+            targetPlayerId = payload["targetPlayerId"] as? String,
+            proposalId = payload["proposalId"] as? String,
+            accept = payload["accept"] as? Boolean ?: true,
+            reasonCode = payload["reasonCode"] as? String,
         )
     }
 
@@ -196,6 +208,35 @@ object RiskStateCodec {
             "phaseBeforeAirfield" to state.phaseBeforeAirfield,
             "activeAttackOriginId" to state.activeAttackOriginId,
             "activeAttackTargetId" to state.activeAttackTargetId,
+            "alliances" to state.alliances.map { pact ->
+                mutableMapOf<String, Any?>(
+                    "playerAId" to pact.playerAId,
+                    "playerBId" to pact.playerBId,
+                    "targetPlayerId" to pact.targetPlayerId,
+                    "formedTurn" to pact.formedTurn,
+                    "reasonCode" to pact.reasonCode,
+                ).filterValues { it != null }.mapValues { it.value!! }
+            },
+            "allianceProposals" to state.allianceProposals.map { prop ->
+                mutableMapOf<String, Any?>(
+                    "id" to prop.id,
+                    "fromPlayerId" to prop.fromPlayerId,
+                    "toPlayerId" to prop.toPlayerId,
+                    "targetPlayerId" to prop.targetPlayerId,
+                    "proposedTurn" to prop.proposedTurn,
+                    "reasonCode" to prop.reasonCode,
+                ).filterValues { it != null }.mapValues { it.value!! }
+            },
+            "betrayals" to state.betrayals.takeLast(30).map { rec ->
+                mapOf(
+                    "betrayerId" to rec.betrayerId,
+                    "victimId" to rec.victimId,
+                    "turn" to rec.turn,
+                    "reasonCode" to rec.reasonCode,
+                )
+            },
+            "diplomacyCooldowns" to state.diplomacyCooldowns,
+            "lastProposalTurnByPlayer" to state.lastProposalTurnByPlayer,
         )
         return raw.filterValues { it != null }.mapValues { it.value!! }
     }
@@ -344,6 +385,56 @@ object RiskStateCodec {
             )
         } ?: emptyList()
 
+        val alliances = (map["alliances"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val playerAId = m["playerAId"] as? String ?: return@mapNotNull null
+            val playerBId = m["playerBId"] as? String ?: return@mapNotNull null
+            RiskAlliancePact(
+                playerAId = playerAId,
+                playerBId = playerBId,
+                targetPlayerId = m["targetPlayerId"] as? String,
+                formedTurn = (m["formedTurn"] as? Number)?.toInt() ?: 1,
+                reasonCode = m["reasonCode"] as? String ?: RiskDiplomacyReason.STOP_LEADER,
+            )
+        } ?: emptyList()
+
+        val allianceProposals = (map["allianceProposals"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val id = m["id"] as? String ?: return@mapNotNull null
+            val fromId = m["fromPlayerId"] as? String ?: return@mapNotNull null
+            val toId = m["toPlayerId"] as? String ?: return@mapNotNull null
+            RiskAllianceProposal(
+                id = id,
+                fromPlayerId = fromId,
+                toPlayerId = toId,
+                targetPlayerId = m["targetPlayerId"] as? String,
+                proposedTurn = (m["proposedTurn"] as? Number)?.toInt() ?: 1,
+                reasonCode = m["reasonCode"] as? String ?: RiskDiplomacyReason.STOP_LEADER,
+            )
+        } ?: emptyList()
+
+        val betrayals = (map["betrayals"] as? List<*>)?.mapNotNull { entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val betrayerId = m["betrayerId"] as? String ?: return@mapNotNull null
+            val victimId = m["victimId"] as? String ?: return@mapNotNull null
+            RiskBetrayalRecord(
+                betrayerId = betrayerId,
+                victimId = victimId,
+                turn = (m["turn"] as? Number)?.toInt() ?: turnNumber,
+                reasonCode = m["reasonCode"] as? String ?: RiskDiplomacyReason.OPPORTUNISTIC_BETRAYAL,
+            )
+        } ?: emptyList()
+
+        val diplomacyCooldowns = (map["diplomacyCooldowns"] as? Map<String, Any?>)?.entries?.mapNotNull { (k, v) ->
+            val turnVal = (v as? Number)?.toInt() ?: return@mapNotNull null
+            k to turnVal
+        }?.toMap() ?: emptyMap()
+
+        val lastProposalTurnByPlayer = (map["lastProposalTurnByPlayer"] as? Map<String, Any?>)?.entries?.mapNotNull { (k, v) ->
+            val turnVal = (v as? Number)?.toInt() ?: return@mapNotNull null
+            k to turnVal
+        }?.toMap() ?: emptyMap()
+
         return RiskGameState(
             sessionId = sessionId,
             mode = map["mode"] as? String ?: "ONLINE",
@@ -376,6 +467,11 @@ object RiskStateCodec {
             phaseBeforeAirfield = map["phaseBeforeAirfield"] as? String,
             activeAttackOriginId = map["activeAttackOriginId"] as? String,
             activeAttackTargetId = map["activeAttackTargetId"] as? String,
+            alliances = alliances,
+            allianceProposals = allianceProposals,
+            betrayals = betrayals,
+            diplomacyCooldowns = diplomacyCooldowns,
+            lastProposalTurnByPlayer = lastProposalTurnByPlayer,
         )
     }
 

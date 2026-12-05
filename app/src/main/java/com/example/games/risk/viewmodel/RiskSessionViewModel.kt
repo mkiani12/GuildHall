@@ -25,6 +25,8 @@ import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionOutcome
 import com.example.games.risk.model.RiskActionTypes
 import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskDiplomacyEvent
+import com.example.games.risk.model.RiskDiplomacyReason
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskObjectiveCard
 import com.example.games.risk.model.RiskPhase
@@ -108,6 +110,7 @@ data class RiskUiState(
     val mapAutoZoomEnabled: Boolean = true,
     val showOtherPlayersDiceRolls: Boolean = true,
     val isBotThinking: Boolean = false,
+    val diplomacyNotice: RiskDiplomacyEvent? = null,
     val bannerMessage: String? = null,
 )
 
@@ -342,6 +345,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 selectedCardIds = emptySet(),
                 lastConqueredTerritoryId = null,
                 activeBattleAnimation = null,
+                diplomacyNotice = null,
                 bannerMessage = null,
             )
         }
@@ -1494,6 +1498,77 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(bannerMessage = null) }
     }
 
+    fun dismissDiplomacyNotice() {
+        _uiState.update { it.copy(diplomacyNotice = null) }
+    }
+
+    private fun resolveLocalHumanId(cur: RiskUiState, state: RiskGameState): String? {
+        return when (state.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> {
+                val activeHumans = state.players.filter { !it.isBot && !it.isEliminated }
+                if (activeHumans.size == 1) {
+                    activeHumans.first().id
+                } else {
+                    val view = cur.viewingPlayerId?.let { state.playerById(it) }
+                    if (view != null && !view.isBot && !view.isEliminated) view.id
+                    else state.activePlayer()?.takeIf { !it.isBot && !it.isEliminated }?.id
+                }
+            }
+            GameMode.NEARBY_LOCAL -> cur.localPlayerId.takeIf { id ->
+                state.playerById(id)?.let { !it.isBot && !it.isEliminated } == true
+            }
+            GameMode.ONLINE -> currentOnlineUser()?.uid?.takeIf { id ->
+                state.playerById(id)?.let { !it.isBot && !it.isEliminated } == true
+            }
+        }
+    }
+
+    fun proposeAlliance(partnerId: String, commonEnemyId: String? = null) {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val senderId = resolveLocalHumanId(cur, state) ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = senderId,
+                actionType = RiskActionTypes.PROPOSE_ALLIANCE,
+                toId = partnerId,
+                targetPlayerId = commonEnemyId,
+                reasonCode = RiskDiplomacyReason.PLAYER_INITIATED,
+            )
+        )
+    }
+
+    fun respondToAlliance(proposalId: String, accept: Boolean) {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val proposal = state.allianceProposals.firstOrNull { it.id == proposalId } ?: return
+        val senderId = resolveLocalHumanId(cur, state) ?: return
+        if (proposal.toPlayerId != senderId) return
+        dispatchAction(
+            RiskAction(
+                senderId = senderId,
+                actionType = RiskActionTypes.RESPOND_ALLIANCE,
+                proposalId = proposalId,
+                accept = accept,
+                reasonCode = proposal.reasonCode,
+            )
+        )
+    }
+
+    fun breakAlliance(partnerId: String) {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        val senderId = resolveLocalHumanId(cur, state) ?: return
+        dispatchAction(
+            RiskAction(
+                senderId = senderId,
+                actionType = RiskActionTypes.BREAK_ALLIANCE,
+                toId = partnerId,
+                reasonCode = RiskDiplomacyReason.PLAYER_INITIATED,
+            )
+        )
+    }
+
     fun clearSelection() {
         val cur = _uiState.value
         val state = cur.gameState
@@ -1569,6 +1644,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 showCommandersSheet = false,
                 newlyRevealedObjective = null,
                 activeBattleAnimation = null,
+                diplomacyNotice = null,
                 bannerMessage = null,
             )
         }
@@ -1667,7 +1743,9 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (!isAttackFocusOnly) {
             when {
                 outcome.newlyFinished || outcome.claimedObjective != null -> playSfx(BoardSfx.MILESTONE_FANFARE)
+                outcome.diplomacyEvent?.type == "BETRAYAL" -> playSfx(BoardSfx.MILESTONE_FANFARE)
                 outcome.territoryConqueredId != null -> playSfx(BoardSfx.TRADE_ACCEPTED)
+                outcome.diplomacyEvent?.type == "ACCEPTED" -> playSfx(BoardSfx.TRADE_ACCEPTED)
                 outcome.cardSetTraded -> playSfx(BoardSfx.DRAW_TILES)
                 outcome.battleReport != null -> playSfx(BoardSfx.TILE_PLACE)
                 else -> playSfx(BoardSfx.BUTTON_CLICK)
@@ -1753,6 +1831,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 newlyRevealedObjective = outcome.claimedObjective ?: it.newlyRevealedObjective,
                 lastConqueredTerritoryId = if (isAttackFocusOnly) it.lastConqueredTerritoryId else outcome.territoryConqueredId,
                 activeBattleAnimation = nextBattleAnim ?: if (turnChanged) null else it.activeBattleAnimation,
+                diplomacyNotice = outcome.diplomacyEvent ?: it.diplomacyNotice,
                 bannerMessage = null,
             )
         }
@@ -1957,7 +2036,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val state = cur.gameState ?: return
         if (state.phaseEnum() == RiskPhase.GAME_OVER) return
         val active = state.activePlayer() ?: return
-        if (!active.isBot) {
+        val pendingBotResponse = RiskBotAi.choosePendingBotDiplomacyAction(state)
+        if (!active.isBot && pendingBotResponse == null) {
             _uiState.update { it.copy(isBotThinking = false) }
             return
         }
@@ -1971,20 +2051,21 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (!isAuthoritative) return
 
         botTurnJob = viewModelScope.launch {
-            _uiState.update { it.copy(isBotThinking = true) }
-            val pacingDelayMs = if (_uiState.value.activeBattleAnimation != null) 1850L else 520L
+            _uiState.update { it.copy(isBotThinking = active.isBot) }
+            val pacingDelayMs = when {
+                !active.isBot -> 480L
+                _uiState.value.activeBattleAnimation != null -> 1850L
+                else -> 520L
+            }
             delay(pacingDelayMs)
             val latest = _uiState.value.gameState ?: return@launch
             if (latest.phaseEnum() == RiskPhase.GAME_OVER) {
                 _uiState.update { it.copy(isBotThinking = false) }
                 return@launch
             }
-            val botPlayer = latest.activePlayer() ?: return@launch
-            if (!botPlayer.isBot) {
-                _uiState.update { it.copy(isBotThinking = false) }
-                return@launch
-            }
-            val decision = RiskBotAi.chooseNextAction(latest)
+            val latestActive = latest.activePlayer() ?: return@launch
+            val decision = RiskBotAi.choosePendingBotDiplomacyAction(latest)
+                ?: latestActive.takeIf { it.isBot }?.let { RiskBotAi.chooseNextAction(latest) }
             if (decision != null) {
                 val outcome = RiskEngine.applyAction(latest, decision)
                 if (outcome.accepted) {

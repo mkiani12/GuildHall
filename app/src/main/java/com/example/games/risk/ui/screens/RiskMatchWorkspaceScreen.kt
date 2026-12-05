@@ -76,6 +76,8 @@ import com.example.games.risk.ui.components.RiskBattleAnimationEvent
 import com.example.games.risk.ui.components.RiskBattleAnimationOverlay
 import com.example.games.risk.ui.components.RiskCollapsibleHistoryLog
 import com.example.games.risk.ui.components.RiskCommandersRosterSheet
+import com.example.games.risk.ui.components.RiskDiplomacyNoticeToast
+import com.example.games.risk.ui.components.RiskDiplomacyProposalBanner
 import com.example.games.risk.ui.components.RiskObjectivesBoardSheet
 import com.example.games.risk.ui.components.RiskPrivacyCurtainOverlay
 import com.example.games.risk.ui.components.RiskReclaimSeatBanner
@@ -143,6 +145,10 @@ fun RiskMatchWorkspaceScreen(
     onSetCommandersSheetOpen: (Boolean) -> Unit = {},
     onKickPlayerToBot: (String) -> Unit = {},
     onReclaimLocalSeat: () -> Unit = {},
+    onProposeAlliance: (partnerId: String, commonEnemyId: String?) -> Unit = { _, _ -> },
+    onRespondAlliance: (proposalId: String, accept: Boolean) -> Unit = { _, _ -> },
+    onBreakAlliance: (partnerId: String) -> Unit = {},
+    onDismissDiplomacyNotice: () -> Unit = {},
     onToggleBattleLog: () -> Unit,
     onToggleMapAutoZoom: () -> Unit = {},
     onToggleOtherPlayersDiceRolls: () -> Unit = {},
@@ -275,6 +281,18 @@ fun RiskMatchWorkspaceScreen(
         GameMode.NEARBY_LOCAL -> uiState.localPlayerId
         GameMode.PASS_AND_PLAY -> uiState.viewingPlayerId ?: activePlayer?.id
     }
+    val singleHumanId = remember(state.players) {
+        val activeHumans = state.players.filter { !it.isBot && !it.isEliminated }
+        if (activeHumans.size == 1) activeHumans.first().id else null
+    }
+    val localHumanDiplomatId = when (state.modeEnum()) {
+        GameMode.PASS_AND_PLAY -> singleHumanId ?: viewingPlayer?.takeIf { !it.isBot }?.id
+        else -> localSeatId?.takeIf { id -> state.playerById(id)?.isBot == false }
+    }
+    val incomingProposalForLocal = remember(state.allianceProposals, localHumanDiplomatId) {
+        localHumanDiplomatId?.let { hid -> state.allianceProposals.firstOrNull { it.toPlayerId == hid } }
+    }
+    val hudViewingPlayer = localHumanDiplomatId?.let { state.playerById(it) } ?: displayViewingPlayer
     val localSeat = state.playerById(localSeatId)
     val localSeatNeedsReclaim = state.modeEnum() != GameMode.PASS_AND_PLAY &&
         localSeat != null &&
@@ -300,7 +318,7 @@ fun RiskMatchWorkspaceScreen(
             RiskTopWarHud(
                 state = displayState,
                 strings = strings,
-                viewingPlayer = displayViewingPlayer,
+                viewingPlayer = hudViewingPlayer,
                 soundEnabled = soundEnabled,
                 isOnlineMatch = isOnlineMatch,
                 unreadChatCount = roomChatState.unreadCount,
@@ -378,6 +396,35 @@ fun RiskMatchWorkspaceScreen(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 42.dp),
+                        )
+                    }
+
+                    // Pending incoming alliance proposal banner for the local human commander
+                    if (incomingProposalForLocal != null && phase != RiskPhase.GAME_OVER && uiState.privacyCurtainForPlayerId == null) {
+                        RiskDiplomacyProposalBanner(
+                            state = state,
+                            proposal = incomingProposalForLocal,
+                            strings = strings,
+                            onRespond = onRespondAlliance,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 12.dp, vertical = 44.dp),
+                        )
+                    }
+
+                    // Transient diplomacy / betrayal notice toast
+                    if (uiState.diplomacyNotice != null && phase != RiskPhase.GAME_OVER && uiState.privacyCurtainForPlayerId == null) {
+                        RiskDiplomacyNoticeToast(
+                            state = state,
+                            event = uiState.diplomacyNotice,
+                            strings = strings,
+                            onDismiss = onDismissDiplomacyNotice,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(
+                                    horizontal = 12.dp,
+                                    vertical = if (localSeatNeedsReclaim) 74.dp else 12.dp,
+                                ),
                         )
                     }
 
@@ -642,7 +689,7 @@ fun RiskMatchWorkspaceScreen(
         RiskCommandersRosterSheet(
             state = state,
             strings = strings,
-            localPlayerId = localSeatId,
+            localPlayerId = localHumanDiplomatId ?: localSeatId,
             hostPlayerId = hostSeatId,
             canHostKick = canHostKickPlayers,
             isOnlineMatch = state.modeEnum() == GameMode.ONLINE,
@@ -653,6 +700,9 @@ fun RiskMatchWorkspaceScreen(
             onViewPlayerProfile = onViewPlayerProfile,
             onKickPlayerToBot = onKickPlayerToBot,
             onReclaimLocalSeat = onReclaimLocalSeat,
+            onProposeAlliance = onProposeAlliance,
+            onRespondAlliance = onRespondAlliance,
+            onBreakAlliance = onBreakAlliance,
             onDismiss = { onSetCommandersSheetOpen(false) },
         )
     }
