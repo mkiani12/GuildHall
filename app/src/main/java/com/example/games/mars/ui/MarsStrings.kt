@@ -56,6 +56,68 @@ class MarsStringBundle(val isPersian: Boolean) {
     val playAgainBtn: String get() = if (isPersian) "ماموریت جدید" else "New Mission"
     val exitHubBtn: String get() = if (isPersian) "بازگشت به گیلدهال" else "Return to GuildHall"
 
+    // Turn Phase Tracker (Generation, Research, Action, Production, Solar)
+    val phaseTrackResearchShort: String get() = if (isPersian) "پژوهش" else "RESEARCH"
+    val phaseTrackActionShort: String get() = if (isPersian) "اقدام" else "ACTION"
+    val phaseTrackProductionShort: String get() = if (isPersian) "تولید" else "PROD"
+    val phaseTrackSolarShort: String get() = if (isPersian) "خورشید" else "SOLAR"
+    val phaseTrackTitle: String get() = if (isPersian) "ردیاب نسل و فازهای مریخ" else "Generation & Phase Tracker"
+    val generationLabel: String get() = if (isPersian) "نسل" else "Generation"
+    val firstPlayerLabel: String get() = if (isPersian) "بازیکن اول" else "First Player"
+    val productionPreviewTitle: String get() = if (isPersian) "پیش‌نمایش درآمد تولید" else "Production Yield Preview"
+    val solarCheckTitle: String get() = if (isPersian) "بررسی فاز خورشیدی" else "Solar Phase Terraforming Check"
+    val productionPhaseSummary: String get() = if (isPersian) {
+        "انرژی باقی‌مانده به گرما تبدیل می‌شود و تمام ۶ منبع بر اساس TR + تولید دریافت می‌شوند."
+    } else {
+        "Unspent Energy converts to Heat, then collect M€ (TR + Prod) and all 5 resource productions."
+    }
+    val solarPhaseSummary: String get() = if (isPersian) {
+        "بررسی تکمیل دما، اکسیژن و اقیانوس‌ها؛ جابه‌جایی نشانگر بازیکن اول و آغاز نسل بعد."
+    } else {
+        "Check global Temp, O₂ & Oceans completion, pass First Player token, and advance Generation."
+    }
+    val productionRolloverBanner: String get() = if (isPersian) {
+        "فاز تولید · انرژی → گرما و جمع‌آوری درآمد نسل"
+    } else {
+        "Production Phase · Energy → Heat & Income Collected"
+    }
+    val solarRolloverBanner: String get() = if (isPersian) {
+        "فاز خورشیدی · بررسی شاخص‌ها و پیشروی نسل"
+    } else {
+        "Solar Phase · Checking Terraforming & Advancing Gen"
+    }
+
+    // Visual Project Card Deck & Parchment Flip Browser
+    val deckTitle: String get() = if (isPersian) "دسته کارت‌های پروژه مریخ" else "Martian Project Deck"
+    val deckStackLabel: String get() = if (isPersian) "دسته کارت" else "DECK"
+    val deckTapToFlipHint: String get() = if (isPersian) {
+        "برای ورق زدن لمس کنید یا بکشید · چرخش کاغذی ۳بعدی"
+    } else {
+        "Tap card or swipe left/right to flip parchment deck"
+    }
+    val deckDrawPileTab: String get() = if (isPersian) "دسته اصلی" else "Deck"
+    val deckDiscardPileTab: String get() = if (isPersian) "دورریخته" else "Discard"
+    val deckMyCardsTab: String get() = if (isPersian) "کارت‌های من" else "My Cards"
+    val deckOrderNote: String get() = if (isPersian) {
+        "ترتیب فهرست (#) — ترتیب بُر زدن پنهان است"
+    } else {
+        "Catalog order (#) · Shuffled draw order stays hidden"
+    }
+    val deckFlipCardBtn: String get() = if (isPersian) "پشت/رو" else "Flip"
+    val deckPrevBtn: String get() = if (isPersian) "قبلی" else "Prev"
+    val deckNextBtn: String get() = if (isPersian) "بعدی" else "Next"
+    val deckFilterAll: String get() = if (isPersian) "همه" else "All"
+    val deckEmptyDiscard: String get() = if (isPersian) {
+        "هنوز هیچ کارتی در دسته دورریخته‌ها نیست."
+    } else {
+        "No cards in the discard pile yet."
+    }
+    val deckEmptyMyCards: String get() = if (isPersian) {
+        "هنوز کارتی در دست یا بازی شما وجود ندارد."
+    } else {
+        "No cards in your hand or tableau yet."
+    }
+
     fun phaseLabel(phase: MarsPhase): String = when (phase) {
         MarsPhase.MARS_CORP_SELECT -> if (isPersian) "انتخاب شرکت" else "Corp Setup"
         MarsPhase.MARS_RESEARCH_DRAFT -> if (isPersian) "درفت کارت" else "Drafting"

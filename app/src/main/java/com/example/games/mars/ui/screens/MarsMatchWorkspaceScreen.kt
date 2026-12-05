@@ -1,7 +1,10 @@
 package com.example.games.mars.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,7 +45,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -85,15 +90,20 @@ import com.example.games.mars.ui.components.MarsCorpSelectionOverlay
 import com.example.games.mars.ui.components.MarsEndgameCeremonyOverlay
 import com.example.games.mars.ui.components.MarsHexInspectorCard
 import com.example.games.mars.ui.components.MarsPaymentAllocatorDialog
+import com.example.games.mars.ui.components.MarsPhaseTrackerDetailDialog
 import com.example.games.mars.ui.components.MarsPrivacyCurtainOverlay
+import com.example.games.mars.ui.components.MarsProjectDeckDialog
 import com.example.games.mars.ui.components.MarsResearchPhaseOverlay
 import com.example.games.mars.ui.components.MarsResourceLegendDialog
 import com.example.games.mars.ui.components.MarsSpaceTabletopBackdrop
+import com.example.games.mars.ui.components.MarsTabletopDeckStack
 import com.example.games.mars.ui.components.MarsTelemetryHud
+import com.example.games.mars.ui.components.MarsTurnTrackerStage
 import com.example.games.mars.ui.components.TharsisHexBoardCanvas
 import com.example.games.mars.ui.theme.MarsTokens
 import com.example.games.mars.viewmodel.MarsSessionViewModel
 import com.example.games.mars.viewmodel.MarsUiState
+import kotlinx.coroutines.delay
 
 /**
  * Primary Terraforming Mars Command Workspace.
@@ -118,7 +128,26 @@ fun MarsMatchWorkspaceScreen(
     var selectedHexInfo by remember { mutableStateOf<MarsHexSpace?>(null) }
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var showResourceLegend by remember { mutableStateOf(false) }
+    var showPhaseTrackerDialog by remember { mutableStateOf(false) }
+    var showProjectDeckDialog by remember { mutableStateOf(false) }
     var isDeckExpanded by remember { mutableStateOf(false) }
+    var prevGeneration by remember { mutableIntStateOf(state?.generation ?: 1) }
+    var phaseTransitionStage by remember { mutableStateOf<MarsTurnTrackerStage?>(null) }
+
+    LaunchedEffect(state?.generation) {
+        val currentGen = state?.generation
+        if (currentGen != null && currentGen > prevGeneration) {
+            prevGeneration = currentGen
+            phaseTransitionStage = MarsTurnTrackerStage.PRODUCTION
+            delay(950L)
+            phaseTransitionStage = MarsTurnTrackerStage.SOLAR
+            delay(950L)
+            phaseTransitionStage = null
+        } else if (currentGen != null && currentGen < prevGeneration) {
+            prevGeneration = currentGen
+            phaseTransitionStage = null
+        }
+    }
 
     BackHandler { showLeaveConfirm = true }
 
@@ -170,7 +199,7 @@ fun MarsMatchWorkspaceScreen(
             MarsSpaceTabletopBackdrop(scrimAlpha = 0.34f)
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // 1. Dedicated Tactile Copper Martian Telemetry HUD (Global + Individual Progress)
+                // 1. Dedicated Tactile Copper Martian Telemetry HUD (Global + Phase Tracker + Individual Progress)
                 MarsTelemetryHud(
                     state = state,
                     viewingPlayer = viewingPlayer,
@@ -179,6 +208,15 @@ fun MarsMatchWorkspaceScreen(
                     onOpenOpponents = { viewModel.setOpponentsSheetVisible(true) },
                     onOpenLog = { viewModel.setLogSheetVisible(true) },
                     onOpenRules = { viewModel.setRulesSheetVisible(true) },
+                    phaseOverrideStage = phaseTransitionStage,
+                    onOpenPhaseTracker = {
+                        haptics.cardTap()
+                        showPhaseTrackerDialog = true
+                    },
+                    onOpenProjectDeck = {
+                        haptics.cardTap()
+                        showProjectDeckDialog = true
+                    },
                 )
 
                 // 2. Contextual Action Guidance / Error / Hex Placement Strip
@@ -250,39 +288,29 @@ fun MarsMatchWorkspaceScreen(
 
                     if (isExpanded) {
                         Row(modifier = Modifier.fillMaxSize()) {
-                            Box(
+                            TharsisBoardViewport(
+                                state = state,
+                                validHighlightHexes = validHighlightHexes,
+                                selectedHexInfo = selectedHexInfo,
+                                strings = strings,
+                                onHexTapped = { hex ->
+                                    haptics.cardTap()
+                                    if (hex.id in validHighlightHexes) {
+                                        viewModel.selectHexForPrompt(viewingPlayer.id, hex.id)
+                                        selectedHexInfo = null
+                                    } else {
+                                        selectedHexInfo = hex
+                                    }
+                                },
+                                onDismissHexInspector = { selectedHexInfo = null },
+                                onOpenDeck = {
+                                    haptics.cardTap()
+                                    showProjectDeckDialog = true
+                                },
                                 modifier = Modifier
                                     .weight(1.22f)
                                     .fillMaxHeight(),
-                            ) {
-                                TharsisHexBoardCanvas(
-                                    hexes = state.hexes,
-                                    players = state.players,
-                                    validHighlightHexIds = validHighlightHexes,
-                                    selectedHexId = selectedHexInfo?.id,
-                                    isPersian = strings.isPersian,
-                                    onHexTapped = { hex ->
-                                        haptics.cardTap()
-                                        if (hex.id in validHighlightHexes) {
-                                            viewModel.selectHexForPrompt(viewingPlayer.id, hex.id)
-                                            selectedHexInfo = null
-                                        } else {
-                                            selectedHexInfo = hex
-                                        }
-                                    },
-                                )
-                                selectedHexInfo?.let { hex ->
-                                    MarsHexInspectorCard(
-                                        hex = hex,
-                                        players = state.players,
-                                        isPersian = strings.isPersian,
-                                        onDismiss = { selectedHexInfo = null },
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(10.dp),
-                                    )
-                                }
-                            }
+                            )
                             MarsCommandDeckPanel(
                                 state = state,
                                 uiState = uiState,
@@ -308,39 +336,29 @@ fun MarsMatchWorkspaceScreen(
                         val animatedDeckHeight by animateDpAsState(targetValue = targetDeckHeight, label = "deck_height")
 
                         Column(modifier = Modifier.fillMaxSize()) {
-                            Box(
+                            TharsisBoardViewport(
+                                state = state,
+                                validHighlightHexes = validHighlightHexes,
+                                selectedHexInfo = selectedHexInfo,
+                                strings = strings,
+                                onHexTapped = { hex ->
+                                    haptics.cardTap()
+                                    if (hex.id in validHighlightHexes) {
+                                        viewModel.selectHexForPrompt(viewingPlayer.id, hex.id)
+                                        selectedHexInfo = null
+                                    } else {
+                                        selectedHexInfo = hex
+                                    }
+                                },
+                                onDismissHexInspector = { selectedHexInfo = null },
+                                onOpenDeck = {
+                                    haptics.cardTap()
+                                    showProjectDeckDialog = true
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
-                            ) {
-                                TharsisHexBoardCanvas(
-                                    hexes = state.hexes,
-                                    players = state.players,
-                                    validHighlightHexIds = validHighlightHexes,
-                                    selectedHexId = selectedHexInfo?.id,
-                                    isPersian = strings.isPersian,
-                                    onHexTapped = { hex ->
-                                        haptics.cardTap()
-                                        if (hex.id in validHighlightHexes) {
-                                            viewModel.selectHexForPrompt(viewingPlayer.id, hex.id)
-                                            selectedHexInfo = null
-                                        } else {
-                                            selectedHexInfo = hex
-                                        }
-                                    },
-                                )
-                                selectedHexInfo?.let { hex ->
-                                    MarsHexInspectorCard(
-                                        hex = hex,
-                                        players = state.players,
-                                        isPersian = strings.isPersian,
-                                        onDismiss = { selectedHexInfo = null },
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(8.dp),
-                                    )
-                                }
-                            }
+                            )
 
                             MarsCommandDeckPanel(
                                 state = state,
@@ -388,6 +406,7 @@ fun MarsMatchWorkspaceScreen(
                         haptics.cardTap()
                         viewModel.confirmResearchBuy(viewingPlayer.id, cids)
                     },
+                    phaseOverrideStage = phaseTransitionStage,
                 )
             } else if (state.phase == MarsPhase.MARS_GAME_OVER) {
                 MarsEndgameCeremonyOverlay(
@@ -475,6 +494,26 @@ fun MarsMatchWorkspaceScreen(
         )
     }
 
+    if (showPhaseTrackerDialog) {
+        MarsPhaseTrackerDetailDialog(
+            state = state,
+            viewingPlayer = viewingPlayer,
+            strings = strings,
+            overrideStage = phaseTransitionStage,
+            onDismiss = { showPhaseTrackerDialog = false },
+        )
+    }
+
+    if (showProjectDeckDialog) {
+        MarsProjectDeckDialog(
+            state = state,
+            viewingPlayer = viewingPlayer,
+            strings = strings,
+            onPlayFlipSound = { viewModel.playDeckFlipSound() },
+            onDismiss = { showProjectDeckDialog = false },
+        )
+    }
+
     if (showLeaveConfirm) {
         val isOnlineHost = state.mode == MarsPlayMode.ONLINE &&
             !activeOnlineHostUid.isNullOrBlank() &&
@@ -520,6 +559,57 @@ fun MarsMatchWorkspaceScreen(
                     onExitToHub()
                 },
                 onStay = { showLeaveConfirm = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TharsisBoardViewport(
+    state: MarsMatchState,
+    validHighlightHexes: Set<String>,
+    selectedHexInfo: MarsHexSpace?,
+    strings: MarsStringBundle,
+    onHexTapped: (MarsHexSpace) -> Unit,
+    onDismissHexInspector: () -> Unit,
+    onOpenDeck: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        TharsisHexBoardCanvas(
+            hexes = state.hexes,
+            players = state.players,
+            validHighlightHexIds = validHighlightHexes,
+            selectedHexId = selectedHexInfo?.id,
+            isPersian = strings.isPersian,
+            onHexTapped = onHexTapped,
+        )
+
+        AnimatedVisibility(
+            visible = selectedHexInfo == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(8.dp),
+        ) {
+            MarsTabletopDeckStack(
+                deckCount = state.deckIds.size,
+                discardCount = state.discardIds.size,
+                strings = strings,
+                onClick = onOpenDeck,
+            )
+        }
+
+        selectedHexInfo?.let { hex ->
+            MarsHexInspectorCard(
+                hex = hex,
+                players = state.players,
+                isPersian = strings.isPersian,
+                onDismiss = onDismissHexInspector,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp),
             )
         }
     }

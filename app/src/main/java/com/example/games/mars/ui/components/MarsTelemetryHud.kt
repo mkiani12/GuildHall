@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +55,6 @@ import com.example.core.theme.LocalIsDarkTheme
 import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.engine.MarsRulesEngine
 import com.example.games.mars.model.MarsMatchState
-import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.model.MarsPlayerState
 import com.example.games.mars.model.MarsResourceType
 import com.example.games.mars.model.MarsTileType
@@ -107,6 +107,9 @@ fun MarsTelemetryHud(
     onOpenOpponents: () -> Unit,
     onOpenLog: () -> Unit,
     onOpenRules: () -> Unit,
+    phaseOverrideStage: MarsTurnTrackerStage? = null,
+    onOpenPhaseTracker: () -> Unit = {},
+    onOpenProjectDeck: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -150,10 +153,10 @@ fun MarsTelemetryHud(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            // 1. Header Row: Back · Generation Plate · Active Turn Pill · Rivals / Log / Rules
+            // 1. Header Row: Back · Active Turn Pill · Project Deck Quick Button · Rivals / Log / Rules
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -170,27 +173,6 @@ fun MarsTelemetryHud(
                         contentDescription = "Back",
                         tint = MarsTokens.uiAccentGold,
                         modifier = Modifier.size(19.dp),
-                    )
-                }
-
-                // Embossed GuildHall Generation Plate
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.2.dp, BurnishedGold),
-                ) {
-                    val genText = if (state.mode == MarsPlayMode.SOLO_14_GEN) {
-                        "${strings.genShort} ${state.generation}/${state.maxSoloGenerations}"
-                    } else {
-                        "${strings.genShort} ${state.generation}"
-                    }
-                    Text(
-                        text = genText,
-                        fontFamily = MarsTokens.TelemetryMono,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        color = MarsTokens.uiAccentGold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
 
@@ -231,6 +213,39 @@ fun MarsTelemetryHud(
                     Spacer(Modifier.weight(1f))
                 }
 
+                // Compact Copper Project Deck Quick-Access Pill
+                Surface(
+                    onClick = onOpenProjectDeck,
+                    shape = RoundedCornerShape(8.dp),
+                    color = MarsTokens.uiCopperCompletedBg,
+                    border = BorderStroke(1.1.dp, MarsTokens.TrackCopperLight),
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("mars_hud_deck_btn"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Style,
+                            contentDescription = strings.deckTitle,
+                            tint = MarsTokens.uiCopperAccentText,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "${state.deckIds.size}",
+                            fontFamily = MarsTokens.TelemetryMono,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            color = MarsTokens.uiCopperAccentText,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+
                 HudActionIconButton(
                     icon = Icons.Default.Groups,
                     contentDesc = strings.rivalsTitle,
@@ -251,7 +266,16 @@ fun MarsTelemetryHud(
                 )
             }
 
-            // 2. Global Terraforming Copper Progress Trackers (Temperature | Oxygen | Oceans)
+            // 2. Physical Copper-Accented Generation & Turn Phase Tracker (Research -> Action -> Prod -> Solar)
+            MarsCopperTurnPhaseTracker(
+                state = state,
+                strings = strings,
+                overrideStage = phaseOverrideStage,
+                compact = false,
+                onClick = onOpenPhaseTracker,
+            )
+
+            // 3. Global Terraforming Copper Progress Trackers (Temperature | Oxygen | Oceans)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -65,6 +65,33 @@ object MarsTokens {
     val RegolithLight = Color(0xFFA84220)
     val RegolithDark = Color(0xFF4F1F12)
 
+    // Physical Board-Game Copper Turn & Phase Tracker Pigments
+    val TrackCopperSheen = Color(0xFFFFCA96)
+    val TrackCopperLight = Color(0xFFE89254)
+    val TrackCopperMid = Color(0xFFC86A30)
+    val TrackCopperDark = Color(0xFF7A3512)
+    val TrackCopperRecessedDark = Color(0xFF21130D)
+    val TrackCopperRecessedLight = Color(0xFFE6D4BC)
+    val TrackCopperCompletedDark = Color(0xFF4B2815)
+    val TrackCopperCompletedLight = Color(0xFFDAB68E)
+    val SolarCoronaAmber = Color(0xFFFFB830)
+
+    // Physical Parchment Card-Stock & Project Card-Back Tokens
+    val ParchmentFaceTop = Color(0xFFF6EFE0)
+    val ParchmentFaceMid = Color(0xFFECE2CE)
+    val ParchmentFaceBottom = Color(0xFFDCD0B8)
+    val ParchmentEdgeHighlight = Color(0xFFFFFAF0)
+    val ParchmentEdgeShadow = Color(0xFFB5A48A)
+    val ParchmentFiberInk = Color(0xFF8C775C)
+    val CardInkDark = Color(0xFF181A1E)
+    val CardInkSepiaMuted = Color(0xFF474B54)
+    val CardOuterBezel = Color(0xFF1D2028)
+    val RequirementMetGold = Color(0xFFF6C84C)
+    val RequirementUnmetAmber = Color(0xFFE57A35)
+    val CardBackDeepSpace = Color(0xFF141118)
+    val CardBackRegolith = Color(0xFF2A1610)
+    val CardBackEmblemGold = Color(0xFFE6A254)
+
     // Dynamic GuildHall Light / Dark Theme Accessors (use these across all UI chrome & dialogs)
     val uiBackground: Color
         @Composable get() = MaterialTheme.colorScheme.background
@@ -98,6 +125,15 @@ object MarsTokens {
 
     val uiJadeAccent: Color
         @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF34A681) else ImperialJade
+
+    val uiCopperTrackBg: Color
+        @Composable get() = if (LocalIsDarkTheme.current) TrackCopperRecessedDark else TrackCopperRecessedLight
+
+    val uiCopperCompletedBg: Color
+        @Composable get() = if (LocalIsDarkTheme.current) TrackCopperCompletedDark else TrackCopperCompletedLight
+
+    val uiCopperAccentText: Color
+        @Composable get() = if (LocalIsDarkTheme.current) TrackCopperSheen else TrackCopperDark
 
     // Global Parameter Telemetry Accents (Authentic Terraforming Mars Board-Game Colors)
     val TempCoral = Color(0xFFD94A2F)

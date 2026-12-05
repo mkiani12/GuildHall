@@ -385,6 +385,7 @@ fun MarsResearchPhaseOverlay(
     strings: MarsStringBundle,
     onPickDraft: (String) -> Unit,
     onConfirmBuy: (List<String>) -> Unit,
+    phaseOverrideStage: MarsTurnTrackerStage? = null,
 ) {
     val isDraft = state.phase == MarsPhase.MARS_RESEARCH_DRAFT
     var pickedSingle by remember(player.id, player.draftPackIds) { mutableStateOf<String?>(null) }
@@ -527,6 +528,12 @@ fun MarsResearchPhaseOverlay(
                             value = "TR ${player.tr}",
                         )
                     }
+                    MarsCopperTurnPhaseTracker(
+                        state = state,
+                        strings = strings,
+                        overrideStage = phaseOverrideStage,
+                        compact = true,
+                    )
                 }
                 Box(
                     modifier = Modifier

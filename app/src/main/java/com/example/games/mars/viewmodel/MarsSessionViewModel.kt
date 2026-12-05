@@ -839,6 +839,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun setLogSheetVisible(visible: Boolean) = _uiState.update { it.copy(showLogSheet = visible) }
     fun setOpponentsSheetVisible(visible: Boolean) = _uiState.update { it.copy(showOpponentsSheet = visible) }
     fun clearBanner() = _uiState.update { it.copy(bannerMessage = null) }
+    fun playDeckFlipSound() { sharedSoundManager?.play(BoardSfx.DRAW_TILES) }
 
     fun confirmCorpSelection(playerId: String, corpId: String, cardIds: List<String>) {
         dispatchAction(
