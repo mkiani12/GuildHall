@@ -21,6 +21,7 @@ import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskRewardType
 import com.example.games.risk.model.RiskTerritoryState
 import com.example.games.risk.model.RiskVictoryMode
+import com.example.games.risk.ui.components.sortObjectivesByCloseness
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -981,6 +982,61 @@ class RiskRevisedEditionTest {
         assertTrue(ended.accepted)
         assertNull(ended.state.activeAttackOriginId)
         assertNull(ended.state.activeAttackTargetId)
+    }
+
+    @Test
+    fun sortObjectivesByClosenessRanksReadyThenHighestProgressThenFewestRemainingAndClaimedLast() {
+        val base = placeAllCapitals(
+            RiskEngine.createNewMatch(
+                seats = seats(3),
+                mode = GameMode.PASS_AND_PLAY,
+                victoryMode = RiskVictoryMode.REVISED_COMMAND_ROOM,
+                random = Random(606),
+            ),
+        )
+        val p1 = base.players[0]
+        val p2 = base.players[1]
+
+        // Give p1: 12 territories (67% toward CONTROL_18_TERRITORIES), 1 enemy capital, 0 in CONQUER_10_TERRITORIES_IN_TURN, 0/1 in CONQUER_CONTINENT_IN_TURN
+        val p1Terrs = RiskWorldAtlas.territories.map { it.id }.take(12).toMutableSet()
+        val p2Cap = base.capitals[p2.id]!!
+        p1Terrs.add(p2Cap)
+        val board = base.territories.mapValues { (tid, t) ->
+            when {
+                tid in p1Terrs -> t.copy(ownerId = p1.id, armies = 2)
+                else -> t.copy(ownerId = p2.id, armies = 2)
+            }
+        }
+        // Adjust exact p1 territory count to 12 (if adding p2Cap made 13) -> drop non-cap until 12
+        val exact12Ids = p1Terrs.filter { it != p2Cap }.take(11).toSet() + p2Cap
+        val exactBoard = board.mapValues { (tid, t) ->
+            if (tid in exact12Ids) t.copy(ownerId = p1.id, armies = 2) else t.copy(ownerId = p2.id, armies = 2)
+        }
+
+        // Objectives in unsorted input order:
+        // - objClaimedOlder (claimed turn 1)
+        // - objZeroTen (CONQUER_10_TERRITORIES_IN_TURN: 0/10 -> ratio 0f, remaining 10)
+        // - objTwelveOf18 (CONTROL_18_TERRITORIES: 12/18 -> 0.67f, remaining 6)
+        // - objReady (CONTROL_1_ENEMY_CAPITAL: 1/1 -> fulfilled!)
+        // - objZeroOne (CONQUER_CONTINENT_IN_TURN: 0/1 -> ratio 0f, remaining 1)
+        // - objClaimedNewer (claimed turn 3)
+        val objectives = listOf(
+            RiskObjectiveCard("o_claimed_old", RiskObjectiveTier.MINOR.name, RiskObjectiveType.CONTROL_8_CITIES.name, RiskRewardType.GUARANTEED_CARD.name, claimedByPlayerId = p2.id, claimedTurn = 1),
+            RiskObjectiveCard("o_zero_ten", RiskObjectiveTier.MAJOR.name, RiskObjectiveType.CONQUER_10_TERRITORIES_IN_TURN.name, RiskRewardType.BONUS_ATTACK_DIE.name),
+            RiskObjectiveCard("o_12_of_18", RiskObjectiveTier.MAJOR.name, RiskObjectiveType.CONTROL_18_TERRITORIES.name, RiskRewardType.EXTRA_TWO_TROOPS.name),
+            RiskObjectiveCard("o_ready", RiskObjectiveTier.MINOR.name, RiskObjectiveType.CONTROL_1_ENEMY_CAPITAL.name, RiskRewardType.MINOR_AIRFIELD.name),
+            RiskObjectiveCard("o_zero_one", RiskObjectiveTier.MAJOR.name, RiskObjectiveType.CONQUER_CONTINENT_IN_TURN.name, RiskRewardType.BONUS_DEFENSE_DIE.name),
+            RiskObjectiveCard("o_claimed_new", RiskObjectiveTier.MINOR.name, RiskObjectiveType.CONTROL_EUROPE.name, RiskRewardType.STARTING_MANEUVER.name, claimedByPlayerId = p2.id, claimedTurn = 3),
+        )
+        val sorted = sortObjectivesByCloseness(
+            state = base.copy(territories = exactBoard, objectives = objectives),
+            playerId = p1.id,
+            objectives = objectives,
+        )
+        assertEquals(
+            listOf("o_ready", "o_12_of_18", "o_zero_one", "o_zero_ten", "o_claimed_new", "o_claimed_old"),
+            sorted.map { it.id },
+        )
     }
 }
 
