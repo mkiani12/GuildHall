@@ -1262,37 +1262,55 @@ object RiskEngine {
         var totalDefLosses = 0
         var lastAtkDice = emptyList<Int>()
         var lastDefDice = emptyList<Int>()
+        var lastAtkRolledDice = emptyList<Int>()
+        var lastDefRolledDice = emptyList<Int>()
+        var lastAtkKeptCount = 0
+        var lastDefKeptCount = 0
+        val atkBonusVal = if (atkAirfieldBonus) 1 else 0
+        val defBonusVal = if (defAirfieldBonus) 1 else 0
         var rounds = 0
         val minKeep = stopAt.coerceIn(1, atkArmies - 1)
         val rollLimit = if (blitz) maxRounds?.takeIf { it > 0 } else null
         val allRounds = mutableListOf<RiskBattleRoundRoll>()
 
         do {
+            val fullAtkSorted: List<Int>
+            val fullDefSorted: List<Int>
+            val atkCompareCount: Int
+            val defCompareCount: Int
             val atkRoll: List<Int>
             val defRoll: List<Int>
             if (usingManualDice) {
-                val baseAtk = manualAttackerDice.sortedDescending()
-                val baseDef = manualDefenderDice.sortedDescending()
-                atkRoll = if (atkAirfieldBonus && baseAtk.isNotEmpty()) listOf(baseAtk[0] + 1) + baseAtk.drop(1) else baseAtk
-                defRoll = if (defAirfieldBonus && baseDef.isNotEmpty()) listOf(baseDef[0] + 1) + baseDef.drop(1) else baseDef
+                fullAtkSorted = manualAttackerDice.sortedDescending()
+                fullDefSorted = manualDefenderDice.sortedDescending()
+                atkCompareCount = fullAtkSorted.size
+                defCompareCount = fullDefSorted.size
+                atkRoll = if (atkAirfieldBonus && fullAtkSorted.isNotEmpty()) listOf(fullAtkSorted[0] + 1) + fullAtkSorted.drop(1) else fullAtkSorted
+                defRoll = if (defAirfieldBonus && fullDefSorted.isNotEmpty()) listOf(fullDefSorted[0] + 1) + fullDefSorted.drop(1) else fullDefSorted
             } else {
-                val atkCompareCount = if (blitz) {
+                atkCompareCount = if (blitz) {
                     (atkArmies - minKeep).coerceIn(1, 3)
                 } else {
                     requestedDice.coerceIn(1, (atkArmies - 1).coerceAtMost(3))
                 }
                 val atkRollCount = atkCompareCount + (if (atkHasBonusDie) 1 else 0)
-                val rawAtk = List(atkRollCount) { random.nextInt(1, 7) }.sortedDescending().take(atkCompareCount)
+                fullAtkSorted = List(atkRollCount) { random.nextInt(1, 7) }.sortedDescending()
+                val rawAtk = fullAtkSorted.take(atkCompareCount)
                 atkRoll = if (atkAirfieldBonus && rawAtk.isNotEmpty()) listOf(rawAtk[0] + 1) + rawAtk.drop(1) else rawAtk
 
-                val defCompareCount = defArmies.coerceIn(1, 2)
+                defCompareCount = defArmies.coerceIn(1, 2)
                 val capitalExtra = if (isCapitalDefense && defArmies >= 3) 1 else 0
                 val defRollCount = defCompareCount + capitalExtra + (if (defHasBonusDie) 1 else 0)
-                val rawDef = List(defRollCount) { random.nextInt(1, 7) }.sortedDescending().take(defCompareCount)
+                fullDefSorted = List(defRollCount) { random.nextInt(1, 7) }.sortedDescending()
+                val rawDef = fullDefSorted.take(defCompareCount)
                 defRoll = if (defAirfieldBonus && rawDef.isNotEmpty()) listOf(rawDef[0] + 1) + rawDef.drop(1) else rawDef
             }
             lastAtkDice = atkRoll
             lastDefDice = defRoll
+            lastAtkRolledDice = fullAtkSorted
+            lastDefRolledDice = fullDefSorted
+            lastAtkKeptCount = atkCompareCount
+            lastDefKeptCount = defCompareCount
             rounds++
 
             var roundAtkLosses = 0
@@ -1318,6 +1336,12 @@ object RiskEngine {
                     defenderLosses = roundDefLosses,
                     attackerArmiesAfter = atkArmies,
                     defenderArmiesAfter = defArmies,
+                    attackerRolledDice = fullAtkSorted,
+                    defenderRolledDice = fullDefSorted,
+                    attackerKeptCount = atkCompareCount,
+                    defenderKeptCount = defCompareCount,
+                    attackerBonusApplied = atkBonusVal,
+                    defenderBonusApplied = defBonusVal,
                 )
             )
         } while (blitz && defArmies > 0 && atkArmies > minKeep && (rollLimit == null || rounds < rollLimit))
@@ -1355,11 +1379,23 @@ object RiskEngine {
             defenderModifiers = defenderModifiers,
             requestedMaxRounds = rollLimit,
             roundRolls = compactRoundRolls,
+            attackerRolledDice = lastAtkRolledDice,
+            defenderRolledDice = lastDefRolledDice,
+            attackerKeptCount = lastAtkKeptCount,
+            defenderKeptCount = lastDefKeptCount,
+            attackerBonusApplied = atkBonusVal,
+            defenderBonusApplied = defBonusVal,
         )
 
         val fromName = RiskWorldAtlas.byId[fId]?.nameEn ?: fId
         val toName = RiskWorldAtlas.byId[tId]?.nameEn ?: tId
-        val diceSummary = "[${lastAtkDice.joinToString(",")}] vs [${lastDefDice.joinToString(",")}]"
+        fun formatRolledSide(kept: List<Int>, rolled: List<Int>): String =
+            if (rolled.size > kept.size) {
+                "[${kept.joinToString(",")} | drop ${rolled.drop(kept.size).joinToString(",")}]"
+            } else {
+                "[${kept.joinToString(",")}]"
+            }
+        val diceSummary = "${formatRolledSide(lastAtkDice, lastAtkRolledDice)} vs ${formatRolledSide(lastDefDice, lastDefRolledDice)}"
 
         val hitCapOrCityTarget = isRevised && state.isCityOrCapital(tId)
         if (!conquered) {

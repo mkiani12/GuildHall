@@ -84,11 +84,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -112,6 +114,7 @@ import com.example.games.risk.model.RiskContinent
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskPlayerState
+import com.example.games.risk.model.RiskRewardType
 import com.example.games.risk.model.RiskVictoryMode
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.riskFactionColor
@@ -1354,6 +1357,15 @@ private fun RiskCommandPhaseBody(
                     }
                 }
 
+                val isRevised = state.isRevisedMode()
+                val defenderId = state.territories[targetId]?.ownerId
+                val defenderPlayer = state.playerById(defenderId)
+                val attackerBonusDie = isRevised && active?.hasReward(RiskRewardType.BONUS_ATTACK_DIE) == true
+                val attackerAirfieldPlusOne = isRevised && active != null && RiskEngine.hasAttackAirfieldSupport(state, active.id, targetId)
+                val defenderCapitalExtraDie = isRevised && state.isAnyCapital(targetId) && targetArmies >= 3
+                val defenderBonusDie = isRevised && defenderPlayer?.hasReward(RiskRewardType.BONUS_DEFENSE_DIE) == true
+                val defenderAirfieldPlusOne = isRevised && defenderId != null && RiskEngine.hasDefenseAirfieldSupport(state, defenderId, targetId)
+
                 RiskDiceRollerPanel(
                     originArmies = originArmies,
                     targetArmies = targetArmies,
@@ -1363,8 +1375,13 @@ private fun RiskCommandPhaseBody(
                     onSelectAttackDice = onSelectAttackDice,
                     onRollDigital = onRollAttack,
                     onQuickBlitz = onAutoBlitz,
-                    isRevisedMode = state.isRevisedMode(),
+                    isRevisedMode = isRevised,
                     onQuickBlitzWithRounds = onAutoBlitzWithRounds,
+                    attackerBonusDie = attackerBonusDie,
+                    attackerAirfieldPlusOne = attackerAirfieldPlusOne,
+                    defenderCapitalExtraDie = defenderCapitalExtraDie,
+                    defenderBonusDie = defenderBonusDie,
+                    defenderAirfieldPlusOne = defenderAirfieldPlusOne,
                 )
             } else {
                 AnimatedVisibility(visible = state.lastBattleReport != null) {
@@ -1660,6 +1677,22 @@ private fun RiskCommandPhaseBody(
 @Composable
 private fun BattleReportStrip(report: RiskBattleReport, strings: RiskStringBundle) {
     val targetName = RiskWorldAtlas.byId[report.toTerritoryId]?.name(strings.isPersian) ?: report.toTerritoryId
+    val atkRolled = report.allAttackerRolledDice()
+    val defRolled = report.allDefenderRolledDice()
+    val atkKept = report.effectiveAttackerKeptCount().coerceAtMost(atkRolled.size)
+    val defKept = report.effectiveDefenderKeptCount().coerceAtMost(defRolled.size)
+    val atkHasExplicit = report.attackerRolledDice.isNotEmpty()
+    val defHasExplicit = report.defenderRolledDice.isNotEmpty()
+    val atkBonus = report.attackerBonusApplied > 0 || (report.attackerDice.firstOrNull() ?: 0) > (atkRolled.firstOrNull()?.coerceAtMost(6) ?: 6)
+    val defBonus = report.defenderBonusApplied > 0 || (report.defenderDice.firstOrNull() ?: 0) > (defRolled.firstOrNull()?.coerceAtMost(6) ?: 6)
+    val totalDice = atkRolled.size + defRolled.size
+    val boxSize = when {
+        totalDice >= 7 -> 18.dp
+        totalDice == 6 -> 20.dp
+        else -> 22.dp
+    }
+    val boxSpacing = if (totalDice >= 7) 2.dp else 3.dp
+
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (report.conquered) ImperialJade.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
@@ -1679,11 +1712,38 @@ private fun BattleReportStrip(report: RiskBattleReport, strings: RiskStringBundl
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(boxSpacing),
+                    modifier = Modifier.weight(1f),
                 ) {
-                    report.attackerDice.forEach { DiePipBox(value = it, isAttacker = true, strings = strings) }
+                    atkRolled.forEachIndexed { idx, raw ->
+                        val isDropped = idx >= atkKept
+                        val faceVal = if (idx == 0 && !atkHasExplicit && raw > 6) (raw - 1).coerceIn(1, 6) else raw.coerceIn(1, 6)
+                        val displayVal = if (!isDropped) (report.attackerDice.getOrNull(idx) ?: faceVal) else faceVal
+                        val boosted = idx == 0 && !isDropped && (atkBonus || displayVal > faceVal)
+                        DiePipBox(
+                            value = displayVal,
+                            isAttacker = true,
+                            strings = strings,
+                            boxSize = boxSize,
+                            isDropped = isDropped,
+                            isBoosted = boosted,
+                        )
+                    }
                     Text("⚔", style = MaterialTheme.typography.labelSmall, color = BurnishedGold, modifier = Modifier.padding(horizontal = 2.dp))
-                    report.defenderDice.forEach { DiePipBox(value = it, isAttacker = false, strings = strings) }
+                    defRolled.forEachIndexed { idx, raw ->
+                        val isDropped = idx >= defKept
+                        val faceVal = if (idx == 0 && !defHasExplicit && raw > 6) (raw - 1).coerceIn(1, 6) else raw.coerceIn(1, 6)
+                        val displayVal = if (!isDropped) (report.defenderDice.getOrNull(idx) ?: faceVal) else faceVal
+                        val boosted = idx == 0 && !isDropped && (defBonus || displayVal > faceVal)
+                        DiePipBox(
+                            value = displayVal,
+                            isAttacker = false,
+                            strings = strings,
+                            boxSize = boxSize,
+                            isDropped = isDropped,
+                            isBoosted = boosted,
+                        )
+                    }
                 }
                 Text(
                     text = "-${strings.digits(report.attackerLosses)} / -${strings.digits(report.defenderLosses)}",
@@ -1705,18 +1765,38 @@ private fun BattleReportStrip(report: RiskBattleReport, strings: RiskStringBundl
 }
 
 @Composable
-private fun DiePipBox(value: Int, isAttacker: Boolean, strings: RiskStringBundle) {
+private fun DiePipBox(
+    value: Int,
+    isAttacker: Boolean,
+    strings: RiskStringBundle,
+    boxSize: androidx.compose.ui.unit.Dp = 22.dp,
+    isDropped: Boolean = false,
+    isBoosted: Boolean = false,
+) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(if (boxSize <= 18.dp) 5.dp else 6.dp),
         color = if (isAttacker) LacquerRed else Color(0xFF1D4E89),
-        border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
-        modifier = Modifier.size(22.dp),
+        border = BorderStroke(
+            width = if (isBoosted) 1.4.dp else 1.dp,
+            color = when {
+                isDropped -> IvoryCardSurface.copy(alpha = 0.28f)
+                isBoosted -> BurnishedGoldBright
+                else -> BurnishedGoldBright.copy(alpha = 0.7f)
+            },
+        ),
+        modifier = Modifier
+            .size(boxSize)
+            .graphicsLayer { alpha = if (isDropped) 0.46f else 1f },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = strings.digits(value),
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = IvoryCardSurface,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = if (boxSize <= 18.dp) 10.sp else 11.sp,
+                    textDecoration = if (isDropped) TextDecoration.LineThrough else TextDecoration.None,
+                ),
+                color = if (isBoosted) BurnishedGoldBright else IvoryCardSurface,
             )
         }
     }

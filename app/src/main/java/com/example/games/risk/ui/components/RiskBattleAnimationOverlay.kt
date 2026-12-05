@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -342,6 +344,26 @@ private fun Tumbling3DDiceCenterStage(
 
     val displayedAtkDice = activeRound?.attackerDice ?: report.attackerDice
     val displayedDefDice = activeRound?.defenderDice ?: report.defenderDice
+    val rawAtkRolled = activeRound?.allAttackerRolledDice() ?: report.allAttackerRolledDice()
+    val rawDefRolled = activeRound?.allDefenderRolledDice() ?: report.allDefenderRolledDice()
+    val hasExplicitAtkRolled = (activeRound?.attackerRolledDice ?: report.attackerRolledDice).isNotEmpty()
+    val hasExplicitDefRolled = (activeRound?.defenderRolledDice ?: report.defenderRolledDice).isNotEmpty()
+    val displayedAtkKept = (activeRound?.effectiveAttackerKeptCount() ?: report.effectiveAttackerKeptCount())
+        .coerceIn(1, rawAtkRolled.size.coerceAtLeast(1))
+    val displayedDefKept = (activeRound?.effectiveDefenderKeptCount() ?: report.effectiveDefenderKeptCount())
+        .coerceIn(1, rawDefRolled.size.coerceAtLeast(1))
+    val displayedAtkBonus = if ((activeRound?.attackerBonusApplied ?: report.attackerBonusApplied) > 0 ||
+        (rawAtkRolled.isNotEmpty() && displayedAtkDice.isNotEmpty() && displayedAtkDice[0] > rawAtkRolled[0].coerceAtMost(6))
+    ) 1 else 0
+    val displayedDefBonus = if ((activeRound?.defenderBonusApplied ?: report.defenderBonusApplied) > 0 ||
+        (rawDefRolled.isNotEmpty() && displayedDefDice.isNotEmpty() && displayedDefDice[0] > rawDefRolled[0].coerceAtMost(6))
+    ) 1 else 0
+    val displayedAtkRolled = rawAtkRolled.mapIndexed { idx, v ->
+        if (idx == 0 && !hasExplicitAtkRolled && v > 6) (v - 1).coerceIn(1, 6) else v.coerceIn(1, 6)
+    }
+    val displayedDefRolled = rawDefRolled.mapIndexed { idx, v ->
+        if (idx == 0 && !hasExplicitDefRolled && v > 6) (v - 1).coerceIn(1, 6) else v.coerceIn(1, 6)
+    }
     val displayedAtkLosses = when {
         !isMultiVolley || isFinalVolley -> report.attackerLosses
         activeRound != null -> (initialAtkArmies - activeRound.attackerArmiesAfter).coerceAtLeast(0)
@@ -369,7 +391,7 @@ private fun Tumbling3DDiceCenterStage(
         shadowElevation = 18.dp,
         modifier = Modifier
             .padding(horizontal = 8.dp, vertical = 4.dp)
-            .widthIn(min = 264.dp, max = 356.dp)
+            .widthIn(min = 264.dp, max = 384.dp)
             .clickable(onClick = ::handleCardTap)
             .testTag("risk_battle_animation_overlay"),
     ) {
@@ -542,6 +564,19 @@ private fun Tumbling3DDiceCenterStage(
                             )
                             .testTag("risk_3d_dice_stage"),
                     ) {
+                        val totalRolledDice = displayedAtkRolled.size + displayedDefRolled.size
+                        val maxSideDice = maxOf(displayedAtkRolled.size, displayedDefRolled.size)
+                        val dieOuterPad = if (totalRolledDice >= 6 || maxSideDice >= 4) 4.dp else 6.dp
+                        val dieSpacing = when {
+                            totalRolledDice >= 7 -> 2.dp
+                            totalRolledDice == 6 -> 3.dp
+                            else -> 3.dp
+                        }
+                        val useCompactChip = totalRolledDice >= 6 || maxSideDice >= 4
+                        val atkClusterWeight = displayedAtkRolled.size.coerceAtLeast(2).toFloat()
+                        val defClusterWeight = displayedDefRolled.size.coerceAtLeast(2).toFloat()
+                        val seamFraction = (atkClusterWeight / (atkClusterWeight + defClusterWeight)).coerceIn(0.35f, 0.65f)
+
                         // Subtle inlaid brass inner frame & corner rivets on the felt tray
                         Canvas(modifier = Modifier.matchParentSize()) {
                             val inset = 3.dp.toPx()
@@ -552,89 +587,140 @@ private fun Tumbling3DDiceCenterStage(
                                 cornerRadius = CornerRadius(11.dp.toPx(), 11.dp.toPx()),
                                 style = Stroke(width = 1.dp.toPx()),
                             )
-                            // Vertical subtle center felt seam
+                            // Vertical subtle center felt seam proportional to attacker/defender dice clusters
                             drawLine(
                                 color = BurnishedGold.copy(alpha = 0.16f),
-                                start = Offset(size.width * 0.54f, inset * 3f),
-                                end = Offset(size.width * 0.54f, size.height - inset * 3f),
+                                start = Offset(size.width * seamFraction, inset * 3f),
+                                end = Offset(size.width * seamFraction, size.height - inset * 3f),
                                 strokeWidth = 1.dp.toPx(),
                             )
                         }
 
-                        Column(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                                .padding(horizontal = 6.dp, vertical = 7.dp),
                         ) {
-                            // 3D Tumbling Dice Arena Row: Attacker 3D Crimson Dice | VS | Defender 3D Cobalt Dice
-                            val dieSize = if (displayedAtkDice.size >= 4 || displayedDefDice.size >= 3) 31.dp else 38.dp
+                            val vsWidth = 18.dp
+                            val sideBudget = (maxWidth - vsWidth - 8.dp).coerceAtLeast(160.dp)
+                            val atkSlotBudget = sideBudget * (atkClusterWeight / (atkClusterWeight + defClusterWeight))
+                            val defSlotBudget = sideBudget * (defClusterWeight / (atkClusterWeight + defClusterWeight))
+                            val maxBoxFromAtk = (atkSlotBudget - dieSpacing * (displayedAtkRolled.size - 1).coerceAtLeast(0)) / displayedAtkRolled.size.coerceAtLeast(1)
+                            val maxBoxFromDef = (defSlotBudget - dieSpacing * (displayedDefRolled.size - 1).coerceAtLeast(0)) / displayedDefRolled.size.coerceAtLeast(1)
+                            val targetDieSize = when {
+                                totalRolledDice >= 8 -> 28.dp
+                                totalRolledDice == 7 -> 31.dp
+                                totalRolledDice == 6 || maxSideDice >= 4 -> 34.dp
+                                else -> 38.dp
+                            }
+                            val dieSize = minOf(targetDieSize, maxBoxFromAtk - dieOuterPad, maxBoxFromDef - dieOuterPad).coerceAtLeast(18.dp)
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                            // 3D Tumbling Dice Arena Row: ALL rolled Attacker Dice | VS | ALL rolled Defender Dice
+                            val pairCount = minOf(displayedAtkKept, displayedDefKept, displayedAtkDice.size, displayedDefDice.size)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 // Attacker 3D Dice Cluster (up to 4 dice with Revised Bonus Attack Die)
-                                Row(
-                                    modifier = Modifier.weight(1.26f),
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Column(
+                                    modifier = Modifier.weight(atkClusterWeight),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    displayedAtkDice.forEachIndexed { idx, finalVal ->
-                                        val defPaired = displayedDefDice.getOrNull(idx)
-                                        val isWinner = defPaired != null && finalVal > defPaired
-                                        val isLoser = defPaired != null && finalVal <= defPaired
-                                        val displayedVal = if (shuffleTick > 0) {
-                                            ((finalVal + shuffleTick * 2 + idx * 3) % 6) + 1
-                                        } else {
-                                            finalVal
-                                        }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(dieSpacing, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        displayedAtkRolled.forEachIndexed { idx, rawFace ->
+                                            val isDropped = idx >= displayedAtkKept
+                                            val effectiveVal = if (!isDropped) {
+                                                displayedAtkDice.getOrNull(idx)
+                                                    ?: (rawFace + if (idx == 0) displayedAtkBonus else 0)
+                                            } else {
+                                                rawFace
+                                            }
+                                            val defPaired = if (!isDropped && idx < pairCount) displayedDefDice.getOrNull(idx) else null
+                                            val isWinner = defPaired != null && effectiveVal > defPaired
+                                            val isLoser = defPaired != null && effectiveVal <= defPaired
+                                            val displayedVal = if (shuffleTick > 0) {
+                                                ((rawFace + shuffleTick * 2 + idx * 3) % 6) + 1
+                                            } else {
+                                                rawFace
+                                            }
+                                            val diePlusOne = if (!isDropped && idx == 0 && (displayedAtkBonus > 0 || effectiveVal > rawFace)) {
+                                                (effectiveVal - rawFace).coerceAtLeast(1)
+                                            } else 0
 
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        ) {
-                                            Risk3DTumblingDie(
-                                                value = displayedVal,
-                                                isAttacker = true,
-                                                dieIndex = idx,
-                                                tumbleProgress = tumbleProgress.value,
-                                                isLanded = isLanded,
-                                                isWinner = isWinner,
-                                                isLoser = isLoser,
-                                                isManualDrop = event.isManualDice,
-                                                size = dieSize,
-                                                modifier = Modifier.testTag("risk_3d_atk_die_$idx"),
-                                            )
-                                            // Crisp rolled numeric face badge under each die once landed
-                                            DiceFaceValueChip(
-                                                label = strings.digits(finalVal),
-                                                isWinner = isWinner,
-                                                isLoser = isLoser,
-                                                isAttacker = true,
-                                                revealAlpha = resultReveal.value,
-                                            )
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Risk3DTumblingDie(
+                                                    value = displayedVal,
+                                                    isAttacker = true,
+                                                    dieIndex = idx,
+                                                    tumbleProgress = tumbleProgress.value,
+                                                    isLanded = isLanded,
+                                                    isWinner = isWinner,
+                                                    isLoser = isLoser,
+                                                    isManualDrop = event.isManualDice,
+                                                    size = dieSize,
+                                                    outerPad = dieOuterPad,
+                                                    isExtraDie = isDropped,
+                                                    isDropped = isDropped,
+                                                    plusOneBonus = diePlusOne,
+                                                    plusOneRevealAlpha = resultReveal.value,
+                                                    plusOneTag = if (diePlusOne > 0) "risk_3d_atk_plus_one" else null,
+                                                    modifier = Modifier.testTag("risk_3d_atk_die_$idx"),
+                                                )
+                                                DiceFaceValueChip(
+                                                    label = strings.digits(effectiveVal),
+                                                    isWinner = isWinner,
+                                                    isLoser = isLoser,
+                                                    isDropped = isDropped,
+                                                    isAttacker = true,
+                                                    compact = useCompactChip,
+                                                    revealAlpha = resultReveal.value,
+                                                )
+                                            }
                                         }
+                                    }
+                                    if (displayedAtkRolled.size > displayedAtkKept) {
+                                        Text(
+                                            text = strings.rolledKeepSummary(displayedAtkRolled.size, displayedAtkKept),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = BurnishedGoldBright.copy(alpha = 0.85f * resultReveal.value),
+                                            maxLines = 1,
+                                            modifier = Modifier.testTag("risk_3d_atk_keep_summary"),
+                                        )
                                     }
                                 }
 
                                 // Center Sword / Shield Divider
                                 Box(
-                                    modifier = Modifier.width(22.dp),
+                                    modifier = Modifier.width(vsWidth),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Surface(
                                         shape = CircleShape,
                                         color = MahoganyInk.copy(alpha = 0.85f),
                                         border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(19.dp),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 text = "VS",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 8.sp,
+                                                    fontSize = 7.5.sp,
                                                     fontWeight = FontWeight.Black,
                                                 ),
                                                 color = BurnishedGoldBright,
@@ -643,46 +729,81 @@ private fun Tumbling3DDiceCenterStage(
                                     }
                                 }
 
-                                // Defender 3D Dice Cluster (up to 3 dice on Capital or Bonus Defense Die)
-                                Row(
-                                    modifier = Modifier.weight(0.95f),
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                // Defender 3D Dice Cluster (up to 4 dice with Capital 3-Die & Bonus Defense Die)
+                                Column(
+                                    modifier = Modifier.weight(defClusterWeight),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    displayedDefDice.forEachIndexed { idx, finalVal ->
-                                        val atkPaired = displayedAtkDice.getOrNull(idx)
-                                        val defWon = atkPaired != null && finalVal >= atkPaired
-                                        val defLost = atkPaired != null && finalVal < atkPaired
-                                        val displayedVal = if (shuffleTick > 0) {
-                                            ((finalVal + shuffleTick * 3 + idx * 2 + 1) % 6) + 1
-                                        } else {
-                                            finalVal
-                                        }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(dieSpacing, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        displayedDefRolled.forEachIndexed { idx, rawFace ->
+                                            val isDropped = idx >= displayedDefKept
+                                            val effectiveVal = if (!isDropped) {
+                                                displayedDefDice.getOrNull(idx)
+                                                    ?: (rawFace + if (idx == 0) displayedDefBonus else 0)
+                                            } else {
+                                                rawFace
+                                            }
+                                            val atkPaired = if (!isDropped && idx < pairCount) displayedAtkDice.getOrNull(idx) else null
+                                            val defWon = atkPaired != null && effectiveVal >= atkPaired
+                                            val defLost = atkPaired != null && effectiveVal < atkPaired
+                                            val displayedVal = if (shuffleTick > 0) {
+                                                ((rawFace + shuffleTick * 3 + idx * 2 + 1) % 6) + 1
+                                            } else {
+                                                rawFace
+                                            }
+                                            val diePlusOne = if (!isDropped && idx == 0 && (displayedDefBonus > 0 || effectiveVal > rawFace)) {
+                                                (effectiveVal - rawFace).coerceAtLeast(1)
+                                            } else 0
 
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        ) {
-                                            Risk3DTumblingDie(
-                                                value = displayedVal,
-                                                isAttacker = false,
-                                                dieIndex = idx,
-                                                tumbleProgress = tumbleProgress.value,
-                                                isLanded = isLanded,
-                                                isWinner = defWon,
-                                                isLoser = defLost,
-                                                isManualDrop = event.isManualDice,
-                                                size = dieSize,
-                                                modifier = Modifier.testTag("risk_3d_def_die_$idx"),
-                                            )
-                                            DiceFaceValueChip(
-                                                label = strings.digits(finalVal),
-                                                isWinner = defWon,
-                                                isLoser = defLost,
-                                                isAttacker = false,
-                                                revealAlpha = resultReveal.value,
-                                            )
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Risk3DTumblingDie(
+                                                    value = displayedVal,
+                                                    isAttacker = false,
+                                                    dieIndex = idx,
+                                                    tumbleProgress = tumbleProgress.value,
+                                                    isLanded = isLanded,
+                                                    isWinner = defWon,
+                                                    isLoser = defLost,
+                                                    isManualDrop = event.isManualDice,
+                                                    size = dieSize,
+                                                    outerPad = dieOuterPad,
+                                                    isExtraDie = isDropped,
+                                                    isDropped = isDropped,
+                                                    plusOneBonus = diePlusOne,
+                                                    plusOneRevealAlpha = resultReveal.value,
+                                                    plusOneTag = if (diePlusOne > 0) "risk_3d_def_plus_one" else null,
+                                                    modifier = Modifier.testTag("risk_3d_def_die_$idx"),
+                                                )
+                                                DiceFaceValueChip(
+                                                    label = strings.digits(effectiveVal),
+                                                    isWinner = defWon,
+                                                    isLoser = defLost,
+                                                    isDropped = isDropped,
+                                                    isAttacker = false,
+                                                    compact = useCompactChip,
+                                                    revealAlpha = resultReveal.value,
+                                                )
+                                            }
                                         }
+                                    }
+                                    if (displayedDefRolled.size > displayedDefKept) {
+                                        Text(
+                                            text = strings.rolledKeepSummary(displayedDefRolled.size, displayedDefKept),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = Color(0xFF90CAF9).copy(alpha = 0.88f * resultReveal.value),
+                                            maxLines = 1,
+                                            modifier = Modifier.testTag("risk_3d_def_keep_summary"),
+                                        )
                                     }
                                 }
                             }
@@ -734,7 +855,6 @@ private fun Tumbling3DDiceCenterStage(
                             }
 
                             // Pairwise Highest-vs-Highest Verdict Pills (revealed cleanly once dice settle)
-                            val pairCount = minOf(displayedAtkDice.size, displayedDefDice.size)
                             if (pairCount > 0) {
                                 Row(
                                     modifier = Modifier
@@ -786,6 +906,7 @@ private fun Tumbling3DDiceCenterStage(
                                     }
                                 }
                             }
+                        }
                         }
                     }
 
@@ -927,13 +1048,17 @@ private fun DiceFaceValueChip(
     isLoser: Boolean,
     isAttacker: Boolean,
     revealAlpha: Float,
+    isDropped: Boolean = false,
+    compact: Boolean = false,
 ) {
     val bg = when {
+        isDropped -> Color(0xFF1A2024)
         isWinner -> if (isAttacker) BurnishedGold else Color(0xFF2866AE)
         isLoser -> Color(0xFF2A1D19)
         else -> Color(0xFF1F2B24)
     }
     val fg = when {
+        isDropped -> IvoryCardSurface.copy(alpha = 0.48f)
         isWinner && isAttacker -> MahoganyInk
         isWinner -> IvoryCardSurface
         isLoser -> IvoryCardSurface.copy(alpha = 0.58f)
@@ -943,19 +1068,24 @@ private fun DiceFaceValueChip(
         shape = RoundedCornerShape(6.dp),
         color = bg,
         border = BorderStroke(
-            width = if (isWinner) 1.dp else 0.7.dp,
-            color = if (isWinner) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.35f),
+            width = if (isWinner && !isDropped) 1.dp else 0.7.dp,
+            color = when {
+                isDropped -> IvoryCardSurface.copy(alpha = 0.22f)
+                isWinner -> BurnishedGoldBright
+                else -> BurnishedGold.copy(alpha = 0.35f)
+            },
         ),
-        modifier = Modifier.graphicsLayer { alpha = revealAlpha },
+        modifier = Modifier.graphicsLayer { alpha = if (isDropped) revealAlpha * 0.72f else revealAlpha },
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Black,
-                fontSize = 10.sp,
+                fontWeight = if (isDropped) FontWeight.SemiBold else FontWeight.Black,
+                fontSize = if (compact) 9.5.sp else 10.sp,
+                textDecoration = if (isDropped) TextDecoration.LineThrough else TextDecoration.None,
             ),
             color = fg,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 5.dp else 7.dp, vertical = 1.dp),
         )
     }
 }
@@ -966,7 +1096,7 @@ private fun DiceFaceValueChip(
  * - 3-bounce damped parabolic jump arc with height-reactive ground shadow
  * - Extruded 3D side & bottom beveled cube facets that shift dynamically with tilt angle
  * - Enameled crimson (Attacker) or cobalt (Defender) sheen, recessed concave face dish,
- *   carved 3D pips, and landing impact shock ring
+ *   carved 3D pips, bonus `+1` airfield crest, and landing impact shock ring
  */
 @Composable
 fun Risk3DTumblingDie(
@@ -980,11 +1110,17 @@ fun Risk3DTumblingDie(
     isManualDrop: Boolean,
     size: Dp = 44.dp,
     modifier: Modifier = Modifier,
+    outerPad: Dp = 6.dp,
+    isExtraDie: Boolean = false,
+    isDropped: Boolean = false,
+    plusOneBonus: Int = 0,
+    plusOneRevealAlpha: Float = 1f,
+    plusOneTag: String? = null,
 ) {
     val density = LocalDensity.current.density
 
     // Stagger each die slightly so the throw looks organic rather than robotic
-    val stagger = (dieIndex * 0.08f).coerceAtMost(0.20f)
+    val stagger = (dieIndex * 0.07f).coerceAtMost(0.22f)
     val localT = ((tumbleProgress - stagger) / (1f - stagger)).coerceIn(0f, 1f)
     val remaining = (1f - localT)
 
@@ -992,18 +1128,18 @@ fun Risk3DTumblingDie(
     val bounceHeightDp = if (localT >= 0.995f) {
         0f
     } else {
-        val maxLift = if (isManualDrop) 16f else 26f
+        val maxLift = if (isManualDrop) 16f else 24f
         val env = remaining * remaining
         val wave = abs(sin(localT * PI.toFloat() * (if (isManualDrop) 1.5f else 2.5f)))
         maxLift * env * wave
     }
 
-    // Horizontal toss sweep: Attacker dice enter from left, Defender dice from right
+    // Horizontal toss sweep: Attacker dice enter from left, Defender dice from right (capped for 4v4 trays)
     val throwSign = if (isAttacker) -1f else 1f
-    val slideOffsetDp = throwSign * (if (isManualDrop) 14f else 26f) * remaining * remaining
+    val slideOffsetDp = throwSign * (if (isManualDrop) 10f else 16f) * remaining * remaining
 
     // Multi-axis 3D rotations decaying cleanly into a crisp resting tabletop angle (0, 0, slight organic yaw)
-    val restYaw = if (isAttacker) (dieIndex - 1) * 2.2f else (1 - dieIndex) * 2.2f
+    val restYaw = if (isAttacker) (dieIndex - 1.5f) * 1.8f else (1.5f - dieIndex) * 1.8f
     val spinCycles = if (isManualDrop) 180f else (360f + dieIndex * 90f)
     val rotX = if (localT >= 0.995f) 0f else (spinCycles * remaining * remaining) * (if (dieIndex % 2 == 0) 1f else -1f)
     val rotY = if (localT >= 0.995f) 0f else ((spinCycles * 0.85f) * remaining * remaining) * throwSign
@@ -1012,15 +1148,19 @@ fun Risk3DTumblingDie(
     // Impact ring flashes right as the die hits its final settle (localT in 0.82..1.0)
     val impactPulse = ((localT - 0.82f) / 0.18f).coerceIn(0f, 1f)
 
-    // Dim losing dice subtly after landing so winners immediately pop
-    val dieAlpha = if (isLanded && isLoser) 0.74f else 1f
+    // Dim dropped extra dice after landing; dim losing kept dice subtly so winners pop
+    val dieAlpha = when {
+        isLanded && isDropped -> 0.48f
+        isLanded && isLoser -> 0.74f
+        else -> 1f
+    }
     val liftScale = 1f + (bounceHeightDp / 95f)
 
     val desc = if (isAttacker) "Attacker 3D die $value" else "Defender 3D die $value"
 
     Box(
         modifier = modifier
-            .size(size + 6.dp)
+            .size(size + outerPad)
             .semantics { contentDescription = desc },
         contentAlignment = Alignment.Center,
     ) {
@@ -1034,7 +1174,7 @@ fun Risk3DTumblingDie(
             // Shadow spreads, shifts slightly away, and softens as the die leaps upward
             val shadowRadiusX = cubePx * (0.46f + (bounceHeightDp / 85f))
             val shadowRadiusY = cubePx * (0.18f + (bounceHeightDp / 140f))
-            val shadowAlpha = (0.56f - (bounceHeightDp / 55f)).coerceIn(0.14f, 0.56f)
+            val shadowAlpha = (0.56f - (bounceHeightDp / 55f)).coerceIn(0.14f, 0.56f) * dieAlpha
             val shadowCenter = Offset(
                 x = centerX + liftPx * 0.22f,
                 y = baseBottomY + liftPx * 0.18f,
@@ -1055,7 +1195,7 @@ fun Risk3DTumblingDie(
             )
 
             // Subtle brass tabletop impact shockwave on final touch-down
-            if (impactPulse > 0f && impactPulse < 1f) {
+            if (impactPulse > 0f && impactPulse < 1f && !isDropped) {
                 val ringRadius = cubePx * (0.45f + impactPulse * 0.36f)
                 val ringAlpha = (1f - impactPulse) * 0.55f
                 drawCircle(
@@ -1088,8 +1228,34 @@ fun Risk3DTumblingDie(
                 isAttacker = isAttacker,
                 rotXDeg = rotX,
                 rotYDeg = rotY,
-                isWinningHalo = isLanded && isWinner,
+                isWinningHalo = isLanded && isWinner && !isDropped,
+                isBonusRim = !isLanded && isExtraDie,
             )
+        }
+
+        // Layer 3: Airfield +1 crest overlay on highest boosted die once landed
+        if (plusOneBonus > 0) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = BurnishedGoldBright,
+                border = BorderStroke(0.8.dp, MahoganyInk),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .graphicsLayer { alpha = plusOneRevealAlpha }
+                    .let { if (plusOneTag != null) it.testTag(plusOneTag) else it },
+            ) {
+                Text(
+                    text = "+$plusOneBonus",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 8.sp,
+                        lineHeight = 9.sp,
+                    ),
+                    color = MahoganyInk,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.dp),
+                )
+            }
         }
     }
 }
@@ -1100,6 +1266,7 @@ private fun DrawScope.draw3DCubeFace(
     rotXDeg: Float,
     rotYDeg: Float,
     isWinningHalo: Boolean,
+    isBonusRim: Boolean = false,
 ) {
     val w = size.width
     val h = size.height
@@ -1220,11 +1387,15 @@ private fun DrawScope.draw3DCubeFace(
 
     // Crisp beveled rim border
     drawRoundRect(
-        color = if (isWinningHalo) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.48f),
+        color = when {
+            isWinningHalo -> BurnishedGoldBright
+            isBonusRim -> BurnishedGoldBright.copy(alpha = 0.88f)
+            else -> IvoryCardSurface.copy(alpha = 0.48f)
+        },
         topLeft = Offset(faceLeft, faceTop),
         size = Size(faceW, faceH),
         cornerRadius = CornerRadius(corner, corner),
-        style = Stroke(width = if (isWinningHalo) 1.6.dp.toPx() else 1.dp.toPx()),
+        style = Stroke(width = if (isWinningHalo || isBonusRim) 1.6.dp.toPx() else 1.dp.toPx()),
     )
 
     // 5. Recessed 3D Carved Pips (socket shadow + warm ivory dot + inner gleam)

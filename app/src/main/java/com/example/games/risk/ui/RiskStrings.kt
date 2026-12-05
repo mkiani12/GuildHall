@@ -240,6 +240,9 @@ data class RiskStringBundle(
     val quickBlitzBtn: String get() = if (isPersian) "حمله سریع" else "Quick-Blitz"
     val keepArmiesLabel: String get() = if (isPersian) "حفظ نیرو" else "Keep"
     val defenderDiceLabel: String get() = if (isPersian) "تاس مدافع" else "Defender Dice"
+    val dicePreviewHeader: String get() = if (isPersian) "تاس‌های نبرد" else "Combat Dice"
+    fun rolledKeepSummary(rolled: Int, kept: Int): String =
+        if (isPersian) "${digits(rolled)} ← ${digits(kept)} برتر" else "${digits(rolled)} → top ${digits(kept)}"
     val onlineFairRngNote: String get() = if (isPersian) "تاس دیجیتال منصفانه در بازی آنلاین" else "Fair digital dice active online"
 
     // Reinforcement Undo & Confirm

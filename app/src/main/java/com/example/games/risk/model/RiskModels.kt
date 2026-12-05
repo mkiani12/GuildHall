@@ -458,7 +458,18 @@ data class RiskBattleRoundRoll(
     val defenderLosses: Int,
     val attackerArmiesAfter: Int,
     val defenderArmiesAfter: Int,
-)
+    val attackerRolledDice: List<Int> = emptyList(),
+    val defenderRolledDice: List<Int> = emptyList(),
+    val attackerKeptCount: Int = 0,
+    val defenderKeptCount: Int = 0,
+    val attackerBonusApplied: Int = 0,
+    val defenderBonusApplied: Int = 0,
+) {
+    fun allAttackerRolledDice(): List<Int> = attackerRolledDice.ifEmpty { attackerDice }
+    fun allDefenderRolledDice(): List<Int> = defenderRolledDice.ifEmpty { defenderDice }
+    fun effectiveAttackerKeptCount(): Int = attackerKeptCount.takeIf { it > 0 } ?: attackerDice.size
+    fun effectiveDefenderKeptCount(): Int = defenderKeptCount.takeIf { it > 0 } ?: defenderDice.size
+}
 
 @Immutable
 @JsonClass(generateAdapter = true)
@@ -478,7 +489,18 @@ data class RiskBattleReport(
     val defenderModifiers: List<String> = emptyList(),
     val requestedMaxRounds: Int? = null,
     val roundRolls: List<RiskBattleRoundRoll> = emptyList(),
-)
+    val attackerRolledDice: List<Int> = emptyList(),
+    val defenderRolledDice: List<Int> = emptyList(),
+    val attackerKeptCount: Int = 0,
+    val defenderKeptCount: Int = 0,
+    val attackerBonusApplied: Int = 0,
+    val defenderBonusApplied: Int = 0,
+) {
+    fun allAttackerRolledDice(): List<Int> = attackerRolledDice.ifEmpty { attackerDice }
+    fun allDefenderRolledDice(): List<Int> = defenderRolledDice.ifEmpty { defenderDice }
+    fun effectiveAttackerKeptCount(): Int = attackerKeptCount.takeIf { it > 0 } ?: attackerDice.size
+    fun effectiveDefenderKeptCount(): Int = defenderKeptCount.takeIf { it > 0 } ?: defenderDice.size
+}
 
 @Immutable
 @JsonClass(generateAdapter = true)

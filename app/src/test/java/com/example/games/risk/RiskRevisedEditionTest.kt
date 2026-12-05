@@ -339,6 +339,12 @@ class RiskRevisedEditionTest {
         // Attacker rolls 3+1=4 dice and keeps top 3; Defender rolls 2+1=3 dice on Capital and keeps top 2
         assertEquals(3, report!!.attackerDice.size)
         assertEquals(2, report.defenderDice.size)
+        assertEquals(4, report.attackerRolledDice.size)
+        assertEquals(3, report.defenderRolledDice.size)
+        assertEquals(3, report.attackerKeptCount)
+        assertEquals(2, report.defenderKeptCount)
+        assertEquals(1, report.attackerBonusApplied)
+        assertEquals(1, report.defenderBonusApplied)
         assertTrue("BONUS_ATK_DIE" in report.attackerModifiers)
         assertTrue("CMD_AIRFIELD_PLUS_1" in report.attackerModifiers)
         assertTrue("CAPITAL_3D" in report.defenderModifiers)
@@ -1037,6 +1043,83 @@ class RiskRevisedEditionTest {
             listOf("o_ready", "o_12_of_18", "o_zero_one", "o_zero_ten", "o_claimed_new", "o_claimed_old"),
             sorted.map { it.id },
         )
+    }
+
+    @Test
+    fun allFourAttackAndFourDefenseDiceAreRetainedAndRoundTripThroughCodec() {
+        val base = RiskEngine.createNewMatch(
+            seats = seats(2),
+            mode = GameMode.PASS_AND_PLAY,
+            victoryMode = RiskVictoryMode.REVISED_COMMAND_ROOM,
+            random = Random(314),
+        )
+        val p1 = base.players[0]
+        val p2 = base.players[1]
+
+        // 4 attack dice (3 + BONUS_ATTACK_DIE + CMD_AIRFIELD_PLUS_1) vs 4 defense dice (2 + CAPITAL_3D + BONUS_DEFENSE_DIE + AIRFIELD_PLUS_1)
+        val attackState = base.copy(
+            phase = RiskPhase.ATTACK.name,
+            activePlayerIndex = 0,
+            capitals = mapOf(p1.id to "brazil", p2.id to "kamchatka"),
+            airfields = listOf(
+                RiskAirfieldToken(territoryId = "alaska", ownerId = p1.id, isMajorCommandAirfield = true),
+                RiskAirfieldToken(territoryId = "kamchatka", ownerId = p2.id, isMajorCommandAirfield = false),
+            ),
+            players = listOf(
+                p1.copy(reinforcementsRemaining = 0, activeRewards = listOf(RiskRewardType.BONUS_ATTACK_DIE.name)),
+                p2.copy(reinforcementsRemaining = 0, activeRewards = listOf(RiskRewardType.BONUS_DEFENSE_DIE.name)),
+            ),
+            territories = base.territories + mapOf(
+                "alaska" to RiskTerritoryState("alaska", p1.id, 12),
+                "kamchatka" to RiskTerritoryState("kamchatka", p2.id, 6),
+            ),
+        )
+
+        val volley = RiskEngine.applyAction(
+            state = attackState,
+            action = RiskAction(
+                senderId = p1.id,
+                actionType = RiskActionTypes.ATTACK,
+                fromId = "alaska",
+                toId = "kamchatka",
+                attackDice = 3,
+            ),
+            random = Random(77),
+        )
+        assertTrue("Expected attack accepted: ${volley.errorMessage}", volley.accepted)
+        val report = volley.battleReport!!
+        assertEquals(4, report.attackerRolledDice.size)
+        assertEquals(4, report.defenderRolledDice.size)
+        assertEquals(3, report.attackerKeptCount)
+        assertEquals(2, report.defenderKeptCount)
+        assertEquals(1, report.attackerBonusApplied)
+        assertEquals(1, report.defenderBonusApplied)
+        assertEquals(3, report.attackerDice.size)
+        assertEquals(2, report.defenderDice.size)
+        assertTrue(report.attackerRolledDice.all { it in 1..6 })
+        assertTrue(report.defenderRolledDice.all { it in 1..6 })
+        assertTrue(report.attackerRolledDice.zipWithNext().all { (a, b) -> a >= b })
+        assertTrue(report.defenderRolledDice.zipWithNext().all { (a, b) -> a >= b })
+        assertEquals(report.attackerRolledDice[0] + 1, report.attackerDice[0])
+        assertEquals(report.defenderRolledDice[0] + 1, report.defenderDice[0])
+
+        val decoded = RiskStateCodec.decodeStateFromFirestoreMap(
+            sessionId = volley.state.sessionId,
+            turnNumber = volley.state.turnNumber,
+            phase = volley.state.phase,
+            revision = volley.state.revision,
+            map = RiskStateCodec.encodeStateToFirestoreMap(volley.state),
+        )
+        val decodedReport = decoded?.lastBattleReport
+        assertNotNull(decodedReport)
+        assertEquals(report.attackerRolledDice, decodedReport!!.attackerRolledDice)
+        assertEquals(report.defenderRolledDice, decodedReport.defenderRolledDice)
+        assertEquals(3, decodedReport.attackerKeptCount)
+        assertEquals(2, decodedReport.defenderKeptCount)
+        assertEquals(1, decodedReport.attackerBonusApplied)
+        assertEquals(1, decodedReport.defenderBonusApplied)
+        assertEquals(report.roundRolls.first().attackerRolledDice, decodedReport.roundRolls.first().attackerRolledDice)
+        assertEquals(report.roundRolls.first().defenderRolledDice, decodedReport.roundRolls.first().defenderRolledDice)
     }
 }
 

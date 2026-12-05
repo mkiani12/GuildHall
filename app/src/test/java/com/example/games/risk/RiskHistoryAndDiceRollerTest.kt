@@ -783,6 +783,169 @@ class RiskHistoryAndDiceRollerTest {
         assertTrue("14/18 objective must appear above 0/10", highBounds.top < lowBounds.top)
         assertTrue("Unclaimed 0/10 objective must appear above claimed objectives", lowBounds.top < claimedBounds.top)
     }
+
+    @Test
+    fun battleAnimationOverlayShowsAllEightRollingDiceAndBonusBadgesWithoutClipping() {
+        val strings = RiskStringBundle(isPersian = false)
+        val fullEvent = RiskBattleAnimationEvent(
+            eventId = "full_4v4_1",
+            report = RiskBattleReport(
+                attackerId = "p1",
+                defenderId = "p2",
+                fromTerritoryId = "alaska",
+                toTerritoryId = "kamchatka",
+                attackerDice = listOf(7, 5, 3),
+                defenderDice = listOf(7, 4),
+                attackerLosses = 1,
+                defenderLosses = 1,
+                conquered = false,
+                wasBlitz = false,
+                roundsFought = 1,
+                attackerModifiers = listOf("BONUS_ATK_DIE", "CMD_AIRFIELD_PLUS_1"),
+                defenderModifiers = listOf("CAPITAL_3D", "BONUS_DEF_DIE", "AIRFIELD_PLUS_1"),
+                attackerRolledDice = listOf(6, 5, 3, 1),
+                defenderRolledDice = listOf(6, 4, 3, 2),
+                attackerKeptCount = 3,
+                defenderKeptCount = 2,
+                attackerBonusApplied = 1,
+                defenderBonusApplied = 1,
+            ),
+            attackerName = "Commander A",
+            attackerColorIndex = 0,
+            defenderName = "Commander B",
+            defenderColorIndex = 1,
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                Box(modifier = Modifier.size(width = 360.dp, height = 380.dp)) {
+                    RiskBattleAnimationOverlay(
+                        event = fullEvent,
+                        strings = strings,
+                        autoDismissEnabled = false,
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        val overlay = composeTestRule.onNodeWithTag("risk_battle_animation_overlay")
+        overlay.assertIsDisplayed()
+        val overlayBounds = overlay.getBoundsInRoot()
+
+        val atkBounds = (0..3).map { i ->
+            val node = composeTestRule.onNodeWithTag("risk_3d_atk_die_$i", useUnmergedTree = true)
+            node.assertIsDisplayed()
+            node.getBoundsInRoot()
+        }
+        val defBounds = (0..3).map { i ->
+            val node = composeTestRule.onNodeWithTag("risk_3d_def_die_$i", useUnmergedTree = true)
+            node.assertIsDisplayed()
+            node.getBoundsInRoot()
+        }
+
+        atkBounds.forEach { b ->
+            assertTrue("Attacker die clipped left: $b vs $overlayBounds", b.left >= overlayBounds.left)
+            assertTrue("Attacker die clipped right: $b vs $overlayBounds", b.right <= overlayBounds.right)
+        }
+        defBounds.forEach { b ->
+            assertTrue("Defender die clipped left: $b vs $overlayBounds", b.left >= overlayBounds.left)
+            assertTrue("Defender die clipped right: $b vs $overlayBounds", b.right <= overlayBounds.right)
+        }
+        for (i in 0 until 3) {
+            assertTrue("Attacker dice overlapped between $i and ${i + 1}", atkBounds[i].right <= atkBounds[i + 1].left)
+            assertTrue("Defender dice overlapped between $i and ${i + 1}", defBounds[i].right <= defBounds[i + 1].left)
+        }
+        assertTrue("Attacker & Defender dice overlapped across VS divider", atkBounds.last().right < defBounds.first().left)
+
+        composeTestRule.onNodeWithTag("risk_3d_atk_plus_one", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_3d_def_plus_one", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_3d_atk_keep_summary", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextContains("4", substring = true)
+        composeTestRule.onNodeWithTag("risk_3d_def_keep_summary", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextContains("4", substring = true)
+    }
+
+    @Test
+    fun diceRollerPreviewDisplaysBonusAttackCapitalDefenseAndAirfieldModifiersCleanly() {
+        val strings = RiskStringBundle(isPersian = false)
+        val report4v4 = RiskBattleReport(
+            attackerId = "p1",
+            defenderId = "p2",
+            fromTerritoryId = "alaska",
+            toTerritoryId = "kamchatka",
+            attackerDice = listOf(7, 5, 3),
+            defenderDice = listOf(7, 4),
+            attackerLosses = 1,
+            defenderLosses = 1,
+            conquered = false,
+            attackerRolledDice = listOf(6, 5, 3, 1),
+            defenderRolledDice = listOf(6, 4, 3, 2),
+            attackerKeptCount = 3,
+            defenderKeptCount = 2,
+            attackerBonusApplied = 1,
+            defenderBonusApplied = 1,
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                Box(modifier = Modifier.size(width = 280.dp, height = 560.dp)) {
+                    RiskDiceRollerPanel(
+                        originArmies = 12,
+                        targetArmies = 6,
+                        selectedAttackDice = 3,
+                        lastBattleReport = report4v4,
+                        strings = strings,
+                        onSelectAttackDice = {},
+                        onRollDigital = {},
+                        onQuickBlitz = {},
+                        isRevisedMode = true,
+                        attackerBonusDie = true,
+                        attackerAirfieldPlusOne = true,
+                        defenderCapitalExtraDie = true,
+                        defenderBonusDie = true,
+                        defenderAirfieldPlusOne = true,
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        val panel = composeTestRule.onNodeWithTag("risk_dice_roller_panel")
+        panel.assertIsDisplayed()
+        val panelBounds = panel.getBoundsInRoot()
+
+        composeTestRule.onNodeWithTag("risk_roll_volley_btn")
+            .assertIsDisplayed()
+            .assertTextContains("3+1", substring = true)
+
+        val preview = composeTestRule.onNodeWithTag("risk_combat_dice_preview")
+        preview.assertIsDisplayed()
+        val previewBounds = preview.getBoundsInRoot()
+        assertTrue("Preview strip clipped horizontally: $previewBounds vs $panelBounds", previewBounds.left >= panelBounds.left && previewBounds.right <= panelBounds.right)
+
+        listOf(
+            "risk_preview_atk_die_0",
+            "risk_preview_atk_die_1",
+            "risk_preview_atk_die_2",
+            "risk_preview_atk_bonus_die",
+            "risk_preview_atk_plus_one",
+            "risk_preview_def_die_0",
+            "risk_preview_def_die_1",
+            "risk_preview_def_capital_die",
+            "risk_preview_def_bonus_die",
+            "risk_preview_def_plus_one",
+            "risk_last_battle_banner",
+        ).forEach { tag ->
+            val node = composeTestRule.onNodeWithTag(tag)
+            node.assertIsDisplayed()
+            val b = node.getBoundsInRoot()
+            assertTrue("Tag $tag overflowed panel bounds: $b vs $panelBounds", b.left >= panelBounds.left && b.right <= panelBounds.right)
+        }
+    }
 }
 
 
