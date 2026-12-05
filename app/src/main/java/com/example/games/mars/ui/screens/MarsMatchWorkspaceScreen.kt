@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
@@ -259,6 +262,7 @@ fun MarsMatchWorkspaceScreen(
                         haptics.cardTap()
                         showProjectDeckDialog = true
                     },
+                    modifier = Modifier.zIndex(2f),
                 )
 
                 // 2. Contextual Action Guidance / Error / Hex Placement Strip
@@ -267,6 +271,7 @@ fun MarsMatchWorkspaceScreen(
                         color = MarsTokens.CardEventRed.copy(alpha = 0.94f),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .zIndex(2f)
                             .clickable { viewModel.clearBanner() },
                     ) {
                         Text(
@@ -282,6 +287,7 @@ fun MarsMatchWorkspaceScreen(
                         color = MarsTokens.CopperPrimary,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .zIndex(2f)
                             .testTag("mars_hex_prompt_banner"),
                     ) {
                         Row(
@@ -327,7 +333,9 @@ fun MarsMatchWorkspaceScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .zIndex(0f),
                 ) {
                     val isWide = maxWidth >= 720.dp
                     val isConsoleFullScreen = consoleDetent == MarsConsoleDetent.EXPANDED
@@ -403,6 +411,7 @@ fun MarsMatchWorkspaceScreen(
                             .padding(horizontal = outerPadH, vertical = outerPadV),
                     ) {
                         // Board layer smoothly resizes between Map Focus (Peek) and Balanced Split
+                        val boardShape = RoundedCornerShape(16.dp)
                         TharsisBoardViewport(
                             state = state,
                             validHighlightHexes = validHighlightHexes,
@@ -432,16 +441,20 @@ fun MarsMatchWorkspaceScreen(
                                     .align(Alignment.TopCenter)
                                     .fillMaxWidth()
                                     .height(animatedBoardHeight)
-                            }).graphicsLayer {
-                                alpha = boardAlpha
-                                scaleX = boardScale
-                                scaleY = boardScale
-                                if (isWide) {
-                                    translationX = boardSlideOffset.toPx()
-                                } else {
-                                    translationY = boardSlideOffset.toPx()
-                                }
-                            },
+                            })
+                                .zIndex(0f)
+                                .graphicsLayer {
+                                    alpha = boardAlpha
+                                    scaleX = boardScale
+                                    scaleY = boardScale
+                                    clip = true
+                                    shape = boardShape
+                                    if (isWide) {
+                                        translationX = boardSlideOffset.toPx()
+                                    } else {
+                                        translationY = boardSlideOffset.toPx()
+                                    }
+                                },
                         )
 
                         // Subtle scrim behind Full-Screen console
@@ -449,6 +462,7 @@ fun MarsMatchWorkspaceScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .zIndex(1f)
                                     .background(MaterialTheme.colorScheme.background.copy(alpha = fullScreenScrimAlpha * 0.94f)),
                             )
                         }
@@ -465,7 +479,7 @@ fun MarsMatchWorkspaceScreen(
                             isWide = isWide,
                             onChangeDetent = { nextDetent -> consoleDetent = nextDetent },
                             onOpenResourceLegend = { showResourceLegend = true },
-                            modifier = if (isWide) {
+                            modifier = (if (isWide) {
                                 Modifier
                                     .align(Alignment.CenterEnd)
                                     .width(animatedConsoleWidth)
@@ -475,7 +489,7 @@ fun MarsMatchWorkspaceScreen(
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
                                     .height(animatedConsoleHeight)
-                            },
+                            }).zIndex(2f),
                         )
                     }
                 }
@@ -677,7 +691,12 @@ private fun TharsisBoardViewport(
     onOpenDeck: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier) {
+    val viewportShape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier
+            .clip(viewportShape)
+            .border(1.dp, MarsTokens.CopperPrimary.copy(alpha = 0.48f), viewportShape),
+    ) {
         TharsisHexBoardCanvas(
             hexes = state.hexes,
             players = state.players,
@@ -711,7 +730,7 @@ private fun TharsisBoardViewport(
                 onDismiss = onDismissHexInspector,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(8.dp),
+                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 52.dp),
             )
         }
     }
@@ -744,7 +763,9 @@ private fun MarsContextualTurnStrip(
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f)
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(2f),
     ) {
         Text(
             text = text,

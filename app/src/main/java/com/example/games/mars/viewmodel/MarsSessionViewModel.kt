@@ -844,8 +844,15 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (globalDelta > 0) {
             _missionEvents.tryEmit(MissionEvent.MarsTerraformRaised(globalDelta))
         }
-        if (action.kind == MarsActionKind.CLAIM_MILESTONE) {
-            _missionEvents.tryEmit(MissionEvent.MarsMilestoneClaimed(1))
+        if (action.kind != MarsActionKind.UNDO_MILESTONE_OR_AWARD && next.pendingTurnAwardUndos.isEmpty()) {
+            val finalizedMilestones = prev.pendingTurnAwardUndos.count {
+                it.playerId == viewerId && it.milestone != null
+            } + if (action.kind == MarsActionKind.CLAIM_MILESTONE &&
+                prev.pendingTurnAwardUndos.none { it.playerId == viewerId && it.milestone == action.milestone }
+            ) 1 else 0
+            if (finalizedMilestones > 0) {
+                _missionEvents.tryEmit(MissionEvent.MarsMilestoneClaimed(finalizedMilestones))
+            }
         }
     }
 
@@ -943,6 +950,21 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun fundAward(playerId: String, award: MarsAward) {
         dispatchAction(MarsPlayerAction(kind = MarsActionKind.FUND_AWARD, playerId = playerId, award = award))
+    }
+
+    fun undoMilestoneOrAward(
+        playerId: String,
+        milestone: MarsMilestone? = null,
+        award: MarsAward? = null,
+    ) {
+        dispatchAction(
+            MarsPlayerAction(
+                kind = MarsActionKind.UNDO_MILESTONE_OR_AWARD,
+                playerId = playerId,
+                milestone = milestone,
+                award = award,
+            ),
+        )
     }
 
     fun selectHexForPrompt(playerId: String, hexId: String) {

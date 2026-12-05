@@ -294,6 +294,15 @@ data class MarsVpBreakdown(
     val rank: Int,
 )
 
+data class MarsPendingAwardUndo(
+    val playerId: String = "",
+    val milestone: MarsMilestone? = null,
+    val award: MarsAward? = null,
+    val payment: MarsPayment = MarsPayment(),
+    val logEntryId: Int = 0,
+    val plainLogLine: String = "",
+)
+
 data class MarsMatchState(
     val matchId: String = "",
     val mode: MarsPlayMode = MarsPlayMode.PASS_AND_PLAY,
@@ -313,6 +322,7 @@ data class MarsMatchState(
     val players: List<MarsPlayerState> = emptyList(),
     val claimedMilestones: Map<MarsMilestone, String> = emptyMap(),
     val fundedAwards: List<MarsAward> = emptyList(),
+    val pendingTurnAwardUndos: List<MarsPendingAwardUndo> = emptyList(),
     val pendingPrompt: MarsPendingPrompt? = null,
     val turnLog: List<String> = emptyList(),
     val structuredLog: List<MarsLogEntry> = emptyList(),
@@ -343,6 +353,7 @@ enum class MarsActionKind {
     CONVERT_HEAT_TO_TEMP,
     CLAIM_MILESTONE,
     FUND_AWARD,
+    UNDO_MILESTONE_OR_AWARD,
     RESOLVE_HEX_PROMPT,
     RESOLVE_TARGET_PLAYER_PROMPT,
     RESOLVE_CARD_PROMPT,

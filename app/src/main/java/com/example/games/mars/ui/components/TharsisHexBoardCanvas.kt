@@ -21,11 +21,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
@@ -41,10 +44,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -58,6 +63,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -67,6 +73,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.games.mars.engine.TharsisAtlas
 import com.example.games.mars.model.HexBonus
@@ -81,6 +88,70 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+/**
+ * Pure camera & hit-test geometry helpers for the Terraforming Mars Tharsis board viewport.
+ * Ensures the globe fits comfortably inside SPLIT/PEEK/wide viewports at default zoom, supports
+ * focal pinch-zoom around gesture centroid, and strictly clamps pan within the active viewport.
+ */
+object TharsisMapViewportMath {
+    const val DEFAULT_ZOOM = 1.0f
+    const val MIN_ZOOM = 0.85f
+    const val MAX_ZOOM = 2.75f
+    const val BASE_RADIUS_DIVISOR = 18.6f
+    const val PLANET_RADIUS_FACTOR = 8.85f
+
+    private val SQRT_3 = sqrt(3.0f)
+
+    fun baseHexRadius(viewportWidth: Float, viewportHeight: Float, zoom: Float): Float {
+        val minDim = minOf(viewportWidth, viewportHeight).coerceAtLeast(0f)
+        return (minDim / BASE_RADIUS_DIVISOR) * zoom
+    }
+
+    fun planetRadius(viewportWidth: Float, viewportHeight: Float, zoom: Float): Float =
+        baseHexRadius(viewportWidth, viewportHeight, zoom) * PLANET_RADIUS_FACTOR
+
+    fun clampPan(
+        pan: Offset,
+        zoom: Float,
+        viewportWidth: Float,
+        viewportHeight: Float,
+    ): Offset {
+        if (viewportWidth <= 0f || viewportHeight <= 0f) return Offset.Zero
+        val minDim = minOf(viewportWidth, viewportHeight)
+        val pRadius = planetRadius(viewportWidth, viewportHeight, zoom)
+        val maxPanX = (pRadius - viewportWidth * 0.28f).coerceAtLeast(0f) + minDim * 0.10f
+        val maxPanY = (pRadius - viewportHeight * 0.28f).coerceAtLeast(0f) + minDim * 0.10f
+        return Offset(
+            x = pan.x.coerceIn(-maxPanX, maxPanX),
+            y = pan.y.coerceIn(-maxPanY, maxPanY),
+        )
+    }
+
+    fun applyFocalZoomAndPan(
+        currentZoom: Float,
+        currentPan: Offset,
+        zoomChange: Float,
+        panChange: Offset,
+        centroid: Offset,
+        viewportWidth: Float,
+        viewportHeight: Float,
+    ): Pair<Float, Offset> {
+        val nextZoom = (currentZoom * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val zoomFactor = if (currentZoom > 0f) nextZoom / currentZoom else 1f
+        val focusFromCenter = centroid - Offset(viewportWidth * 0.5f, viewportHeight * 0.5f)
+        val rawPan = (currentPan - focusFromCenter) * zoomFactor + focusFromCenter + panChange
+        return nextZoom to clampPan(rawPan, nextZoom, viewportWidth, viewportHeight)
+    }
+
+    fun hexCenter(hex: MarsHexSpace, baseRadius: Float, origin: Offset): Offset {
+        val dq = hex.q.toFloat()
+        val dr = (hex.r - 4).toFloat()
+        val x = baseRadius * SQRT_3 * (dq + dr * 0.5f)
+        val y = baseRadius * 1.5f * dr
+        return Offset(origin.x + x, origin.y + y)
+    }
+}
 
 /**
  * Authentic Tabletop Terraforming Mars 61-Hex Tharsis Planetary Atlas + Orbital Colony Docks.
@@ -100,7 +171,7 @@ fun TharsisHexBoardCanvas(
     onHexTapped: (MarsHexSpace) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var zoom by remember { mutableFloatStateOf(1.04f) }
+    var zoom by remember { mutableFloatStateOf(TharsisMapViewportMath.DEFAULT_ZOOM) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var showLegend by remember { mutableStateOf(false) }
@@ -119,156 +190,190 @@ fun TharsisHexBoardCanvas(
         players.associate { it.id to Color(it.colorHex) } + ("neutral" to Color(0xFFB5BDC9))
     }
     val onMarsHexes = remember(hexes) { hexes.filterNot { it.isOffBoard } }
+    val latestOnMarsHexes by rememberUpdatedState(onMarsHexes)
+    val latestOnHexTapped by rememberUpdatedState(onHexTapped)
     val phobosHex = remember(hexes) { hexes.firstOrNull { it.id == TharsisAtlas.PHOBOS_HEX_ID } }
     val ganymedeHex = remember(hexes) { hexes.firstOrNull { it.id == TharsisAtlas.GANYMEDE_HEX_ID } }
-
-    val sqrt3 = sqrt(3.0f)
-
-    fun computeHexCenter(hex: MarsHexSpace, baseRadius: Float, origin: Offset): Offset {
-        val dq = hex.q.toFloat()
-        val dr = (hex.r - 4).toFloat()
-        val x = baseRadius * sqrt3 * (dq + dr * 0.5f)
-        val y = baseRadius * 1.5f * dr
-        return Offset(origin.x + x, origin.y + y)
-    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged { canvasSize = it }
+            .clipToBounds()
+            .onSizeChanged { newSize ->
+                canvasSize = newSize
+                if (newSize.width > 0 && newSize.height > 0) {
+                    pan = TharsisMapViewportMath.clampPan(
+                        pan = pan,
+                        zoom = zoom,
+                        viewportWidth = newSize.width.toFloat(),
+                        viewportHeight = newSize.height.toFloat(),
+                    )
+                }
+            }
             .testTag("mars_tharsis_board"),
     ) {
         // 1. Authentic Deep-Space Cosmos Starfield Backdrop
         MarsSpaceTabletopBackdrop(scrimAlpha = 0.20f)
 
-        // 2. Photorealistic Mars Tharsis Globe + 61 Translucent Hex Grid Moving in Lockstep
+        // 2. Photorealistic Mars Tharsis Globe + 61 Translucent Hex Grid Clipped Strictly to Viewport
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, panChange, zoomChange, _ ->
-                        val nextZoom = (zoom * zoomChange).coerceIn(0.85f, 2.75f)
-                        zoom = nextZoom
-                        val maxPanX = size.width * 0.58f * nextZoom
-                        val maxPanY = size.height * 0.58f * nextZoom
-                        pan = Offset(
-                            x = (pan.x + panChange.x).coerceIn(-maxPanX, maxPanX),
-                            y = (pan.y + panChange.y).coerceIn(-maxPanY, maxPanY),
+                    detectTransformGestures { centroid, panChange, zoomChange, _ ->
+                        val w = canvasSize.width.toFloat()
+                        val h = canvasSize.height.toFloat()
+                        if (w <= 0f || h <= 0f) return@detectTransformGestures
+                        val (nextZoom, nextPan) = TharsisMapViewportMath.applyFocalZoomAndPan(
+                            currentZoom = zoom,
+                            currentPan = pan,
+                            zoomChange = zoomChange,
+                            panChange = panChange,
+                            centroid = centroid,
+                            viewportWidth = w,
+                            viewportHeight = h,
                         )
+                        zoom = nextZoom
+                        pan = nextPan
                     }
                 }
-                .pointerInput(onMarsHexes, zoom, pan, canvasSize) {
-                    detectTapGestures { tapOffset ->
-                        if (canvasSize.width == 0 || canvasSize.height == 0) return@detectTapGestures
-                        val minDim = minOf(canvasSize.width, canvasSize.height).toFloat()
-                        val baseRadius = (minDim / 16.8f) * zoom
-                        val origin = Offset(
-                            canvasSize.width * 0.5f + pan.x,
-                            canvasSize.height * 0.5f + pan.y,
-                        )
-                        val hit = onMarsHexes.minByOrNull { h ->
-                            val c = computeHexCenter(h, baseRadius, origin)
-                            hypot(tapOffset.x - c.x, tapOffset.y - c.y)
-                        }
-                        if (hit != null) {
-                            val c = computeHexCenter(hit, baseRadius, origin)
-                            if (hypot(tapOffset.x - c.x, tapOffset.y - c.y) <= baseRadius * 1.06f) {
-                                onHexTapped(hit)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = { tapOffset ->
+                            val w = canvasSize.width.toFloat()
+                            val h = canvasSize.height.toFloat()
+                            if (w <= 0f || h <= 0f) return@detectTapGestures
+                            if (zoom > 1.45f) {
+                                zoom = TharsisMapViewportMath.DEFAULT_ZOOM
+                                pan = Offset.Zero
+                            } else {
+                                val (nextZoom, nextPan) = TharsisMapViewportMath.applyFocalZoomAndPan(
+                                    currentZoom = zoom,
+                                    currentPan = pan,
+                                    zoomChange = if (zoom > 0f) 2.0f / zoom else 2.0f,
+                                    panChange = Offset.Zero,
+                                    centroid = tapOffset,
+                                    viewportWidth = w,
+                                    viewportHeight = h,
+                                )
+                                zoom = nextZoom
+                                pan = nextPan
                             }
-                        }
-                    }
+                        },
+                        onTap = { tapOffset ->
+                            if (showLegend) showLegend = false
+                            val w = canvasSize.width.toFloat()
+                            val h = canvasSize.height.toFloat()
+                            if (w <= 0f || h <= 0f) return@detectTapGestures
+                            val baseRadius = TharsisMapViewportMath.baseHexRadius(w, h, zoom)
+                            val origin = Offset(w * 0.5f + pan.x, h * 0.5f + pan.y)
+                            val hexesNow = latestOnMarsHexes
+                            val hit = hexesNow.minByOrNull { hSpace ->
+                                val c = TharsisMapViewportMath.hexCenter(hSpace, baseRadius, origin)
+                                hypot(tapOffset.x - c.x, tapOffset.y - c.y)
+                            }
+                            if (hit != null) {
+                                val c = TharsisMapViewportMath.hexCenter(hit, baseRadius, origin)
+                                if (hypot(tapOffset.x - c.x, tapOffset.y - c.y) <= baseRadius * 1.06f) {
+                                    latestOnHexTapped(hit)
+                                }
+                            }
+                        },
+                    )
                 },
         ) {
-            val minDim = minOf(size.width, size.height)
-            val baseRadius = (minDim / 16.8f) * zoom
-            val origin = Offset(size.width * 0.5f + pan.x, size.height * 0.5f + pan.y)
-            val planetRadius = baseRadius * 8.85f
+            clipRect {
+                val baseRadius = TharsisMapViewportMath.baseHexRadius(size.width, size.height, zoom)
+                val origin = Offset(size.width * 0.5f + pan.x, size.height * 0.5f + pan.y)
+                val planetRadius = TharsisMapViewportMath.planetRadius(size.width, size.height, zoom)
 
-            // Atmospheric Copper Rim Glow behind Mars
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFE06D38).copy(alpha = 0.55f),
-                        Color(0xFF943318).copy(alpha = 0.28f),
-                        Color(0xFF28588A).copy(alpha = 0.14f),
-                        Color.Transparent,
-                    ),
-                    center = origin,
-                    radius = planetRadius * 1.24f,
-                ),
-                radius = planetRadius * 1.24f,
-                center = origin,
-            )
-
-            // Circular-Clipped Photorealistic Tharsis Mars Planet Photo
-            val planetClip = Path().apply {
-                addOval(
-                    Rect(
-                        left = origin.x - planetRadius,
-                        top = origin.y - planetRadius,
-                        right = origin.x + planetRadius,
-                        bottom = origin.y + planetRadius,
-                    ),
-                )
-            }
-            clipPath(planetClip) {
-                val imgScale = planetRadius * 1.14f
-                val dstLeft = (origin.x - imgScale).roundToInt()
-                val dstTop = (origin.y - imgScale).roundToInt()
-                val dstDim = (imgScale * 2f).roundToInt().coerceAtLeast(1)
-                drawImage(
-                    image = marsGlobeBitmap,
-                    dstOffset = IntOffset(dstLeft, dstTop),
-                    dstSize = IntSize(dstDim, dstDim),
-                )
-                // Gentle radial limb shading so hex grid reads crisply everywhere on Mars
+                // Atmospheric Copper Rim Glow behind Mars
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
+                            Color(0xFFE06D38).copy(alpha = 0.55f),
+                            Color(0xFF943318).copy(alpha = 0.28f),
+                            Color(0xFF28588A).copy(alpha = 0.14f),
                             Color.Transparent,
-                            Color(0xFF1A0804).copy(alpha = 0.22f),
-                            Color(0xFF0E0503).copy(alpha = 0.55f),
                         ),
-                        center = Offset(origin.x - planetRadius * 0.14f, origin.y - planetRadius * 0.14f),
-                        radius = planetRadius * 1.05f,
+                        center = origin,
+                        radius = planetRadius * 1.24f,
                     ),
-                    radius = planetRadius,
+                    radius = planetRadius * 1.24f,
                     center = origin,
                 )
-            }
 
-            // Brushed Copper Planetary Orbital Rim Rings
-            drawCircle(
-                color = MarsTokens.CopperPrimary.copy(alpha = 0.55f),
-                radius = planetRadius * 1.008f,
-                center = origin,
-                style = Stroke(width = 1.6.dp.toPx()),
-            )
-            drawCircle(
-                color = MarsTokens.CopperBright.copy(alpha = 0.22f),
-                radius = planetRadius * 1.06f,
-                center = origin,
-                style = Stroke(
-                    width = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f),
-                ),
-            )
+                // Circular-Clipped Photorealistic Tharsis Mars Planet Photo
+                val planetClip = Path().apply {
+                    addOval(
+                        Rect(
+                            left = origin.x - planetRadius,
+                            top = origin.y - planetRadius,
+                            right = origin.x + planetRadius,
+                            bottom = origin.y + planetRadius,
+                        ),
+                    )
+                }
+                clipPath(planetClip) {
+                    val imgScale = planetRadius * 1.14f
+                    val dstLeft = (origin.x - imgScale).roundToInt()
+                    val dstTop = (origin.y - imgScale).roundToInt()
+                    val dstDim = (imgScale * 2f).roundToInt().coerceAtLeast(1)
+                    drawImage(
+                        image = marsGlobeBitmap,
+                        dstOffset = IntOffset(dstLeft, dstTop),
+                        dstSize = IntSize(dstDim, dstDim),
+                    )
+                    // Gentle radial limb shading so hex grid reads crisply everywhere on Mars
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFF1A0804).copy(alpha = 0.22f),
+                                Color(0xFF0E0503).copy(alpha = 0.55f),
+                            ),
+                            center = Offset(origin.x - planetRadius * 0.14f, origin.y - planetRadius * 0.14f),
+                            radius = planetRadius * 1.05f,
+                        ),
+                        radius = planetRadius,
+                        center = origin,
+                    )
+                }
 
-            // Render all 61 Official Tharsis Axial Hexes directly atop Mars
-            for (hex in onMarsHexes) {
-                val center = computeHexCenter(hex, baseRadius, origin)
-                val isHighlighted = hex.id in validHighlightHexIds
-                val isSelected = hex.id == selectedHexId
-                val ownerColor = hex.ownerId?.let { playerColorById[it] }
-                drawTharsisHex(
-                    hex = hex,
-                    center = center,
-                    radius = baseRadius * 0.96f,
-                    ownerColor = ownerColor,
-                    isHighlighted = isHighlighted,
-                    isSelected = isSelected,
-                    beaconPulse = beaconPulse,
+                // Brushed Copper Planetary Orbital Rim Rings
+                drawCircle(
+                    color = MarsTokens.CopperPrimary.copy(alpha = 0.55f),
+                    radius = planetRadius * 1.008f,
+                    center = origin,
+                    style = Stroke(width = 1.6.dp.toPx()),
                 )
+                drawCircle(
+                    color = MarsTokens.CopperBright.copy(alpha = 0.22f),
+                    radius = planetRadius * 1.06f,
+                    center = origin,
+                    style = Stroke(
+                        width = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f),
+                    ),
+                )
+
+                // Render all 61 Official Tharsis Axial Hexes directly atop Mars
+                for (hex in onMarsHexes) {
+                    val center = TharsisMapViewportMath.hexCenter(hex, baseRadius, origin)
+                    val isHighlighted = hex.id in validHighlightHexIds
+                    val isSelected = hex.id == selectedHexId
+                    val ownerColor = hex.ownerId?.let { playerColorById[it] }
+                    drawTharsisHex(
+                        hex = hex,
+                        center = center,
+                        radius = baseRadius * 0.96f,
+                        ownerColor = ownerColor,
+                        isHighlighted = isHighlighted,
+                        isSelected = isSelected,
+                        beaconPulse = beaconPulse,
+                    )
+                }
             }
         }
 
@@ -276,7 +381,8 @@ fun TharsisHexBoardCanvas(
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(8.dp),
+                .padding(8.dp)
+                .zIndex(2f),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             phobosHex?.let { phobos ->
@@ -306,6 +412,7 @@ fun TharsisHexBoardCanvas(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(8.dp)
+                .zIndex(2f)
                 .testTag("mars_map_legend_btn"),
         ) {
             Row(
@@ -336,7 +443,8 @@ fun TharsisHexBoardCanvas(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 42.dp, end = 8.dp),
+                .padding(top = 42.dp, end = 8.dp)
+                .zIndex(3f),
         ) {
             MapKeyOverlayCard(isPersian = isPersian)
         }
@@ -345,24 +453,46 @@ fun TharsisHexBoardCanvas(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(8.dp),
+                .padding(8.dp)
+                .zIndex(2f),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             MapToolCircleButton(
                 icon = Icons.Default.ZoomIn,
                 contentDesc = "Zoom in",
-                onClick = { zoom = (zoom * 1.25f).coerceAtMost(2.75f) },
+                modifier = Modifier.testTag("mars_map_zoom_in"),
+                onClick = {
+                    val nextZoom = (zoom * 1.25f).coerceAtMost(TharsisMapViewportMath.MAX_ZOOM)
+                    zoom = nextZoom
+                    pan = TharsisMapViewportMath.clampPan(
+                        pan = pan,
+                        zoom = nextZoom,
+                        viewportWidth = canvasSize.width.toFloat(),
+                        viewportHeight = canvasSize.height.toFloat(),
+                    )
+                },
             )
             MapToolCircleButton(
                 icon = Icons.Default.ZoomOut,
                 contentDesc = "Zoom out",
-                onClick = { zoom = (zoom / 1.25f).coerceAtLeast(0.85f) },
+                modifier = Modifier.testTag("mars_map_zoom_out"),
+                onClick = {
+                    val nextZoom = (zoom / 1.25f).coerceAtLeast(TharsisMapViewportMath.MIN_ZOOM)
+                    zoom = nextZoom
+                    pan = TharsisMapViewportMath.clampPan(
+                        pan = pan,
+                        zoom = nextZoom,
+                        viewportWidth = canvasSize.width.toFloat(),
+                        viewportHeight = canvasSize.height.toFloat(),
+                    )
+                },
             )
             MapToolCircleButton(
                 icon = Icons.Default.CenterFocusStrong,
                 contentDesc = "Recenter",
+                modifier = Modifier.testTag("mars_map_recenter"),
                 onClick = {
-                    zoom = 1.04f
+                    zoom = TharsisMapViewportMath.DEFAULT_ZOOM
                     pan = Offset.Zero
                 },
             )
@@ -377,10 +507,14 @@ private fun MapKeyOverlayCard(isPersian: Boolean) {
         color = Color(0xFF151218).copy(alpha = 0.96f),
         border = BorderStroke(1.2.dp, MarsTokens.CopperPrimary),
         shadowElevation = 6.dp,
-        modifier = Modifier.widthIn(max = 228.dp),
+        modifier = Modifier
+            .widthIn(max = 228.dp)
+            .heightIn(max = 176.dp),
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .padding(10.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
@@ -586,6 +720,7 @@ private fun OrbitalCityChip(
 private fun MapToolCircleButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDesc: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -593,7 +728,7 @@ private fun MapToolCircleButton(
         color = Color(0xFF171317).copy(alpha = 0.90f),
         border = BorderStroke(1.dp, MarsTokens.CopperPrimary.copy(alpha = 0.7f)),
         shadowElevation = 3.dp,
-        modifier = Modifier.size(38.dp),
+        modifier = modifier.size(38.dp),
     ) {
         IconButton(onClick = onClick, modifier = Modifier.fillMaxSize()) {
             Icon(

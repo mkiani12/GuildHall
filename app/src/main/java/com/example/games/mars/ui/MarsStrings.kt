@@ -30,6 +30,19 @@ class MarsStringBundle(val isPersian: Boolean) {
     // Action Bar Controls
     val endTurnLabel: String get() = if (isPersian) "پایان نوبت" else "End Turn"
     val passGenLabel: String get() = if (isPersian) "عبور از نسل" else "Pass Gen"
+    val undoAwardBtn: String get() = if (isPersian) "واگرد" else "Undo"
+    fun undoAwardBannerTitle(count: Int): String = if (isPersian) {
+        "$count افتخار در این نوبت ثبت شد — پیش از پایان نوبت قابل واگرد است"
+    } else if (count == 1) {
+        "Applied this turn — Undo before ending turn"
+    } else {
+        "$count applied this turn — Undo before ending turn"
+    }
+    val actionsExhaustedHint: String get() = if (isPersian) {
+        "۲ اقدام انجام شد — واگرد بزنید یا نوبت را پایان دهید"
+    } else {
+        "2/2 actions used — Undo or tap End Turn"
+    }
     val finishGreeneryLabel: String get() = if (isPersian) "پایان فضای سبز" else "Done Greenery"
     val convertPlantsLabel: String get() = if (isPersian) "تبدیل به فضای سبز" else "Plants → Greenery"
     val convertHeatLabel: String get() = if (isPersian) "۸ گرما → ۲°C+" else "8 Heat → +2°C"

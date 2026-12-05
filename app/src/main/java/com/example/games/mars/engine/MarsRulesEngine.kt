@@ -15,6 +15,7 @@ import com.example.games.mars.model.MarsLogEntry
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsMilestone
 import com.example.games.mars.model.MarsPayment
+import com.example.games.mars.model.MarsPendingAwardUndo
 import com.example.games.mars.model.MarsPendingPrompt
 import com.example.games.mars.model.MarsPhase
 import com.example.games.mars.model.MarsPlayMode
@@ -469,6 +470,9 @@ object MarsRulesEngine {
     fun nextAwardCost(state: MarsMatchState): Int? =
         AWARD_COSTS.getOrNull(state.fundedAwards.size)
 
+    fun hasActionsRemaining(state: MarsMatchState, player: MarsPlayerState): Boolean =
+        state.mode == MarsPlayMode.SOLO_14_GEN || player.actionsTakenThisTurn < 2
+
     fun canFundAward(state: MarsMatchState, player: MarsPlayerState, award: MarsAward): Boolean {
         if (state.mode == MarsPlayMode.SOLO_14_GEN) return false
         if (award in state.fundedAwards) return false
@@ -538,6 +542,7 @@ object MarsRulesEngine {
             MarsActionKind.CONVERT_HEAT_TO_TEMP -> handleConvertHeat(state, action)
             MarsActionKind.CLAIM_MILESTONE -> handleClaimMilestone(state, action)
             MarsActionKind.FUND_AWARD -> handleFundAward(state, action)
+            MarsActionKind.UNDO_MILESTONE_OR_AWARD -> handleUndoMilestoneOrAward(state, action)
             MarsActionKind.RESOLVE_HEX_PROMPT -> handleResolveHexPrompt(state, action)
             MarsActionKind.RESOLVE_TARGET_PLAYER_PROMPT -> handleResolveTargetPlayerPrompt(state, action)
             MarsActionKind.RESOLVE_CARD_PROMPT -> handleResolveCardPrompt(state, action)
@@ -1590,7 +1595,8 @@ object MarsRulesEngine {
         val msFa = MarsTelemetryLogFormatter.formatMilestoneName(ms, true)
         val payEn = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, false)
         val payFa = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, true)
-        val working = MarsTelemetryLogFormatter.appendLog(
+        val plainLine = "${player.name} claimed Milestone: $msEn ($MILESTONE_COST M€, 5 VP)!"
+        val logged = MarsTelemetryLogFormatter.appendLog(
             updatePlayer(state, player.id) {
                 it.copy(
                     resources = spendPayment(it.resources, pay),
@@ -1613,9 +1619,20 @@ object MarsRulesEngine {
                 detailEn = "Paid $payEn · Worth 5 VP at endgame",
                 detailFa = "پرداخت $payFa · ارزش ۵ امتیاز در پایان بازی",
             ),
-            plainLine = "${player.name} claimed Milestone: $msEn ($MILESTONE_COST M€, 5 VP)!",
+            plainLine = plainLine,
         )
-        return Result.success(maybeAutoAdvanceTurn(working))
+        val addedLogId = logged.structuredLog.lastOrNull()?.id ?: 0
+        val withUndo = logged.copy(
+            pendingTurnAwardUndos = logged.pendingTurnAwardUndos + MarsPendingAwardUndo(
+                playerId = player.id,
+                milestone = ms,
+                payment = pay,
+                logEntryId = addedLogId,
+                plainLogLine = plainLine,
+            ),
+        )
+        // Human players hold turn until pressing Undo or End Turn; bots auto-advance normally.
+        return Result.success(if (player.isBot) maybeAutoAdvanceTurn(withUndo) else withUndo)
     }
 
     private fun handleFundAward(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
@@ -1630,7 +1647,8 @@ object MarsRulesEngine {
         val awFa = MarsTelemetryLogFormatter.formatAwardName(award, true)
         val payEn = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, false)
         val payFa = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, true)
-        val working = MarsTelemetryLogFormatter.appendLog(
+        val plainLine = "${player.name} funded Award: $awEn ($cost M€)!"
+        val logged = MarsTelemetryLogFormatter.appendLog(
             updatePlayer(state, player.id) {
                 it.copy(
                     resources = spendPayment(it.resources, pay),
@@ -1653,9 +1671,110 @@ object MarsRulesEngine {
                 detailEn = "Paid $payEn · Endgame 5 VP (1st) / 2 VP (2nd)",
                 detailFa = "پرداخت $payFa · ۵ امتیاز نفر اول / ۲ امتیاز نفر دوم",
             ),
-            plainLine = "${player.name} funded Award: $awEn ($cost M€)!",
+            plainLine = plainLine,
         )
-        return Result.success(maybeAutoAdvanceTurn(working))
+        val addedLogId = logged.structuredLog.lastOrNull()?.id ?: 0
+        val withUndo = logged.copy(
+            pendingTurnAwardUndos = logged.pendingTurnAwardUndos + MarsPendingAwardUndo(
+                playerId = player.id,
+                award = award,
+                payment = pay,
+                logEntryId = addedLogId,
+                plainLogLine = plainLine,
+            ),
+        )
+        return Result.success(if (player.isBot) maybeAutoAdvanceTurn(withUndo) else withUndo)
+    }
+
+    private fun handleUndoMilestoneOrAward(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
+        if (state.phase != MarsPhase.MARS_ACTION || state.pendingPrompt != null) {
+            return Result.failure(IllegalStateException("Undo is only available during your Action Phase."))
+        }
+        val active = state.activePlayer ?: return Result.failure(IllegalStateException("No active player."))
+        if (active.id != action.playerId) {
+            return Result.failure(IllegalStateException("It is ${active.name}'s turn."))
+        }
+        val targetIdx = when {
+            action.milestone != null -> state.pendingTurnAwardUndos.indexOfLast {
+                it.playerId == action.playerId && it.milestone == action.milestone
+            }
+            action.award != null -> state.pendingTurnAwardUndos.indexOfLast {
+                it.playerId == action.playerId && it.award == action.award
+            }
+            else -> state.pendingTurnAwardUndos.indexOfLast { it.playerId == action.playerId }
+        }
+        if (targetIdx < 0) {
+            return Result.failure(IllegalStateException("Nothing to undo in Milestones/Awards this turn."))
+        }
+
+        val target = state.pendingTurnAwardUndos[targetIdx]
+        val nextMilestones: Map<MarsMilestone, String>
+        val nextAwards: List<MarsAward>
+        val refundPay: MarsPayment
+        val nextPendingUndos: List<MarsPendingAwardUndo>
+
+        if (target.milestone != null) {
+            refundPay = target.payment
+            nextMilestones = state.claimedMilestones - target.milestone
+            nextAwards = state.fundedAwards
+            nextPendingUndos = state.pendingTurnAwardUndos.filterIndexed { i, _ -> i != targetIdx }
+        } else if (target.award != null) {
+            val sameTurnAwardIndices = state.pendingTurnAwardUndos.indices.filter { idx ->
+                val entry = state.pendingTurnAwardUndos[idx]
+                entry.playerId == action.playerId && entry.award != null
+            }
+            val targetAwardPos = sameTurnAwardIndices.indexOf(targetIdx)
+            if (targetAwardPos < 0 || targetAwardPos == sameTurnAwardIndices.lastIndex) {
+                refundPay = target.payment
+                nextPendingUndos = state.pendingTurnAwardUndos.filterIndexed { i, _ -> i != targetIdx }
+            } else {
+                // Refund highest same-turn tier and shift later award entries down one payment tier.
+                val lastAwardIdx = sameTurnAwardIndices.last()
+                refundPay = state.pendingTurnAwardUndos[lastAwardIdx].payment
+                val mutable = state.pendingTurnAwardUndos.toMutableList()
+                for (k in sameTurnAwardIndices.lastIndex downTo targetAwardPos + 1) {
+                    val curIdx = sameTurnAwardIndices[k]
+                    val prevIdx = sameTurnAwardIndices[k - 1]
+                    mutable[curIdx] = mutable[curIdx].copy(payment = mutable[prevIdx].payment)
+                }
+                mutable.removeAt(targetIdx)
+                nextPendingUndos = mutable
+            }
+            nextMilestones = state.claimedMilestones
+            nextAwards = state.fundedAwards.filterNot { it == target.award }
+        } else {
+            return Result.failure(IllegalStateException("Nothing to undo in Milestones/Awards this turn."))
+        }
+
+        val updatedStructured = if (target.logEntryId > 0) {
+            state.structuredLog.filterNot { it.id == target.logEntryId }
+        } else {
+            state.structuredLog
+        }
+        val updatedPlain = if (target.plainLogLine.isNotBlank()) {
+            val removeIdx = state.turnLog.lastIndexOf(target.plainLogLine)
+            if (removeIdx >= 0) {
+                state.turnLog.filterIndexed { i, _ -> i != removeIdx }
+            } else {
+                state.turnLog
+            }
+        } else {
+            state.turnLog
+        }
+
+        val restored = updatePlayer(state, action.playerId) { p ->
+            p.copy(
+                resources = refundPayment(p.resources, refundPay),
+                actionsTakenThisTurn = (p.actionsTakenThisTurn - 1).coerceAtLeast(0),
+            )
+        }.copy(
+            claimedMilestones = nextMilestones,
+            fundedAwards = nextAwards,
+            pendingTurnAwardUndos = nextPendingUndos,
+            structuredLog = updatedStructured,
+            turnLog = updatedPlain,
+        )
+        return Result.success(restored)
     }
 
     // -------------------------------------------------------------------------
@@ -2001,7 +2120,9 @@ object MarsRulesEngine {
     }
 
     private fun advanceToNextActivePlayer(state: MarsMatchState): MarsMatchState {
-        val resetCurrent = updatePlayer(state, state.activePlayer!!.id) { it.copy(actionsTakenThisTurn = 0) }
+        val resetCurrent = updatePlayer(state, state.activePlayer!!.id) {
+            it.copy(actionsTakenThisTurn = 0)
+        }.copy(pendingTurnAwardUndos = emptyList())
         if (resetCurrent.players.all { it.passedThisGeneration }) {
             return runProductionPhase(resetCurrent)
         }
@@ -2039,7 +2160,7 @@ object MarsRulesEngine {
         }
 
         val working = MarsTelemetryLogFormatter.appendLog(
-            state.copy(players = producedPlayers),
+            state.copy(players = producedPlayers, pendingTurnAwardUndos = emptyList()),
             MarsLogEntry(
                 generation = state.generation,
                 category = MarsLogCategory.GENERATION,
@@ -2205,6 +2326,7 @@ object MarsRulesEngine {
             state.copy(
                 phase = MarsPhase.MARS_GAME_OVER,
                 pendingPrompt = null,
+                pendingTurnAwardUndos = emptyList(),
                 finalStandings = standings,
             ),
             MarsLogEntry(
@@ -3016,6 +3138,16 @@ object MarsRulesEngine {
             plants = resources.plants,
             energy = resources.energy,
             heat = (resources.heat - pay.heat).coerceAtLeast(0),
+        )
+
+    private fun refundPayment(resources: MarsResourceBundle, pay: MarsPayment): MarsResourceBundle =
+        MarsResourceBundle(
+            mc = resources.mc + pay.mc,
+            steel = resources.steel + pay.steel,
+            titanium = resources.titanium + pay.titanium,
+            plants = resources.plants,
+            energy = resources.energy,
+            heat = resources.heat + pay.heat,
         )
 
     private fun updatePlayer(

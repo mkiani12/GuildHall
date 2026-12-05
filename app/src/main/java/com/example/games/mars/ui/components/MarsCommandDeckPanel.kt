@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CloseFullscreen
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -171,11 +173,12 @@ fun MarsCommandDeckPanel(
     val isFullScreen = consoleDetent == MarsConsoleDetent.EXPANDED
     val isPeek = consoleDetent == MarsConsoleDetent.PEEK && !isWide
 
+    val hasActionsLeft = MarsRulesEngine.hasActionsRemaining(state, player)
+    val canTakeActionNow = isMyTurn && state.phase == MarsPhase.MARS_ACTION && state.pendingPrompt == null && hasActionsLeft
     val plantNeed = MarsRulesEngine.plantCostForGreenery(player)
-    val canConvertPlants = (state.phase == MarsPhase.MARS_ACTION || state.phase == MarsPhase.MARS_FINAL_GREENERY) &&
-        isMyTurn && state.pendingPrompt == null && player.resources.plants >= plantNeed
-    val canConvertHeat = state.phase == MarsPhase.MARS_ACTION &&
-        isMyTurn && state.pendingPrompt == null && player.resources.heat >= 8 && state.temperature < MarsRulesEngine.MAX_TEMP
+    val canConvertPlants = (state.phase == MarsPhase.MARS_FINAL_GREENERY && isMyTurn && state.pendingPrompt == null && player.resources.plants >= plantNeed) ||
+        (canTakeActionNow && player.resources.plants >= plantNeed)
+    val canConvertHeat = canTakeActionNow && player.resources.heat >= 8 && state.temperature < MarsRulesEngine.MAX_TEMP
 
     val consoleBorderColor by animateColorAsState(
         targetValue = if (isFullScreen) BurnishedGold else BurnishedGold.copy(alpha = 0.72f),
@@ -301,7 +304,7 @@ fun MarsCommandDeckPanel(
                                 state = state,
                                 uiState = uiState,
                                 player = player,
-                                isMyTurn = isMyTurn,
+                                isMyTurn = isMyTurn && hasActionsLeft,
                                 isFullScreen = fullScreenMode,
                                 strings = strings,
                                 onTapCard = { cid ->
@@ -313,7 +316,7 @@ fun MarsCommandDeckPanel(
                             MarsDeckTab.TABLEAU -> TableauActionsTabBody(
                                 state = state,
                                 player = player,
-                                isMyTurn = isMyTurn,
+                                isMyTurn = isMyTurn && hasActionsLeft,
                                 strings = strings,
                                 onActivate = { cid ->
                                     haptics.cardTap()
@@ -324,7 +327,7 @@ fun MarsCommandDeckPanel(
                             MarsDeckTab.PROJECTS -> StandardProjectsTabBody(
                                 state = state,
                                 player = player,
-                                isMyTurn = isMyTurn,
+                                isMyTurn = isMyTurn && hasActionsLeft,
                                 strings = strings,
                                 onUseProject = { proj ->
                                     haptics.cardTap()
@@ -336,6 +339,7 @@ fun MarsCommandDeckPanel(
                                 state = state,
                                 player = player,
                                 isMyTurn = isMyTurn,
+                                hasActionsLeft = hasActionsLeft,
                                 strings = strings,
                                 onClaimMilestone = { ms ->
                                     haptics.milestoneConfirm()
@@ -344,6 +348,10 @@ fun MarsCommandDeckPanel(
                                 onFundAward = { aw ->
                                     haptics.milestoneConfirm()
                                     viewModel.fundAward(player.id, aw)
+                                },
+                                onUndoMilestoneOrAward = { ms, aw ->
+                                    haptics.cardTap()
+                                    viewModel.undoMilestoneOrAward(player.id, ms, aw)
                                 },
                             )
                         }
@@ -975,9 +983,11 @@ private fun MilestonesAwardsTabBody(
     state: MarsMatchState,
     player: MarsPlayerState,
     isMyTurn: Boolean,
+    hasActionsLeft: Boolean,
     strings: MarsStringBundle,
     onClaimMilestone: (MarsMilestone) -> Unit,
     onFundAward: (MarsAward) -> Unit,
+    onUndoMilestoneOrAward: (MarsMilestone?, MarsAward?) -> Unit,
 ) {
     if (state.mode == MarsPlayMode.SOLO_14_GEN) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -990,10 +1000,90 @@ private fun MilestonesAwardsTabBody(
         return
     }
 
+    val myPendingUndos = if (isMyTurn && state.phase == MarsPhase.MARS_ACTION && state.pendingPrompt == null) {
+        state.pendingTurnAwardUndos.filter { it.playerId == player.id }
+    } else {
+        emptyList()
+    }
+    val undoableMilestones = myPendingUndos.mapNotNull { it.milestone }.toSet()
+    val undoableAwards = myPendingUndos.mapNotNull { it.award }.toSet()
+
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(7.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("mars_awards_list"),
     ) {
+        if (myPendingUndos.isNotEmpty()) {
+            item(key = "awards_undo_bar") {
+                val latestPay = myPendingUndos.last().payment
+                val latestRefundMc = latestPay.mc + latestPay.heat
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = BurnishedGold.copy(alpha = 0.16f),
+                    border = BorderStroke(1.2.dp, BurnishedGold),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mars_awards_undo_bar"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = strings.undoAwardBannerTitle(myPendingUndos.size),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (!hasActionsLeft) {
+                                Text(
+                                    text = strings.actionsExhaustedHint,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MarsTokens.uiAccentGold,
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = { onUndoMilestoneOrAward(null, null) },
+                            shape = RoundedCornerShape(9.dp),
+                            color = MarsTokens.TrackCopperMid,
+                            border = BorderStroke(1.dp, MarsTokens.TrackCopperSheen),
+                            modifier = Modifier.testTag("mars_awards_undo_last_btn"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                                    contentDescription = strings.undoAwardBtn,
+                                    tint = MarsTokens.ParchmentEdgeHighlight,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "${strings.undoAwardBtn} (+$latestRefundMc M€)",
+                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = MarsTokens.ParchmentEdgeHighlight,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Text(
                 text = "MILESTONES · ${state.claimedMilestones.size}/3 CLAIMED (8 M€ → 5 VP)",
@@ -1007,8 +1097,10 @@ private fun MilestonesAwardsTabBody(
             val ownerId = state.claimedMilestones[ms]
             val ownerName = ownerId?.let { state.playerById(it)?.name }
             val (cur, req) = MarsRulesEngine.milestoneProgress(state, player, ms)
-            val claimable = isMyTurn && state.phase == MarsPhase.MARS_ACTION &&
+            val claimable = isMyTurn && hasActionsLeft && state.phase == MarsPhase.MARS_ACTION &&
+                state.pendingPrompt == null &&
                 MarsRulesEngine.canClaimMilestone(state, player, ms)
+            val canUndoThis = ms in undoableMilestones
 
             Surface(
                 onClick = { if (claimable) onClaimMilestone(ms) },
@@ -1026,7 +1118,9 @@ private fun MilestonesAwardsTabBody(
                         else -> MaterialTheme.colorScheme.outlineVariant
                     },
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mars_milestone_${ms.name.lowercase()}"),
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
@@ -1059,6 +1153,13 @@ private fun MilestonesAwardsTabBody(
                             maxLines = 1,
                             softWrap = false,
                         )
+                        if (canUndoThis) {
+                            AwardsInlineUndoChip(
+                                label = strings.undoAwardBtn,
+                                tag = "mars_undo_milestone_${ms.name.lowercase()}",
+                                onClick = { onUndoMilestoneOrAward(ms, null) },
+                            )
+                        }
                     }
                     if (ownerName == null) {
                         LinearProgressIndicator(
@@ -1088,8 +1189,10 @@ private fun MilestonesAwardsTabBody(
         }
         items(MarsAward.entries) { aw ->
             val funded = aw in state.fundedAwards
-            val fundable = isMyTurn && state.phase == MarsPhase.MARS_ACTION &&
+            val fundable = isMyTurn && hasActionsLeft && state.phase == MarsPhase.MARS_ACTION &&
+                state.pendingPrompt == null &&
                 MarsRulesEngine.canFundAward(state, player, aw)
+            val canUndoThis = aw in undoableAwards
             val myVal = MarsRulesEngine.awardScoreForPlayer(state, player, aw)
             val nextCost = MarsRulesEngine.nextAwardCost(state)
 
@@ -1098,7 +1201,9 @@ private fun MilestonesAwardsTabBody(
                 shape = RoundedCornerShape(12.dp),
                 color = if (funded) BurnishedGold.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, if (funded || fundable) BurnishedGold else MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mars_award_${aw.name.lowercase()}"),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
@@ -1138,8 +1243,52 @@ private fun MilestonesAwardsTabBody(
                         maxLines = 1,
                         softWrap = false,
                     )
+                    if (canUndoThis) {
+                        AwardsInlineUndoChip(
+                            label = strings.undoAwardBtn,
+                            tag = "mars_undo_award_${aw.name.lowercase()}",
+                            onClick = { onUndoMilestoneOrAward(null, aw) },
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AwardsInlineUndoChip(
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = MarsTokens.TrackCopperDark,
+        border = BorderStroke(1.dp, MarsTokens.TrackCopperLight),
+        modifier = Modifier.testTag(tag),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Undo,
+                contentDescription = label,
+                tint = MarsTokens.ParchmentEdgeHighlight,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = label,
+                fontFamily = MarsTokens.TelemetryMono,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                color = MarsTokens.ParchmentEdgeHighlight,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
@@ -1215,10 +1364,20 @@ private fun MarsTurnControlFooter(
         }
 
         if (state.mode != MarsPlayMode.SOLO_14_GEN) {
+            val actionsExhausted = isMyTurn && state.phase == MarsPhase.MARS_ACTION &&
+                state.pendingPrompt == null && player.actionsTakenThisTurn >= 2
             OutlinedButton(
                 onClick = onEndTurn,
                 enabled = isMyTurn && state.phase == MarsPhase.MARS_ACTION && state.pendingPrompt == null && player.actionsTakenThisTurn >= 1,
-                border = BorderStroke(1.2.dp, BurnishedGold),
+                border = BorderStroke(if (actionsExhausted) 1.6.dp else 1.2.dp, if (actionsExhausted) ImperialJade else BurnishedGold),
+                colors = if (actionsExhausted) {
+                    ButtonDefaults.outlinedButtonColors(
+                        containerColor = ImperialJade.copy(alpha = 0.22f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                } else {
+                    ButtonDefaults.outlinedButtonColors()
+                },
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp),
                 modifier = Modifier
