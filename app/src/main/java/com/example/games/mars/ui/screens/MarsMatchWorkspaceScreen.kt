@@ -2,7 +2,12 @@ package com.example.games.mars.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -23,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -50,14 +56,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -86,6 +95,7 @@ import com.example.games.mars.model.MarsPromptKind
 import com.example.games.mars.model.MarsResourceType
 import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.components.MarsCommandDeckPanel
+import com.example.games.mars.ui.components.MarsConsoleDetent
 import com.example.games.mars.ui.components.MarsCorpSelectionOverlay
 import com.example.games.mars.ui.components.MarsEndgameCeremonyOverlay
 import com.example.games.mars.ui.components.MarsHexInspectorCard
@@ -130,7 +140,8 @@ fun MarsMatchWorkspaceScreen(
     var showResourceLegend by remember { mutableStateOf(false) }
     var showPhaseTrackerDialog by remember { mutableStateOf(false) }
     var showProjectDeckDialog by remember { mutableStateOf(false) }
-    var isDeckExpanded by remember { mutableStateOf(false) }
+    var consoleDetent by rememberSaveable { mutableStateOf(MarsConsoleDetent.SPLIT) }
+    var detentBeforeHexPrompt by remember { mutableStateOf<MarsConsoleDetent?>(null) }
     var prevGeneration by remember { mutableIntStateOf(state?.generation ?: 1) }
     var phaseTransitionStage by remember { mutableStateOf<MarsTurnTrackerStage?>(null) }
 
@@ -149,7 +160,25 @@ fun MarsMatchWorkspaceScreen(
         }
     }
 
-    BackHandler { showLeaveConfirm = true }
+    LaunchedEffect(state?.phase) {
+        if (state?.phase == MarsPhase.MARS_GAME_OVER) {
+            consoleDetent = MarsConsoleDetent.SPLIT
+        }
+    }
+
+    BackHandler {
+        when {
+            consoleDetent == MarsConsoleDetent.EXPANDED -> {
+                haptics.cardTap()
+                consoleDetent = MarsConsoleDetent.SPLIT
+            }
+            selectedHexInfo != null -> {
+                haptics.cardTap()
+                selectedHexInfo = null
+            }
+            else -> showLeaveConfirm = true
+        }
+    }
 
     if (state == null) {
         TabletopAtmosphereBackground(modifier = Modifier.fillMaxSize()) {
@@ -183,6 +212,18 @@ fun MarsMatchWorkspaceScreen(
         } else emptySet()
     }
     val hasHexPlacementPrompt = activePrompt != null && validHighlightHexes.isNotEmpty()
+
+    LaunchedEffect(hasHexPlacementPrompt) {
+        if (hasHexPlacementPrompt) {
+            if (detentBeforeHexPrompt == null) {
+                detentBeforeHexPrompt = consoleDetent
+            }
+            consoleDetent = MarsConsoleDetent.PEEK
+        } else if (detentBeforeHexPrompt != null) {
+            consoleDetent = detentBeforeHexPrompt ?: MarsConsoleDetent.SPLIT
+            detentBeforeHexPrompt = null
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -281,101 +322,160 @@ fun MarsMatchWorkspaceScreen(
                     )
                 }
 
-                // 3. Adaptive Workspace: Side-by-Side on Tablets (>=760dp), Dynamic Vertical Stack on Phones
-                BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                    val isExpanded = maxWidth >= 760.dp
-                    val workspaceHeight = maxHeight
+                // 3. Adaptive Chinatown-Style 3-Detent Workspace (Peek / Balanced Split / Full-Screen Console)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    val isWide = maxWidth >= 720.dp
+                    val isConsoleFullScreen = consoleDetent == MarsConsoleDetent.EXPANDED
+                    val outerPadH = if (isWide) 10.dp else 6.dp
+                    val outerPadV = if (isWide) 8.dp else 4.dp
+                    val splitGap = if (isWide) 10.dp else 6.dp
+                    val innerWidth = (maxWidth - outerPadH * 2).coerceAtLeast(0.dp)
+                    val innerHeight = (maxHeight - outerPadV * 2).coerceAtLeast(0.dp)
 
-                    if (isExpanded) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            TharsisBoardViewport(
-                                state = state,
-                                validHighlightHexes = validHighlightHexes,
-                                selectedHexInfo = selectedHexInfo,
-                                strings = strings,
-                                onHexTapped = { hex ->
-                                    haptics.cardTap()
-                                    if (hex.id in validHighlightHexes) {
-                                        viewModel.selectHexForPrompt(viewingPlayer.id, hex.id)
-                                        selectedHexInfo = null
-                                    } else {
-                                        selectedHexInfo = hex
-                                    }
-                                },
-                                onDismissHexInspector = { selectedHexInfo = null },
-                                onOpenDeck = {
-                                    haptics.cardTap()
-                                    showProjectDeckDialog = true
-                                },
-                                modifier = Modifier
-                                    .weight(1.22f)
-                                    .fillMaxHeight(),
-                            )
-                            MarsCommandDeckPanel(
-                                state = state,
-                                uiState = uiState,
-                                player = viewingPlayer,
-                                isMyTurn = isMyTurn,
-                                strings = strings,
-                                viewModel = viewModel,
-                                showExpandToggle = false,
-                                isDeckExpanded = false,
-                                onToggleDeckExpanded = {},
-                                onOpenResourceLegend = { showResourceLegend = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                        }
-                    } else {
-                        val targetDeckHeight = when {
-                            hasHexPlacementPrompt -> 124.dp
-                            isDeckExpanded -> (workspaceHeight * 0.66f).coerceIn(390.dp, 540.dp)
-                            else -> (workspaceHeight * 0.48f).coerceIn(326.dp, 372.dp)
-                        }
-                        val animatedDeckHeight by animateDpAsState(targetValue = targetDeckHeight, label = "deck_height")
+                    val peekConsoleHeight = 112.dp.coerceAtMost(innerHeight)
+                    val splitConsoleHeight = ((innerHeight - splitGap) * 0.56f)
+                        .coerceIn(
+                            minimumValue = 286.dp.coerceAtMost(innerHeight * 0.66f),
+                            maximumValue = (innerHeight * 0.64f).coerceAtLeast(0.dp),
+                        )
+                    val splitBoardWidth = ((innerWidth - splitGap) * 0.56f).coerceAtLeast(0.dp)
+                    val splitConsoleWidth = ((innerWidth - splitGap) * 0.44f).coerceAtLeast(0.dp)
 
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            TharsisBoardViewport(
-                                state = state,
-                                validHighlightHexes = validHighlightHexes,
-                                selectedHexInfo = selectedHexInfo,
-                                strings = strings,
-                                onHexTapped = { hex ->
-                                    haptics.cardTap()
-                                    if (hex.id in validHighlightHexes) {
-                                        viewModel.selectHexForPrompt(viewingPlayer.id, hex.id)
-                                        selectedHexInfo = null
-                                    } else {
-                                        selectedHexInfo = hex
-                                    }
-                                },
-                                onDismissHexInspector = { selectedHexInfo = null },
-                                onOpenDeck = {
-                                    haptics.cardTap()
-                                    showProjectDeckDialog = true
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                            )
+                    val targetConsoleHeight = when (consoleDetent) {
+                        MarsConsoleDetent.PEEK -> peekConsoleHeight
+                        MarsConsoleDetent.SPLIT -> splitConsoleHeight
+                        MarsConsoleDetent.EXPANDED -> innerHeight
+                    }
+                    val targetBoardHeight = when (consoleDetent) {
+                        MarsConsoleDetent.PEEK -> (innerHeight - peekConsoleHeight - splitGap).coerceAtLeast(0.dp)
+                        MarsConsoleDetent.SPLIT -> (innerHeight - splitConsoleHeight - splitGap).coerceAtLeast(0.dp)
+                        MarsConsoleDetent.EXPANDED -> (innerHeight - splitConsoleHeight - splitGap).coerceAtLeast(0.dp)
+                    }
 
-                            MarsCommandDeckPanel(
-                                state = state,
-                                uiState = uiState,
-                                player = viewingPlayer,
-                                isMyTurn = isMyTurn,
-                                strings = strings,
-                                viewModel = viewModel,
-                                showExpandToggle = !hasHexPlacementPrompt,
-                                isDeckExpanded = isDeckExpanded,
-                                onToggleDeckExpanded = { isDeckExpanded = !isDeckExpanded },
-                                onOpenResourceLegend = { showResourceLegend = true },
-                                modifier = Modifier
+                    val consoleSpringSpec = spring<Dp>(
+                        dampingRatio = 0.88f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    )
+                    val animatedConsoleHeight by animateDpAsState(
+                        targetValue = targetConsoleHeight,
+                        animationSpec = consoleSpringSpec,
+                        label = "marsConsoleHeight",
+                    )
+                    val animatedBoardHeight by animateDpAsState(
+                        targetValue = targetBoardHeight,
+                        animationSpec = consoleSpringSpec,
+                        label = "marsBoardHeight",
+                    )
+                    val animatedConsoleWidth by animateDpAsState(
+                        targetValue = if (isConsoleFullScreen) innerWidth else splitConsoleWidth,
+                        animationSpec = consoleSpringSpec,
+                        label = "marsConsoleWidth",
+                    )
+                    val boardAlpha by animateFloatAsState(
+                        targetValue = if (isConsoleFullScreen) 0f else 1f,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                        label = "marsBoardAlpha",
+                    )
+                    val boardScale by animateFloatAsState(
+                        targetValue = if (isConsoleFullScreen) 0.96f else 1f,
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        label = "marsBoardScale",
+                    )
+                    val boardSlideOffset by animateDpAsState(
+                        targetValue = if (isConsoleFullScreen) (-14).dp else 0.dp,
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        label = "marsBoardSlideOffset",
+                    )
+                    val fullScreenScrimAlpha by animateFloatAsState(
+                        targetValue = if (isConsoleFullScreen) 1f else 0f,
+                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                        label = "marsFullScreenScrimAlpha",
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = outerPadH, vertical = outerPadV),
+                    ) {
+                        // Board layer smoothly resizes between Map Focus (Peek) and Balanced Split
+                        TharsisBoardViewport(
+                            state = state,
+                            validHighlightHexes = validHighlightHexes,
+                            selectedHexInfo = selectedHexInfo,
+                            strings = strings,
+                            onHexTapped = { hex ->
+                                haptics.cardTap()
+                                if (hex.id in validHighlightHexes) {
+                                    viewModel.selectHexForPrompt(viewingPlayer.id, hex.id)
+                                    selectedHexInfo = null
+                                } else {
+                                    selectedHexInfo = hex
+                                }
+                            },
+                            onDismissHexInspector = { selectedHexInfo = null },
+                            onOpenDeck = {
+                                haptics.cardTap()
+                                showProjectDeckDialog = true
+                            },
+                            modifier = (if (isWide) {
+                                Modifier
+                                    .align(Alignment.CenterStart)
+                                    .width(splitBoardWidth)
+                                    .fillMaxHeight()
+                            } else {
+                                Modifier
+                                    .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .height(animatedDeckHeight),
+                                    .height(animatedBoardHeight)
+                            }).graphicsLayer {
+                                alpha = boardAlpha
+                                scaleX = boardScale
+                                scaleY = boardScale
+                                if (isWide) {
+                                    translationX = boardSlideOffset.toPx()
+                                } else {
+                                    translationY = boardSlideOffset.toPx()
+                                }
+                            },
+                        )
+
+                        // Subtle scrim behind Full-Screen console
+                        if (fullScreenScrimAlpha > 0.01f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.background.copy(alpha = fullScreenScrimAlpha * 0.94f)),
                             )
                         }
+
+                        // Draggable 3-Detent Mars Command Deck Console
+                        MarsCommandDeckPanel(
+                            state = state,
+                            uiState = uiState,
+                            player = viewingPlayer,
+                            isMyTurn = isMyTurn,
+                            strings = strings,
+                            viewModel = viewModel,
+                            consoleDetent = consoleDetent,
+                            isWide = isWide,
+                            onChangeDetent = { nextDetent -> consoleDetent = nextDetent },
+                            onOpenResourceLegend = { showResourceLegend = true },
+                            modifier = if (isWide) {
+                                Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .width(animatedConsoleWidth)
+                                    .fillMaxHeight()
+                            } else {
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(animatedConsoleHeight)
+                            },
+                        )
                     }
                 }
             }

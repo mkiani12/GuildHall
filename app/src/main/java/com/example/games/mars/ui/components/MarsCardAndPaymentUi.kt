@@ -97,6 +97,7 @@ fun MarsProjectCardTile(
     isPersian: Boolean,
     storedResourceCount: Int = 0,
     requirementMet: Boolean = true,
+    fillWidth: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -114,7 +115,7 @@ fun MarsProjectCardTile(
         border = BorderStroke(if (isSelected) 2.5.dp else 1.4.dp, frameColor),
         shadowElevation = if (isSelected) 10.dp else 4.dp,
         modifier = modifier
-            .width(180.dp)
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(180.dp))
             .height(234.dp)
             .testTag("mars_card_${card.id}"),
     ) {

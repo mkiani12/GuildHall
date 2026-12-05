@@ -1,8 +1,21 @@
 package com.example.games.mars.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,23 +29,30 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocationCity
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,11 +60,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,8 +79,12 @@ import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.ImperialJadeLight
+import com.example.core.theme.IvoryCardSurface
+import com.example.core.theme.LocalIsDarkTheme
+import com.example.core.theme.MahoganyInk
 import com.example.core.theme.OnImperialJade
 import com.example.core.theme.OnLacquerRed
 import com.example.core.ui.BeveledLacquerCtaButton
@@ -76,9 +107,50 @@ import com.example.games.mars.viewmodel.MarsSessionViewModel
 import com.example.games.mars.viewmodel.MarsUiState
 
 /**
+ * Three ergonomic drawer detents matching Chinatown's tabletop console ergonomics:
+ * - [PEEK]: Compact draggable header + 4-tab bar (~112dp) so the Tharsis Mars board fills ~80% of workspace.
+ * - [SPLIT]: Balanced tabletop split (~56% tools & cards, ~44% interactive Tharsis hex board).
+ * - [EXPANDED]: Full-workspace workshop with 2-column project card grid for effortless browsing.
+ */
+enum class MarsConsoleDetent {
+    PEEK,
+    SPLIT,
+    EXPANDED;
+
+    fun nextOnDragUp(): MarsConsoleDetent = when (this) {
+        PEEK -> SPLIT
+        SPLIT -> EXPANDED
+        EXPANDED -> EXPANDED
+    }
+
+    fun nextOnDragDown(): MarsConsoleDetent = when (this) {
+        EXPANDED -> SPLIT
+        SPLIT -> PEEK
+        PEEK -> PEEK
+    }
+
+    fun nextOnHandleTap(): MarsConsoleDetent = when (this) {
+        PEEK -> SPLIT
+        SPLIT -> EXPANDED
+        EXPANDED -> SPLIT
+    }
+
+    fun nextOnPeekToggle(): MarsConsoleDetent = when (this) {
+        PEEK -> SPLIT
+        SPLIT -> PEEK
+        EXPANDED -> SPLIT
+    }
+
+    fun nextOnFullscreenToggle(): MarsConsoleDetent = when (this) {
+        EXPANDED -> SPLIT
+        PEEK, SPLIT -> EXPANDED
+    }
+}
+
+/**
  * Authentic Terraforming Mars Player Mat & Command Console Panel.
- * Houses the official 6-Resource/Production Player Board Strip, clear tabs (Hand / Actions / Projects / Awards),
- * authentic tabletop project cards, and Action Pip + End Turn / Pass Generation footer.
+ * Supports 3 Chinatown-style detents ([MarsConsoleDetent.PEEK], [MarsConsoleDetent.SPLIT], [MarsConsoleDetent.EXPANDED]),
+ * vertical swipe gestures, compact Peek/Full-Screen toggles, 6-Resource Player Board Strip, and Action Footer.
  */
 @Composable
 fun MarsCommandDeckPanel(
@@ -88,212 +160,482 @@ fun MarsCommandDeckPanel(
     isMyTurn: Boolean,
     strings: MarsStringBundle,
     viewModel: MarsSessionViewModel,
-    showExpandToggle: Boolean,
-    isDeckExpanded: Boolean,
-    onToggleDeckExpanded: () -> Unit,
+    consoleDetent: MarsConsoleDetent,
+    isWide: Boolean,
+    onChangeDetent: (MarsConsoleDetent) -> Unit,
     onOpenResourceLegend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
+    val isDark = LocalIsDarkTheme.current
+    val isFullScreen = consoleDetent == MarsConsoleDetent.EXPANDED
+    val isPeek = consoleDetent == MarsConsoleDetent.PEEK && !isWide
+
     val plantNeed = MarsRulesEngine.plantCostForGreenery(player)
     val canConvertPlants = (state.phase == MarsPhase.MARS_ACTION || state.phase == MarsPhase.MARS_FINAL_GREENERY) &&
         isMyTurn && state.pendingPrompt == null && player.resources.plants >= plantNeed
     val canConvertHeat = state.phase == MarsPhase.MARS_ACTION &&
         isMyTurn && state.pendingPrompt == null && player.resources.heat >= 8 && state.temperature < MarsRulesEngine.MAX_TEMP
 
+    val consoleBorderColor by animateColorAsState(
+        targetValue = if (isFullScreen) BurnishedGold else BurnishedGold.copy(alpha = 0.72f),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "marsConsoleBorderColor",
+    )
+    val consoleElevation by animateDpAsState(
+        targetValue = if (isFullScreen) 8.dp else 3.dp,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "marsConsoleElevation",
+    )
+    val consoleCornerRadius by animateDpAsState(
+        targetValue = if (isFullScreen) 14.dp else 18.dp,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "marsConsoleCornerRadius",
+    )
+
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-        shape = if (showExpandToggle) RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp) else RoundedCornerShape(0.dp),
-        border = BorderStroke(1.3.dp, BurnishedGold.copy(alpha = 0.78f)),
-        modifier = modifier,
+        shape = RoundedCornerShape(consoleCornerRadius),
+        border = BorderStroke(1.3.dp, consoleBorderColor),
+        shadowElevation = consoleElevation,
+        modifier = modifier.testTag("mars_command_deck_panel"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Optional Phone Sheet Handle & Quick Expand Toggle
-            if (showExpandToggle) {
-                Row(
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Draggable Chinatown-Style Header Bar (Grabber + Status/Detent Controls + 4 Tabs)
+            MarsConsoleHeaderBar(
+                state = state,
+                player = player,
+                isMyTurn = isMyTurn,
+                selectedTab = uiState.selectedTab,
+                consoleDetent = consoleDetent,
+                isWide = isWide,
+                isFullScreen = isFullScreen,
+                isPeek = isPeek,
+                isDark = isDark,
+                strings = strings,
+                onSelectTab = { tab ->
+                    viewModel.selectTab(tab)
+                    if (isPeek) onChangeDetent(MarsConsoleDetent.SPLIT)
+                },
+                onChangeDetent = onChangeDetent,
+            )
+
+            // When collapsed to Peek (Map Focus), hide body completely so the Tharsis board dominates!
+            if (!isPeek) {
+                HorizontalDivider(
+                    color = if (isDark) BurnishedGold.copy(alpha = 0.22f) else HairlineSepia,
+                )
+
+                Column(
                     modifier = Modifier
+                        .weight(1f)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            haptics.cardTap()
-                            onToggleDeckExpanded()
-                        }
-                        .padding(vertical = 2.dp)
-                        .testTag("mars_deck_expand_toggle"),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(34.dp)
-                            .height(3.5.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Icon(
-                        imageVector = if (isDeckExpanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                        contentDescription = null,
-                        tint = MarsTokens.uiAccentGold,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = if (isDeckExpanded) {
-                            if (strings.isPersian) "نمای نقشه" else "Show Map"
-                        } else {
-                            if (strings.isPersian) "بزرگ‌نمایی پنل" else "Expand Deck"
+                    // 2. Iconized Six-Resource Stockpile & Production Strip
+                    MarsResourceStrip(
+                        player = player,
+                        plantCostForGreenery = plantNeed,
+                        canConvertPlants = canConvertPlants,
+                        canConvertHeat = canConvertHeat,
+                        isPersian = strings.isPersian,
+                        onConvertPlants = {
+                            haptics.cardTap()
+                            viewModel.convertPlantsToGreenery(player.id)
                         },
-                        fontFamily = MarsTokens.TelemetryMono,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onConvertHeat = {
+                            haptics.cardTap()
+                            viewModel.convertHeatToTemp(player.id)
+                        },
+                        onShowLegend = {
+                            haptics.cardTap()
+                            onOpenResourceLegend()
+                        },
+                    )
+
+                    // 3. Animated Tab Content (Grid in Full-Screen, Horizontal Carousel in Split)
+                    AnimatedContent(
+                        targetState = isFullScreen to uiState.selectedTab,
+                        transitionSpec = {
+                            val (prevFull, prevTab) = initialState
+                            val (nextFull, nextTab) = targetState
+                            when {
+                                prevFull != nextFull && nextFull -> {
+                                    (slideInVertically(
+                                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                        initialOffsetY = { (it / 12).coerceAtMost(72) },
+                                    ) + fadeIn(tween(200))) togetherWith (slideOutVertically(
+                                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                        targetOffsetY = { -(it / 16).coerceAtMost(40) },
+                                    ) + fadeOut(tween(140)))
+                                }
+                                prevFull != nextFull && !nextFull -> {
+                                    (slideInVertically(
+                                        animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+                                        initialOffsetY = { -(it / 12).coerceAtMost(60) },
+                                    ) + fadeIn(tween(190))) togetherWith (slideOutVertically(
+                                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                        targetOffsetY = { (it / 16).coerceAtMost(48) },
+                                    ) + fadeOut(tween(140)))
+                                }
+                                else -> {
+                                    val dir = if (nextTab.ordinal >= prevTab.ordinal) 1 else -1
+                                    (slideInHorizontally(
+                                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                                        initialOffsetX = { dir * (it / 14).coerceAtMost(40) },
+                                    ) + fadeIn(tween(180))) togetherWith (slideOutHorizontally(
+                                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                                        targetOffsetX = { -dir * (it / 18).coerceAtMost(28) },
+                                    ) + fadeOut(tween(130)))
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        label = "marsConsoleModeAndTabContent",
+                    ) { (fullScreenMode, activeTab) ->
+                        when (activeTab) {
+                            MarsDeckTab.HAND -> HandTabBody(
+                                state = state,
+                                uiState = uiState,
+                                player = player,
+                                isMyTurn = isMyTurn,
+                                isFullScreen = fullScreenMode,
+                                strings = strings,
+                                onTapCard = { cid ->
+                                    haptics.cardTap()
+                                    viewModel.openPaymentDialog(cid)
+                                },
+                            )
+
+                            MarsDeckTab.TABLEAU -> TableauActionsTabBody(
+                                state = state,
+                                player = player,
+                                isMyTurn = isMyTurn,
+                                strings = strings,
+                                onActivate = { cid ->
+                                    haptics.cardTap()
+                                    viewModel.activateCardAction(player.id, cid)
+                                },
+                            )
+
+                            MarsDeckTab.PROJECTS -> StandardProjectsTabBody(
+                                state = state,
+                                player = player,
+                                isMyTurn = isMyTurn,
+                                strings = strings,
+                                onUseProject = { proj ->
+                                    haptics.cardTap()
+                                    viewModel.useStandardProject(player.id, proj)
+                                },
+                            )
+
+                            MarsDeckTab.MILESTONES -> MilestonesAwardsTabBody(
+                                state = state,
+                                player = player,
+                                isMyTurn = isMyTurn,
+                                strings = strings,
+                                onClaimMilestone = { ms ->
+                                    haptics.milestoneConfirm()
+                                    viewModel.claimMilestone(player.id, ms)
+                                },
+                                onFundAward = { aw ->
+                                    haptics.milestoneConfirm()
+                                    viewModel.fundAward(player.id, aw)
+                                },
+                            )
+                        }
+                    }
+
+                    // 4. Bottom Action Pips + Turn Control Footer
+                    MarsTurnControlFooter(
+                        state = state,
+                        player = player,
+                        isMyTurn = isMyTurn,
+                        strings = strings,
+                        onEndTurn = {
+                            haptics.cardTap()
+                            viewModel.endTurn(player.id)
+                        },
+                        onPassGen = {
+                            haptics.cardTap()
+                            viewModel.passGeneration(player.id)
+                        },
+                        onFinishGreenery = {
+                            haptics.cardTap()
+                            viewModel.finishFinalGreenery(player.id)
+                        },
                     )
                 }
             }
+        }
+    }
+}
 
-            // 1. Iconized Six-Resource Stockpile & Production Strip
-            MarsResourceStrip(
-                player = player,
-                plantCostForGreenery = plantNeed,
-                canConvertPlants = canConvertPlants,
-                canConvertHeat = canConvertHeat,
-                isPersian = strings.isPersian,
-                onConvertPlants = {
-                    haptics.cardTap()
-                    viewModel.convertPlantsToGreenery(player.id)
+@Composable
+private fun MarsConsoleHeaderBar(
+    state: MarsMatchState,
+    player: MarsPlayerState,
+    isMyTurn: Boolean,
+    selectedTab: MarsDeckTab,
+    consoleDetent: MarsConsoleDetent,
+    isWide: Boolean,
+    isFullScreen: Boolean,
+    isPeek: Boolean,
+    isDark: Boolean,
+    strings: MarsStringBundle,
+    onSelectTab: (MarsDeckTab) -> Unit,
+    onChangeDetent: (MarsConsoleDetent) -> Unit,
+) {
+    val haptics = rememberBoardHaptics()
+    var dragAccumulatedPx by remember { mutableFloatStateOf(0f) }
+
+    val dragModifier = if (!isWide) {
+        Modifier.pointerInput(consoleDetent) {
+            detectVerticalDragGestures(
+                onDragStart = { dragAccumulatedPx = 0f },
+                onVerticalDrag = { _, dragAmount ->
+                    dragAccumulatedPx += dragAmount
                 },
-                onConvertHeat = {
-                    haptics.cardTap()
-                    viewModel.convertHeatToTemp(player.id)
-                },
-                onShowLegend = {
-                    haptics.cardTap()
-                    onOpenResourceLegend()
+                onDragEnd = {
+                    val threshold = 48f
+                    if (dragAccumulatedPx < -threshold) {
+                        val next = consoleDetent.nextOnDragUp()
+                        if (next != consoleDetent) {
+                            haptics.cardTap()
+                            onChangeDetent(next)
+                        }
+                    } else if (dragAccumulatedPx > threshold) {
+                        val next = consoleDetent.nextOnDragDown()
+                        if (next != consoleDetent) {
+                            haptics.cardTap()
+                            onChangeDetent(next)
+                        }
+                    }
+                    dragAccumulatedPx = 0f
                 },
             )
+        }
+    } else {
+        Modifier
+    }
 
-            // 2. Clean Segmented Console Tabs (GuildHall Lacquer & Gold styling)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(dragModifier)
+            .padding(horizontal = 10.dp)
+            .padding(bottom = if (isPeek) 6.dp else 5.dp)
+            .testTag("mars_deck_header_bar"),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        // Tactile Drag Grabber Strip in Portrait (tap cycles Peek -> Split -> Expanded -> Split)
+        if (!isWide) {
+            val grabberDesc = when (consoleDetent) {
+                MarsConsoleDetent.PEEK -> strings.consoleExpandDrawerDesc
+                MarsConsoleDetent.SPLIT -> strings.consoleFullScreenLabel
+                MarsConsoleDetent.EXPANDED -> strings.consoleSplitViewLabel
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        haptics.cardTap()
+                        onChangeDetent(consoleDetent.nextOnHandleTap())
+                    }
+                    .padding(top = 6.dp, bottom = 2.dp)
+                    .semantics { contentDescription = grabberDesc }
+                    .testTag("mars_console_drag_handle"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (isFullScreen || isDark) BurnishedGoldBright.copy(alpha = 0.72f)
+                            else BurnishedGold.copy(alpha = 0.65f),
+                        ),
+                )
+            }
+        } else {
+            Spacer(Modifier.height(4.dp))
+        }
+
+        // Compact Status + Chinatown-Style Peek & Full-Screen Detent Buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Compact Turn/Treasury Readout (keeps action & M€ context visible even in PEEK)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val tabs = listOf(
-                    MarsDeckTab.HAND to "${strings.tabHand} (${player.handCardIds.size})",
-                    MarsDeckTab.TABLEAU to strings.tabTableau,
-                    MarsDeckTab.PROJECTS to strings.tabProjects,
-                    MarsDeckTab.MILESTONES to strings.tabMilestones,
+                if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+                    Text(
+                        text = if (strings.isPersian) "تک‌نفره" else "SOLO",
+                        fontFamily = MarsTokens.TelemetryMono,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        color = MarsTokens.uiAccentGold,
+                        maxLines = 1,
+                    )
+                } else {
+                    val remaining = (2 - player.actionsTakenThisTurn).coerceIn(0, 2)
+                    repeat(2) { idx ->
+                        val active = idx < remaining && isMyTurn
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (active) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.outlineVariant),
+                        )
+                    }
+                    Text(
+                        text = if (strings.isPersian) "$remaining اقدام" else "$remaining Left",
+                        fontFamily = MarsTokens.TelemetryMono,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (remaining > 0 && isMyTurn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(14.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant),
                 )
-                tabs.forEach { (tab, label) ->
-                    val selected = uiState.selectedTab == tab
-                    Surface(
-                        onClick = {
-                            haptics.cardTap()
-                            viewModel.selectTab(tab)
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(
-                            width = if (selected) 1.4.dp else 1.dp,
-                            color = if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .testTag("mars_tab_${tab.name.lowercase()}"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
-                            Text(
-                                text = label,
-                                fontFamily = MarsTokens.bodyFont(strings.isPersian),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (selected) OnLacquerRed else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+
+                MarsOfficialResourceCube(type = MarsResourceType.MC, size = 15.dp)
+                Text(
+                    text = "${player.resources.mc} M€",
+                    fontFamily = MarsTokens.TelemetryMono,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Black,
+                    color = MarsTokens.uiAccentGold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+
+            // Portrait Map-Focus (Peek) / Restore Split button
+            if (!isWide && consoleDetent != MarsConsoleDetent.EXPANDED) {
+                val peekDesc = if (isPeek) strings.consoleShowToolsLabel else strings.consoleFocusMapLabel
+                Surface(
+                    onClick = {
+                        haptics.cardTap()
+                        onChangeDetent(consoleDetent.nextOnPeekToggle())
+                    },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (isPeek) BurnishedGoldBright else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .size(36.dp)
+                        .semantics { contentDescription = peekDesc }
+                        .testTag("mars_console_peek_toggle"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isPeek) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = peekDesc,
+                            tint = if (isPeek) MahoganyInk else if (isDark) IvoryCardSurface else MahoganyInk,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
 
-            // 3. Active Tab Content
-            Box(modifier = Modifier.weight(1f)) {
-                when (uiState.selectedTab) {
-                    MarsDeckTab.HAND -> HandTabBody(
-                        state = state,
-                        uiState = uiState,
-                        player = player,
-                        isMyTurn = isMyTurn,
-                        strings = strings,
-                        onTapCard = { cid ->
-                            haptics.cardTap()
-                            viewModel.openPaymentDialog(cid)
-                        },
-                    )
-
-                    MarsDeckTab.TABLEAU -> TableauActionsTabBody(
-                        state = state,
-                        player = player,
-                        isMyTurn = isMyTurn,
-                        strings = strings,
-                        onActivate = { cid ->
-                            haptics.cardTap()
-                            viewModel.activateCardAction(player.id, cid)
-                        },
-                    )
-
-                    MarsDeckTab.PROJECTS -> StandardProjectsTabBody(
-                        state = state,
-                        player = player,
-                        isMyTurn = isMyTurn,
-                        strings = strings,
-                        onUseProject = { proj ->
-                            haptics.cardTap()
-                            viewModel.useStandardProject(player.id, proj)
-                        },
-                    )
-
-                    MarsDeckTab.MILESTONES -> MilestonesAwardsTabBody(
-                        state = state,
-                        player = player,
-                        isMyTurn = isMyTurn,
-                        strings = strings,
-                        onClaimMilestone = { ms ->
-                            haptics.milestoneConfirm()
-                            viewModel.claimMilestone(player.id, ms)
-                        },
-                        onFundAward = { aw ->
-                            haptics.milestoneConfirm()
-                            viewModel.fundAward(player.id, aw)
-                        },
+            // Expand Full-Screen / Return to Split button
+            val toggleDesc = if (isFullScreen) strings.consoleSplitViewLabel else strings.consoleFullScreenLabel
+            val toggleBg by animateColorAsState(
+                targetValue = if (isFullScreen) BurnishedGoldBright else MahoganyInk,
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                label = "marsToggleBg",
+            )
+            val toggleIconTint by animateColorAsState(
+                targetValue = if (isFullScreen) MahoganyInk else BurnishedGoldBright,
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                label = "marsToggleIconTint",
+            )
+            Surface(
+                onClick = {
+                    haptics.cardTap()
+                    onChangeDetent(consoleDetent.nextOnFullscreenToggle())
+                },
+                shape = RoundedCornerShape(9.dp),
+                color = toggleBg,
+                border = BorderStroke(1.dp, BurnishedGold),
+                modifier = Modifier
+                    .height(36.dp)
+                    .widthIn(min = 36.dp)
+                    .semantics { contentDescription = toggleDesc }
+                    .testTag("mars_console_fullscreen_toggle"),
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isFullScreen) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                        contentDescription = toggleDesc,
+                        tint = toggleIconTint,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
+        }
 
-            // 4. Bottom Action Pips + Turn Control Footer
-            MarsTurnControlFooter(
-                state = state,
-                player = player,
-                isMyTurn = isMyTurn,
-                strings = strings,
-                onEndTurn = {
-                    haptics.cardTap()
-                    viewModel.endTurn(player.id)
-                },
-                onPassGen = {
-                    haptics.cardTap()
-                    viewModel.passGeneration(player.id)
-                },
-                onFinishGreenery = {
-                    haptics.cardTap()
-                    viewModel.finishFinalGreenery(player.id)
-                },
+        // Clean Segmented Console Tabs (always accessible even when collapsed to Peek)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val tabs = listOf(
+                MarsDeckTab.HAND to "${strings.tabHand} (${player.handCardIds.size})",
+                MarsDeckTab.TABLEAU to strings.tabTableau,
+                MarsDeckTab.PROJECTS to strings.tabProjects,
+                MarsDeckTab.MILESTONES to strings.tabMilestones,
             )
+            tabs.forEach { (tab, label) ->
+                val selected = selectedTab == tab
+                Surface(
+                    onClick = {
+                        haptics.cardTap()
+                        onSelectTab(tab)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(
+                        width = if (selected) 1.4.dp else 1.dp,
+                        color = if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .testTag("mars_tab_${tab.name.lowercase()}"),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                        Text(
+                            text = label,
+                            fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (selected) OnLacquerRed else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -304,6 +646,7 @@ private fun HandTabBody(
     uiState: MarsUiState,
     player: MarsPlayerState,
     isMyTurn: Boolean,
+    isFullScreen: Boolean,
     strings: MarsStringBundle,
     onTapCard: (String) -> Unit,
 ) {
@@ -319,25 +662,54 @@ private fun HandTabBody(
         return
     }
 
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        items(player.handCardIds, key = { it }) { cid ->
-            val spec = MarsCardCatalog.get(cid) ?: return@items
-            val playability = MarsRulesEngine.evaluateCardPlayability(state, player, spec)
-            MarsProjectCardTile(
-                card = spec,
-                effectiveCost = playability.effectiveCost,
-                canPlay = isMyTurn && state.phase == MarsPhase.MARS_ACTION && playability.canPlay,
-                reasonLabel = if (strings.isPersian) playability.reasonFa else playability.reasonEn,
-                isSelected = uiState.paymentDialogCardId == cid,
-                isPersian = strings.isPersian,
-                requirementMet = playability.canPlay || playability.reasonEn.contains("M€", ignoreCase = true),
-                onClick = { onTapCard(cid) },
-            )
+    if (isFullScreen) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 4.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("mars_hand_grid"),
+        ) {
+            gridItems(player.handCardIds, key = { it }) { cid ->
+                val spec = MarsCardCatalog.get(cid) ?: return@gridItems
+                val playability = MarsRulesEngine.evaluateCardPlayability(state, player, spec)
+                MarsProjectCardTile(
+                    card = spec,
+                    effectiveCost = playability.effectiveCost,
+                    canPlay = isMyTurn && state.phase == MarsPhase.MARS_ACTION && playability.canPlay,
+                    reasonLabel = if (strings.isPersian) playability.reasonFa else playability.reasonEn,
+                    isSelected = uiState.paymentDialogCardId == cid,
+                    isPersian = strings.isPersian,
+                    requirementMet = playability.canPlay || playability.reasonEn.contains("M€", ignoreCase = true),
+                    fillWidth = true,
+                    onClick = { onTapCard(cid) },
+                )
+            }
+        }
+    } else {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(player.handCardIds, key = { it }) { cid ->
+                val spec = MarsCardCatalog.get(cid) ?: return@items
+                val playability = MarsRulesEngine.evaluateCardPlayability(state, player, spec)
+                MarsProjectCardTile(
+                    card = spec,
+                    effectiveCost = playability.effectiveCost,
+                    canPlay = isMyTurn && state.phase == MarsPhase.MARS_ACTION && playability.canPlay,
+                    reasonLabel = if (strings.isPersian) playability.reasonFa else playability.reasonEn,
+                    isSelected = uiState.paymentDialogCardId == cid,
+                    isPersian = strings.isPersian,
+                    requirementMet = playability.canPlay || playability.reasonEn.contains("M€", ignoreCase = true),
+                    fillWidth = false,
+                    onClick = { onTapCard(cid) },
+                )
+            }
         }
     }
 }

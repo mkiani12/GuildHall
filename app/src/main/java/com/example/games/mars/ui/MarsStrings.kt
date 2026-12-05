@@ -118,6 +118,13 @@ class MarsStringBundle(val isPersian: Boolean) {
         "No cards in your hand or tableau yet."
     }
 
+    // 3-Detent Command Console Controls (Chinatown-style Peek / Split / Full-Screen)
+    val consoleExpandDrawerDesc: String get() = if (isPersian) "باز کردن پنل فرمان" else "Expand command deck"
+    val consoleFullScreenLabel: String get() = if (isPersian) "تمام‌صفحه" else "Full screen"
+    val consoleSplitViewLabel: String get() = if (isPersian) "نمای دوگانه" else "Split view"
+    val consoleFocusMapLabel: String get() = if (isPersian) "تمرکز روی نقشه" else "Focus map"
+    val consoleShowToolsLabel: String get() = if (isPersian) "نمایش پنل" else "Show deck"
+
     fun phaseLabel(phase: MarsPhase): String = when (phase) {
         MarsPhase.MARS_CORP_SELECT -> if (isPersian) "انتخاب شرکت" else "Corp Setup"
         MarsPhase.MARS_RESEARCH_DRAFT -> if (isPersian) "درفت کارت" else "Drafting"

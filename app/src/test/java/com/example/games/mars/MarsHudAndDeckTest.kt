@@ -1,14 +1,21 @@
 package com.example.games.mars
 
+import android.app.Application
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.example.core.theme.GuildHallTheme
 import com.example.games.mars.data.MarsCardCatalog
 import com.example.games.mars.engine.MarsRulesEngine
@@ -18,6 +25,8 @@ import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.model.MarsResourceBundle
 import com.example.games.mars.model.MarsSeatConfig
 import com.example.games.mars.ui.MarsStringBundle
+import com.example.games.mars.ui.components.MarsCommandDeckPanel
+import com.example.games.mars.ui.components.MarsConsoleDetent
 import com.example.games.mars.ui.components.MarsDeckCategoryFilter
 import com.example.games.mars.ui.components.MarsDeckPileSource
 import com.example.games.mars.ui.components.MarsPhaseTrackerDetailDialog
@@ -27,6 +36,7 @@ import com.example.games.mars.ui.components.MarsTabletopDeckStack
 import com.example.games.mars.ui.components.MarsTelemetryHud
 import com.example.games.mars.ui.components.MarsTurnTrackerStage
 import com.example.games.mars.ui.components.buildProductionYieldPreview
+import com.example.games.mars.viewmodel.MarsSessionViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -248,5 +258,109 @@ class MarsHudAndDeckTest {
         }
 
         composeTestRule.onNodeWithTag("mars_phase_detail_dialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun consoleDetentTransitionsMatchChinatownBehavior() {
+        assertEquals(MarsConsoleDetent.SPLIT, MarsConsoleDetent.PEEK.nextOnDragUp())
+        assertEquals(MarsConsoleDetent.EXPANDED, MarsConsoleDetent.SPLIT.nextOnDragUp())
+        assertEquals(MarsConsoleDetent.EXPANDED, MarsConsoleDetent.EXPANDED.nextOnDragUp())
+
+        assertEquals(MarsConsoleDetent.SPLIT, MarsConsoleDetent.EXPANDED.nextOnDragDown())
+        assertEquals(MarsConsoleDetent.PEEK, MarsConsoleDetent.SPLIT.nextOnDragDown())
+        assertEquals(MarsConsoleDetent.PEEK, MarsConsoleDetent.PEEK.nextOnDragDown())
+
+        assertEquals(MarsConsoleDetent.SPLIT, MarsConsoleDetent.PEEK.nextOnHandleTap())
+        assertEquals(MarsConsoleDetent.EXPANDED, MarsConsoleDetent.SPLIT.nextOnHandleTap())
+        assertEquals(MarsConsoleDetent.SPLIT, MarsConsoleDetent.EXPANDED.nextOnHandleTap())
+
+        assertEquals(MarsConsoleDetent.SPLIT, MarsConsoleDetent.PEEK.nextOnPeekToggle())
+        assertEquals(MarsConsoleDetent.PEEK, MarsConsoleDetent.SPLIT.nextOnPeekToggle())
+        assertEquals(MarsConsoleDetent.SPLIT, MarsConsoleDetent.EXPANDED.nextOnPeekToggle())
+
+        assertEquals(MarsConsoleDetent.EXPANDED, MarsConsoleDetent.PEEK.nextOnFullscreenToggle())
+        assertEquals(MarsConsoleDetent.EXPANDED, MarsConsoleDetent.SPLIT.nextOnFullscreenToggle())
+        assertEquals(MarsConsoleDetent.SPLIT, MarsConsoleDetent.EXPANDED.nextOnFullscreenToggle())
+    }
+
+    @Test
+    fun commandDeckPanelExpandsCollapsesAndAutoOpensOnTabTapLikeChinatown() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = MarsSessionViewModel(app)
+        val base = sampleMatch()
+        val handCards = MarsCardCatalog.allCards.take(3).map { it.id }
+        val state = base.copy(
+            phase = MarsPhase.MARS_ACTION,
+            players = base.players.mapIndexed { idx, p ->
+                if (idx == 0) p.copy(handCardIds = handCards) else p
+            },
+        )
+        val player = state.players.first()
+        val strings = MarsStringBundle(isPersian = false)
+
+        composeTestRule.setContent {
+            val uiState by viewModel.uiState.collectAsState()
+            var detent by remember { mutableStateOf(MarsConsoleDetent.SPLIT) }
+            val panelHeight = when (detent) {
+                MarsConsoleDetent.PEEK -> 112.dp
+                MarsConsoleDetent.SPLIT -> 360.dp
+                MarsConsoleDetent.EXPANDED -> 640.dp
+            }
+            GuildHallTheme {
+                MarsCommandDeckPanel(
+                    state = state,
+                    uiState = uiState,
+                    player = player,
+                    isMyTurn = true,
+                    strings = strings,
+                    viewModel = viewModel,
+                    consoleDetent = detent,
+                    isWide = false,
+                    onChangeDetent = { detent = it },
+                    onOpenResourceLegend = {},
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(panelHeight),
+                )
+            }
+        }
+
+        // Starts in SPLIT: resource strip + peek & fullscreen toggles are visible
+        composeTestRule.onNodeWithTag("mars_res_mc").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mars_console_peek_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mars_console_fullscreen_toggle").assertIsDisplayed()
+
+        // Collapse to PEEK -> body hides while tabs stay visible
+        composeTestRule.onNodeWithTag("mars_console_peek_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mars_res_mc").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("mars_tab_projects").assertIsDisplayed()
+
+        // Tapping a tab while in PEEK automatically restores SPLIT
+        composeTestRule.onNodeWithTag("mars_tab_projects").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mars_res_mc").assertIsDisplayed()
+
+        // Switch back to Hand tab and expand to Full-Screen (EXPANDED -> 2-column grid, no peek toggle)
+        composeTestRule.onNodeWithTag("mars_tab_hand").performClick()
+        composeTestRule.onNodeWithTag("mars_console_fullscreen_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mars_console_peek_toggle").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("mars_console_fullscreen_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mars_hand_grid").assertIsDisplayed()
+
+        // Toggle fullscreen back to SPLIT
+        composeTestRule.onNodeWithTag("mars_console_fullscreen_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mars_console_peek_toggle").assertIsDisplayed()
+
+        // Tap drag handle cycles SPLIT -> EXPANDED -> SPLIT
+        composeTestRule.onNodeWithTag("mars_console_drag_handle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mars_console_peek_toggle").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("mars_console_drag_handle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mars_console_peek_toggle").assertIsDisplayed()
     }
 }
