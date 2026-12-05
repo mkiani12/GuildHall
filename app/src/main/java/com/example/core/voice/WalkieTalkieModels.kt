@@ -50,14 +50,27 @@ enum class WalkieSignalQuality(
     fun label(isPersian: Boolean): String = if (isPersian) labelFa else labelEn
 
     companion object {
-        fun fromLatencyMs(latencyMs: Int?, isStale: Boolean = false): WalkieSignalQuality {
+        fun fromLatencyMs(
+            latencyMs: Int?,
+            isStale: Boolean = false,
+            isOnline: Boolean = false,
+        ): WalkieSignalQuality {
             if (isStale) return POOR
             if (latencyMs == null) return CONNECTING
-            return when {
-                latencyMs <= 45 -> EXCELLENT
-                latencyMs <= 110 -> GOOD
-                latencyMs <= 220 -> FAIR
-                else -> POOR
+            return if (isOnline) {
+                when {
+                    latencyMs <= 350 -> EXCELLENT
+                    latencyMs <= 750 -> GOOD
+                    latencyMs <= 1_400 -> FAIR
+                    else -> POOR
+                }
+            } else {
+                when {
+                    latencyMs <= 45 -> EXCELLENT
+                    latencyMs <= 110 -> GOOD
+                    latencyMs <= 220 -> FAIR
+                    else -> POOR
+                }
             }
         }
     }

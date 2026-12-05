@@ -1,7 +1,10 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -73,6 +76,7 @@ import com.example.hub.GameLauncherScreen
 import com.example.hub.GuildHallHomeScreen
 import com.example.hub.OnlineLoungeScreen
 import com.example.hub.PlayerProfileScreen
+import com.example.hub.RoomCreationRequest
 import com.example.hub.SettingsScreen
 import com.example.hub.UpdateAvailableDialog
 import com.google.firebase.Firebase
@@ -654,6 +658,29 @@ fun GuildHallApp(
         }
     }
 
+    val handleCreateRoomRequest: (RoomCreationRequest, Boolean) -> Unit = { request, navigateToLounge ->
+        when (request.gameId) {
+            GameCatalog.RISK_ID -> {
+                riskViewModel.setVictoryMode(request.riskVictoryMode)
+                riskViewModel.setGlobalBotDifficulty(request.riskBotDifficulty)
+            }
+            GameCatalog.MARS_ID -> {
+                marsViewModel.setCorporateEra(request.marsCorporateEra)
+                marsViewModel.setDraftEnabled(request.marsDraftEnabled)
+            }
+        }
+        viewModel.createRoomAndInviteFriends(
+            gameId = request.gameId,
+            recipients = request.inviteeUidsAndNames,
+        ) { targetGameId, roomCode ->
+            if (navigateToLounge) {
+                navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
     // Pause background soundtrack, release mic, and sync online room presence on app background/foreground
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel.soundManager, walkieController) {
@@ -661,11 +688,17 @@ fun GuildHallApp(
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     viewModel.soundManager.pauseMusic()
-                    walkieController.stopTransmit(playRogerBeep = false, force = true)
+                    walkieController.pauseForLifecycleBackground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = false)
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     viewModel.soundManager.resumeMusic()
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    walkieController.resumeFromLifecycleForeground(hasMic)
+                    viewModel.refreshOnlinePresenceOnForeground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = true)
                 }
                 else -> Unit
@@ -778,6 +811,12 @@ fun GuildHallApp(
                                 }
                             }
                         },
+                        onCreateRoomWithRequest = { req -> handleCreateRoomRequest(req, true) },
+                        isOnlineBusy = uiState.isOnlineBusy,
+                        riskVictoryMode = riskUiState.selectedVictoryMode,
+                        riskBotDifficulty = riskUiState.selectedBotDifficulty,
+                        marsCorporateEra = marsUiState.corporateEraEnabled,
+                        marsDraftEnabled = marsUiState.draftEnabled,
                         onAcceptRoomInvite = { invite ->
                             viewModel.acceptRoomInviteAndJoin(invite) { targetGameId, roomCode ->
                                 navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
@@ -931,6 +970,7 @@ fun GuildHallApp(
                         },
                         onBeforeSignOut = viewModel::markOfflineAndStopSocialObservers,
                         onCreateRoom = { chosenGameId -> viewModel.createOnlineRoom(gameId = chosenGameId) },
+                        onCreateRoomWithRequest = { req -> handleCreateRoomRequest(req, false) },
                         onJoinRoom = { code -> viewModel.joinOnlineRoom(code) },
                         onOpenRoom = viewModel::openOnlineRoom,
                         onStartOnlineMatch = {
@@ -939,6 +979,19 @@ fun GuildHallApp(
                                 GameCatalog.RISK_ID -> riskViewModel.startOnlineRiskMatchAsHost(activeRoom)
                                 GameCatalog.MARS_ID -> marsViewModel.startOnlineMatchAsHost(activeRoom)
                                 else -> viewModel.startOnlineMatchAsHost()
+                            }
+                        },
+                        onEnterActiveMatch = {
+                            when (uiState.activeOnlineRoom?.gameId) {
+                                GameCatalog.RISK_ID -> if (riskUiState.gameState != null) {
+                                    navController.navigate(GuildHallRoutes.RISK_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.MARS_ID -> if (marsUiState.matchState != null) {
+                                    navController.navigate(GuildHallRoutes.MARS_MATCH) { launchSingleTop = true }
+                                }
+                                else -> if (uiState.gameState != null) {
+                                    navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
+                                }
                             }
                         },
                         onLeaveLobby = { viewModel.leaveActiveOnlineLobby(terminateIfHost = false) },
@@ -952,6 +1005,8 @@ fun GuildHallApp(
                         onSelectRiskVictoryMode = riskViewModel::setVictoryMode,
                         riskBotDifficulty = riskUiState.selectedBotDifficulty,
                         onSelectRiskBotDifficulty = riskViewModel::setGlobalBotDifficulty,
+                        marsCorporateEra = marsUiState.corporateEraEnabled,
+                        marsDraftEnabled = marsUiState.draftEnabled,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -1306,6 +1361,7 @@ fun GuildHallApp(
                     viewModel.setWalkieNoiseCancelEnabled(enabled)
                 },
                 onToggleHandsFreeMic = walkieController::toggleHandsFreeMic,
+                onSetHandsFreeMic = walkieController::setHandsFreeMic,
                 onOpenCallPrivacy = if (signedInUid != null) {
                     { showCallPrivacySheet = true }
                 } else {

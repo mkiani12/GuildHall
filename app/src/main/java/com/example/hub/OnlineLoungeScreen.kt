@@ -83,6 +83,7 @@ import androidx.credentials.CredentialManager
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.firebase.GoogleAuthHelper
+import com.example.core.multiplayer.firebase.OnlineRoomInvitePlanner
 import com.example.core.multiplayer.firebase.OnlineRoomSummary
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.registry.GameCatalog
@@ -120,9 +121,11 @@ fun OnlineLoungeScreen(
     onSignedIn: () -> Unit,
     onBeforeSignOut: suspend () -> Unit,
     onCreateRoom: (gameId: String) -> Unit,
+    onCreateRoomWithRequest: ((RoomCreationRequest) -> Unit)? = null,
     onJoinRoom: (String) -> Unit,
     onOpenRoom: (String) -> Unit,
     onStartOnlineMatch: () -> Unit,
+    onEnterActiveMatch: (() -> Unit)? = null,
     onLeaveLobby: () -> Unit,
     onTerminateLobby: () -> Unit = onLeaveLobby,
     onToggleOnlineVoiceChat: (Boolean) -> Unit = {},
@@ -134,6 +137,8 @@ fun OnlineLoungeScreen(
     onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit = {},
     riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit = {},
+    marsCorporateEra: Boolean = true,
+    marsDraftEnabled: Boolean = true,
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -142,23 +147,20 @@ fun OnlineLoungeScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var authCheckDone by remember { mutableStateOf(false) }
     var currentUser by remember { mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    val effectiveUid = currentUser?.uid ?: uiState.signedInUid?.takeIf { uiState.isGoogleSignedIn }
+    var authCheckDone by remember { mutableStateOf(effectiveUid != null) }
     var authError by remember { mutableStateOf<String?>(null) }
     var joinCodeInput by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var autoOpenedCode by remember(initialRoomCode) { mutableStateOf<String?>(null) }
-    var selectedCreateGameId by remember(initialGameId) {
-        mutableStateOf(
-            initialGameId?.takeIf { it in GameCatalog.registeredGameIds } ?: GameCatalog.defaultGame().gameId
-        )
-    }
+    var showAdvanceCreateDialog by remember { mutableStateOf(false) }
     var showHostLobbyExitDialog by remember { mutableStateOf(false) }
     var navigateBackAfterHostExit by remember { mutableStateOf(false) }
 
     val isHostingOpenLobby = uiState.activeOnlineRoom != null &&
         uiState.activeOnlineRoom.status == "LOBBY" &&
-        uiState.activeOnlineRoom.hostUid == currentUser?.uid
+        uiState.activeOnlineRoom.hostUid == effectiveUid
 
     BackHandler(enabled = isHostingOpenLobby) {
         navigateBackAfterHostExit = true
@@ -183,13 +185,20 @@ fun OnlineLoungeScreen(
     }
 
     // Directly open the invited or resumed room lobby without requiring an extra tap
-    LaunchedEffect(initialRoomCode, currentUser?.uid) {
-        val code = initialRoomCode?.trim()?.uppercase()?.takeIf { it.length == 6 } ?: return@LaunchedEffect
-        if (currentUser != null && autoOpenedCode != code) {
+    LaunchedEffect(initialRoomCode, effectiveUid, authCheckDone) {
+        if (
+            OnlineRoomInvitePlanner.shouldAutoOpenInitialRoom(
+                initialRoomCode = initialRoomCode,
+                currentUid = effectiveUid,
+                authCheckDone = authCheckDone,
+                activeRoomCode = uiState.activeOnlineRoomCode,
+                loadedRoomCode = uiState.activeOnlineRoom?.roomCode,
+                alreadyTriggeredCode = autoOpenedCode,
+            )
+        ) {
+            val code = initialRoomCode?.trim()?.uppercase() ?: return@LaunchedEffect
             autoOpenedCode = code
-            if (uiState.activeOnlineRoom?.roomCode != code) {
-                onOpenRoom(code)
-            }
+            onOpenRoom(code)
         }
     }
 
@@ -215,7 +224,7 @@ fun OnlineLoungeScreen(
                     }
                 },
                 actions = {
-                    if (currentUser != null) {
+                    if (effectiveUid != null) {
                         IconButton(
                             onClick = {
                                 GoogleAuthHelper.signOut(
@@ -245,7 +254,7 @@ fun OnlineLoungeScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
-            } else if (currentUser == null) {
+            } else if (effectiveUid == null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -351,7 +360,8 @@ fun OnlineLoungeScreen(
                     if (activeRoom != null && activeRoom.status == "LOBBY") {
                         OnlineWaitingRoomCard(
                             room = activeRoom,
-                            currentUid = currentUser?.uid ?: "",
+                            currentUid = effectiveUid,
+                            isOnlineBusy = uiState.isOnlineBusy,
                             friendsState = uiState.friendsState,
                             roomChatState = uiState.roomChatState,
                             onlineVoiceChatEnabled = uiState.onlineVoiceChatEnabled,
@@ -374,7 +384,72 @@ fun OnlineLoungeScreen(
                                 }
                             },
                         )
-                    } else if (targetInviteCode != null && activeRoom?.roomCode != targetInviteCode && uiState.isOnlineBusy) {
+                    } else if (activeRoom != null && activeRoom.status == "IN_PROGRESS") {
+                        val activeGameDesc = GameCatalog.gameById(activeRoom.gameId) ?: GameCatalog.defaultGame()
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.5.dp, BurnishedGold),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("online_entering_match_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = LacquerRed,
+                                        modifier = Modifier.size(28.dp),
+                                        strokeWidth = 3.dp,
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = String.format(
+                                                strings.enteringMatchTitleFormat,
+                                                activeGameDesc.title(strings.isPersian),
+                                            ),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = String.format(strings.enteringMatchSubtitleFormat, activeRoom.roomCode),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                if (onEnterActiveMatch != null) {
+                                    Button(
+                                        onClick = {
+                                            haptics.cardTap()
+                                            onEnterActiveMatch()
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("enter_active_match_button"),
+                                    ) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(strings.enterMatchNowButton, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    } else if (
+                        targetInviteCode != null &&
+                        activeRoom?.roomCode != targetInviteCode &&
+                        (uiState.isOnlineBusy || uiState.activeOnlineRoomCode == targetInviteCode)
+                    ) {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.5.dp, BurnishedGold),
@@ -410,7 +485,7 @@ fun OnlineLoungeScreen(
                             }
                         }
                     } else {
-                        // Create or Join Room Card
+                        // Create or Join Room Card (game type is selected in Advance Dialog BEFORE room creation)
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, BurnishedGold),
@@ -421,62 +496,15 @@ fun OnlineLoungeScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = strings.selectGameForRoomLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    text = strings.onlineLoungeSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    GameCatalog.allGames.forEach { game ->
-                                        val selected = game.gameId == selectedCreateGameId
-                                        Surface(
-                                            onClick = {
-                                                haptics.cardTap()
-                                                selectedCreateGameId = game.gameId
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (selected) LacquerRed else MaterialTheme.colorScheme.surfaceVariant,
-                                            border = BorderStroke(
-                                                width = if (selected) 1.5.dp else 1.dp,
-                                                color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
-                                            ),
-                                            modifier = Modifier.testTag("online_game_pick_${game.gameId}"),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Image(
-                                                    painter = painterResource(game.iconRes),
-                                                    contentDescription = null,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(22.dp)
-                                                        .clip(RoundedCornerShape(5.dp)),
-                                                )
-                                                Text(
-                                                    text = game.title(strings.isPersian),
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
 
                                 Button(
                                     onClick = {
                                         haptics.cardTap()
-                                        onCreateRoom(selectedCreateGameId)
+                                        showAdvanceCreateDialog = true
                                     },
                                     enabled = !uiState.isOnlineBusy,
                                     colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
@@ -722,6 +750,37 @@ fun OnlineLoungeScreen(
         }
     }
 
+    if (showAdvanceCreateDialog) {
+        val dialogFriends = remember(uiState.friendsState, effectiveUid) {
+            extractInvitableFriends(
+                friendsState = uiState.friendsState,
+                myUid = effectiveUid.orEmpty(),
+            )
+        }
+        AdvanceCreateRoomDialog(
+            friends = dialogFriends,
+            initialGameId = initialGameId,
+            initialRiskVictoryMode = riskVictoryMode,
+            initialRiskBotDifficulty = riskBotDifficulty,
+            initialMarsCorporateEra = marsCorporateEra,
+            initialMarsDraftEnabled = marsDraftEnabled,
+            isSubmitting = uiState.isOnlineBusy,
+            onConfirm = { request ->
+                showAdvanceCreateDialog = false
+                if (request.gameId == GameCatalog.RISK_ID) {
+                    onSelectRiskVictoryMode(request.riskVictoryMode)
+                    onSelectRiskBotDifficulty(request.riskBotDifficulty)
+                }
+                if (onCreateRoomWithRequest != null) {
+                    onCreateRoomWithRequest(request)
+                } else {
+                    onCreateRoom(request.gameId)
+                }
+            },
+            onDismiss = { showAdvanceCreateDialog = false },
+        )
+    }
+
     if (showHostLobbyExitDialog) {
         HostLeaveOrTerminateDialog(
             isPersian = strings.isPersian,
@@ -755,6 +814,7 @@ fun OnlineLoungeScreen(
 private fun OnlineWaitingRoomCard(
     room: OnlineRoomSummary,
     currentUid: String,
+    isOnlineBusy: Boolean = false,
     friendsState: FriendsUiSnapshot,
     roomChatState: RoomChatUiState,
     onlineVoiceChatEnabled: Boolean,
@@ -776,21 +836,21 @@ private fun OnlineWaitingRoomCard(
     val isHost = room.hostUid == currentUid
 
     val invitableFriends = remember(friendsState, room.memberUids, currentUid) {
-        val accepted = (friendsState.friendshipsState as? OnlineUiState.Success)
-            ?.data
-            ?.filter { it.status == "ACCEPTED" }
-            .orEmpty()
-        accepted
-            .mapNotNull { friendship ->
-                val uid = friendship.otherUid(currentUid)
-                if (uid.isBlank() || uid in room.memberUids) return@mapNotNull null
-                val profile = friendsState.friendProfiles[uid]
-                val name = profile?.displayName?.ifBlank { null } ?: friendship.otherName(currentUid).ifBlank { "Guild Player" }
-                val avatar = profile?.avatarId ?: friendship.otherAvatarId(currentUid)
-                val online = profile?.isEffectivelyOnline() == true
-                Triple(uid, Pair(name, avatar), online)
+        extractInvitableFriends(
+            friendsState = friendsState,
+            myUid = currentUid,
+            excludeUids = room.memberUids.toSet(),
+        )
+    }
+    val alreadyInvitedUids = remember(friendsState.roomInvites, room.roomCode, currentUid) {
+        friendsState.roomInvites
+            .filter {
+                it.status == "PENDING" &&
+                    it.senderUid == currentUid &&
+                    it.roomCode.trim().uppercase() == room.roomCode.trim().uppercase()
             }
-            .sortedByDescending { if (it.third) 1 else 0 }
+            .map { it.recipientUid }
+            .toSet()
     }
 
     val clipboardManager = LocalClipboardManager.current
@@ -913,20 +973,27 @@ private fun OnlineWaitingRoomCard(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            invitableFriends.forEach { (friendUid, nameAvatar, isOnline) ->
-                                val (friendName, friendAvatar) = nameAvatar
+                            invitableFriends.forEach { friend ->
+                                val isAlreadyInvited = friend.uid in alreadyInvitedUids
+                                val chipEnabled = !isOnlineBusy && !isAlreadyInvited
                                 Surface(
                                     onClick = {
+                                        if (!chipEnabled) return@Surface
                                         haptics.cardTap()
-                                        onInviteFriend(friendUid, friendName)
+                                        onInviteFriend(friend.uid, friend.displayName)
                                     },
+                                    enabled = chipEnabled,
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isOnline) MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline,
+                                        when {
+                                            isAlreadyInvited -> ImperialJade.copy(alpha = 0.7f)
+                                            friend.isOnline -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
+                                            else -> MaterialTheme.colorScheme.outline
+                                        },
                                     ),
-                                    modifier = Modifier.testTag("lobby_invite_friend_$friendUid"),
+                                    modifier = Modifier.testTag("lobby_invite_friend_${friend.uid}"),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -935,8 +1002,8 @@ private fun OnlineWaitingRoomCard(
                                     ) {
                                         Box {
                                             PixelAvatarMedallion(
-                                                avatarId = friendAvatar,
-                                                ringColor = if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline,
+                                                avatarId = friend.avatarId,
+                                                ringColor = if (friend.isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline,
                                                 size = 30.dp,
                                             )
                                             Box(
@@ -944,19 +1011,27 @@ private fun OnlineWaitingRoomCard(
                                                     .size(9.dp)
                                                     .align(Alignment.BottomEnd)
                                                     .clip(CircleShape)
-                                                    .background(if (isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline)
+                                                    .background(if (friend.isOnline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline)
                                                     .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
                                             )
                                         }
                                         Text(
-                                            text = friendName,
+                                            text = if (isAlreadyInvited) {
+                                                "${friend.displayName} (${strings.invitedBadgeLabel})"
+                                            } else {
+                                                friend.displayName
+                                            },
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = if (chipEnabled) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
                                         )
                                         Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.Send,
+                                            imageVector = if (isAlreadyInvited) Icons.Default.Check else Icons.AutoMirrored.Filled.Send,
                                             contentDescription = strings.inviteToRoomButton,
-                                            tint = MaterialTheme.colorScheme.primary,
+                                            tint = if (isAlreadyInvited) ImperialJade else MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(14.dp),
                                         )
                                     }
@@ -1146,7 +1221,7 @@ private fun OnlineWaitingRoomCard(
             if (isHost) {
                 Button(
                     onClick = onStartOnlineMatch,
-                    enabled = room.roster.size >= gameDesc.minPlayers,
+                    enabled = room.roster.size >= gameDesc.minPlayers && !isOnlineBusy,
                     colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier

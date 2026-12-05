@@ -151,6 +151,54 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         return (1..6).map { alphabet.random() }.joinToString("")
     }
 
+    private fun initialPhaseForGame(gameId: String): String = when (gameId) {
+        GameCatalog.RISK_ID -> "REINFORCE"
+        GameCatalog.MARS_ID -> "MARS_CORP_SELECT"
+        else -> GamePhase.DEAL_LOTS.name
+    }
+
+    /**
+     * Builds an optimistic host [OnlineRoomSummary] immediately after [createRoom] succeeds
+     * so the Lobby renders instantaneously without waiting for the first snapshot round-trip.
+     */
+    fun buildInitialHostRoomSummary(
+        roomCode: String,
+        hostUid: String,
+        playerName: String,
+        avatarId: Int = 0,
+        colorIndex: Int = 0,
+        gameId: String = GameCatalog.CHINATOWN_ID,
+    ): OnlineRoomSummary {
+        val code = roomCode.trim().uppercase()
+        val resolvedGameId = if (gameId in GameCatalog.registeredGameIds) gameId else GameCatalog.CHINATOWN_ID
+        val cleanName = playerName.trim().ifBlank { "Host" }.take(30)
+        val hostSeat = LobbySeat(
+            id = hostUid,
+            name = cleanName,
+            colorIndex = colorIndex.coerceIn(0, 4),
+            avatarId = avatarId,
+            isBot = false,
+            ready = true,
+            host = true,
+        )
+        return OnlineRoomSummary(
+            id = code,
+            gameId = resolvedGameId,
+            roomCode = code,
+            hostUid = hostUid,
+            memberUids = listOf(hostUid),
+            activeMemberUids = listOf(hostUid),
+            emptySince = null,
+            status = "LOBBY",
+            year = 1,
+            phase = initialPhaseForGame(resolvedGameId),
+            revision = 0,
+            roster = listOf(hostSeat),
+            gameState = null,
+            rawBoardState = emptyMap(),
+        )
+    }
+
     suspend fun createRoom(
         playerName: String,
         colorIndex: Int = 0,
@@ -171,11 +219,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "isBot" to false,
                 "ready" to true,
             )
-            val initialPhase = when (resolvedGameId) {
-                GameCatalog.RISK_ID -> "REINFORCE"
-                GameCatalog.MARS_ID -> "MARS_CORP_SELECT"
-                else -> GamePhase.DEAL_LOTS.name
-            }
+            val initialPhase = initialPhaseForGame(resolvedGameId)
             val payload = mapOf<String, Any?>(
                 "gameId" to resolvedGameId,
                 "roomCode" to code,
@@ -202,7 +246,18 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun joinRoom(rawCode: String, playerName: String, avatarId: Int = 0): Result<String> {
+    suspend fun joinRoom(rawCode: String, playerName: String, avatarId: Int = 0): Result<String> =
+        joinRoomReturningSummary(rawCode, playerName, avatarId).map { it.roomCode }
+
+    /**
+     * Atomically joins [rawCode] inside a Firestore transaction so simultaneous invite
+     * acceptances retry cleanly without write collisions, returning the updated [OnlineRoomSummary].
+     */
+    suspend fun joinRoomReturningSummary(
+        rawCode: String,
+        playerName: String,
+        avatarId: Int = 0,
+    ): Result<OnlineRoomSummary> {
         val code = rawCode.trim().uppercase()
         if (!code.matches(Regex("^[A-Z0-9]{6}$"))) {
             return Result.failure(IllegalArgumentException("Enter a valid 6-character room code."))
@@ -212,59 +267,95 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             val cleanName = playerName.trim().ifBlank { "Player" }.take(30)
             val docRef = db.collection("onlineRooms").document(code)
-            val snap = docRef.get().await()
-            if (!snap.exists()) {
-                return Result.failure(IllegalArgumentException("Room $code was not found."))
-            }
-            val room = parseRoomSnapshot(snap)
-                ?: return Result.failure(IllegalStateException("Room data could not be parsed."))
 
-            if (uid in room.memberUids) {
-                markPresenceEntered(code)
-                return Result.success(code)
-            }
-            if (room.status != "LOBBY") {
-                return Result.failure(IllegalStateException("Room $code has already started."))
-            }
-            val maxSeats = GameCatalog.gameById(room.gameId)?.maxPlayers ?: 5
-            if (room.memberUids.size >= maxSeats) {
-                return Result.failure(IllegalStateException("Room $code is full ($maxSeats/$maxSeats players)."))
-            }
+            val updatedRoom = db.runTransaction { transaction ->
+                val snap = transaction.get(docRef)
+                if (!snap.exists()) {
+                    throw IllegalArgumentException("Room $code was not found.")
+                }
+                val room = parseRoomSnapshot(snap)
+                    ?: throw IllegalStateException("Room data could not be parsed.")
 
-            val usedColors = room.roster.map { it.colorIndex }.toSet()
-            val nextColor = (0 until maxSeats).firstOrNull { it !in usedColors } ?: (room.roster.size % maxSeats)
-            val newRoster = room.roster.map { seat ->
-                mapOf(
-                    "uid" to seat.id,
-                    "name" to seat.name,
-                    "colorIndex" to seat.colorIndex,
-                    "avatarId" to seat.avatarId,
-                    "isBot" to seat.isBot,
-                    "ready" to seat.ready,
+                if (room.status == "FINISHED") {
+                    throw IllegalStateException("Room $code has already finished.")
+                }
+
+                if (uid in room.memberUids) {
+                    val nextActive = (room.activeMemberUids + uid).distinct()
+                    if (uid !in room.activeMemberUids || room.emptySince != null) {
+                        transaction.update(
+                            docRef,
+                            mapOf(
+                                "activeMemberUids" to nextActive,
+                                "emptySince" to null,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+                    return@runTransaction room.copy(
+                        activeMemberUids = nextActive,
+                        emptySince = null,
+                    )
+                }
+
+                if (room.status != "LOBBY") {
+                    throw IllegalStateException("Room $code has already started.")
+                }
+                val maxSeats = GameCatalog.gameById(room.gameId)?.maxPlayers ?: 5
+                if (room.memberUids.size >= maxSeats) {
+                    throw IllegalStateException("Room $code is full ($maxSeats/$maxSeats players).")
+                }
+
+                val usedColors = room.roster.map { it.colorIndex }.toSet()
+                val nextColor = (0 until maxSeats).firstOrNull { it !in usedColors } ?: (room.roster.size % maxSeats)
+                val newSeat = LobbySeat(
+                    id = uid,
+                    name = cleanName,
+                    colorIndex = nextColor,
+                    avatarId = avatarId,
+                    isBot = false,
+                    ready = true,
+                    host = false,
                 )
-            } + mapOf(
-                "uid" to uid,
-                "name" to cleanName,
-                "colorIndex" to nextColor,
-                "avatarId" to avatarId,
-                "isBot" to false,
-                "ready" to true,
-            )
-            val newMembers = room.memberUids + uid
-            val newActive = (room.activeMemberUids + uid).distinct()
+                val newRoster = room.roster + newSeat
+                val newRosterMaps = newRoster.map { seat ->
+                    mapOf(
+                        "uid" to seat.id,
+                        "name" to seat.name,
+                        "colorIndex" to seat.colorIndex,
+                        "avatarId" to seat.avatarId,
+                        "isBot" to seat.isBot,
+                        "ready" to seat.ready,
+                    )
+                }
+                val newMembers = room.memberUids + uid
+                val newActive = (room.activeMemberUids + uid).distinct()
 
-            docRef.update(
-                mapOf(
-                    "memberUids" to newMembers,
-                    "activeMemberUids" to newActive,
-                    "emptySince" to null,
-                    "roster" to newRoster,
-                    "updatedAt" to FieldValue.serverTimestamp(),
+                transaction.update(
+                    docRef,
+                    mapOf(
+                        "memberUids" to newMembers,
+                        "activeMemberUids" to newActive,
+                        "emptySince" to null,
+                        "roster" to newRosterMaps,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
                 )
-            ).await()
-            Result.success(code)
+                room.copy(
+                    memberUids = newMembers,
+                    activeMemberUids = newActive,
+                    emptySince = null,
+                    roster = newRoster,
+                )
+            }.await()
+
+            Result.success(updatedRoom)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: IllegalStateException) {
+            Result.failure(e)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)

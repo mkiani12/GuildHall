@@ -73,7 +73,7 @@ service cloud.firestore {
       let hasPrivacy = exists(privacyPath);
       let whoCanCall = hasPrivacy ? get(privacyPath).data.whoCanCall : 'FRIENDS';
       let inMatchDnd = hasPrivacy ? get(privacyPath).data.inMatchDnd : false;
-      let calleeInMatch = exists(calleeProfilePath) && get(calleeProfilePath).data.activeGameId != '';
+      let calleeInMatch = exists(calleeProfilePath) && get(calleeProfilePath).data.get('activeGameId', '') != '';
 
       return !isBlockedBetween(callerUid, calleeUid) &&
         isAcceptedFriend(callerUid, calleeUid) &&

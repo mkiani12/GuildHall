@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -45,23 +46,26 @@ class WalkieTalkieAudioEngine {
     companion object {
         private const val TAG = "WalkieAudioEngine"
         private const val MAX_QUEUED_SLICES_LOCAL_FAST = 6 // 120ms ceiling for snappy local voice
-        private const val MAX_QUEUED_SLICES_BUFFERED = 12 // 240ms ceiling for online / Eco batches
+        private const val MAX_QUEUED_SLICES_BUFFERED = 24 // 480ms ceiling for online jitter tolerance
         private const val MIN_PREROLL_LOCAL_FAST = 1 // 20ms instant playback start on local HD
         private const val MIN_PREROLL_BUFFERED = 2 // 40ms pre-roll on online / slower links
         private const val IDLE_DRAIN_SILENCE_SLICES = 2
         private const val IDLE_PAUSE_TICKS = 28 // ~340ms quiet tail before parking track at 0% CPU
-        private const val VAD_ECO_RMS_THRESHOLD = 0.055f
-        private const val VAD_GENTLE_DTX_RMS_THRESHOLD = 0.025f
-        private const val VAD_HANGOVER_MS = 240
+        private const val VAD_ECO_RMS_THRESHOLD = 0.032f
+        private const val VAD_GENTLE_DTX_RMS_THRESHOLD = 0.016f
+        private const val VAD_HANGOVER_MS = 360
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sequenceCounter = AtomicInteger(0)
 
-    private val captureRunning = AtomicBoolean(false)
+    private val captureGeneration = AtomicInteger(0)
+    private val captureLock = Any()
     private var captureJob: Job? = null
 
     private val playbackRunning = AtomicBoolean(false)
+    private val playbackGeneration = AtomicInteger(0)
+    private val playbackLock = Any()
     private var playbackJob: Job? = null
     private val peerQueues = ConcurrentHashMap<String, ConcurrentLinkedQueue<ShortArray>>()
     private val playbackWakeSignal = Channel<Unit>(Channel.CONFLATED)
@@ -120,17 +124,27 @@ class WalkieTalkieAudioEngine {
     }
 
     fun ensurePlaybackStarted() {
-        if (!playbackRunning.compareAndSet(false, true)) return
-        playbackJob = scope.launch {
-            runPlaybackLoop()
+        synchronized(playbackLock) {
+            if (playbackJob?.isActive == true && playbackRunning.get()) return
+            val prevJob = playbackJob
+            val myGen = playbackGeneration.incrementAndGet()
+            playbackRunning.set(true)
+            playbackJob = scope.launch {
+                runCatching { prevJob?.cancelAndJoin() }
+                if (!isActive || playbackGeneration.get() != myGen) return@launch
+                runPlaybackLoop(myGen)
+            }
         }
     }
 
     fun stopPlayback() {
-        playbackRunning.set(false)
-        playbackJob?.cancel()
-        playbackJob = null
-        peerQueues.clear()
+        synchronized(playbackLock) {
+            playbackGeneration.incrementAndGet()
+            playbackRunning.set(false)
+            playbackJob?.cancel()
+            playbackJob = null
+            peerQueues.clear()
+        }
     }
 
     fun enqueueIncomingFrame(frame: WalkieVoiceFrame) {
@@ -231,164 +245,172 @@ class WalkieTalkieAudioEngine {
         onFrameReady: (WalkieVoiceFrame) -> Unit,
         onError: (String) -> Unit,
     ) {
-        stopCapture()
-        if (!captureRunning.compareAndSet(false, true)) return
+        synchronized(captureLock) {
+            val prevJob = captureJob
+            val myGen = captureGeneration.incrementAndGet()
 
-        captureJob = scope.launch {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            var record: AudioRecord? = null
-            var agc: AutomaticGainControl? = null
-            var echoCanceler: AcousticEchoCanceler? = null
-            var noiseSuppressor: NoiseSuppressor? = null
+            captureJob = scope.launch {
+                runCatching { prevJob?.cancelAndJoin() }
+                if (!isActive || captureGeneration.get() != myGen) return@launch
 
-            try {
-                val minBuf = AudioRecord.getMinBufferSize(
-                    WalkieTalkieCodec.SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                )
-                if (minBuf == AudioRecord.ERROR || minBuf == AudioRecord.ERROR_BAD_VALUE) {
-                    onError("Microphone hardware unavailable on this device.")
-                    return@launch
-                }
-                val maxFrameSamples = WalkieTalkieCodec.SAMPLE_RATE * WalkieTalkieCodec.LOW_POWER_FRAME_DURATION_MS / 1000
-                // Tighter 2x max-frame ring buffer trims capture HAL latency while staying glitch-free
-                val bufferSize = maxOf(minBuf, maxFrameSamples * 2 * 2)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                var record: AudioRecord? = null
+                var agc: AutomaticGainControl? = null
+                var echoCanceler: AcousticEchoCanceler? = null
+                var noiseSuppressor: NoiseSuppressor? = null
 
-                record = createAudioRecord(bufferSize)
-                if (record == null) {
-                    onError("Could not initialize microphone.")
-                    return@launch
-                }
-
-                val sessionId = record.audioSessionId
-                var appliedNoiseCancel = noiseCancelEnabled
-
-                if (AutomaticGainControl.isAvailable()) {
-                    agc = runCatching {
-                        AutomaticGainControl.create(sessionId)?.apply { enabled = true }
-                    }.getOrNull()
-                }
-                if (AcousticEchoCanceler.isAvailable()) {
-                    echoCanceler = runCatching {
-                        AcousticEchoCanceler.create(sessionId)?.apply { enabled = appliedNoiseCancel }
-                    }.getOrNull()
-                }
-                if (NoiseSuppressor.isAvailable()) {
-                    noiseSuppressor = runCatching {
-                        NoiseSuppressor.create(sessionId)?.apply { enabled = appliedNoiseCancel }
-                    }.getOrNull()
-                }
-
-                val pcmBuf = ShortArray(maxFrameSamples)
-                val pcm8kBuf = ShortArray(maxFrameSamples / 2)
-                val micFilterState = WalkieTalkieCodec.MicFilterState()
-                var sentInitialFrames = 0
-                var vadHangoverFrames = 4
-                record.startRecording()
-
-                while (isActive && captureRunning.get()) {
-                    val profile = bitrateProfile
-                    val target16kSamples = (WalkieTalkieCodec.SAMPLE_RATE * profile.frameDurationMs / 1000)
-                        .coerceAtMost(pcmBuf.size)
-
-                    val desiredNoiseCancel = noiseCancelEnabled
-                    if (desiredNoiseCancel != appliedNoiseCancel) {
-                        appliedNoiseCancel = desiredNoiseCancel
-                        runCatching { noiseSuppressor?.enabled = desiredNoiseCancel }
-                        runCatching { echoCanceler?.enabled = desiredNoiseCancel }
-                        micFilterState.reset()
-                    }
-
-                    var offset = 0
-                    while (offset < target16kSamples && captureRunning.get() && isActive) {
-                        val read = record.read(pcmBuf, offset, target16kSamples - offset)
-                        if (read <= 0) break
-                        offset += read
-                    }
-                    if (!captureRunning.get() || offset < 64) break
-                    if (offset < target16kSamples) {
-                        pcmBuf.fill(0, offset, target16kSamples)
-                    }
-
-                    // Apply tabletop noise-canceling filter + user Mic Boost + soft-knee limiter BEFORE RMS/VAD
-                    WalkieTalkieCodec.processMicFrame(
-                        pcm = pcmBuf,
-                        sampleCount = target16kSamples,
-                        micBoost = micBoost,
-                        noiseCancelEnabled = desiredNoiseCancel,
-                        filterState = micFilterState,
+                try {
+                    val minBuf = AudioRecord.getMinBufferSize(
+                        WalkieTalkieCodec.SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
                     )
+                    if (minBuf == AudioRecord.ERROR || minBuf == AudioRecord.ERROR_BAD_VALUE) {
+                        onError("Microphone hardware unavailable on this device.")
+                        return@launch
+                    }
+                    val maxFrameSamples = WalkieTalkieCodec.SAMPLE_RATE * WalkieTalkieCodec.LOW_POWER_FRAME_DURATION_MS / 1000
+                    // Tighter 2x max-frame ring buffer trims capture HAL latency while staying glitch-free
+                    val bufferSize = maxOf(minBuf, maxFrameSamples * 2 * 2)
 
-                    val level = WalkieTalkieCodec.computeNormalizedRms(pcmBuf, target16kSamples)
-                    onMicLevel(level)
+                    record = createAudioRecord(bufferSize)
+                    if (record == null) {
+                        onError("Could not initialize microphone.")
+                        return@launch
+                    }
 
-                    // Adaptive DTX / silence suppression: aggressive in Eco mode, gentle in HD/Balanced
-                    // when Noise Canceling is on — saves ~40-60% radio airtime during pauses in speech
-                    val useVad = profile.enableVadSilenceSuppression || desiredNoiseCancel
-                    if (useVad) {
-                        val threshold = if (profile.enableVadSilenceSuppression) {
-                            VAD_ECO_RMS_THRESHOLD
+                    val sessionId = record.audioSessionId
+                    var appliedNoiseCancel = noiseCancelEnabled
+
+                    if (AutomaticGainControl.isAvailable()) {
+                        agc = runCatching {
+                            AutomaticGainControl.create(sessionId)?.apply { enabled = true }
+                        }.getOrNull()
+                    }
+                    if (AcousticEchoCanceler.isAvailable()) {
+                        echoCanceler = runCatching {
+                            AcousticEchoCanceler.create(sessionId)?.apply { enabled = appliedNoiseCancel }
+                        }.getOrNull()
+                    }
+                    if (NoiseSuppressor.isAvailable()) {
+                        noiseSuppressor = runCatching {
+                            NoiseSuppressor.create(sessionId)?.apply { enabled = appliedNoiseCancel }
+                        }.getOrNull()
+                    }
+
+                    val pcmBuf = ShortArray(maxFrameSamples)
+                    val pcm8kBuf = ShortArray(maxFrameSamples / 2)
+                    val micFilterState = WalkieTalkieCodec.MicFilterState()
+                    var sentInitialFrames = 0
+                    var vadHangoverFrames = 4
+                    record.startRecording()
+
+                    while (isActive && captureGeneration.get() == myGen) {
+                        val profile = bitrateProfile
+                        val target16kSamples = (WalkieTalkieCodec.SAMPLE_RATE * profile.frameDurationMs / 1000)
+                            .coerceAtMost(pcmBuf.size)
+
+                        val desiredNoiseCancel = noiseCancelEnabled
+                        if (desiredNoiseCancel != appliedNoiseCancel) {
+                            appliedNoiseCancel = desiredNoiseCancel
+                            runCatching { noiseSuppressor?.enabled = desiredNoiseCancel }
+                            runCatching { echoCanceler?.enabled = desiredNoiseCancel }
+                            micFilterState.reset()
+                        }
+
+                        var offset = 0
+                        while (offset < target16kSamples && captureGeneration.get() == myGen && isActive) {
+                            val read = record.read(pcmBuf, offset, target16kSamples - offset)
+                            if (read <= 0) break
+                            offset += read
+                        }
+                        if (captureGeneration.get() != myGen || offset < 64) break
+                        if (offset < target16kSamples) {
+                            pcmBuf.fill(0, offset, target16kSamples)
+                        }
+
+                        // Apply tabletop noise-canceling filter + user Mic Boost + soft-knee limiter BEFORE RMS/VAD
+                        WalkieTalkieCodec.processMicFrame(
+                            pcm = pcmBuf,
+                            sampleCount = target16kSamples,
+                            micBoost = micBoost,
+                            noiseCancelEnabled = desiredNoiseCancel,
+                            filterState = micFilterState,
+                        )
+
+                        val level = WalkieTalkieCodec.computeNormalizedRms(pcmBuf, target16kSamples)
+                        onMicLevel(level)
+
+                        // Adaptive DTX / silence suppression: aggressive in Eco mode, gentle in HD/Balanced
+                        // when Noise Canceling is on — saves ~40-60% radio airtime during pauses in speech
+                        val useVad = profile.enableVadSilenceSuppression || desiredNoiseCancel
+                        if (useVad) {
+                            val threshold = if (profile.enableVadSilenceSuppression) {
+                                VAD_ECO_RMS_THRESHOLD
+                            } else {
+                                VAD_GENTLE_DTX_RMS_THRESHOLD
+                            }
+                            val hangoverTarget = (VAD_HANGOVER_MS / profile.frameDurationMs).coerceAtLeast(4)
+                            if (sentInitialFrames < 2 || level >= threshold) {
+                                vadHangoverFrames = hangoverTarget
+                            } else {
+                                vadHangoverFrames--
+                            }
+                            if (sentInitialFrames >= 2 && vadHangoverFrames <= 0) {
+                                continue
+                            }
+                        }
+                        sentInitialFrames++
+
+                        val encoded = if (profile.sampleRateHz <= WalkieTalkieCodec.LOW_SAMPLE_RATE) {
+                            val count8k = WalkieTalkieCodec.downsample16kTo8kInto(pcmBuf, target16kSamples, pcm8kBuf)
+                            WalkieTalkieCodec.encodeAdpcm(pcm8kBuf, count8k)
                         } else {
-                            VAD_GENTLE_DTX_RMS_THRESHOLD
+                            WalkieTalkieCodec.encodeAdpcm(pcmBuf, target16kSamples)
                         }
-                        val hangoverTarget = (VAD_HANGOVER_MS / profile.frameDurationMs).coerceAtLeast(4)
-                        if (sentInitialFrames < 2 || level >= threshold) {
-                            vadHangoverFrames = hangoverTarget
-                        } else {
-                            vadHangoverFrames--
-                        }
-                        if (sentInitialFrames >= 2 && vadHangoverFrames <= 0) {
-                            continue
-                        }
-                    }
-                    sentInitialFrames++
 
-                    val encoded = if (profile.sampleRateHz <= WalkieTalkieCodec.LOW_SAMPLE_RATE) {
-                        val count8k = WalkieTalkieCodec.downsample16kTo8kInto(pcmBuf, target16kSamples, pcm8kBuf)
-                        WalkieTalkieCodec.encodeAdpcm(pcm8kBuf, count8k)
-                    } else {
-                        WalkieTalkieCodec.encodeAdpcm(pcmBuf, target16kSamples)
+                        val frame = WalkieVoiceFrame(
+                            isPrivate = isPrivate,
+                            senderPlayerId = senderPlayerId,
+                            targetPlayerId = targetPlayerId,
+                            sequence = sequenceCounter.incrementAndGet(),
+                            predictor = encoded.initialPredictor,
+                            stepIndex = encoded.initialStepIndex,
+                            adpcmPayload = encoded.payload,
+                            sampleRateHz = profile.sampleRateHz,
+                            frameDurationMs = profile.frameDurationMs,
+                        )
+                        onFrameReady(frame)
                     }
-
-                    val frame = WalkieVoiceFrame(
-                        isPrivate = isPrivate,
-                        senderPlayerId = senderPlayerId,
-                        targetPlayerId = targetPlayerId,
-                        sequence = sequenceCounter.incrementAndGet(),
-                        predictor = encoded.initialPredictor,
-                        stepIndex = encoded.initialStepIndex,
-                        adpcmPayload = encoded.payload,
-                        sampleRateHz = profile.sampleRateHz,
-                        frameDurationMs = profile.frameDurationMs,
-                    )
-                    onFrameReady(frame)
-                }
-            } catch (sec: SecurityException) {
-                Log.w(TAG, "Missing RECORD_AUDIO permission: ${sec.message}")
-                onError("Microphone permission is required for Push-to-Talk.")
-            } catch (e: Exception) {
-                Log.w(TAG, "Audio capture stopped: ${e.message}")
-            } finally {
-                captureRunning.set(false)
-                onMicLevel(0f)
-                runCatching { agc?.release() }
-                runCatching { echoCanceler?.release() }
-                runCatching { noiseSuppressor?.release() }
-                runCatching {
-                    if (record?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                        record.stop()
+                } catch (sec: SecurityException) {
+                    Log.w(TAG, "Missing RECORD_AUDIO permission: ${sec.message}")
+                    onError("Microphone permission is required for Push-to-Talk.")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Audio capture stopped: ${e.message}")
+                } finally {
+                    if (captureGeneration.get() == myGen) {
+                        onMicLevel(0f)
                     }
+                    runCatching { agc?.release() }
+                    runCatching { echoCanceler?.release() }
+                    runCatching { noiseSuppressor?.release() }
+                    runCatching {
+                        if (record?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                            record.stop()
+                        }
+                    }
+                    runCatching { record?.release() }
                 }
-                runCatching { record?.release() }
             }
         }
     }
 
     fun stopCapture() {
-        captureRunning.set(false)
-        captureJob?.cancel()
-        captureJob = null
+        synchronized(captureLock) {
+            captureGeneration.incrementAndGet()
+            captureJob?.cancel()
+            captureJob = null
+        }
     }
 
     /**
@@ -437,7 +459,7 @@ class WalkieTalkieAudioEngine {
         runCatching { track.release() }
     }
 
-    private suspend fun runPlaybackLoop() {
+    private suspend fun runPlaybackLoop(myGen: Int) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         var track: AudioTrack? = null
         try {
@@ -462,7 +484,7 @@ class WalkieTalkieAudioEngine {
             var idleTicks = 0
             var preRollWaitTicks = 0
 
-            while (playbackRunning.get()) {
+            while (playbackRunning.get() && playbackGeneration.get() == myGen) {
                 val minPreroll = if (!onlineMode && bitrateProfile == WalkieBitrateProfile.HIGH) {
                     MIN_PREROLL_LOCAL_FAST
                 } else {
@@ -598,7 +620,9 @@ class WalkieTalkieAudioEngine {
         } catch (e: Exception) {
             Log.w(TAG, "Audio playback loop stopped: ${e.message}")
         } finally {
-            playbackRunning.set(false)
+            if (playbackGeneration.get() == myGen) {
+                playbackRunning.set(false)
+            }
             releaseTrackQuietly(track)
         }
     }

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BluetoothConnected
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
@@ -58,6 +59,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -133,6 +135,8 @@ import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.example.games.chinatown.viewmodel.OnlineUiState
+import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskVictoryMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
@@ -193,7 +197,17 @@ fun GuildHallHomeScreen(
     onAcceptFriendRequest: (String) -> Unit,
     onRemoveOrDeclineFriendship: (String) -> Unit,
     onInviteFriendToActiveRoom: (friendUid: String, friendName: String) -> Unit,
-    onCreateRoomAndInviteFriend: (friendUid: String, friendName: String, gameId: String) -> Unit,
+    onCreateRoomAndInviteFriend: (friendUid: String, friendName: String, gameId: String) -> Unit = { _, _, _ -> },
+    onCreateRoomWithRequest: (RoomCreationRequest) -> Unit = { req ->
+        req.inviteeUidsAndNames.firstOrNull()?.let { (uid, name) ->
+            onCreateRoomAndInviteFriend(uid, name, req.gameId)
+        }
+    },
+    isOnlineBusy: Boolean = false,
+    riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
+    marsCorporateEra: Boolean = true,
+    marsDraftEnabled: Boolean = true,
     onAcceptRoomInvite: (RoomInviteRecord) -> Unit,
     onDeclineRoomInvite: (String) -> Unit,
     callBannedUids: Set<String> = emptySet(),
@@ -235,7 +249,16 @@ fun GuildHallHomeScreen(
     val currentUid = signedInUid
         ?: friendsState.myProfile?.uid
         ?: runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-    val pendingFriendsAlerts = remember(friendsState, currentUid, unfinishedOnlineRooms) {
+    val pendingIncomingInvites = remember(friendsState.roomInvites, currentUid) {
+        if (currentUid == null) {
+            emptyList()
+        } else {
+            friendsState.roomInvites.filter {
+                it.status == "PENDING" && it.recipientUid == currentUid
+            }
+        }
+    }
+    val pendingFriendsAlerts = remember(friendsState, currentUid, unfinishedOnlineRooms, pendingIncomingInvites) {
         val socialAlerts = if (currentUid == null) {
             0
         } else {
@@ -243,10 +266,7 @@ fun GuildHallHomeScreen(
                 ?.data
                 ?.count { it.status == "PENDING" && it.recipientUid == currentUid }
                 ?: 0
-            val incomingInvites = friendsState.roomInvites.count {
-                it.status == "PENDING" && it.recipientUid == currentUid
-            }
-            incomingReqs + incomingInvites
+            incomingReqs + pendingIncomingInvites.size
         }
         socialAlerts + unfinishedOnlineRooms.size
     }
@@ -313,6 +333,11 @@ fun GuildHallHomeScreen(
                             avatarId = avatarId,
                             friendsState = friendsState,
                             activeOnlineRoom = activeOnlineRoom,
+                            isOnlineBusy = isOnlineBusy,
+                            riskVictoryMode = riskVictoryMode,
+                            riskBotDifficulty = riskBotDifficulty,
+                            marsCorporateEra = marsCorporateEra,
+                            marsDraftEnabled = marsDraftEnabled,
                             unfinishedOnlineRooms = unfinishedOnlineRooms,
                             roomChatUnreadCount = roomChatUnreadCount,
                             onSignedIn = onFriendsSignedIn,
@@ -322,6 +347,7 @@ fun GuildHallHomeScreen(
                             onRemoveOrDeclineFriendship = onRemoveOrDeclineFriendship,
                             onInviteFriendToActiveRoom = onInviteFriendToActiveRoom,
                             onCreateRoomAndInviteFriend = onCreateRoomAndInviteFriend,
+                            onCreateRoomWithRequest = onCreateRoomWithRequest,
                             onAcceptRoomInvite = onAcceptRoomInvite,
                             onDeclineRoomInvite = onDeclineRoomInvite,
                             onOpenActiveRoom = onOpenActiveRoom,
@@ -391,6 +417,23 @@ fun GuildHallHomeScreen(
                                         onResumeRoom = { room ->
                                             haptics.cardTap()
                                             onResumeUnfinishedRoom(room)
+                                        },
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+
+                                // 1c. Live Incoming Room Invites Banner on Home Hub for instant 1-tap join
+                                if (pendingIncomingInvites.isNotEmpty()) {
+                                    HomeIncomingRoomInvitesBanner(
+                                        invites = pendingIncomingInvites,
+                                        isBusy = friendsState.isBusy || isOnlineBusy,
+                                        onAcceptInvite = { invite ->
+                                            haptics.tradeAccepted()
+                                            onAcceptRoomInvite(invite)
+                                        },
+                                        onDeclineInvite = { inviteId ->
+                                            haptics.cardTap()
+                                            onDeclineRoomInvite(inviteId)
                                         },
                                         modifier = Modifier.padding(horizontal = 16.dp),
                                     )
@@ -1484,6 +1527,163 @@ fun HomeResumeUnfinishedMatchesBanner(
                                 text = if (strings.isPersian) "ادامه" else "Resume",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = IvoryCardSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact Home Hub banner surfacing pending room invites so friends can join directly in 1 tap.
+ */
+@Composable
+fun HomeIncomingRoomInvitesBanner(
+    invites: List<RoomInviteRecord>,
+    isBusy: Boolean,
+    onAcceptInvite: (RoomInviteRecord) -> Unit,
+    onDeclineInvite: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(8.dp, shape)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF2D1916), MahoganyInk)
+                )
+            )
+            .border(1.5.dp, BurnishedGoldBright, shape)
+            .testTag("home_incoming_invites_banner"),
+    ) {
+        GildedCornerOrnamentCanvas(
+            modifier = Modifier.matchParentSize(),
+            color = BurnishedGoldBright.copy(alpha = 0.45f),
+            inset = 8.dp,
+            armLength = 10.dp,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LiveBeaconDot(color = ImperialJadeLight, size = 8.dp)
+                    Text(
+                        text = strings.incomingInvitesHeader,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = LacquerRed,
+                    border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.8f)),
+                ) {
+                    Text(
+                        text = strings.digits(invites.size),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            invites.take(3).forEach { invite ->
+                val gameDesc = GameCatalog.gameById(invite.gameId) ?: GameCatalog.defaultGame()
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF2B1C19),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_invite_row_${invite.id}"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(gameDesc.iconRes),
+                            contentDescription = gameDesc.title(strings.isPersian),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.2.dp, BurnishedGoldBright, RoundedCornerShape(10.dp)),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = invite.senderName,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = String.format(
+                                    strings.invitedYouToRoomFormat,
+                                    gameDesc.title(strings.isPersian),
+                                    invite.roomCode,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BurnishedGoldBright,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Button(
+                            onClick = { onAcceptInvite(invite) },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                            shape = RoundedCornerShape(11.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("home_accept_invite_${invite.id}"),
+                        ) {
+                            Text(
+                                text = strings.joinRoomButton,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = IvoryCardSurface,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onDeclineInvite(invite.id) },
+                            enabled = !isBusy,
+                            border = BorderStroke(1.dp, LacquerRed.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(11.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("home_decline_invite_${invite.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = strings.declineButton,
+                                tint = Color(0xFFFF8A80),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }

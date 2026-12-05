@@ -134,6 +134,44 @@ enum class MarsPlayMode {
     ONLINE,
 }
 
+enum class MarsLogCategory {
+    GENERATION,
+    CORPORATION,
+    CARD_PLAYED,
+    CARD_ACTION,
+    STANDARD_PROJECT,
+    TILE_PLACED,
+    CONVERSION,
+    MILESTONE_AWARD,
+    ATTACK,
+    GLOBAL_BONUS,
+    RESEARCH_PASS,
+}
+
+data class MarsLogEntry(
+    val id: Int = 0,
+    val generation: Int = 1,
+    val category: MarsLogCategory = MarsLogCategory.GENERATION,
+    val actorPlayerId: String? = null,
+    val actorName: String = "",
+    val actorColorHex: Long = 0xFFD27D46L,
+    val titleEn: String = "",
+    val titleFa: String = "",
+    val detailEn: String = "",
+    val detailFa: String = "",
+    val cardId: String? = null,
+    val secondaryCardId: String? = null,
+    val corporationId: String? = null,
+    val paidCostMc: Int? = null,
+    val paymentSummary: String = "",
+    val targetPlayerName: String = "",
+    val hexLabel: String = "",
+    val deltasSummary: String = "",
+) {
+    fun title(isPersian: Boolean): String = if (isPersian && titleFa.isNotBlank()) titleFa else titleEn
+    fun detail(isPersian: Boolean): String = if (isPersian && detailFa.isNotBlank()) detailFa else detailEn
+}
+
 data class MarsResourceBundle(
     val mc: Int = 0,
     val steel: Int = 0,
@@ -277,6 +315,7 @@ data class MarsMatchState(
     val fundedAwards: List<MarsAward> = emptyList(),
     val pendingPrompt: MarsPendingPrompt? = null,
     val turnLog: List<String> = emptyList(),
+    val structuredLog: List<MarsLogEntry> = emptyList(),
     val revision: Int = 0,
     val seed: Long = 0L,
     val soloVictory: Boolean? = null,

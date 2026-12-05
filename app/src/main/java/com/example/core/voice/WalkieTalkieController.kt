@@ -48,6 +48,7 @@ class WalkieTalkieController(
         const val CALL_RING_TIMEOUT_MS = 20_000L
         const val PING_INTERVAL_MS = 3_000L
         const val SIGNAL_STALE_MS = 9_500L
+        const val SIGNAL_STALE_ONLINE_MS = 16_000L
         private const val SPEAKER_BADGE_TIMEOUT_MS = 450L
         private const val RING_CHIME_INTERVAL_MS = 2_200L
         private const val NOTICE_DURATION_MS = 3_200L
@@ -80,6 +81,7 @@ class WalkieTalkieController(
     private var ringChimeJob: Job? = null
     private var noticeJob: Job? = null
     private var isDuckingMusic: Boolean = false
+    private var resumeHandsFreeAfterBackground: Boolean = false
 
     private fun updateVoiceDucking(isTransmitting: Boolean = _uiState.value.isTransmitting, hasSpeakers: Boolean = _uiState.value.activeSpeakers.isNotEmpty()) {
         val shouldDuck = isTransmitting || hasSpeakers
@@ -195,6 +197,7 @@ class WalkieTalkieController(
 
         val expectedKey = "onlineRooms/$cleanCode"
         val roomChanged = activeOnlineTransport?.transportKey != expectedKey || activeManager != null
+        var newOnlineTransport: FirestoreWalkieTransport? = null
         if (roomChanged) {
             stopTransmit(playRogerBeep = false, force = true)
             cancelManagerCollectors()
@@ -210,11 +213,7 @@ class WalkieTalkieController(
             )
             activeOnlineTransport = onlineTransport
             transport = onlineTransport
-            onlineTransport.startListening()
-            audioEngine?.setOnlineMode(true)
-            audioEngine?.ensurePlaybackStarted()
-            ensureSpeakerSweepRunning()
-            ensurePingProbeRunning()
+            newOnlineTransport = onlineTransport
         }
 
         val currentMode = _uiState.value.channelMode
@@ -242,6 +241,13 @@ class WalkieTalkieController(
                 connectionHealth = if (roomChanged) WalkieConnectionHealth() else state.connectionHealth,
             )
         }
+        if (newOnlineTransport != null) {
+            audioEngine?.setOnlineMode(true)
+            audioEngine?.ensurePlaybackStarted()
+            newOnlineTransport.startListening()
+            ensureSpeakerSweepRunning()
+            ensurePingProbeRunning()
+        }
         if (partnerMissing) {
             stopRingTimers()
             stopTransmit(playRogerBeep = false, force = true)
@@ -255,7 +261,7 @@ class WalkieTalkieController(
 
     /**
      * Attaches the voice engine to a live 1-to-1 Direct Online Friend Call (`/directCalls/{callId}/voicePackets`).
-     * Supports both Push-to-Talk and optional Hands-Free Live Mic mode.
+     * Supports both Push-to-Talk and automatic Hands-Free Live Mic mode.
      */
     fun syncDirectCallSession(
         context: android.content.Context,
@@ -275,6 +281,7 @@ class WalkieTalkieController(
         this.localAvatarId = localAvatarId
         val expectedKey = "directCalls/$cleanCallId"
         val callChanged = activeOnlineTransport?.transportKey != expectedKey || activeManager != null
+        var newDirectTransport: FirestoreWalkieTransport? = null
         if (callChanged) {
             stopTransmit(playRogerBeep = false, force = true)
             stopRingTimers()
@@ -291,15 +298,7 @@ class WalkieTalkieController(
             )
             activeOnlineTransport = directTransport
             transport = directTransport
-            directTransport.startListening()
-            audioEngine?.setOnlineMode(true)
-            audioEngine?.setDeafened(false)
-            audioEngine?.ensurePlaybackStarted()
-            ensureSpeakerSweepRunning()
-            ensurePingProbeRunning()
-            if (_uiState.value.radioSfxEnabled) {
-                soundManager?.play(BoardSfx.WALKIE_KEY_ON, volumeScale = 0.85f)
-            }
+            newDirectTransport = directTransport
         }
 
         val now = clockMs()
@@ -323,6 +322,17 @@ class WalkieTalkieController(
                 isHandsFreeMicOn = if (callChanged) false else state.isHandsFreeMicOn,
                 connectionHealth = if (callChanged) WalkieConnectionHealth() else state.connectionHealth,
             )
+        }
+        if (newDirectTransport != null) {
+            audioEngine?.setOnlineMode(true)
+            audioEngine?.setDeafened(false)
+            audioEngine?.ensurePlaybackStarted()
+            newDirectTransport.startListening()
+            ensureSpeakerSweepRunning()
+            ensurePingProbeRunning()
+            if (_uiState.value.radioSfxEnabled) {
+                soundManager?.play(BoardSfx.WALKIE_KEY_ON, volumeScale = 0.85f)
+            }
         }
         refreshAdaptiveBitrate()
     }
@@ -358,6 +368,35 @@ class WalkieTalkieController(
         refreshAdaptiveBitrate()
     }
 
+    /** Direct test hook for pure JVM unit testing of Direct Online Friend Calls. */
+    internal fun attachDirectCallForTest(
+        customTransport: WalkieTransport,
+        callId: String,
+        localPlayerId: String,
+        localDisplayName: String,
+        partnerPeer: WalkiePeer,
+    ) {
+        transport = customTransport
+        _uiState.update {
+            it.copy(
+                isSessionActive = true,
+                transportMode = WalkieTransportMode.ONLINE_SERVER,
+                localPlayerId = localPlayerId,
+                localDisplayName = localDisplayName,
+                peers = listOf(partnerPeer),
+                channelMode = WalkieChannelMode.PrivateCall(
+                    partnerPeerId = partnerPeer.playerId,
+                    partnerName = partnerPeer.displayName,
+                    partnerAvatarId = partnerPeer.avatarId,
+                ),
+                isDirectFriendCall = true,
+                directCallId = callId,
+                directCallStartedAtMs = clockMs(),
+            )
+        }
+        refreshAdaptiveBitrate()
+    }
+
     /**
      * Re-evaluates optimal voice bitrate profile based on real device battery/power-save state,
      * local Wi-Fi bandwidth, measured RTT latency, and table peer count, pushing the tier directly
@@ -381,6 +420,7 @@ class WalkieTalkieController(
     }
 
     fun detachSession() {
+        resumeHandsFreeAfterBackground = false
         stopTransmit(playRogerBeep = false, force = true)
         stopRingTimers()
         cancelManagerCollectors()
@@ -500,6 +540,7 @@ class WalkieTalkieController(
     }
 
     fun setHandsFreeMic(enabled: Boolean) {
+        resumeHandsFreeAfterBackground = false
         val state = _uiState.value
         if (!state.isSessionActive) return
         if (state.channelMode is WalkieChannelMode.IncomingRing) return
@@ -511,6 +552,30 @@ class WalkieTalkieController(
         } else {
             _uiState.update { it.copy(isHandsFreeMicOn = false) }
             stopTransmit(playRogerBeep = false, force = true)
+        }
+    }
+
+    /**
+     * Releases hardware microphone on Activity pause without permanently erasing the user's
+     * Hands-Free Live Mic state during a 1-to-1 direct friend call (e.g., permission prompt).
+     */
+    fun pauseForLifecycleBackground() {
+        val state = _uiState.value
+        resumeHandsFreeAfterBackground =
+            state.isSessionActive && state.isDirectFriendCall && state.isHandsFreeMicOn
+        stopTransmit(playRogerBeep = false, force = true)
+    }
+
+    /**
+     * Restores Hands-Free Live Mic when returning to foreground if it was active prior to pause
+     * and microphone permission is granted.
+     */
+    fun resumeFromLifecycleForeground(hasMicPermission: Boolean) {
+        val shouldResume = resumeHandsFreeAfterBackground
+        resumeHandsFreeAfterBackground = false
+        val state = _uiState.value
+        if (shouldResume && hasMicPermission && state.isSessionActive && state.isDirectFriendCall) {
+            setHandsFreeMic(true)
         }
     }
 
@@ -928,6 +993,7 @@ class WalkieTalkieController(
                 val sentAt = signal.timestampMs ?: return
                 val now = clockMs()
                 val rawRtt = (now - sentAt).coerceIn(1L, 9_999L).toInt()
+                val isOnline = state.transportMode == WalkieTransportMode.ONLINE_SERVER
                 _uiState.update { cur ->
                     val prev = cur.connectionHealth.latencyMs
                     val smoothed = if (prev == null) {
@@ -937,7 +1003,7 @@ class WalkieTalkieController(
                     }
                     cur.copy(
                         connectionHealth = WalkieConnectionHealth(
-                            quality = WalkieSignalQuality.fromLatencyMs(smoothed, isStale = false),
+                            quality = WalkieSignalQuality.fromLatencyMs(smoothed, isStale = false, isOnline = isOnline),
                             latencyMs = smoothed,
                             lastMeasuredAtMs = now,
                             isStale = false,
@@ -1046,13 +1112,19 @@ class WalkieTalkieController(
         if (!state.isSessionActive || state.peers.isEmpty()) return
         val now = clockMs()
 
-        // Mark link stale if we haven't heard back from any probe within SIGNAL_STALE_MS
+        // Mark link stale if we haven't heard back from any probe within stale threshold
+        val isOnline = state.transportMode == WalkieTransportMode.ONLINE_SERVER
+        val staleThresholdMs = if (isOnline) SIGNAL_STALE_ONLINE_MS else SIGNAL_STALE_MS
         val lastMeasured = state.connectionHealth.lastMeasuredAtMs
-        if (lastMeasured != null && now - lastMeasured > SIGNAL_STALE_MS && !state.connectionHealth.isStale) {
+        if (lastMeasured != null && now - lastMeasured > staleThresholdMs && !state.connectionHealth.isStale) {
             _uiState.update { cur ->
                 cur.copy(
                     connectionHealth = cur.connectionHealth.copy(
-                        quality = WalkieSignalQuality.fromLatencyMs(cur.connectionHealth.latencyMs, isStale = true),
+                        quality = WalkieSignalQuality.fromLatencyMs(
+                            cur.connectionHealth.latencyMs,
+                            isStale = true,
+                            isOnline = isOnline,
+                        ),
                         isStale = true,
                     ),
                 )

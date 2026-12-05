@@ -266,8 +266,10 @@ fun PlayerProfileScreen(
                 }
             } else {
                 // Rival Profile View
-                val rivalUid = targetUid ?: ""
+                val rivalUid = targetUid
                 val inspected = uiState.inspectedProfile
+                val liveFriendProfile = uiState.friendsState.friendProfiles[rivalUid]
+                val resolvedProfile = liveFriendProfile ?: inspected.profile
                 val isBlocked = rivalUid in uiState.blockedUids
                 val isCallBanned = rivalUid in uiState.callPrivacyState.callBannedUids
                 val friendships = (uiState.friendsState.friendshipsState as? OnlineUiState.Success)?.data.orEmpty()
@@ -278,16 +280,16 @@ fun PlayerProfileScreen(
 
                 RivalProfileContent(
                     rivalUid = rivalUid,
-                    isLoading = inspected.isLoading,
-                    errorMessage = inspected.errorMessage,
-                    displayName = inspected.profile?.displayName
+                    isLoading = inspected.isLoading && resolvedProfile == null,
+                    errorMessage = if (resolvedProfile != null) null else inspected.errorMessage,
+                    displayName = resolvedProfile?.displayName
                         ?: inspected.leaderboardEntry?.displayName
                         ?: "Guild Player",
-                    avatarId = inspected.profile?.avatarId
+                    avatarId = resolvedProfile?.avatarId
                         ?: inspected.leaderboardEntry?.avatarId
                         ?: 0,
-                    isOnline = inspected.profile?.isEffectivelyOnline() == true,
-                    statusText = inspected.profile?.statusText,
+                    isOnline = resolvedProfile?.isEffectivelyOnline() == true,
+                    statusText = resolvedProfile?.statusText,
                     entry = inspected.leaderboardEntry,
                     isSignedIn = myUid != null,
                     friendStatus = friendStatus,

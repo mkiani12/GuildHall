@@ -3,6 +3,7 @@ package com.example.core.multiplayer.firebase
 import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
+import com.example.core.voice.DirectCallLogic
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
@@ -21,7 +22,6 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
-import java.util.UUID
 
 /**
  * Telegram-inspired base call privacy tier stored in `/users/{uid}/callPrivacy/settings`.
@@ -360,7 +360,7 @@ class FirestoreDirectCallRepository(private val db: FirebaseFirestore) {
                 .map { snap ->
                     snap.documents
                         .mapNotNull { parseDirectCall(it) }
-                        .sortedByDescending { it.updatedAtEpochMs() }
+                        .sortedByDescending { it.updatedAtEpochMs().takeIf { ts -> ts > 0L } ?: Long.MAX_VALUE }
                 }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
@@ -392,7 +392,7 @@ class FirestoreDirectCallRepository(private val db: FirebaseFirestore) {
         if (calleeUid.isBlank()) {
             return Result.failure(DirectCallUnavailableException(cleanCalleeName))
         }
-        val callId = "call_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val callId = DirectCallLogic.generateSortableCallId()
         val path = "directCalls/$callId"
         return try {
             val myUid = requireUserId()
@@ -484,6 +484,32 @@ class FirestoreDirectCallRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Deletes a terminal (`ENDED` / `DECLINED` / `MISSED` / `BUSY`) direct call document so `.limit(20)`
+     * queries stay uncluttered cleanly within `firestore.rules`.
+     */
+    suspend fun deleteTerminalDirectCall(callId: String): Result<Unit> {
+        if (callId.isBlank()) return Result.success(Unit)
+        val path = "directCalls/$callId"
+        return try {
+            requireUserId()
+            db.collection("directCalls").document(callId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                Result.success(Unit)
+            } else {
+                handleFirestoreError(e, OperationType.DELETE, path)
+                Result.failure(e)
+            }
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

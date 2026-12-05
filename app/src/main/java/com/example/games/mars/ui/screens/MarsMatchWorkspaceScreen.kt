@@ -108,6 +108,7 @@ import com.example.games.mars.ui.components.MarsResourceLegendDialog
 import com.example.games.mars.ui.components.MarsSpaceTabletopBackdrop
 import com.example.games.mars.ui.components.MarsTabletopDeckStack
 import com.example.games.mars.ui.components.MarsTelemetryHud
+import com.example.games.mars.ui.components.MarsTelemetryLogDialog
 import com.example.games.mars.ui.components.MarsTurnTrackerStage
 import com.example.games.mars.ui.components.TharsisHexBoardCanvas
 import com.example.games.mars.ui.theme.MarsTokens
@@ -580,7 +581,8 @@ fun MarsMatchWorkspaceScreen(
 
     if (uiState.showLogSheet) {
         MarsTelemetryLogDialog(
-            logs = state.turnLog,
+            state = state,
+            viewingPlayerId = viewingPlayer.id,
             strings = strings,
             onDismiss = { viewModel.setLogSheetVisible(false) },
         )
@@ -910,62 +912,6 @@ private fun MarsNonHexPromptDialog(
                     ) {
                         Text(strings.skipBtn, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MarsTelemetryLogDialog(
-    logs: List<String>,
-    strings: MarsStringBundle,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.5.dp, BurnishedGold),
-            shadowElevation = 10.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = strings.logTitle,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                LazyColumn(
-                    modifier = Modifier.height(310.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(logs.reversed()) { entry ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = entry,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            )
-                        }
-                    }
-                }
-                BeveledLacquerCtaButton(
-                    onClick = onDismiss,
-                    shimmer = false,
-                    cornerRadius = 14.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = if (strings.isPersian) "بستن" else "Close",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = IvoryCardSurface,
-                    )
                 }
             }
         }

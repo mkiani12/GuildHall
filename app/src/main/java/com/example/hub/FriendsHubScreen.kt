@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -84,11 +85,14 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.firebase.FirestoreFriendsRepository
 import com.example.core.multiplayer.firebase.FriendshipRecord
 import com.example.core.multiplayer.firebase.GoogleAuthHelper
+import com.example.core.multiplayer.firebase.OnlineRoomInvitePlanner
 import com.example.core.multiplayer.firebase.OnlineRoomSummary
 import com.example.core.multiplayer.firebase.PlayerProfileRecord
 import com.example.core.multiplayer.firebase.RoomInviteRecord
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.registry.GameCatalog
+import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskVictoryMode
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.BurnishedGoldContainer
@@ -118,6 +122,11 @@ fun FriendsHubTabContent(
     avatarId: Int,
     friendsState: FriendsUiSnapshot,
     activeOnlineRoom: OnlineRoomSummary?,
+    isOnlineBusy: Boolean = false,
+    riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
+    marsCorporateEra: Boolean = true,
+    marsDraftEnabled: Boolean = true,
     unfinishedOnlineRooms: List<OnlineRoomSummary> = emptyList(),
     roomChatUnreadCount: Int = 0,
     onSignedIn: (String) -> Unit,
@@ -126,7 +135,12 @@ fun FriendsHubTabContent(
     onAcceptFriendRequest: (String) -> Unit,
     onRemoveOrDeclineFriendship: (String) -> Unit,
     onInviteFriendToActiveRoom: (friendUid: String, friendName: String) -> Unit,
-    onCreateRoomAndInviteFriend: (friendUid: String, friendName: String, gameId: String) -> Unit,
+    onCreateRoomAndInviteFriend: (friendUid: String, friendName: String, gameId: String) -> Unit = { _, _, _ -> },
+    onCreateRoomWithRequest: (RoomCreationRequest) -> Unit = { req ->
+        req.inviteeUidsAndNames.firstOrNull()?.let { (uid, name) ->
+            onCreateRoomAndInviteFriend(uid, name, req.gameId)
+        }
+    },
     onAcceptRoomInvite: (RoomInviteRecord) -> Unit,
     onDeclineRoomInvite: (String) -> Unit,
     onOpenActiveRoom: (gameId: String) -> Unit = {},
@@ -147,13 +161,14 @@ fun FriendsHubTabContent(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var authCheckDone by remember { mutableStateOf(false) }
     var currentUser by remember { mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    var authCheckDone by remember { mutableStateOf(currentUser != null) }
     var isAuthLoading by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var friendCodeInput by remember { mutableStateOf("") }
     var copiedFeedback by remember { mutableStateOf(false) }
-    var inviteTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // uid to name
+    var showAdvanceCreateDialog by remember { mutableStateOf(false) }
+    var advanceDialogPreselectedUids by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingCallBanTarget by remember { mutableStateOf<Triple<String, String, Int>?>(null) } // uid, name, avatar
     var pendingRemoveFriendTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // friendshipId, name
 
@@ -531,6 +546,31 @@ fun FriendsHubTabContent(
                         }
                     }
 
+                    // Quick Advance Action: Create Room (pick game type first) & Invite Friends
+                    if (activeOnlineRoom == null || activeOnlineRoom.status != "LOBBY") {
+                        Button(
+                            onClick = {
+                                haptics.cardTap()
+                                advanceDialogPreselectedUids = emptySet()
+                                showAdvanceCreateDialog = true
+                            },
+                            enabled = !(friendsState.isBusy || isOnlineBusy),
+                            colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("friends_create_room_and_invite_btn"),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = strings.createRoomAndInviteFriendsButton,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                    }
+
                     // C. Incoming Game Room Invites
                     val incomingInvites = friendsState.roomInvites.filter {
                         it.recipientUid == myUid && it.status == "PENDING"
@@ -544,7 +584,7 @@ fun FriendsHubTabContent(
                         incomingInvites.forEach { invite ->
                             RoomInviteCard(
                                 invite = invite,
-                                isBusy = friendsState.isBusy,
+                                isBusy = friendsState.isBusy || isOnlineBusy,
                                 onJoin = {
                                     haptics.tradeAccepted()
                                     onAcceptRoomInvite(invite)
@@ -654,11 +694,23 @@ fun FriendsHubTabContent(
                                     val friendAvatar = liveProfile?.avatarId ?: friendship.otherAvatarId(myUid)
                                     val isOnline = liveProfile?.isEffectivelyOnline() == true
                                     val statusSubtitle = if (isOnline) {
-                                        val act = liveProfile?.statusText?.takeIf { it.isNotBlank() }
+                                        val act = liveProfile.statusText.takeIf { it.isNotBlank() }
                                         if (act != null) "${strings.statusOnlineLabel} · $act" else strings.statusOnlineLabel
                                     } else {
                                         strings.statusOfflineLabel
                                     }
+
+                                    val activeLobby = activeOnlineRoom?.takeIf { it.status == "LOBBY" }
+                                    val isAlreadyInActiveRoom = activeLobby != null && friendUid in activeLobby.memberUids
+                                    val isAlreadyInvitedToActiveRoom = activeLobby != null &&
+                                        OnlineRoomInvitePlanner.hasPendingOutgoingInvite(
+                                            roomInvites = friendsState.roomInvites,
+                                            senderUid = myUid,
+                                            recipientUid = friendUid,
+                                            roomCode = activeLobby.roomCode,
+                                        )
+                                    val isActiveRoomFull = activeLobby != null &&
+                                        activeLobby.roster.size >= (GameCatalog.gameById(activeLobby.gameId)?.maxPlayers ?: 5)
 
                                     FriendRowCard(
                                         friendUid = friendUid,
@@ -667,8 +719,12 @@ fun FriendsHubTabContent(
                                         isOnline = isOnline,
                                         isCallBanned = friendUid in callBannedUids,
                                         isDialing = isDialingDirectCall,
+                                        isInviteBusy = friendsState.isBusy || isOnlineBusy,
+                                        isAlreadyInActiveRoom = isAlreadyInActiveRoom,
+                                        isAlreadyInvitedToActiveRoom = isAlreadyInvitedToActiveRoom,
+                                        isActiveRoomFull = isActiveRoomFull,
                                         statusSubtitle = statusSubtitle,
-                                        activeLobbyCode = activeOnlineRoom?.takeIf { it.status == "LOBBY" }?.roomCode,
+                                        activeLobbyCode = activeLobby?.roomCode,
                                         onProfileClick = {
                                             haptics.cardTap()
                                             onOpenPlayerProfile(friendUid)
@@ -688,10 +744,11 @@ fun FriendsHubTabContent(
                                         },
                                         onInviteClick = {
                                             haptics.cardTap()
-                                            if (activeOnlineRoom != null && activeOnlineRoom.status == "LOBBY") {
+                                            if (activeLobby != null) {
                                                 onInviteFriendToActiveRoom(friendUid, friendName)
                                             } else {
-                                                inviteTarget = friendUid to friendName
+                                                advanceDialogPreselectedUids = setOf(friendUid)
+                                                showAdvanceCreateDialog = true
                                             }
                                         },
                                         onRemoveClick = {
@@ -711,16 +768,32 @@ fun FriendsHubTabContent(
         }
     }
 
-    // Invite Friend to New Game Room Picker Dialog
-    val target = inviteTarget
-    if (target != null) {
-        InviteFriendToGameDialog(
-            friendName = target.second,
-            onConfirm = { chosenGameId ->
-                inviteTarget = null
-                onCreateRoomAndInviteFriend(target.first, target.second, chosenGameId)
+    // Advance Game-Type Room Creation & Multi-Friend Invite Modal
+    if (showAdvanceCreateDialog) {
+        val dialogFriends = remember(friendsState, currentUser?.uid) {
+            extractInvitableFriends(
+                friendsState = friendsState,
+                myUid = currentUser?.uid.orEmpty(),
+            )
+        }
+        AdvanceCreateRoomDialog(
+            friends = dialogFriends,
+            initialGameId = null,
+            preselectedFriendUids = advanceDialogPreselectedUids,
+            initialRiskVictoryMode = riskVictoryMode,
+            initialRiskBotDifficulty = riskBotDifficulty,
+            initialMarsCorporateEra = marsCorporateEra,
+            initialMarsDraftEnabled = marsDraftEnabled,
+            isSubmitting = friendsState.isBusy || isOnlineBusy,
+            onConfirm = { request ->
+                showAdvanceCreateDialog = false
+                advanceDialogPreselectedUids = emptySet()
+                onCreateRoomWithRequest(request)
             },
-            onDismiss = { inviteTarget = null },
+            onDismiss = {
+                showAdvanceCreateDialog = false
+                advanceDialogPreselectedUids = emptySet()
+            },
         )
     }
 
@@ -1294,6 +1367,10 @@ private fun FriendRowCard(
     isOnline: Boolean,
     isCallBanned: Boolean,
     isDialing: Boolean,
+    isInviteBusy: Boolean,
+    isAlreadyInActiveRoom: Boolean,
+    isAlreadyInvitedToActiveRoom: Boolean,
+    isActiveRoomFull: Boolean,
     statusSubtitle: String,
     activeLobbyCode: String?,
     onProfileClick: () -> Unit,
@@ -1459,8 +1536,19 @@ private fun FriendRowCard(
                     )
                 }
 
+                val inviteEnabled = !isInviteBusy &&
+                    !isAlreadyInActiveRoom &&
+                    !isAlreadyInvitedToActiveRoom &&
+                    !isActiveRoomFull
+                val inviteLabel = when {
+                    isAlreadyInActiveRoom -> strings.inRoomBadgeLabel
+                    isAlreadyInvitedToActiveRoom -> strings.invitedBadgeLabel
+                    activeLobbyCode != null -> String.format(strings.inviteToActiveRoomButton, activeLobbyCode)
+                    else -> strings.inviteToRoomButton
+                }
                 Button(
                     onClick = onInviteClick,
+                    enabled = inviteEnabled,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (activeLobbyCode != null) ImperialJade else LacquerRed,
                     ),
@@ -1471,14 +1559,18 @@ private fun FriendRowCard(
                         .height(48.dp)
                         .testTag("invite_friend_btn_$friendUid"),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Icon(
+                        imageVector = if (isAlreadyInActiveRoom || isAlreadyInvitedToActiveRoom) {
+                            Icons.Default.Check
+                        } else {
+                            Icons.AutoMirrored.Filled.Send
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (activeLobbyCode != null) {
-                            String.format(strings.inviteToActiveRoomButton, activeLobbyCode)
-                        } else {
-                            strings.inviteToRoomButton
-                        },
+                        text = inviteLabel,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1549,95 +1641,4 @@ private fun FriendsEmptyStateCard() {
             )
         }
     }
-}
-
-@Composable
-private fun InviteFriendToGameDialog(
-    friendName: String,
-    onConfirm: (gameId: String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val strings = LocalAppStrings.current
-    var selectedGameId by remember { mutableStateOf(GameCatalog.defaultGame().gameId) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = {
-            Text(
-                text = String.format(strings.inviteDialogTitleFormat, friendName),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = strings.inviteDialogBody,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                GameCatalog.allGames.forEach { game ->
-                    val selected = game.gameId == selectedGameId
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(if (selected) 1.6.dp else 1.dp, if (selected) BurnishedGold else MaterialTheme.colorScheme.outline),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedGameId = game.gameId },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(1.2.dp, BurnishedGold, RoundedCornerShape(10.dp)),
-                            ) {
-                                Image(
-                                    painter = painterResource(game.iconRes),
-                                    contentDescription = game.title(strings.isPersian),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = game.title(strings.isPersian),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = game.category.title(strings.isPersian),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (selected) {
-                                Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(selectedGameId) },
-                colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
-                modifier = Modifier.testTag("confirm_create_and_invite_btn"),
-            ) {
-                Text(strings.inviteCreateAndSendButton)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancelLabel, color = MaterialTheme.colorScheme.onSurface)
-            }
-        },
-    )
 }

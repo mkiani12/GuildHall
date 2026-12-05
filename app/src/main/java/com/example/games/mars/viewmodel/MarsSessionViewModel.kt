@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class MarsDeckTab {
     HAND,
@@ -162,6 +163,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     private val recordedCompletedSessionIds = mutableSetOf<String>()
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
     private val nearbyRawSeats = mutableListOf<LobbySeat>()
+    private val isStartingOnlineMatch = AtomicBoolean(false)
 
     init {
         viewModelScope.launch {
@@ -515,13 +517,47 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (room == null || room.gameId != GameCatalog.MARS_ID) {
             onlineActionsJob?.cancel()
             onlineActionsJob = null
-            if (_uiState.value.activeOnlineRoomCode != null) {
-                _uiState.update { it.copy(activeOnlineRoomCode = null, activeOnlineHostUid = null) }
+            if (_uiState.value.activeOnlineRoomCode != null || _uiState.value.matchState?.matchId?.startsWith("mars_online_") == true) {
+                _uiState.update { cur ->
+                    val clearedStale = if (
+                        cur.matchState?.mode == MarsPlayMode.ONLINE ||
+                        cur.matchState?.matchId?.startsWith("mars_online_") == true
+                    ) {
+                        null
+                    } else {
+                        cur.matchState
+                    }
+                    cur.copy(
+                        activeOnlineRoomCode = null,
+                        activeOnlineHostUid = null,
+                        matchState = clearedStale,
+                    )
+                }
             }
             return
         }
 
         val uid = currentOnlineUser()?.uid ?: return
+        if (room.status == "LOBBY") {
+            _uiState.update { cur ->
+                val clearedStale = if (
+                    cur.matchState?.mode == MarsPlayMode.ONLINE ||
+                    cur.matchState?.matchId?.startsWith("mars_online_") == true
+                ) {
+                    null
+                } else {
+                    cur.matchState
+                }
+                cur.copy(
+                    activeOnlineRoomCode = room.roomCode,
+                    activeOnlineHostUid = room.hostUid,
+                    viewingPlayerId = uid,
+                    matchState = clearedStale,
+                )
+            }
+            return
+        }
+
         _uiState.update {
             it.copy(
                 activeOnlineRoomCode = room.roomCode,
@@ -551,8 +587,10 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun startOnlineMatchAsHost(room: OnlineRoomSummary) {
+        val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
-        if (room.hostUid != uid) return
+        if (room.hostUid != uid || room.gameId != GameCatalog.MARS_ID || room.status != "LOBBY") return
+        if (!isStartingOnlineMatch.compareAndSet(false, true)) return
         val ui = _uiState.value
         val seats = room.roster.mapIndexed { idx, seat ->
             MarsSeatConfig(
@@ -576,17 +614,36 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             corporateEra = ui.corporateEraEnabled,
             draftEnabled = ui.draftEnabled,
         )
-        _uiState.update {
-            it.copy(
-                matchState = match,
-                viewingPlayerId = uid,
-                activeOnlineRoomCode = room.roomCode,
-                activeOnlineHostUid = room.hostUid,
-            )
+        viewModelScope.launch {
+            try {
+                val status = if (match.phase == MarsPhase.MARS_GAME_OVER) "FINISHED" else "IN_PROGRESS"
+                repo.publishHostRawBoardState(
+                    roomCode = room.roomCode,
+                    status = status,
+                    turnNumber = match.generation.coerceIn(1, 500),
+                    phase = match.phase.name,
+                    revision = match.revision,
+                    boardMap = mapOf("marsStateJson" to MarsStateCodec.encodeState(match)),
+                ).onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            matchState = match,
+                            viewingPlayerId = uid,
+                            activeOnlineRoomCode = room.roomCode,
+                            activeOnlineHostUid = room.hostUid,
+                        )
+                    }
+                    startHostOnlineActionObserver(room.roomCode)
+                    scheduleBotsIfNeeded(match)
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(bannerMessage = err.message ?: "Failed to launch Terraforming Mars match.")
+                    }
+                }
+            } finally {
+                isStartingOnlineMatch.set(false)
+            }
         }
-        commitOnlineStateToFirestore(room.roomCode, match)
-        startHostOnlineActionObserver(room.roomCode)
-        scheduleBotsIfNeeded(match)
     }
 
     private fun startHostOnlineActionObserver(roomCode: String) {

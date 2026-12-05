@@ -434,6 +434,19 @@ interface AppStrings {
     val inviteSentToActiveRoomFormat: String
     val inviteToActiveRoomButton: String
     val inviteFriendsFromLobbyHeader: String
+    val advanceCreateRoomTitle: String
+    val advanceCreateRoomSubtitle: String
+    val advanceStepGameTypeHeader: String
+    val advanceStepInviteFriendsHeader: String
+    val advanceSelectGameFirstHint: String
+    val advanceCreateRoomOnlyButton: String
+    val advanceCreateRoomAndInviteCountFormat: String
+    val createRoomAndInviteFriendsButton: String
+    val invitedBadgeLabel: String
+    val inRoomBadgeLabel: String
+    val enteringMatchTitleFormat: String
+    val enteringMatchSubtitleFormat: String
+    val enterMatchNowButton: String
     val noFriendsYetTitle: String
     val noFriendsYetBody: String
     val removeFriendLabel: String
@@ -1027,6 +1040,19 @@ object EnglishStrings : AppStrings {
     override val inviteSentToActiveRoomFormat = "Room %1\$s invite sent to %2\$s!"
     override val inviteToActiveRoomButton = "Invite to Room %1\$s"
     override val inviteFriendsFromLobbyHeader = "INVITE FRIENDS TO THIS ROOM"
+    override val advanceCreateRoomTitle = "Advance Room Setup"
+    override val advanceCreateRoomSubtitle = "Choose the game type first, adjust room options, and pick friends to invite."
+    override val advanceStepGameTypeHeader = "1. CHOOSE GAME TYPE"
+    override val advanceStepInviteFriendsHeader = "2. INVITE FRIENDS (OPTIONAL)"
+    override val advanceSelectGameFirstHint = "Select a game type above before creating the room."
+    override val advanceCreateRoomOnlyButton = "Create Room"
+    override val advanceCreateRoomAndInviteCountFormat = "Create Room & Invite (%1\$s)"
+    override val createRoomAndInviteFriendsButton = "Create Room & Invite Friends"
+    override val invitedBadgeLabel = "Invited"
+    override val inRoomBadgeLabel = "In Room"
+    override val enteringMatchTitleFormat = "Entering %1\$s..."
+    override val enteringMatchSubtitleFormat = "Syncing live board state for Room %1\$s"
+    override val enterMatchNowButton = "Open Match Table"
     override val noFriendsYetTitle = "Your Guild Circle Awaits"
     override val noFriendsYetBody = "Share your 6-character Guild Code above or enter a friend's code to track their online status and invite them in one tap."
     override val removeFriendLabel = "Remove friend"
@@ -1457,6 +1483,19 @@ object PersianStrings : AppStrings {
     override val inviteSentToActiveRoomFormat = "دعوت‌نامه اتاق %1\$s برای %2\$s ارسال شد!"
     override val inviteToActiveRoomButton = "دعوت به اتاق %1\$s"
     override val inviteFriendsFromLobbyHeader = "دعوت از دوستان به این اتاق"
+    override val advanceCreateRoomTitle = "تنظیمات پیشرفته ساخت اتاق"
+    override val advanceCreateRoomSubtitle = "ابتدا نوع بازی را انتخاب کنید، قوانین اتاق را تنظیم کرده و دوستانتان را دعوت کنید."
+    override val advanceStepGameTypeHeader = "۱. انتخاب نوع بازی"
+    override val advanceStepInviteFriendsHeader = "۲. دعوت از دوستان (اختیاری)"
+    override val advanceSelectGameFirstHint = "پیش از ساخت اتاق، نوع بازی را از بالا انتخاب کنید."
+    override val advanceCreateRoomOnlyButton = "ساخت اتاق"
+    override val advanceCreateRoomAndInviteCountFormat = "ساخت اتاق و دعوت (%1\$s)"
+    override val createRoomAndInviteFriendsButton = "ساخت اتاق و دعوت دوستان"
+    override val invitedBadgeLabel = "دعوت شد"
+    override val inRoomBadgeLabel = "در اتاق"
+    override val enteringMatchTitleFormat = "در حال ورود به %1\$s..."
+    override val enteringMatchSubtitleFormat = "همگام‌سازی وضعیت زنده میز برای اتاق %1\$s"
+    override val enterMatchNowButton = "ورود به میز بازی"
     override val noFriendsYetTitle = "حلقه دوستان شما خالی است"
     override val noFriendsYetBody = "کد ۶ حرفی بالا را برای دوستانتان بفرستید یا کد آن‌ها را وارد کنید تا وضعیت آنلاینشان را ببینید و مستقیم به بازی دعوتشان کنید."
     override val removeFriendLabel = "حذف دوست"

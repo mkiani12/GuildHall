@@ -1,6 +1,7 @@
 package com.example.games.chinatown.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -32,7 +33,10 @@ import com.example.core.multiplayer.firebase.LeaderboardEntry
 import com.example.core.multiplayer.firebase.LeaderboardGameFilter
 import com.example.core.multiplayer.firebase.MatchRecord
 import com.example.core.multiplayer.firebase.OnlineActionEnvelope
+import com.example.core.multiplayer.firebase.OnlineRoomInvitePlanner
+import com.example.core.multiplayer.firebase.OnlineRoomOperationGate
 import com.example.core.multiplayer.firebase.OnlineRoomSummary
+import com.example.core.multiplayer.firebase.PostInviteJoinDestination
 import com.example.core.multiplayer.firebase.PlayerProfileRecord
 import com.example.core.multiplayer.firebase.RoomChatMessage
 import com.example.core.multiplayer.firebase.RoomInviteRecord
@@ -58,6 +62,7 @@ import com.example.core.storage.room.LocalMatchHistoryEntity
 import com.example.core.storage.room.LocalProfileEntity
 import com.example.core.storage.room.LocalProfileHistoryRepository
 import com.example.core.theme.AppThemeMode
+import com.example.core.voice.DirectCallLogic
 import com.example.core.voice.WalkieUiState
 import com.example.games.chinatown.engine.ChinatownBoardLayout
 import com.example.games.chinatown.engine.ChinatownEngine
@@ -84,6 +89,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -348,6 +354,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private val seenChatMessageIds = mutableSetOf<String>()
     private var hasInitializedChatSnapshot = false
     private val handledTerminalDirectCallIds = mutableSetOf<String>()
+    private var hasInitializedDirectCallsSnapshot = false
+    private val firstSeenDirectRingMs = mutableMapOf<String, Long>()
+    private val knownLiveDirectCallIds = mutableSetOf<String>()
+    private var pendingOutgoingDirectCall: DirectCallRecord? = null
+    private var pendingOutgoingDirectCallAtMs: Long = 0L
+    private var pendingActiveDirectCall: DirectCallRecord? = null
+    private var pendingActiveDirectCallAtMs: Long = 0L
+    private val prunedTerminalDirectCallIds = mutableSetOf<String>()
+    private var observedOnlineUid: String? = null
+    private val onlineOperationGate = OnlineRoomOperationGate()
 
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
     private val nearbyRawSeats = mutableListOf<LobbySeat>()
@@ -1923,9 +1939,29 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     // ==================== LIVE ONLINE (FIREBASE FIRESTORE) ====================
 
-    fun startOnlineObserversForSignedInUser(uid: String) {
+    fun startOnlineObserversForSignedInUser(uid: String, forceRestart: Boolean = false) {
         if (uid.isBlank()) return
+        val shouldRestart = OnlineRoomInvitePlanner.shouldRestartOnlineObservers(
+            observedUid = observedOnlineUid,
+            targetUid = uid,
+            isAlreadySignedIn = _uiState.value.isGoogleSignedIn,
+            isRoomsJobActive = myRoomsJob?.isActive == true,
+            forceRestart = forceRestart,
+        )
+        if (!shouldRestart) {
+            if (_uiState.value.signedInUid != uid || !_uiState.value.isGoogleSignedIn) {
+                _uiState.update { it.copy(isGoogleSignedIn = true, signedInUid = uid) }
+            }
+            if (friendshipsJob?.isActive != true) {
+                startFriendsObserversForSignedInUser(uid)
+            }
+            if (directCallsJob?.isActive != true) {
+                startDirectCallObservers(uid)
+            }
+            return
+        }
         stopOnlineObservers()
+        observedOnlineUid = uid
         val repo = getFirestoreRepo()
         if (repo == null) {
             _uiState.update {
@@ -2040,6 +2076,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun stopOnlineObservers() {
+        observedOnlineUid = null
         myRoomsJob?.cancel()
         historyJob?.cancel()
         activeRoomJob?.cancel()
@@ -2192,6 +2229,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
         friendProfilesJob = viewModelScope.launch {
             repo.observeFriendProfiles(friendUids)
+                .retryWhen { cause, attempt ->
+                    val fsErr = generateSequence(cause) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && cause is CancellationException) throw cause
+                    if (currentOnlineUser() == null || observedFriendUidKey != friendUids) return@retryWhen false
+                    Log.w("GuildHallVoice", "Friend profile listener error (attempt=${attempt + 1}): ${cause.message}")
+                    delay(minOf(15_000L, 2_000L * (attempt + 1)))
+                    currentOnlineUser() != null && observedFriendUidKey == friendUids
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -2203,6 +2250,29 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         cur.copy(friendsState = cur.friendsState.copy(friendProfiles = profileMap))
                     }
                 }
+        }
+    }
+
+    /**
+     * Ensures live presence heartbeat, friend presence observer, and direct-call listener stay healthy
+     * whenever the user returns to foreground.
+     */
+    fun refreshOnlinePresenceOnForeground() {
+        val uid = currentOnlineUser()?.uid ?: return
+        if (observedOnlineUid == uid) {
+            if (friendshipsJob?.isActive != true) {
+                startFriendsObserversForSignedInUser(uid)
+            }
+            if (directCallsJob?.isActive != true) {
+                startDirectCallObservers(uid)
+            }
+            val friendRepo = getFriendsRepo()
+            if (friendRepo != null && observedFriendUidKey.isNotEmpty() && friendProfilesJob?.isActive != true) {
+                restartFriendProfileObserver(friendRepo, observedFriendUidKey)
+            }
+            syncPresenceIfSignedIn()
+        } else {
+            startOnlineObserversForSignedInUser(uid)
         }
     }
 
@@ -2354,35 +2424,201 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun inviteFriendToActiveRoom(friendUid: String, friendName: String) {
         val friendsRepo = getFriendsRepo() ?: return
+        val user = currentOnlineUser() ?: return
         val room = _uiState.value.activeOnlineRoom ?: return
         if (room.status != "LOBBY") return
-        val snap = _uiState.value
-        viewModelScope.launch {
-            _uiState.update { it.copy(friendsState = it.friendsState.copy(isBusy = true)) }
-            friendsRepo.sendRoomInvite(
+        val maxPlayers = GameCatalog.gameById(room.gameId)?.maxPlayers ?: 5
+        if (friendUid in room.memberUids) {
+            val msg = "$friendName is already in Room ${room.roomCode}."
+            _uiState.update {
+                it.copy(
+                    friendsState = it.friendsState.copy(statusMessage = msg),
+                    bannerMessage = msg,
+                )
+            }
+            return
+        }
+        if (room.roster.size >= maxPlayers) {
+            val msg = "Room ${room.roomCode} is already full ($maxPlayers/$maxPlayers players)."
+            _uiState.update {
+                it.copy(
+                    friendsState = it.friendsState.copy(statusMessage = msg),
+                    bannerMessage = msg,
+                )
+            }
+            return
+        }
+        if (
+            OnlineRoomInvitePlanner.hasPendingOutgoingInvite(
+                roomInvites = _uiState.value.friendsState.roomInvites,
+                senderUid = user.uid,
                 recipientUid = friendUid,
                 roomCode = room.roomCode,
-                gameId = room.gameId,
-                senderName = snap.localDisplayName,
-                senderAvatarId = snap.localAvatarId,
-            ).onSuccess {
-                soundManager.play(BoardSfx.TRADE_PROPOSE)
-                val msg = "Room ${room.roomCode} invite sent to $friendName!"
-                _uiState.update {
-                    it.copy(
-                        friendsState = it.friendsState.copy(isBusy = false, statusMessage = msg),
-                        bannerMessage = msg,
-                    )
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        friendsState = it.friendsState.copy(
-                            isBusy = false,
-                            statusMessage = err.message ?: "Could not send room invite.",
+            )
+        ) {
+            val msg = "Invite to Room ${room.roomCode} is already pending for $friendName."
+            _uiState.update {
+                it.copy(
+                    friendsState = it.friendsState.copy(statusMessage = msg),
+                    bannerMessage = msg,
+                )
+            }
+            return
+        }
+        if (!onlineOperationGate.tryBeginInvite(room.roomCode, friendUid)) return
+        val snap = _uiState.value
+        val senderName = snap.localDisplayName.ifBlank { user.displayName ?: "Guild Player" }
+        viewModelScope.launch {
+            try {
+                _uiState.update { it.copy(friendsState = it.friendsState.copy(isBusy = true)) }
+                friendsRepo.sendRoomInvite(
+                    recipientUid = friendUid,
+                    roomCode = room.roomCode,
+                    gameId = room.gameId,
+                    senderName = senderName,
+                    senderAvatarId = snap.localAvatarId,
+                ).onSuccess {
+                    soundManager.play(BoardSfx.TRADE_PROPOSE)
+                    val msg = "Room ${room.roomCode} invite sent to $friendName!"
+                    _uiState.update {
+                        it.copy(
+                            friendsState = it.friendsState.copy(isBusy = false, statusMessage = msg),
+                            bannerMessage = msg,
                         )
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            friendsState = it.friendsState.copy(
+                                isBusy = false,
+                                statusMessage = err.message ?: "Could not send room invite.",
+                            )
+                        )
+                    }
+                }
+            } finally {
+                onlineOperationGate.endInvite(room.roomCode, friendUid)
+            }
+        }
+    }
+
+    /**
+     * Creates ONE private online room for [gameId] (which must be a valid registered game type)
+     * and dispatches room invites to all valid selected [recipients] only AFTER creation succeeds.
+     */
+    fun createRoomAndInviteFriends(
+        gameId: String,
+        recipients: List<Pair<String, String>>,
+        onRoomReady: (gameId: String, roomCode: String) -> Unit = { _, _ -> },
+    ) {
+        if (gameId !in GameCatalog.registeredGameIds) {
+            val msg = "Please select a game type before creating a room."
+            _uiState.update {
+                it.copy(
+                    friendsState = it.friendsState.copy(statusMessage = msg),
+                    bannerMessage = msg,
+                )
+            }
+            return
+        }
+        val onlineRepo = getFirestoreRepo()
+        if (onlineRepo == null) {
+            postBanner("Online multiplayer requires Firebase configuration in this build.")
+            return
+        }
+        val friendsRepo = getFriendsRepo()
+        if (recipients.isNotEmpty() && friendsRepo == null) {
+            postBanner("Online friends service is unavailable in this build.")
+            return
+        }
+        val user = currentOnlineUser()
+        if (user == null) {
+            postBanner("Sign in with Google first to create an online room.")
+            return
+        }
+        if (!onlineOperationGate.tryBeginRoomCreate()) return
+        val snap = _uiState.value
+        val playerName = snap.localDisplayName.ifBlank { user.displayName ?: "Host" }
+        val validRecipients = OnlineRoomInvitePlanner.sanitizeInviteRecipients(
+            gameId = gameId,
+            hostUid = user.uid,
+            recipients = recipients,
+        )
+        viewModelScope.launch {
+            try {
+                _uiState.update {
+                    it.copy(
+                        isOnlineBusy = true,
+                        friendsState = it.friendsState.copy(isBusy = true, statusMessage = null),
                     )
                 }
+                onlineRepo.createRoom(
+                    playerName = playerName,
+                    avatarId = snap.localAvatarId,
+                    gameId = gameId,
+                ).onSuccess { roomCode ->
+                    val initialSummary = onlineRepo.buildInitialHostRoomSummary(
+                        roomCode = roomCode,
+                        hostUid = user.uid,
+                        playerName = playerName,
+                        avatarId = snap.localAvatarId,
+                        gameId = gameId,
+                    )
+                    openOnlineRoom(roomCode, preloadedRoom = initialSummary)
+                    var sentCount = 0
+                    var failedCount = 0
+                    if (validRecipients.isNotEmpty() && friendsRepo != null) {
+                        for ((friendUid, _) in validRecipients) {
+                            val res = friendsRepo.sendRoomInvite(
+                                recipientUid = friendUid,
+                                roomCode = roomCode,
+                                gameId = gameId,
+                                senderName = playerName,
+                                senderAvatarId = snap.localAvatarId,
+                            )
+                            if (res.isSuccess) sentCount++ else failedCount++
+                        }
+                    }
+                    soundManager.play(
+                        if (sentCount > 0) BoardSfx.TRADE_PROPOSE else BoardSfx.MILESTONE_FANFARE
+                    )
+                    val statusMsg = when {
+                        validRecipients.isEmpty() -> "Private room $roomCode created!"
+                        sentCount == 1 && failedCount == 0 ->
+                            "Room $roomCode created & invite sent to ${validRecipients.first().second}!"
+                        sentCount > 0 && failedCount == 0 ->
+                            "Room $roomCode created & $sentCount invites sent!"
+                        sentCount > 0 ->
+                            "Room $roomCode created: $sentCount invite(s) sent, $failedCount failed."
+                        else ->
+                            "Room $roomCode created, but invites could not be sent."
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isOnlineBusy = false,
+                            friendsState = it.friendsState.copy(
+                                isBusy = false,
+                                statusMessage = statusMsg,
+                            ),
+                            bannerMessage = statusMsg,
+                        )
+                    }
+                    onRoomReady(gameId, roomCode)
+                }.onFailure { err ->
+                    val errMsg = err.message ?: "Could not create room for invite."
+                    _uiState.update {
+                        it.copy(
+                            isOnlineBusy = false,
+                            friendsState = it.friendsState.copy(
+                                isBusy = false,
+                                statusMessage = errMsg,
+                            ),
+                            bannerMessage = errMsg,
+                        )
+                    }
+                }
+            } finally {
+                onlineOperationGate.endRoomCreate()
             }
         }
     }
@@ -2393,49 +2629,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         gameId: String,
         onRoomReady: (gameId: String, roomCode: String) -> Unit,
     ) {
-        val onlineRepo = getFirestoreRepo() ?: return
-        val friendsRepo = getFriendsRepo() ?: return
-        val user = currentOnlineUser() ?: return
-        val snap = _uiState.value
-        val playerName = snap.localDisplayName.ifBlank { user.displayName ?: "Host" }
-        viewModelScope.launch {
-            _uiState.update { it.copy(isOnlineBusy = true, friendsState = it.friendsState.copy(isBusy = true)) }
-            onlineRepo.createRoom(
-                playerName = playerName,
-                avatarId = snap.localAvatarId,
-                gameId = gameId,
-            ).onSuccess { roomCode ->
-                openOnlineRoom(roomCode)
-                friendsRepo.sendRoomInvite(
-                    recipientUid = friendUid,
-                    roomCode = roomCode,
-                    gameId = gameId,
-                    senderName = playerName,
-                    senderAvatarId = snap.localAvatarId,
-                )
-                soundManager.play(BoardSfx.TRADE_PROPOSE)
-                _uiState.update {
-                    it.copy(
-                        isOnlineBusy = false,
-                        friendsState = it.friendsState.copy(
-                            isBusy = false,
-                            statusMessage = "Room $roomCode created & invite sent to $friendName!",
-                        ),
-                    )
-                }
-                onRoomReady(gameId, roomCode)
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isOnlineBusy = false,
-                        friendsState = it.friendsState.copy(
-                            isBusy = false,
-                            statusMessage = err.message ?: "Could not create room for invite.",
-                        ),
-                    )
-                }
-            }
-        }
+        createRoomAndInviteFriends(
+            gameId = gameId,
+            recipients = listOf(friendUid to friendName),
+            onRoomReady = onRoomReady,
+        )
     }
 
     fun acceptRoomInviteAndJoin(
@@ -2445,19 +2643,58 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val onlineRepo = getFirestoreRepo() ?: return
         val friendsRepo = getFriendsRepo() ?: return
         val user = currentOnlineUser() ?: return
+        if (!onlineOperationGate.tryBeginRoomJoin()) return
         val snap = _uiState.value
         val playerName = snap.localDisplayName.ifBlank { user.displayName ?: "Player" }
+        val normalizedTargetCode = invite.roomCode.trim().uppercase()
+        val previousRoomCode = snap.activeOnlineRoom?.roomCode ?: snap.activeOnlineRoomCode
         viewModelScope.launch {
-            _uiState.update { it.copy(isOnlineBusy = true, friendsState = it.friendsState.copy(isBusy = true)) }
-            onlineRepo.joinRoom(invite.roomCode, playerName, avatarId = snap.localAvatarId)
-                .onSuccess { code ->
+            try {
+                _uiState.update {
+                    it.copy(
+                        isOnlineBusy = true,
+                        friendsState = it.friendsState.copy(isBusy = true, statusMessage = null),
+                    )
+                }
+                if (!previousRoomCode.isNullOrBlank() && previousRoomCode != normalizedTargetCode) {
+                    runCatching { onlineRepo.markPresenceLeft(previousRoomCode) }
+                }
+                onlineRepo.joinRoomReturningSummary(
+                    rawCode = normalizedTargetCode,
+                    playerName = playerName,
+                    avatarId = snap.localAvatarId,
+                ).onSuccess { joinedRoom ->
                     friendsRepo.respondToRoomInvite(invite.id, accept = true)
-                    // Pre-fetch room snapshot so the Lobby renders immediately with zero flicker
-                    val snapshot = onlineRepo.getRoomByCode(code).getOrNull()
-                    if (snapshot != null) {
-                        _uiState.update { it.copy(activeOnlineRoom = snapshot, activeOnlineRoomCode = code) }
+                    // Clean up duplicate pending invites targeting this same joined room
+                    val duplicatePendingIds = _uiState.value.friendsState.roomInvites
+                        .filter { other ->
+                            other.id != invite.id &&
+                                other.status == "PENDING" &&
+                                other.recipientUid == user.uid &&
+                                other.roomCode.trim().uppercase() == joinedRoom.roomCode
+                        }
+                        .map { it.id }
+                    for (dupId in duplicatePendingIds) {
+                        friendsRepo.respondToRoomInvite(dupId, accept = true)
                     }
-                    openOnlineRoom(code)
+
+                    openOnlineRoom(joinedRoom.roomCode, preloadedRoom = joinedRoom)
+
+                    val destination = OnlineRoomInvitePlanner.resolvePostInviteJoinDestination(joinedRoom)
+                    if (
+                        destination == PostInviteJoinDestination.ENTER_MATCH &&
+                        joinedRoom.gameId == GameCatalog.CHINATOWN_ID &&
+                        joinedRoom.gameState != null
+                    ) {
+                        _uiState.update {
+                            it.copy(
+                                gameState = joinedRoom.gameState,
+                                viewingPlayerId = user.uid,
+                                privacyCurtainForPlayerId = null,
+                            )
+                        }
+                    }
+
                     soundManager.play(BoardSfx.TRADE_ACCEPTED)
                     _uiState.update {
                         it.copy(
@@ -2465,19 +2702,40 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             friendsState = it.friendsState.copy(isBusy = false, statusMessage = null),
                         )
                     }
-                    onJoinedRoom(snapshot?.gameId ?: invite.gameId, code)
-                }
-                .onFailure { err ->
+
+                    when (destination) {
+                        PostInviteJoinDestination.OPEN_LOBBY -> {
+                            onJoinedRoom(joinedRoom.gameId, joinedRoom.roomCode)
+                        }
+                        PostInviteJoinDestination.ENTER_MATCH -> {
+                            // If non-Chinatown state hasn't materialized yet, OnlineLounge shows Entering Match card
+                            val hasImmediateMatchState =
+                                joinedRoom.gameId == GameCatalog.CHINATOWN_ID && joinedRoom.gameState != null
+                            if (!hasImmediateMatchState && joinedRoom.rawBoardState.isEmpty()) {
+                                onJoinedRoom(joinedRoom.gameId, joinedRoom.roomCode)
+                            }
+                        }
+                        PostInviteJoinDestination.ROOM_UNAVAILABLE -> Unit
+                    }
+                }.onFailure { err ->
+                    if (OnlineRoomInvitePlanner.shouldAutoDismissFailedInvite(err)) {
+                        runCatching { friendsRepo.respondToRoomInvite(invite.id, accept = false) }
+                    }
+                    val errMsg = err.message ?: "Could not join invited room."
                     _uiState.update {
                         it.copy(
                             isOnlineBusy = false,
                             friendsState = it.friendsState.copy(
                                 isBusy = false,
-                                statusMessage = err.message ?: "Could not join invited room.",
+                                statusMessage = errMsg,
                             ),
+                            bannerMessage = errMsg,
                         )
                     }
                 }
+            } finally {
+                onlineOperationGate.endRoomJoin()
+            }
         }
     }
 
@@ -2622,6 +2880,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         directCallsJob = viewModelScope.launch {
             repo.observeMyDirectCalls()
+                .retryWhen { cause, attempt ->
+                    val fsErr = generateSequence(cause) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && cause is CancellationException) throw cause
+                    if (currentOnlineUser()?.uid != uid) return@retryWhen false
+                    Log.w("GuildHallVoice", "Direct call listener error (attempt=${attempt + 1}): ${cause.message}")
+                    delay(minOf(15_000L, 2_000L * (attempt + 1)))
+                    currentOnlineUser()?.uid == uid
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -2646,111 +2914,93 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         directCallTimeoutJob = null
         directCallNoticeJob = null
         handledTerminalDirectCallIds.clear()
+        hasInitializedDirectCallsSnapshot = false
+        firstSeenDirectRingMs.clear()
+        knownLiveDirectCallIds.clear()
+        pendingOutgoingDirectCall = null
+        pendingOutgoingDirectCallAtMs = 0L
+        pendingActiveDirectCall = null
+        pendingActiveDirectCallAtMs = 0L
+        prunedTerminalDirectCallIds.clear()
     }
 
     private fun reconcileDirectCallsSnapshot(myUid: String, calls: List<DirectCallRecord>) {
         val nowMs = System.currentTimeMillis()
         val snap = _uiState.value
         val prevState = snap.directCallState
-        val blocked = snap.blockedUids
-        val callBanned = snap.callPrivacyState.callBannedUids
         val inMatchDnd = snap.callPrivacyState.settings.inMatchDnd
         val currentlyInMatch = snap.activeMatchGameIdForPresence.isNotBlank() || snap.gameState != null
 
-        val active = calls.firstOrNull {
-            it.status == DirectCallStatus.ACTIVE && it.partnerUid(myUid) !in blocked
+        val result = DirectCallLogic.reconcileSnapshot(
+            myUid = myUid,
+            calls = calls,
+            nowMs = nowMs,
+            prevActive = prevState.activeCall,
+            prevOutgoing = prevState.outgoingCall,
+            blockedUids = snap.blockedUids,
+            callBannedUids = snap.callPrivacyState.callBannedUids,
+            inMatchDnd = inMatchDnd,
+            currentlyInMatch = currentlyInMatch,
+            hasInitializedSnapshot = hasInitializedDirectCallsSnapshot,
+            firstSeenRingMs = firstSeenDirectRingMs,
+            knownLiveCallIds = knownLiveDirectCallIds,
+            handledTerminalCallIds = handledTerminalDirectCallIds,
+            pendingOutgoingCall = pendingOutgoingDirectCall,
+            pendingOutgoingSetAtMs = pendingOutgoingDirectCallAtMs,
+            pendingActiveCall = pendingActiveDirectCall,
+            pendingActiveSetAtMs = pendingActiveDirectCallAtMs,
+            prunedTerminalCallIds = prunedTerminalDirectCallIds,
+        )
+
+        hasInitializedDirectCallsSnapshot = true
+        firstSeenDirectRingMs.clear()
+        firstSeenDirectRingMs.putAll(result.updatedFirstSeenRingMs)
+        handledTerminalDirectCallIds.addAll(result.newlyHandledTerminalIds)
+        result.activeCall?.let { knownLiveDirectCallIds.add(it.callId) }
+        if (result.clearPendingOutgoing) {
+            pendingOutgoingDirectCall = null
+            pendingOutgoingDirectCallAtMs = 0L
+        }
+        if (result.clearPendingActive) {
+            pendingActiveDirectCall = null
+            pendingActiveDirectCallAtMs = 0L
         }
 
-        // Handle active call termination notice if our previous active call ended remotely
-        val prevActive = prevState.activeCall
-        if (prevActive != null && active?.callId != prevActive.callId) {
-            val matched = calls.firstOrNull { it.callId == prevActive.callId }
-            if (matched != null && matched.isTerminal() && matched.endedByUid != myUid &&
-                handledTerminalDirectCallIds.add(matched.callId)
-            ) {
-                val partner = prevActive.partnerName(myUid)
-                postDirectCallNotice(
-                    en = "Voice call with $partner ended.",
-                    fa = "تماس صوتی با $partner پایان یافت.",
-                )
-            }
-        }
-
-        // Check outgoing ring resolution
-        val prevOutgoing = prevState.outgoingCall
-        val freshOutgoing = calls.firstOrNull {
-            it.status == DirectCallStatus.RINGING &&
-                it.callerUid == myUid &&
-                (nowMs - it.updatedAtEpochMs()) <= DIRECT_CALL_STALE_RING_MS
-        }
-        if (prevOutgoing != null && freshOutgoing?.callId != prevOutgoing.callId && active?.callId != prevOutgoing.callId) {
+        if (result.activeCall != null || (prevState.outgoingCall != null && result.outgoingCall == null)) {
             directCallTimeoutJob?.cancel()
-            val matched = calls.firstOrNull { it.callId == prevOutgoing.callId }
-            if (matched != null && matched.isTerminal() && matched.endedByUid != myUid &&
-                handledTerminalDirectCallIds.add(matched.callId)
-            ) {
-                when (matched.status) {
-                    DirectCallStatus.DECLINED, DirectCallStatus.BUSY -> {
-                        postDirectCallNotice(
-                            en = "Calls unavailable — ${prevOutgoing.calleeName} isn't accepting calls right now.",
-                            fa = "تماس ممکن نیست — ${prevOutgoing.calleeName} در حال حاضر تماسی نمی‌پذیرد.",
-                        )
+        }
+
+        result.noticeEn?.let { en ->
+            postDirectCallNotice(en = en, fa = result.noticeFa ?: en)
+        }
+
+        val repo = getDirectCallRepo()
+        if (repo != null) {
+            for ((callId, status) in result.statusUpdatesToSend) {
+                viewModelScope.launch {
+                    repo.updateDirectCallStatus(callId, status)
+                }
+            }
+            for (staleCallId in result.callIdsToEndAsStale) {
+                viewModelScope.launch {
+                    repo.updateDirectCallStatus(staleCallId, DirectCallStatus.ENDED)
+                }
+            }
+            for (deleteCallId in result.terminalCallIdsToDelete) {
+                if (prunedTerminalDirectCallIds.add(deleteCallId)) {
+                    viewModelScope.launch {
+                        repo.deleteTerminalDirectCall(deleteCallId)
                     }
-                    DirectCallStatus.MISSED -> {
-                        postDirectCallNotice(
-                            en = "No answer from ${prevOutgoing.calleeName}.",
-                            fa = "${prevOutgoing.calleeName} پاسخ نداد.",
-                        )
-                    }
-                    else -> Unit
                 }
             }
-        }
-
-        // Inspect incoming rings
-        val incomingCandidates = calls.filter {
-            it.status == DirectCallStatus.RINGING &&
-                it.calleeUid == myUid &&
-                (nowMs - it.updatedAtEpochMs()) <= DIRECT_CALL_STALE_RING_MS
-        }
-
-        var nextIncoming: DirectCallRecord? = null
-        for (ring in incomingCandidates) {
-            val callerUid = ring.callerUid
-            if (callerUid in blocked || callerUid in callBanned) {
-                // Quietly decline blocked or call-banned callers
-                viewModelScope.launch {
-                    getDirectCallRepo()?.updateDirectCallStatus(ring.callId, DirectCallStatus.DECLINED)
-                }
-                continue
-            }
-            if (inMatchDnd && currentlyInMatch) {
-                // Local guard for Pass-and-Play / Nearby / Online matches when In-Match DND is ON
-                viewModelScope.launch {
-                    getDirectCallRepo()?.updateDirectCallStatus(ring.callId, DirectCallStatus.BUSY)
-                }
-                continue
-            }
-            if (active != null || freshOutgoing != null || nextIncoming != null) {
-                // Already busy on another call
-                viewModelScope.launch {
-                    getDirectCallRepo()?.updateDirectCallStatus(ring.callId, DirectCallStatus.BUSY)
-                }
-                continue
-            }
-            nextIncoming = ring
-        }
-
-        if (active != null) {
-            directCallTimeoutJob?.cancel()
         }
 
         _uiState.update { cur ->
             cur.copy(
                 directCallState = cur.directCallState.copy(
-                    activeCall = active,
-                    outgoingCall = if (active != null) null else freshOutgoing,
-                    incomingCall = if (active != null) null else nextIncoming,
+                    activeCall = result.activeCall,
+                    outgoingCall = result.outgoingCall,
+                    incomingCall = result.incomingCall,
                 )
             )
         }
@@ -2870,19 +3120,51 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         val existingActive = snap.directCallState.activeCall
-        if (existingActive != null) {
-            if (existingActive.partnerUid(user.uid) == friendUid) return
-            endActiveDirectCall()
+        if (existingActive != null && existingActive.partnerUid(user.uid) == friendUid) {
+            postDirectCallNotice(
+                en = "Already in a voice call with $friendName.",
+                fa = "در حال حاضر در تماس صوتی با $friendName هستید.",
+            )
+            return
         }
-        if (snap.directCallState.outgoingCall != null) {
-            cancelOutgoingDirectCall()
+
+        val activeToEnd = existingActive?.callId
+        val outgoingToCancel = snap.directCallState.outgoingCall?.callId
+        if (activeToEnd != null) {
+            handledTerminalDirectCallIds.add(activeToEnd)
+            knownLiveDirectCallIds.remove(activeToEnd)
+            if (pendingActiveDirectCall?.callId == activeToEnd) {
+                pendingActiveDirectCall = null
+                pendingActiveDirectCallAtMs = 0L
+            }
+        }
+        if (outgoingToCancel != null) {
+            directCallTimeoutJob?.cancel()
+            handledTerminalDirectCallIds.add(outgoingToCancel)
+            knownLiveDirectCallIds.remove(outgoingToCancel)
+            if (pendingOutgoingDirectCall?.callId == outgoingToCancel) {
+                pendingOutgoingDirectCall = null
+                pendingOutgoingDirectCallAtMs = 0L
+            }
         }
 
         val myName = snap.localDisplayName.ifBlank { user.displayName ?: "Guild Player" }
         val myAvatar = snap.localAvatarId
         viewModelScope.launch {
             _uiState.update {
-                it.copy(directCallState = it.directCallState.copy(isDialing = true))
+                it.copy(
+                    directCallState = it.directCallState.copy(
+                        isDialing = true,
+                        activeCall = if (activeToEnd != null) null else it.directCallState.activeCall,
+                        outgoingCall = if (outgoingToCancel != null) null else it.directCallState.outgoingCall,
+                    )
+                )
+            }
+            if (activeToEnd != null) {
+                runCatching { repo.updateDirectCallStatus(activeToEnd, DirectCallStatus.ENDED) }
+            }
+            if (outgoingToCancel != null) {
+                runCatching { repo.updateDirectCallStatus(outgoingToCancel, DirectCallStatus.ENDED) }
             }
             repo.initiateDirectCall(
                 callerName = myName,
@@ -2892,6 +3174,9 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 calleeAvatarId = friendAvatarId,
             ).onSuccess { call ->
                 soundManager.play(BoardSfx.WALKIE_KEY_ON, volumeScale = 0.85f)
+                knownLiveDirectCallIds.add(call.callId)
+                pendingOutgoingDirectCall = call
+                pendingOutgoingDirectCallAtMs = System.currentTimeMillis()
                 _uiState.update {
                     it.copy(
                         directCallState = it.directCallState.copy(
@@ -2944,6 +3229,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val outgoing = _uiState.value.directCallState.outgoingCall ?: return
         directCallTimeoutJob?.cancel()
         handledTerminalDirectCallIds.add(outgoing.callId)
+        knownLiveDirectCallIds.remove(outgoing.callId)
+        if (pendingOutgoingDirectCall?.callId == outgoing.callId) {
+            pendingOutgoingDirectCall = null
+            pendingOutgoingDirectCallAtMs = 0L
+        }
         _uiState.update {
             it.copy(directCallState = it.directCallState.copy(outgoingCall = null))
         }
@@ -2955,20 +3245,26 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun answerIncomingDirectCall() {
         val incoming = _uiState.value.directCallState.incomingCall ?: return
         val repo = getDirectCallRepo() ?: return
+        knownLiveDirectCallIds.add(incoming.callId)
         viewModelScope.launch {
             repo.answerDirectCall(incoming.callId)
                 .onSuccess {
                     soundManager.play(BoardSfx.WALKIE_KEY_ON, volumeScale = 0.9f)
+                    val activeRecord = incoming.copy(status = DirectCallStatus.ACTIVE)
+                    pendingActiveDirectCall = activeRecord
+                    pendingActiveDirectCallAtMs = System.currentTimeMillis()
                     _uiState.update {
                         it.copy(
                             directCallState = it.directCallState.copy(
                                 incomingCall = null,
-                                activeCall = incoming.copy(status = DirectCallStatus.ACTIVE),
+                                activeCall = activeRecord,
                             )
                         )
                     }
                 }
                 .onFailure {
+                    knownLiveDirectCallIds.remove(incoming.callId)
+                    handledTerminalDirectCallIds.add(incoming.callId)
                     _uiState.update {
                         it.copy(directCallState = it.directCallState.copy(incomingCall = null))
                     }
@@ -2983,6 +3279,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun declineIncomingDirectCall() {
         val incoming = _uiState.value.directCallState.incomingCall ?: return
         handledTerminalDirectCallIds.add(incoming.callId)
+        knownLiveDirectCallIds.remove(incoming.callId)
         _uiState.update {
             it.copy(directCallState = it.directCallState.copy(incomingCall = null))
         }
@@ -2994,6 +3291,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun endActiveDirectCall() {
         val active = _uiState.value.directCallState.activeCall ?: return
         handledTerminalDirectCallIds.add(active.callId)
+        knownLiveDirectCallIds.remove(active.callId)
+        if (pendingActiveDirectCall?.callId == active.callId) {
+            pendingActiveDirectCall = null
+            pendingActiveDirectCallAtMs = 0L
+        }
         soundManager.play(BoardSfx.WALKIE_ROGER_BEEP, volumeScale = 0.8f)
         _uiState.update {
             it.copy(directCallState = it.directCallState.copy(activeCall = null))
@@ -3047,7 +3349,6 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     companion object {
         private const val DIRECT_CALL_RING_TIMEOUT_MS = 25_000L
-        private const val DIRECT_CALL_STALE_RING_MS = 90_000L
     }
 
     private fun startLeaderboardObservers(uid: String, filter: LeaderboardGameFilter) {
@@ -3137,7 +3438,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         room: OnlineRoomSummary,
         onNavigateToLobby: (gameId: String, roomCode: String) -> Unit,
     ) {
-        openOnlineRoom(room.roomCode)
+        openOnlineRoom(room.roomCode, preloadedRoom = room)
         if (room.status == "LOBBY") {
             onNavigateToLobby(room.gameId, room.roomCode)
         }
@@ -3221,6 +3522,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         gameId: String = GameCatalog.CHINATOWN_ID,
         onCreated: (String) -> Unit = {},
     ) {
+        if (gameId !in GameCatalog.registeredGameIds) {
+            postBanner("Please choose a game type before creating a room.")
+            return
+        }
         val repo = getFirestoreRepo()
         if (repo == null) {
             postBanner("Online multiplayer requires Firebase configuration in this build.")
@@ -3231,20 +3536,32 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             postBanner("Sign in with Google first to create an online room.")
             return
         }
+        if (!onlineOperationGate.tryBeginRoomCreate()) return
         val playerName = _uiState.value.localDisplayName.ifBlank { currentUser.displayName ?: "Host" }
         val avatarId = _uiState.value.localAvatarId
         viewModelScope.launch {
-            _uiState.update { it.copy(isOnlineBusy = true) }
-            repo.createRoom(playerName, avatarId = avatarId, gameId = gameId)
-                .onSuccess { code ->
-                    _uiState.update { it.copy(isOnlineBusy = false) }
-                    openOnlineRoom(code)
-                    onCreated(code)
-                }
-                .onFailure { err ->
-                    _uiState.update { it.copy(isOnlineBusy = false) }
-                    postBanner(err.message ?: "Could not create online room.")
-                }
+            try {
+                _uiState.update { it.copy(isOnlineBusy = true) }
+                repo.createRoom(playerName, avatarId = avatarId, gameId = gameId)
+                    .onSuccess { code ->
+                        val initialSummary = repo.buildInitialHostRoomSummary(
+                            roomCode = code,
+                            hostUid = currentUser.uid,
+                            playerName = playerName,
+                            avatarId = avatarId,
+                            gameId = gameId,
+                        )
+                        _uiState.update { it.copy(isOnlineBusy = false) }
+                        openOnlineRoom(code, preloadedRoom = initialSummary)
+                        onCreated(code)
+                    }
+                    .onFailure { err ->
+                        _uiState.update { it.copy(isOnlineBusy = false) }
+                        postBanner(err.message ?: "Could not create online room.")
+                    }
+            } finally {
+                onlineOperationGate.endRoomCreate()
+            }
         }
     }
 
@@ -3259,37 +3576,88 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             postBanner("Sign in with Google first to join a room.")
             return
         }
+        if (!onlineOperationGate.tryBeginRoomJoin()) return
         val playerName = _uiState.value.localDisplayName.ifBlank { currentUser.displayName ?: "Player" }
         val avatarId = _uiState.value.localAvatarId
         viewModelScope.launch {
-            _uiState.update { it.copy(isOnlineBusy = true) }
-            repo.joinRoom(roomCode, playerName, avatarId = avatarId)
-                .onSuccess { code ->
-                    _uiState.update { it.copy(isOnlineBusy = false) }
-                    openOnlineRoom(code)
-                    onJoined(code)
-                }
-                .onFailure { err ->
-                    _uiState.update { it.copy(isOnlineBusy = false) }
-                    postBanner(err.message ?: "Could not join room.")
-                }
+            try {
+                _uiState.update { it.copy(isOnlineBusy = true) }
+                repo.joinRoomReturningSummary(roomCode, playerName, avatarId = avatarId)
+                    .onSuccess { joinedRoom ->
+                        _uiState.update { it.copy(isOnlineBusy = false) }
+                        openOnlineRoom(joinedRoom.roomCode, preloadedRoom = joinedRoom)
+                        if (
+                            joinedRoom.status == "IN_PROGRESS" &&
+                            joinedRoom.gameId == GameCatalog.CHINATOWN_ID &&
+                            joinedRoom.gameState != null
+                        ) {
+                            _uiState.update {
+                                it.copy(
+                                    gameState = joinedRoom.gameState,
+                                    viewingPlayerId = currentUser.uid,
+                                    privacyCurtainForPlayerId = null,
+                                )
+                            }
+                        }
+                        onJoined(joinedRoom.roomCode)
+                    }
+                    .onFailure { err ->
+                        _uiState.update { it.copy(isOnlineBusy = false) }
+                        postBanner(err.message ?: "Could not join room.")
+                    }
+            } finally {
+                onlineOperationGate.endRoomJoin()
+            }
         }
     }
 
-    fun openOnlineRoom(roomCode: String) {
+    fun openOnlineRoom(roomCode: String, preloadedRoom: OnlineRoomSummary? = null) {
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         val normalizedCode = roomCode.trim().uppercase()
         pendingEmptyDestroyJobs.remove(normalizedCode)?.cancel()
+        val alreadyObservingSameRoom = activeRoomJob?.isActive == true &&
+            _uiState.value.activeOnlineRoomCode == normalizedCode
+        if (alreadyObservingSameRoom) {
+            if (preloadedRoom != null) {
+                _uiState.update { current ->
+                    val curRoom = current.activeOnlineRoom
+                    val nextRoom = if (curRoom == null || preloadedRoom.revision > curRoom.revision) {
+                        preloadedRoom
+                    } else {
+                        curRoom
+                    }
+                    val clearedStale = if (nextRoom.status == "LOBBY" && current.gameState?.modeEnum() == GameMode.ONLINE) {
+                        null
+                    } else {
+                        current.gameState
+                    }
+                    current.copy(activeOnlineRoom = nextRoom, gameState = clearedStale)
+                }
+            }
+            viewModelScope.launch {
+                repo.markPresenceEntered(normalizedCode)
+            }
+            return
+        }
+
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
         roomChatJob?.cancel()
         processedOnlineActionIds.clear()
         seenChatMessageIds.clear()
         hasInitializedChatSnapshot = false
-        _uiState.update {
-            it.copy(
+        _uiState.update { current ->
+            val matchedPreload = preloadedRoom ?: current.activeOnlineRoom?.takeIf { it.roomCode == normalizedCode }
+            val clearedStale = if (matchedPreload?.status == "LOBBY" && current.gameState?.modeEnum() == GameMode.ONLINE) {
+                null
+            } else {
+                current.gameState
+            }
+            current.copy(
                 activeOnlineRoomCode = normalizedCode,
+                activeOnlineRoom = matchedPreload,
+                gameState = clearedStale,
                 roomChatState = RoomChatUiState(
                     roomCode = normalizedCode,
                     messagesState = OnlineUiState.Loading,
@@ -3323,6 +3691,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             it.copy(
                                 activeOnlineRoom = null,
                                 activeOnlineRoomCode = null,
+                                gameState = if (it.gameState?.modeEnum() == GameMode.ONLINE) null else it.gameState,
                                 roomChatState = RoomChatUiState(),
                             )
                         }
@@ -3331,15 +3700,21 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     val isChinatownRoom = room.gameId == GameCatalog.CHINATOWN_ID
                     _uiState.update { current ->
                         val nextGame = if (isChinatownRoom) room.gameState else null
+                        val updatedGameState = when {
+                            room.status == "LOBBY" && current.gameState?.modeEnum() == GameMode.ONLINE -> null
+                            isChinatownRoom && room.status != "LOBBY" && nextGame != null -> nextGame
+                            !isChinatownRoom && current.gameState?.modeEnum() == GameMode.ONLINE -> null
+                            else -> current.gameState
+                        }
                         current.copy(
                             activeOnlineRoom = room,
-                            gameState = if (isChinatownRoom && room.status != "LOBBY" && nextGame != null) nextGame else current.gameState,
+                            gameState = updatedGameState,
                             viewingPlayerId = if (isChinatownRoom && room.status != "LOBBY") uid else current.viewingPlayerId,
                             privacyCurtainForPlayerId = null,
                         )
                     }
                     if (isChinatownRoom && room.hostUid == uid && room.status == "IN_PROGRESS" && roomActionsJob == null) {
-                        startHostOnlineActionProcessor(roomCode)
+                        startHostOnlineActionProcessor(normalizedCode)
                     }
                     if (isChinatownRoom && room.status == "FINISHED" && room.gameState != null) {
                         maybeArchiveOnlineMatch(room.gameState, uid)
@@ -3503,39 +3878,44 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         val room = _uiState.value.activeOnlineRoom ?: return
-        if (room.hostUid != uid) return
+        if (room.hostUid != uid || room.status != "LOBBY") return
         if (room.roster.size !in 3..5) {
             postBanner("Need 3 to 5 players in the online lobby to deal Year 1.")
             return
         }
+        if (!onlineOperationGate.tryBeginMatchStart()) return
         val state = ChinatownEngine.createNewGame(
             sessionId = room.roomCode,
             mode = GameMode.ONLINE,
             seats = room.roster,
         )
         viewModelScope.launch {
-            _uiState.update { it.copy(isOnlineBusy = true) }
-            repo.publishHostGameState(room.roomCode, state, status = "IN_PROGRESS")
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(
-                            isOnlineBusy = false,
-                            gameState = state,
-                            viewingPlayerId = uid,
-                            privacyCurtainForPlayerId = null,
-                        )
+            try {
+                _uiState.update { it.copy(isOnlineBusy = true) }
+                repo.publishHostGameState(room.roomCode, state, status = "IN_PROGRESS")
+                    .onSuccess {
+                        _uiState.update {
+                            it.copy(
+                                isOnlineBusy = false,
+                                gameState = state,
+                                viewingPlayerId = uid,
+                                privacyCurtainForPlayerId = null,
+                            )
+                        }
+                        startHostOnlineActionProcessor(room.roomCode)
                     }
-                    startHostOnlineActionProcessor(room.roomCode)
-                }
-                .onFailure { err ->
-                    _uiState.update { it.copy(isOnlineBusy = false) }
-                    postBanner(err.message ?: "Failed to start online match.")
-                }
+                    .onFailure { err ->
+                        _uiState.update { it.copy(isOnlineBusy = false) }
+                        postBanner(err.message ?: "Failed to start online match.")
+                    }
+            } finally {
+                onlineOperationGate.endMatchStart()
+            }
         }
     }
 
     fun leaveActiveOnlineLobby(terminateIfHost: Boolean = true) {
-        val room = _uiState.value.activeOnlineRoom ?: return
+        val room = _uiState.value.activeOnlineRoom
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
         roomChatJob?.cancel()
@@ -3544,6 +3924,15 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         roomChatJob = null
         seenChatMessageIds.clear()
         hasInitializedChatSnapshot = false
+        _uiState.update {
+            it.copy(
+                activeOnlineRoomCode = null,
+                activeOnlineRoom = null,
+                gameState = if (it.gameState?.modeEnum() == GameMode.ONLINE) null else it.gameState,
+                roomChatState = RoomChatUiState(),
+            )
+        }
+        if (room == null) return
         viewModelScope.launch {
             val repo = getFirestoreRepo()
             val uid = currentOnlineUser()?.uid
@@ -3566,14 +3955,6 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 if (becameEmpty) {
                     scheduleEmptyRoomDestroyCheck(room.roomCode)
                 }
-            }
-            _uiState.update {
-                it.copy(
-                    activeOnlineRoomCode = null,
-                    activeOnlineRoom = null,
-                    gameState = null,
-                    roomChatState = RoomChatUiState(),
-                )
             }
         }
     }

@@ -2,13 +2,14 @@ package com.example.core.voice
 
 import android.content.Context
 import android.util.Base64
+import android.util.Log
 import com.example.R
 import com.google.firebase.Firebase
-import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CoroutineScope
@@ -86,12 +87,16 @@ class FirestoreWalkieTransport(
             idFieldName = "callId",
         )
 
+        private const val TAG = "FirestoreWalkie"
         private const val MAX_FRAMES_PER_BATCH = 3
         private const val FIRST_BURST_FRAMES = 2
         private const val BURST_IDLE_GAP_MS = 350L
         private const val FLUSH_DELAY_MS = 100L
         private const val MAX_SEEN_IDS = 200
-        private const val PRUNE_DELAY_MS = 18_000L
+        private const val PRUNE_DELAY_MS = 8_000L
+        private const val MAX_LISTENER_RETRIES = 6
+        private const val DIRECT_CALL_ACTIVE_RETRY_WINDOW_MS = 3_500L
+        private const val DIRECT_CALL_WRITE_RETRY_DELAY_MS = 350L
 
         /** Packs 1..N WalkieVoiceFrames into a single binary blob for compact Base64 transport. */
         fun encodeFrameBatch(frames: List<WalkieVoiceFrame>): ByteArray {
@@ -142,12 +147,18 @@ class FirestoreWalkieTransport(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val seqCounter = AtomicInteger(0)
     private val bufferLock = Any()
+    private val filterLock = Any()
     private val pendingFrames = mutableListOf<WalkieVoiceFrame>()
     private var flushJob: Job? = null
+    private var reconnectJob: Job? = null
     private var lastBatchSentAtMs: Long = 0L
     private var listenerRegistration: ListenerRegistration? = null
-    private val seenPacketIds = LinkedHashSet<String>()
-    private val startedAtEpochSec: Long = (System.currentTimeMillis() / 1000L) - 3L
+    private var reconnectAttempts: Int = 0
+    private val packetFilter = FirestoreWalkiePacketFilter(
+        isDirectCall = parentCollection == "directCalls",
+        maxSeenIds = MAX_SEEN_IDS,
+    )
+    private val createdAtMs: Long = System.currentTimeMillis()
     @Volatile
     private var closed = false
 
@@ -156,34 +167,42 @@ class FirestoreWalkieTransport(
 
     fun startListening() {
         if (closed || listenerRegistration != null) return
-        if (Firebase.auth.currentUser?.uid != localUid) return
+        val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+        if (currentUid != localUid) {
+            Log.w(TAG, "Skipping voice listener start on $transportKey: signed-in uid=$currentUid != localUid=$localUid")
+            return
+        }
 
         listenerRegistration = packetsCollection
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(40L)
             .addSnapshotListener { snapshot, error ->
-                if (closed || error != null || snapshot == null) return@addSnapshotListener
+                if (closed) return@addSnapshotListener
+                if (error != null) {
+                    Log.w(TAG, "Voice listener error on $transportKey: ${error.message}")
+                    listenerRegistration?.remove()
+                    listenerRegistration = null
+                    scheduleListenerReconnect()
+                    return@addSnapshotListener
+                }
+                if (snapshot == null) return@addSnapshotListener
+                reconnectAttempts = 0
+
                 val blocked = blockedUidsProvider()
                 val addedDocs = snapshot.documentChanges
                     .filter { it.type == DocumentChange.Type.ADDED }
                     .map { it.document }
                     .sortedBy { (it.getLong("seq") ?: 0L) }
+                val acceptedIds = synchronized(filterLock) {
+                    packetFilter.filterAddedPacketIds(addedDocs.map { it.id })
+                }.toHashSet()
+                if (acceptedIds.isEmpty()) return@addSnapshotListener
 
                 for (doc in addedDocs) {
-                    if (!seenPacketIds.add(doc.id)) continue
-                    if (seenPacketIds.size > MAX_SEEN_IDS) {
-                        val iter = seenPacketIds.iterator()
-                        if (iter.hasNext()) {
-                            iter.next()
-                            iter.remove()
-                        }
-                    }
+                    if (doc.id !in acceptedIds) continue
                     val senderUid = doc.getString("senderUid") ?: continue
                     if (senderUid == localUid) continue
                     if (senderUid in blocked) continue
-
-                    val createdAt = doc.getTimestamp("createdAt")
-                    if (createdAt != null && createdAt.seconds < startedAtEpochSec) continue
 
                     val targetUid = doc.getString("targetUid").orEmpty()
                     if (targetUid.isNotBlank() && targetUid != localUid) continue
@@ -209,6 +228,19 @@ class FirestoreWalkieTransport(
                     }
                 }
             }
+    }
+
+    private fun scheduleListenerReconnect() {
+        if (closed || reconnectAttempts >= MAX_LISTENER_RETRIES) return
+        reconnectAttempts++
+        val attempt = reconnectAttempts
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(1_500L * attempt)
+            if (!closed && listenerRegistration == null) {
+                startListening()
+            }
+        }
     }
 
     override fun sendVoiceFrame(frame: WalkieVoiceFrame) {
@@ -297,20 +329,44 @@ class FirestoreWalkieTransport(
         writeAndSchedulePrune(packetId, payloadMap)
     }
 
-    private fun writeAndSchedulePrune(packetId: String, payloadMap: Map<String, Any>) {
+    private fun writeAndSchedulePrune(
+        packetId: String,
+        payloadMap: Map<String, Any>,
+        isRetry: Boolean = false,
+    ) {
         val docRef = packetsCollection.document(packetId)
-        docRef.set(payloadMap).addOnSuccessListener {
-            scope.launch {
-                delay(PRUNE_DELAY_MS)
-                runCatching { docRef.delete() }
+        docRef.set(payloadMap)
+            .addOnSuccessListener {
+                scope.launch {
+                    delay(PRUNE_DELAY_MS)
+                    runCatching { docRef.delete() }
+                }
             }
-        }
+            .addOnFailureListener { err ->
+                Log.w(TAG, "Voice packet write failed on $transportKey/$packetId (retry=$isRetry): ${err.message}")
+                val fsCode = (err as? FirebaseFirestoreException)?.code
+                val withinWarmup = parentCollection == "directCalls" &&
+                    (System.currentTimeMillis() - createdAtMs) <= DIRECT_CALL_ACTIVE_RETRY_WINDOW_MS
+                if (!closed &&
+                    !isRetry &&
+                    withinWarmup &&
+                    fsCode == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                ) {
+                    scope.launch {
+                        delay(DIRECT_CALL_WRITE_RETRY_DELAY_MS)
+                        if (!closed) {
+                            writeAndSchedulePrune(packetId, payloadMap, isRetry = true)
+                        }
+                    }
+                }
+            }
     }
 
     fun close() {
         if (closed) return
         closed = true
         flushJob?.cancel()
+        reconnectJob?.cancel()
         synchronized(bufferLock) { pendingFrames.clear() }
         listenerRegistration?.remove()
         listenerRegistration = null

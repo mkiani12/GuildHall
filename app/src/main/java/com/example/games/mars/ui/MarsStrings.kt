@@ -125,6 +125,27 @@ class MarsStringBundle(val isPersian: Boolean) {
     val consoleFocusMapLabel: String get() = if (isPersian) "تمرکز روی نقشه" else "Focus map"
     val consoleShowToolsLabel: String get() = if (isPersian) "نمایش پنل" else "Show deck"
 
+    // Generation-Grouped Telemetry Logs
+    val logAllGenerations: String get() = if (isPersian) "همه نسل‌ها" else "All Gens"
+    val logFilterAll: String get() = if (isPersian) "همه" else "All"
+    val logFilterCards: String get() = if (isPersian) "کارت‌ها" else "Cards"
+    val logFilterOthers: String get() = if (isPersian) "دیگران" else "Others"
+    val logNewestFirst: String get() = if (isPersian) "جدیدترین" else "Newest"
+    val logOldestFirst: String get() = if (isPersian) "قدیمی‌ترین" else "Oldest"
+    val logYouBadge: String get() = if (isPersian) "شما" else "YOU"
+    val logRivalBadge: String get() = if (isPersian) "رقیب" else "RIVAL"
+    val logPaidLabel: String get() = if (isPersian) "پرداخت:" else "Paid:"
+    val logTapToInspectCard: String get() = if (isPersian) "لمس برای نمای کامل کارت" else "Tap to inspect full card"
+    val logEmptyFilter: String get() = if (isPersian) "رویدادی با این فیلتر ثبت نشده است." else "No log events match this filter yet."
+    val logCloseLabel: String get() = if (isPersian) "بستن" else "Close"
+    val logInspectCardTitle: String get() = if (isPersian) "کارت پروژه ثبت‌شده" else "Logged Project Card"
+    val logRevealedCardLabel: String get() = if (isPersian) "کارت رو شده:" else "Revealed:"
+    val logCopiedCardLabel: String get() = if (isPersian) "کارت کپی‌شده:" else "Copied:"
+    val logActionPrefix: String get() = if (isPersian) "اقدام:" else "Action:"
+    val logPassivePrefix: String get() = if (isPersian) "تأثیر:" else "Effect:"
+    fun logEventsCount(n: Int): String = if (isPersian) "$n رویداد" else if (n == 1) "1 event" else "$n events"
+    fun logCardsCount(n: Int): String = if (isPersian) "$n کارت" else if (n == 1) "1 card" else "$n cards"
+
     fun phaseLabel(phase: MarsPhase): String = when (phase) {
         MarsPhase.MARS_CORP_SELECT -> if (isPersian) "انتخاب شرکت" else "Corp Setup"
         MarsPhase.MARS_RESEARCH_DRAFT -> if (isPersian) "درفت کارت" else "Drafting"

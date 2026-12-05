@@ -10,6 +10,8 @@ import com.example.games.mars.model.MarsActionKind
 import com.example.games.mars.model.MarsAward
 import com.example.games.mars.model.MarsCardCategory
 import com.example.games.mars.model.MarsHexSpace
+import com.example.games.mars.model.MarsLogCategory
+import com.example.games.mars.model.MarsLogEntry
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsMilestone
 import com.example.games.mars.model.MarsPayment
@@ -118,6 +120,19 @@ object MarsRulesEngine {
         } else {
             "Gen 1 · ${players.size} megacorporations entering Tharsis (${if (effectiveCorpEra) "Corporate Era" else "Standard"}${if (effectiveDraft) " + Draft" else ""})."
         }
+        val startEntry = MarsLogEntry(
+            id = 1,
+            generation = 1,
+            category = MarsLogCategory.GENERATION,
+            titleEn = "Generation 1 · Mission Initialized",
+            titleFa = "نسل ۱ · آغاز ماموریت مریخ",
+            detailEn = startLog,
+            detailFa = if (isSolo) {
+                "ماموریت تک‌نفره ۱۴ نسلی (TR ۱۴، ۲ شهر و ۲ فضای سبز بی‌طرف)"
+            } else {
+                "${players.size} شرکت وارد تارسیس شدند (${if (effectiveCorpEra) "عصر شرکت‌ها" else "استاندارد"}${if (effectiveDraft) " + درفت" else ""})"
+            },
+        )
 
         return MarsMatchState(
             matchId = matchId,
@@ -137,6 +152,7 @@ object MarsRulesEngine {
             discardIds = emptyList(),
             players = players,
             turnLog = listOf(startLog),
+            structuredLog = listOf(startEntry),
             revision = 1,
             seed = seed,
         )
@@ -585,13 +601,47 @@ object MarsRulesEngine {
         var working = state.copy(
             players = state.players.toMutableList().also { it[pIdx] = updatedPlayer },
             discardIds = state.discardIds + discarded,
-            turnLog = (state.turnLog + "${player.name} leads ${corp.nameEn} (${keptCards.size} cards kept).").takeLast(60),
         )
 
         // Check if Inventrix draws 3 cards immediately
         if (corp.firstActionKey == "DRAW_3") {
             working = drawCardsForPlayer(working, player.id, 3)
         }
+
+        val finalStarting = working.playerById(player.id) ?: updatedPlayer
+        val extraEn = buildList {
+            if (corp.firstActionKey == "DRAW_3") add("Inventrix drew 3 cards")
+            if (corp.id == MarsCorpCatalog.SATURN_SYSTEMS) add("+1 M€ prod (Jovian)")
+        }.joinToString(" · ")
+        val extraFa = buildList {
+            if (corp.firstActionKey == "DRAW_3") add("اینونتریکس ۳ کارت کشید")
+            if (corp.id == MarsCorpCatalog.SATURN_SYSTEMS) add("+۱ تولید M€")
+        }.joinToString(" · ")
+
+        working = MarsTelemetryLogFormatter.appendLog(
+            working,
+            MarsLogEntry(
+                generation = working.generation,
+                category = MarsLogCategory.CORPORATION,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                corporationId = corp.id,
+                paidCostMc = cardCost,
+                paymentSummary = if (corp.isBeginner) "0 M€ (Beginner)" else "$cardCost M€ (${keptCards.size} × 3 M€)",
+                titleEn = "${player.name} leads ${corp.nameEn}",
+                titleFa = "${player.name} شرکت ${corp.nameFa} را هدایت می‌کند",
+                detailEn = listOfNotNull(
+                    "Kept ${keptCards.size} starting cards · Starting M€: ${finalStarting.resources.mc}",
+                    extraEn.ifBlank { null },
+                ).joinToString(" · "),
+                detailFa = listOfNotNull(
+                    "${keptCards.size} کارت اولیه نگه داشت · M€ شروع: ${finalStarting.resources.mc}",
+                    extraFa.ifBlank { null },
+                ).joinToString(" · "),
+            ),
+            plainLine = "${player.name} leads ${corp.nameEn} (${keptCards.size} cards kept).",
+        )
 
         // If all players have confirmed their corporations, enter Action Phase!
         if (working.players.all { it.setupConfirmed }) {
@@ -688,12 +738,21 @@ object MarsRulesEngine {
                 players = nextPlayers,
                 phase = if (draftComplete) MarsPhase.MARS_RESEARCH_BUY else MarsPhase.MARS_RESEARCH_DRAFT,
                 activePlayerIndex = working.firstPlayerIndex,
-                turnLog = if (draftComplete) {
-                    (working.turnLog + "Gen ${working.generation} · Draft complete! Choose cards to buy (3 M€ each).").takeLast(60)
-                } else {
-                    working.turnLog
-                },
             )
+            if (draftComplete) {
+                working = MarsTelemetryLogFormatter.appendLog(
+                    working,
+                    MarsLogEntry(
+                        generation = working.generation,
+                        category = MarsLogCategory.GENERATION,
+                        titleEn = "Gen ${working.generation} · Draft Complete",
+                        titleFa = "نسل ${working.generation} · پایان درفت",
+                        detailEn = "Select drafted project cards to buy for 3 M€ each.",
+                        detailFa = "کارت‌های درفت‌شده را با هزینه ۳ M€ بخرید.",
+                    ),
+                    plainLine = "Gen ${working.generation} · Draft complete! Choose cards to buy (3 M€ each).",
+                )
+            }
         } else {
             val nextPicker = working.players.indexOfFirst { it.draftSubmittedPickId == null && it.draftPackIds.isNotEmpty() }
             if (nextPicker >= 0) working = working.copy(activePlayerIndex = nextPicker)
@@ -726,10 +785,25 @@ object MarsRulesEngine {
             researchConfirmed = true,
         )
 
-        var working = state.copy(
-            players = state.players.toMutableList().also { it[pIdx] = updatedPlayer },
-            discardIds = state.discardIds + discarded,
-            turnLog = (state.turnLog + "${player.name} bought ${buyIds.size} project card(s).").takeLast(60),
+        var working = MarsTelemetryLogFormatter.appendLog(
+            state.copy(
+                players = state.players.toMutableList().also { it[pIdx] = updatedPlayer },
+                discardIds = state.discardIds + discarded,
+            ),
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.RESEARCH_PASS,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                paidCostMc = totalCost,
+                paymentSummary = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, false),
+                titleEn = "${player.name} bought ${buyIds.size} project card(s)",
+                titleFa = "${player.name} تعداد ${buyIds.size} کارت پروژه خرید",
+                detailEn = "Paid ${MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, false)} · ${discarded.size} discarded",
+                detailFa = "پرداخت: ${MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, true)} · ${discarded.size} دور ریخته شد",
+            ),
+            plainLine = "${player.name} bought ${buyIds.size} project card(s) ($totalCost M€).",
         )
 
         if (working.players.all { it.researchConfirmed }) {
@@ -788,9 +862,7 @@ object MarsRulesEngine {
             return Result.failure(IllegalArgumentException("Payment does not cover ${playability.effectiveCost} M€."))
         }
 
-        var working = state
-        // Spend payment & move card from hand to played tableau/events
-        working = updatePlayer(working, player.id) { p ->
+        var working = updatePlayer(state, player.id) { p ->
             val newHand = p.handCardIds.filterNot { it == cardId }
             val newPlayed = if (card.category != MarsCardCategory.EVENT_RED) p.playedCardIds + cardId else p.playedCardIds
             val newEvents = if (card.category == MarsCardCategory.EVENT_RED) p.playedEventIds + cardId else p.playedEventIds
@@ -808,6 +880,9 @@ object MarsRulesEngine {
                 actionsTakenThisTurn = p.actionsTakenThisTurn + 1,
             )
         }
+        val stateAfterPayment = working
+        val structStartIdx = stateAfterPayment.structuredLog.size
+        val plainStartIdx = stateAfterPayment.turnLog.size
 
         // Credicor +4 M€ rebate on basic cost >= 20
         if (player.corporationId == MarsCorpCatalog.CREDICOR && card.cost >= 20) {
@@ -936,8 +1011,38 @@ object MarsRulesEngine {
             }
         }
 
-        working = working.copy(
-            turnLog = (working.turnLog + "${player.name} played ${card.nameEn} (${playability.effectiveCost} M€).").takeLast(60),
+        val steelVal = steelValue(player)
+        val tiVal = titaniumValue(player)
+        val payEn = MarsTelemetryLogFormatter.formatPaymentBreakdown(payment, steelVal, tiVal, isPersian = false)
+        val payFa = MarsTelemetryLogFormatter.formatPaymentBreakdown(payment, steelVal, tiVal, isPersian = true)
+        val discEn = if (playability.effectiveCost < card.cost) " (base ${card.cost} M€, discounted)" else ""
+        val discFa = if (playability.effectiveCost < card.cost) " (پایه ${card.cost} M€، با تخفیف)" else ""
+        val diffEn = MarsTelemetryLogFormatter.summarizeStateDiff(stateAfterPayment, working, player.id, isPersian = false)
+        val diffFa = MarsTelemetryLogFormatter.summarizeStateDiff(stateAfterPayment, working, player.id, isPersian = true)
+        val pendingNoteEn = working.pendingPrompt?.takeIf { it.playerId == player.id }?.let { "Pending: ${it.titleEn}" }
+        val pendingNoteFa = working.pendingPrompt?.takeIf { it.playerId == player.id }?.let { "در انتظار: ${it.titleFa}" }
+
+        val cardEntry = MarsLogEntry(
+            generation = working.generation,
+            category = MarsLogCategory.CARD_PLAYED,
+            actorPlayerId = player.id,
+            actorName = player.name,
+            actorColorHex = player.colorHex,
+            cardId = card.id,
+            paidCostMc = playability.effectiveCost,
+            paymentSummary = payEn,
+            deltasSummary = diffEn,
+            titleEn = "${player.name} played ${card.nameEn}",
+            titleFa = "${player.name} کارت ${card.nameFa} را بازی کرد",
+            detailEn = listOfNotNull("Paid: $payEn$discEn", diffEn.ifBlank { null }, pendingNoteEn).joinToString(" · "),
+            detailFa = listOfNotNull("پرداخت: $payFa$discFa", diffFa.ifBlank { null }, pendingNoteFa).joinToString(" · "),
+        )
+        working = MarsTelemetryLogFormatter.insertLogBeforeSubEvents(
+            state = working,
+            structuredStartIndex = structStartIdx,
+            plainStartIndex = plainStartIdx,
+            entry = cardEntry,
+            plainLine = "${player.name} played ${card.nameEn} (${playability.effectiveCost} M€)${if (diffEn.isNotBlank()) " [$diffEn]" else ""}.",
         )
 
         return Result.success(maybeAutoAdvanceTurn(working))
@@ -963,14 +1068,36 @@ object MarsRulesEngine {
                 )
             }
             working = raisePlayerTr(working, player.id, 1)
-            working = working.copy(
-                turnLog = (working.turnLog + "${player.name} activated UNMI (-3 M€ → +1 TR).").takeLast(60),
+            val newTr = working.playerById(player.id)?.tr ?: (player.tr + 1)
+            working = MarsTelemetryLogFormatter.appendLog(
+                working,
+                MarsLogEntry(
+                    generation = working.generation,
+                    category = MarsLogCategory.CARD_ACTION,
+                    actorPlayerId = player.id,
+                    actorName = player.name,
+                    actorColorHex = player.colorHex,
+                    corporationId = MarsCorpCatalog.UNMI,
+                    paidCostMc = 3,
+                    paymentSummary = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, false),
+                    deltasSummary = "+1 TR (now TR $newTr)",
+                    titleEn = "${player.name} activated UNMI",
+                    titleFa = "${player.name} اقدام شرکت UNMI را فعال کرد",
+                    detailEn = "Paid ${MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, false)} → +1 TR (TR $newTr)",
+                    detailFa = "پرداخت ${MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, true)} ← +۱ TR (TR $newTr)",
+                ),
+                plainLine = "${player.name} activated UNMI (-3 M€ → +1 TR).",
             )
             return Result.success(maybeAutoAdvanceTurn(working))
         }
 
         val spec = MarsCardCatalog.get(cardId) ?: return Result.failure(IllegalArgumentException("Unknown card."))
         val act = spec.action ?: return Result.failure(IllegalArgumentException("Card has no action."))
+        val beforeActionState = working
+        val structStartIdx = working.structuredLog.size
+        val plainStartIdx = working.turnLog.size
+        var searchRevealedCardId: String? = null
+        var searchHit = false
 
         // Pay costs
         val allowSteel = act.specialKey == "PLACE_OCEAN_STEEL"
@@ -1017,6 +1144,8 @@ object MarsRulesEngine {
                 if (revealed != null) {
                     val revSpec = MarsCardCatalog.get(revealed)
                     val hit = revSpec != null && MarsTag.MICROBE in revSpec.tags
+                    searchRevealedCardId = revealed
+                    searchHit = hit
                     if (hit) {
                         working = updatePlayer(working, player.id) { p ->
                             p.copy(cardResources = p.cardResources + (cardId to ((p.cardResources[cardId] ?: 0) + 1)))
@@ -1024,7 +1153,6 @@ object MarsRulesEngine {
                     }
                     working = working.copy(
                         discardIds = working.discardIds + revealed,
-                        turnLog = (working.turnLog + "${player.name} Search For Life revealed ${revSpec?.nameEn}: ${if (hit) "MICROBE FOUND! (+1 Science)" else "no microbe"}.").takeLast(60),
                     )
                 }
             }
@@ -1128,9 +1256,58 @@ object MarsRulesEngine {
             }
         }
 
-        if (act.specialKey != "SEARCH_FOR_LIFE") {
-            working = working.copy(
-                turnLog = (working.turnLog + "${player.name} activated ${spec.nameEn}.").takeLast(60),
+        if (act.specialKey == "SEARCH_FOR_LIFE") {
+            val revSpec = searchRevealedCardId?.let { MarsCardCatalog.get(it) }
+            val resultEn = if (searchHit) "MICROBE FOUND! (+1 Science)" else "No Microbe tag"
+            val resultFa = if (searchHit) "میکروب پیدا شد! (+۱ علم)" else "نشان میکروب نداشت"
+            val revNameEn = revSpec?.nameEn ?: "Deck Empty"
+            val revNameFa = revSpec?.nameFa ?: "دسته خالی"
+            working = MarsTelemetryLogFormatter.appendLog(
+                working,
+                MarsLogEntry(
+                    generation = working.generation,
+                    category = MarsLogCategory.CARD_ACTION,
+                    actorPlayerId = player.id,
+                    actorName = player.name,
+                    actorColorHex = player.colorHex,
+                    cardId = spec.id,
+                    secondaryCardId = searchRevealedCardId,
+                    paidCostMc = act.mcCost,
+                    deltasSummary = if (searchHit) "+1 Science (${spec.nameEn})" else resultEn,
+                    titleEn = "${player.name} activated ${spec.nameEn}",
+                    titleFa = "${player.name} کارت ${spec.nameFa} را فعال کرد",
+                    detailEn = "Revealed $revNameEn · $resultEn (-1 M€)",
+                    detailFa = "کارت رو شده: $revNameFa · $resultFa (-۱ M€)",
+                ),
+                plainLine = "${player.name} Search For Life revealed $revNameEn: $resultEn.",
+            )
+        } else {
+            val diffEn = MarsTelemetryLogFormatter.summarizeStateDiff(beforeActionState, working, player.id, false)
+            val diffFa = MarsTelemetryLogFormatter.summarizeStateDiff(beforeActionState, working, player.id, true)
+            val pendingEn = working.pendingPrompt?.takeIf { it.playerId == player.id }?.let { "Pending: ${it.titleEn}" }
+            val pendingFa = working.pendingPrompt?.takeIf { it.playerId == player.id }?.let { "در انتظار: ${it.titleFa}" }
+            working = MarsTelemetryLogFormatter.insertLogBeforeSubEvents(
+                working,
+                structStartIdx,
+                plainStartIdx,
+                MarsLogEntry(
+                    generation = working.generation,
+                    category = MarsLogCategory.CARD_ACTION,
+                    actorPlayerId = player.id,
+                    actorName = player.name,
+                    actorColorHex = player.colorHex,
+                    cardId = spec.id,
+                    paidCostMc = if (act.mcCost > 0) act.mcCost else null,
+                    paymentSummary = if (pay.mc > 0 || pay.steel > 0 || pay.titanium > 0 || pay.heat > 0) {
+                        MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, steelValue(player), titaniumValue(player), false)
+                    } else "",
+                    deltasSummary = diffEn,
+                    titleEn = "${player.name} activated ${spec.nameEn}",
+                    titleFa = "${player.name} کارت ${spec.nameFa} را فعال کرد",
+                    detailEn = listOfNotNull(act.labelEn, diffEn.ifBlank { null }, pendingEn).joinToString(" · "),
+                    detailFa = listOfNotNull(act.labelFa, diffFa.ifBlank { null }, pendingFa).joinToString(" · "),
+                ),
+                plainLine = "${player.name} activated ${spec.nameEn}${if (diffEn.isNotBlank()) " ($diffEn)" else ""}.",
             )
         }
         return Result.success(maybeAutoAdvanceTurn(working))
@@ -1184,6 +1361,9 @@ object MarsRulesEngine {
         }
 
         val pay = computeOptimalPayment(player, cost, allowSteel = false, allowTitanium = false)
+        val beforeStdState = state
+        val structStartIdx = state.structuredLog.size
+        val plainStartIdx = state.turnLog.size
         var working = updatePlayer(state, player.id) { p ->
             var r = spendPayment(p.resources, pay)
             // Standard Technology +3 M€ rebate
@@ -1246,8 +1426,33 @@ object MarsRulesEngine {
             MarsStandardProject.SELL_PATENTS -> Unit
         }
 
-        working = working.copy(
-            turnLog = (working.turnLog + "${player.name} used Standard Project: ${project.name.replace('_', ' ')}.").takeLast(60),
+        val projEn = MarsTelemetryLogFormatter.formatStandardProjectName(project, isPersian = false)
+        val projFa = MarsTelemetryLogFormatter.formatStandardProjectName(project, isPersian = true)
+        val payEn = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, isPersian = false)
+        val payFa = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, isPersian = true)
+        val diffEn = MarsTelemetryLogFormatter.summarizeStateDiff(beforeStdState, working, player.id, isPersian = false)
+        val diffFa = MarsTelemetryLogFormatter.summarizeStateDiff(beforeStdState, working, player.id, isPersian = true)
+        val pendingEn = working.pendingPrompt?.takeIf { it.playerId == player.id }?.let { "Select hex on map" }
+        val pendingFa = working.pendingPrompt?.takeIf { it.playerId == player.id }?.let { "انتخاب خانه روی نقشه" }
+        working = MarsTelemetryLogFormatter.insertLogBeforeSubEvents(
+            working,
+            structStartIdx,
+            plainStartIdx,
+            MarsLogEntry(
+                generation = working.generation,
+                category = MarsLogCategory.STANDARD_PROJECT,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                paidCostMc = cost,
+                paymentSummary = payEn,
+                deltasSummary = diffEn,
+                titleEn = "${player.name} used Standard Project: $projEn",
+                titleFa = "${player.name} پروژه استاندارد $projFa را اجرا کرد",
+                detailEn = listOfNotNull("Paid $payEn", diffEn.ifBlank { null }, pendingEn).joinToString(" · "),
+                detailFa = listOfNotNull("پرداخت $payFa", diffFa.ifBlank { null }, pendingFa).joinToString(" · "),
+            ),
+            plainLine = "${player.name} used Standard Project: ${project.name.replace('_', ' ')} ($payEn).",
         )
         return Result.success(maybeAutoAdvanceTurn(working))
     }
@@ -1255,7 +1460,7 @@ object MarsRulesEngine {
     private fun sellPatentsNow(state: MarsMatchState, player: MarsPlayerState, cardIds: List<String>): Result<MarsMatchState> {
         val valid = cardIds.filter { it in player.handCardIds }.distinct()
         if (valid.isEmpty()) return Result.failure(IllegalArgumentException("Select at least 1 card to sell."))
-        val working = updatePlayer(state, player.id) {
+        val updated = updatePlayer(state, player.id) {
             it.copy(
                 handCardIds = it.handCardIds.filterNot { cid -> cid in valid },
                 resources = it.resources.add(MarsResourceType.MC, valid.size),
@@ -1264,7 +1469,22 @@ object MarsRulesEngine {
         }.copy(
             discardIds = state.discardIds + valid,
             pendingPrompt = null,
-            turnLog = (state.turnLog + "${player.name} sold ${valid.size} patent(s) for +${valid.size} M€.").takeLast(60),
+        )
+        val working = MarsTelemetryLogFormatter.appendLog(
+            updated,
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.STANDARD_PROJECT,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                deltasSummary = "+${valid.size} M€",
+                titleEn = "${player.name} sold ${valid.size} patent(s)",
+                titleFa = "${player.name} تعداد ${valid.size} اختراع فروخت",
+                detailEn = "Discarded ${valid.size} card(s) from hand → +${valid.size} M€",
+                detailFa = "${valid.size} کارت دور انداخت ← +${valid.size} M€",
+            ),
+            plainLine = "${player.name} sold ${valid.size} patent(s) for +${valid.size} M€.",
         )
         return Result.success(maybeAutoAdvanceTurn(working))
     }
@@ -1288,7 +1508,7 @@ object MarsRulesEngine {
             return Result.failure(IllegalStateException("No available land hex for Greenery."))
         }
 
-        val working = updatePlayer(state, player.id) {
+        val updated = updatePlayer(state, player.id) {
             it.copy(
                 resources = it.resources.add(MarsResourceType.PLANTS, -cost),
                 actionsTakenThisTurn = if (isFinalPhase) it.actionsTakenThisTurn else it.actionsTakenThisTurn + 1,
@@ -1303,7 +1523,22 @@ object MarsRulesEngine {
                 titleEn = "Place Greenery (-$cost Plants)",
                 titleFa = "ساخت فضای سبز (-$cost گیاه)",
             ),
-            turnLog = (state.turnLog + "${player.name} converted $cost Plants into a Greenery.").takeLast(60),
+        )
+        val working = MarsTelemetryLogFormatter.appendLog(
+            updated,
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.CONVERSION,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                deltasSummary = "-$cost Plants → Greenery",
+                titleEn = "${player.name} converted $cost Plants to Greenery",
+                titleFa = "${player.name} تعداد $cost گیاه را به فضای سبز تبدیل کرد",
+                detailEn = "Spent $cost Plants · Placing Greenery tile",
+                detailFa = "$cost گیاه خرج شد · در حال کاشت فضای سبز",
+            ),
+            plainLine = "${player.name} converted $cost Plants into a Greenery.",
         )
         return Result.success(working)
     }
@@ -1313,6 +1548,8 @@ object MarsRulesEngine {
         if (player.resources.heat < 8) return Result.failure(IllegalStateException("Needs 8 Heat."))
         if (state.temperature >= MAX_TEMP) return Result.failure(IllegalStateException("Temperature is already +8°C."))
 
+        val structStartIdx = state.structuredLog.size
+        val plainStartIdx = state.turnLog.size
         var working = updatePlayer(state, player.id) {
             it.copy(
                 resources = it.resources.add(MarsResourceType.HEAT, -8),
@@ -1320,8 +1557,24 @@ object MarsRulesEngine {
             )
         }
         working = raiseTemperature(working, player.id, 1)
-        working = working.copy(
-            turnLog = (working.turnLog + "${player.name} converted 8 Heat → +2°C Temperature.").takeLast(60),
+        val newTr = working.playerById(player.id)?.tr ?: (player.tr + 1)
+        working = MarsTelemetryLogFormatter.insertLogBeforeSubEvents(
+            working,
+            structStartIdx,
+            plainStartIdx,
+            MarsLogEntry(
+                generation = working.generation,
+                category = MarsLogCategory.CONVERSION,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                deltasSummary = "-8 Heat · +2°C Temp (${working.temperature}°C) · +1 TR (TR $newTr)",
+                titleEn = "${player.name} converted Heat → +2°C Temp",
+                titleFa = "${player.name} ۸ گرما را به +۲°C دما تبدیل کرد",
+                detailEn = "Spent 8 Heat · Mars now ${working.temperature}°C · +1 TR (now TR $newTr)",
+                detailFa = "۸ گرما خرج شد · دمای مریخ ${working.temperature}°C · +۱ TR (اکنون $newTr)",
+            ),
+            plainLine = "${player.name} converted 8 Heat → +2°C Temperature (${working.temperature}°C).",
         )
         return Result.success(maybeAutoAdvanceTurn(working))
     }
@@ -1333,14 +1586,34 @@ object MarsRulesEngine {
             return Result.failure(IllegalStateException("Cannot claim milestone ${ms.name}."))
         }
         val pay = computeOptimalPayment(player, MILESTONE_COST, allowSteel = false, allowTitanium = false)
-        val working = updatePlayer(state, player.id) {
-            it.copy(
-                resources = spendPayment(it.resources, pay),
-                actionsTakenThisTurn = it.actionsTakenThisTurn + 1,
-            )
-        }.copy(
-            claimedMilestones = state.claimedMilestones + (ms to player.id),
-            turnLog = (state.turnLog + "${player.name} claimed Milestone: ${ms.name} (5 VP)!").takeLast(60),
+        val msEn = MarsTelemetryLogFormatter.formatMilestoneName(ms, false)
+        val msFa = MarsTelemetryLogFormatter.formatMilestoneName(ms, true)
+        val payEn = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, false)
+        val payFa = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, true)
+        val working = MarsTelemetryLogFormatter.appendLog(
+            updatePlayer(state, player.id) {
+                it.copy(
+                    resources = spendPayment(it.resources, pay),
+                    actionsTakenThisTurn = it.actionsTakenThisTurn + 1,
+                )
+            }.copy(
+                claimedMilestones = state.claimedMilestones + (ms to player.id),
+            ),
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.MILESTONE_AWARD,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                paidCostMc = MILESTONE_COST,
+                paymentSummary = payEn,
+                deltasSummary = "+5 VP (${state.claimedMilestones.size + 1}/$MAX_MILESTONES claimed)",
+                titleEn = "${player.name} claimed Milestone: $msEn",
+                titleFa = "${player.name} نشان افتخار $msFa را ثبت کرد",
+                detailEn = "Paid $payEn · Worth 5 VP at endgame",
+                detailFa = "پرداخت $payFa · ارزش ۵ امتیاز در پایان بازی",
+            ),
+            plainLine = "${player.name} claimed Milestone: $msEn ($MILESTONE_COST M€, 5 VP)!",
         )
         return Result.success(maybeAutoAdvanceTurn(working))
     }
@@ -1353,14 +1626,34 @@ object MarsRulesEngine {
         }
         val cost = nextAwardCost(state)!!
         val pay = computeOptimalPayment(player, cost, allowSteel = false, allowTitanium = false)
-        val working = updatePlayer(state, player.id) {
-            it.copy(
-                resources = spendPayment(it.resources, pay),
-                actionsTakenThisTurn = it.actionsTakenThisTurn + 1,
-            )
-        }.copy(
-            fundedAwards = state.fundedAwards + award,
-            turnLog = (state.turnLog + "${player.name} funded Award: ${award.name} ($cost M€)!").takeLast(60),
+        val awEn = MarsTelemetryLogFormatter.formatAwardName(award, false)
+        val awFa = MarsTelemetryLogFormatter.formatAwardName(award, true)
+        val payEn = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, false)
+        val payFa = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, true)
+        val working = MarsTelemetryLogFormatter.appendLog(
+            updatePlayer(state, player.id) {
+                it.copy(
+                    resources = spendPayment(it.resources, pay),
+                    actionsTakenThisTurn = it.actionsTakenThisTurn + 1,
+                )
+            }.copy(
+                fundedAwards = state.fundedAwards + award,
+            ),
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.MILESTONE_AWARD,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                paidCostMc = cost,
+                paymentSummary = payEn,
+                deltasSummary = "Funded (${state.fundedAwards.size + 1}/$MAX_AWARDS · 5/2 VP)",
+                titleEn = "${player.name} funded Award: $awEn",
+                titleFa = "${player.name} جایزه $awFa را حمایت مالی کرد",
+                detailEn = "Paid $payEn · Endgame 5 VP (1st) / 2 VP (2nd)",
+                detailFa = "پرداخت $payFa · ۵ امتیاز نفر اول / ۲ امتیاز نفر دوم",
+            ),
+            plainLine = "${player.name} funded Award: $awEn ($cost M€)!",
         )
         return Result.success(maybeAutoAdvanceTurn(working))
     }
@@ -1377,10 +1670,30 @@ object MarsRulesEngine {
 
         var working = state
         if (prompt.kind == MarsPromptKind.LAND_CLAIM) {
+            val targetHex = working.hexById(hexId)
+            val hexLabel = if (targetHex != null) MarsTelemetryLogFormatter.formatHexLabel(targetHex) else hexId
+            val actor = working.playerById(prompt.playerId)
+            val srcSpec = MarsCardCatalog.get(prompt.sourceCardId)
             working = working.copy(
                 hexes = working.hexes.map { if (it.id == hexId) it.copy(landClaimedBy = prompt.playerId) else it },
                 pendingPrompt = null,
-                turnLog = (working.turnLog + "Land Claim marker placed on $hexId.").takeLast(60),
+            )
+            working = MarsTelemetryLogFormatter.appendLog(
+                working,
+                MarsLogEntry(
+                    generation = working.generation,
+                    category = MarsLogCategory.TILE_PLACED,
+                    actorPlayerId = actor?.id ?: prompt.playerId,
+                    actorName = actor?.name.orEmpty(),
+                    actorColorHex = actor?.colorHex ?: 0xFFD27D46L,
+                    cardId = srcSpec?.id,
+                    hexLabel = hexLabel,
+                    titleEn = "${actor?.name ?: "Player"} placed Land Claim marker",
+                    titleFa = "${actor?.name ?: "بازیکن"} نشانگر تملک زمین قرار داد",
+                    detailEn = "Reserved $hexLabel",
+                    detailFa = "خانه $hexLabel رزرو شد",
+                ),
+                plainLine = "${actor?.name ?: "Player"} placed Land Claim marker on $hexLabel.",
             )
             return Result.success(maybeAutoAdvanceTurn(working))
         }
@@ -1424,14 +1737,59 @@ object MarsRulesEngine {
 
         var working = state
         if (targetId != "neutral") {
+            val actor = working.playerById(prompt.playerId)
+            val victim = working.playerById(targetId)
+            val srcCard = MarsCardCatalog.get(prompt.sourceCardId)
+            val resEn = MarsTelemetryLogFormatter.formatResourceName(resType, false)
+            val resFa = MarsTelemetryLogFormatter.formatResourceName(resType, true)
             if (prompt.kind == MarsPromptKind.CHOOSE_TARGET_PLAYER_RESOURCE) {
                 working = updatePlayer(working, targetId) {
                     it.copy(resources = it.resources.add(resType, -prompt.targetAmount, minVal = 0))
+                }
+                if (victim != null) {
+                    working = MarsTelemetryLogFormatter.appendLog(
+                        working,
+                        MarsLogEntry(
+                            generation = working.generation,
+                            category = MarsLogCategory.ATTACK,
+                            actorPlayerId = actor?.id ?: prompt.playerId,
+                            actorName = actor?.name.orEmpty(),
+                            actorColorHex = actor?.colorHex ?: 0xFFE05263L,
+                            cardId = srcCard?.id,
+                            targetPlayerName = victim.name,
+                            deltasSummary = "${victim.name}: -${prompt.targetAmount} $resEn",
+                            titleEn = "${actor?.name ?: "Player"} targeted ${victim.name}",
+                            titleFa = "${actor?.name ?: "بازیکن"} منابع ${victim.name} را هدف گرفت",
+                            detailEn = "${srcCard?.nameEn ?: "Card"} removed up to ${prompt.targetAmount} $resEn",
+                            detailFa = "${srcCard?.nameFa ?: "کارت"} تا ${prompt.targetAmount} $resFa را حذف کرد",
+                        ),
+                        plainLine = "${actor?.name ?: "Player"} removed ${prompt.targetAmount} $resEn from ${victim.name}.",
+                    )
                 }
             } else if (prompt.kind == MarsPromptKind.CHOOSE_TARGET_PLAYER_PRODUCTION) {
                 val minVal = if (resType == MarsResourceType.MC) -5 else 0
                 working = updatePlayer(working, targetId) {
                     it.copy(production = it.production.add(resType, -prompt.targetAmount, minVal = minVal))
+                }
+                if (victim != null) {
+                    working = MarsTelemetryLogFormatter.appendLog(
+                        working,
+                        MarsLogEntry(
+                            generation = working.generation,
+                            category = MarsLogCategory.ATTACK,
+                            actorPlayerId = actor?.id ?: prompt.playerId,
+                            actorName = actor?.name.orEmpty(),
+                            actorColorHex = actor?.colorHex ?: 0xFFE05263L,
+                            cardId = srcCard?.id,
+                            targetPlayerName = victim.name,
+                            deltasSummary = "${victim.name}: -${prompt.targetAmount} $resEn prod",
+                            titleEn = "${actor?.name ?: "Player"} reduced ${victim.name}'s $resEn prod",
+                            titleFa = "${actor?.name ?: "بازیکن"} تولید $resFa ${victim.name} را کاهش داد",
+                            detailEn = "${srcCard?.nameEn ?: "Card"}: -${prompt.targetAmount} $resEn production",
+                            detailFa = "${srcCard?.nameFa ?: "کارت"}: -${prompt.targetAmount} تولید $resFa",
+                        ),
+                        plainLine = "${actor?.name ?: "Player"} reduced ${victim.name}'s $resEn production by ${prompt.targetAmount}.",
+                    )
                 }
             }
         }
@@ -1446,28 +1804,93 @@ object MarsRulesEngine {
         if (chosenCardId !in prompt.candidateCardIds) return Result.failure(IllegalArgumentException("Invalid card choice."))
 
         var working = state
+        val actor = working.playerById(prompt.playerId)
         when (prompt.kind) {
             MarsPromptKind.COPY_BUILDING_PRODUCTION -> {
                 val spec = MarsCardCatalog.get(chosenCardId)
                 if (spec != null) {
+                    val beforeCopy = working
                     working = updatePlayer(working, prompt.playerId) {
                         it.copy(production = it.production.plus(spec.productionDelta, mcMin = -5, otherMin = 0))
                     }
-                    working = working.copy(
-                        turnLog = (working.turnLog + "Robotic Workforce copied ${spec.nameEn} production.").takeLast(60),
+                    val diffEn = MarsTelemetryLogFormatter.summarizeStateDiff(beforeCopy, working, prompt.playerId, false)
+                    val diffFa = MarsTelemetryLogFormatter.summarizeStateDiff(beforeCopy, working, prompt.playerId, true)
+                    working = MarsTelemetryLogFormatter.appendLog(
+                        working,
+                        MarsLogEntry(
+                            generation = working.generation,
+                            category = MarsLogCategory.CARD_ACTION,
+                            actorPlayerId = actor?.id ?: prompt.playerId,
+                            actorName = actor?.name.orEmpty(),
+                            actorColorHex = actor?.colorHex ?: 0xFF2B82C9L,
+                            cardId = prompt.sourceCardId.ifBlank { null },
+                            secondaryCardId = spec.id,
+                            deltasSummary = diffEn,
+                            titleEn = "${actor?.name ?: "Player"} Robotic Workforce copied ${spec.nameEn}",
+                            titleFa = "${actor?.name ?: "بازیکن"} با نیروی رباتیک ${spec.nameFa} را کپی کرد",
+                            detailEn = diffEn.ifBlank { "Copied ${spec.nameEn} production" },
+                            detailFa = diffFa.ifBlank { "تولید ${spec.nameFa} کپی شد" },
+                        ),
+                        plainLine = "Robotic Workforce copied ${spec.nameEn} production ($diffEn).",
                     )
                 }
             }
             MarsPromptKind.CHOOSE_CARD_FOR_RESOURCE -> {
+                val chosenSpec = MarsCardCatalog.get(chosenCardId)
                 working = updatePlayer(working, prompt.playerId) { p ->
                     p.copy(cardResources = p.cardResources + (chosenCardId to ((p.cardResources[chosenCardId] ?: 0) + prompt.targetAmount)))
                 }
+                val resTextEn = MarsTelemetryLogFormatter.formatCardResourceType(
+                    chosenSpec?.cardResourceType ?: CardResourceType.NONE,
+                    prompt.targetAmount,
+                    false,
+                )
+                val resTextFa = MarsTelemetryLogFormatter.formatCardResourceType(
+                    chosenSpec?.cardResourceType ?: CardResourceType.NONE,
+                    prompt.targetAmount,
+                    true,
+                )
+                working = MarsTelemetryLogFormatter.appendLog(
+                    working,
+                    MarsLogEntry(
+                        generation = working.generation,
+                        category = MarsLogCategory.CARD_ACTION,
+                        actorPlayerId = actor?.id ?: prompt.playerId,
+                        actorName = actor?.name.orEmpty(),
+                        actorColorHex = actor?.colorHex ?: 0xFF2B82C9L,
+                        cardId = prompt.sourceCardId.ifBlank { null },
+                        secondaryCardId = chosenCardId,
+                        deltasSummary = "+$resTextEn → ${chosenSpec?.nameEn ?: chosenCardId}",
+                        titleEn = "${actor?.name ?: "Player"} added +$resTextEn",
+                        titleFa = "${actor?.name ?: "بازیکن"} +$resTextFa اضافه کرد",
+                        detailEn = "Target: ${chosenSpec?.nameEn ?: chosenCardId}",
+                        detailFa = "کارت هدف: ${chosenSpec?.nameFa ?: chosenCardId}",
+                    ),
+                    plainLine = "${actor?.name ?: "Player"} added +$resTextEn to ${chosenSpec?.nameEn ?: chosenCardId}.",
+                )
             }
             MarsPromptKind.SELECT_CARD_TO_DISCARD_FOR_DRAW -> {
                 working = updatePlayer(working, prompt.playerId) { p ->
                     p.copy(handCardIds = p.handCardIds.filterNot { it == chosenCardId })
                 }.copy(discardIds = working.discardIds + chosenCardId)
                 working = drawCardsForPlayer(working, prompt.playerId, 1)
+                working = MarsTelemetryLogFormatter.appendLog(
+                    working,
+                    MarsLogEntry(
+                        generation = working.generation,
+                        category = MarsLogCategory.CARD_ACTION,
+                        actorPlayerId = actor?.id ?: prompt.playerId,
+                        actorName = actor?.name.orEmpty(),
+                        actorColorHex = actor?.colorHex ?: 0xFF2B82C9L,
+                        cardId = prompt.sourceCardId.ifBlank { null },
+                        deltasSummary = "1 discarded · +1 card drawn",
+                        titleEn = "${actor?.name ?: "Player"} cycled 1 card",
+                        titleFa = "${actor?.name ?: "بازیکن"} ۱ کارت تعویض کرد",
+                        detailEn = "Discarded 1 card from hand → drew 1 replacement",
+                        detailFa = "۱ کارت دور انداخت ← ۱ کارت جدید کشید",
+                    ),
+                    plainLine = "${actor?.name ?: "Player"} discarded 1 card and drew 1 replacement.",
+                )
             }
             else -> Unit
         }
@@ -1490,15 +1913,31 @@ object MarsRulesEngine {
         }
         if (player.resources[choice] < 1) return Result.failure(IllegalStateException("Not enough ${choice.name}."))
 
-        val working = updatePlayer(state, player.id) {
+        val resEn = MarsTelemetryLogFormatter.formatResourceName(choice, false)
+        val resFa = MarsTelemetryLogFormatter.formatResourceName(choice, true)
+        val updated = updatePlayer(state, player.id) {
             it.copy(
                 resources = it.resources
                     .add(choice, -1)
                     .add(MarsResourceType.MC, 7),
             )
-        }.copy(
-            pendingPrompt = null,
-            turnLog = (state.turnLog + "${player.name} sold 1 ${choice.name} via Electro Catapult (+7 M€).").takeLast(60),
+        }.copy(pendingPrompt = null)
+        val working = MarsTelemetryLogFormatter.appendLog(
+            updated,
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.CARD_ACTION,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                cardId = prompt.sourceCardId.ifBlank { null },
+                deltasSummary = "-1 $resEn → +7 M€",
+                titleEn = "${player.name} sold 1 $resEn (Electro Catapult)",
+                titleFa = "${player.name} ۱ $resFa فروخت (منجنیق الکتریکی)",
+                detailEn = "-1 $resEn → +7 M€",
+                detailFa = "-۱ $resFa ← +۷ M€",
+            ),
+            plainLine = "${player.name} sold 1 ${choice.name} via Electro Catapult (+7 M€).",
         )
         return Result.success(maybeAutoAdvanceTurn(working))
     }
@@ -1531,10 +1970,23 @@ object MarsRulesEngine {
         if (state.phase != MarsPhase.MARS_ACTION || active.id != action.playerId || state.pendingPrompt != null) {
             return Result.failure(IllegalStateException("Cannot pass generation right now."))
         }
-        val working = updatePlayer(state, active.id) {
+        val updated = updatePlayer(state, active.id) {
             it.copy(passedThisGeneration = true, actionsTakenThisTurn = 0)
-        }.copy(
-            turnLog = (state.turnLog + "${active.name} passed for Generation ${state.generation}.").takeLast(60),
+        }
+        val working = MarsTelemetryLogFormatter.appendLog(
+            updated,
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.RESEARCH_PASS,
+                actorPlayerId = active.id,
+                actorName = active.name,
+                actorColorHex = active.colorHex,
+                titleEn = "${active.name} passed Generation ${state.generation}",
+                titleFa = "${active.name} از نسل ${state.generation} عبور کرد",
+                detailEn = "TR ${active.tr} · M€ ${active.resources.mc} · Hand ${active.handCardIds.size}",
+                detailFa = "TR ${active.tr} · M€ ${active.resources.mc} · دست ${active.handCardIds.size}",
+            ),
+            plainLine = "${active.name} passed for Generation ${state.generation}.",
         )
         return Result.success(advanceToNextActivePlayer(working))
     }
@@ -1586,9 +2038,17 @@ object MarsRulesEngine {
             )
         }
 
-        val working = state.copy(
-            players = producedPlayers,
-            turnLog = (state.turnLog + "Gen ${state.generation} Production complete (Energy → Heat, resources collected).").takeLast(60),
+        val working = MarsTelemetryLogFormatter.appendLog(
+            state.copy(players = producedPlayers),
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.GENERATION,
+                titleEn = "Gen ${state.generation} Production Complete",
+                titleFa = "پایان فاز تولید نسل ${state.generation}",
+                detailEn = MarsTelemetryLogFormatter.formatProductionBreakdown(state.players, producedPlayers, false),
+                detailFa = MarsTelemetryLogFormatter.formatProductionBreakdown(state.players, producedPlayers, true),
+            ),
+            plainLine = "Gen ${state.generation} Production complete (Energy → Heat, resources collected).",
         )
 
         // 2. Check endgame trigger!
@@ -1640,11 +2100,24 @@ object MarsRulesEngine {
         } else {
             MarsPhase.MARS_RESEARCH_BUY
         }
+        val firstName = dealtPlayers.getOrNull(nextFirst)?.name.orEmpty()
+        val phaseEn = if (nextPhase == MarsPhase.MARS_RESEARCH_DRAFT) "Draft" else "Buy"
+        val phaseFa = if (nextPhase == MarsPhase.MARS_RESEARCH_DRAFT) "درفت" else "خرید کارت"
 
-        return deckState.copy(
-            players = dealtPlayers,
-            phase = nextPhase,
-            turnLog = (deckState.turnLog + "Generation $nextGen begins — Research Phase (${if (nextPhase == MarsPhase.MARS_RESEARCH_DRAFT) "Draft" else "Buy"}).").takeLast(60),
+        return MarsTelemetryLogFormatter.appendLog(
+            deckState.copy(
+                players = dealtPlayers,
+                phase = nextPhase,
+            ),
+            MarsLogEntry(
+                generation = nextGen,
+                category = MarsLogCategory.GENERATION,
+                titleEn = "Generation $nextGen Begins",
+                titleFa = "آغاز نسل $nextGen",
+                detailEn = "First Player: $firstName · Research Phase ($phaseEn) · 4 cards dealt",
+                detailFa = "بازیکن اول: $firstName · فاز پژوهش ($phaseFa) · ۴ کارت توزیع شد",
+            ),
+            plainLine = "Generation $nextGen begins — Research Phase ($phaseEn).",
         )
     }
 
@@ -1661,11 +2134,21 @@ object MarsRulesEngine {
         if (firstEligible == null) {
             return finalizeMatch(state.copy(players = markedPlayers))
         }
-        return state.copy(
-            players = markedPlayers,
-            phase = MarsPhase.MARS_FINAL_GREENERY,
-            activePlayerIndex = firstEligible,
-            turnLog = (state.turnLog + "Final Greenery Phase: Convert remaining Plants into Greeneries for VP!").takeLast(60),
+        return MarsTelemetryLogFormatter.appendLog(
+            state.copy(
+                players = markedPlayers,
+                phase = MarsPhase.MARS_FINAL_GREENERY,
+                activePlayerIndex = firstEligible,
+            ),
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.GENERATION,
+                titleEn = "Final Greenery Phase",
+                titleFa = "فاز پایانی فضای سبز",
+                detailEn = "Convert remaining Plants into Greeneries for endgame VP.",
+                detailFa = "گیاهان باقی‌مانده را برای امتیاز پایانی به فضای سبز تبدیل کنید.",
+            ),
+            plainLine = "Final Greenery Phase: Convert remaining Plants into Greeneries for VP!",
         )
     }
 
@@ -1710,11 +2193,29 @@ object MarsRulesEngine {
         } else {
             "Terraforming Complete! Winner: ${winner?.playerName ?: ""} with ${winner?.totalVp ?: 0} VP."
         }
-        return state.copy(
-            phase = MarsPhase.MARS_GAME_OVER,
-            pendingPrompt = null,
-            finalStandings = standings,
-            turnLog = (state.turnLog + summary).takeLast(60),
+        val summaryFa = if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+            val won = state.soloVictory == true
+            if (won) "پیروزی تک‌نفره در نسل ${state.generation} با امتیاز ${winner?.totalVp ?: 0} VP."
+            else "پایان نسل ۱۴ — ماموریت تک‌نفره ناتمام ماند (${winner?.totalVp ?: 0} VP)."
+        } else {
+            "زمینی‌سازی مریخ تکمیل شد! برنده: ${winner?.playerName ?: ""} با ${winner?.totalVp ?: 0} VP."
+        }
+        val standingsLine = standings.joinToString(" · ") { "#${it.rank} ${it.playerName}: ${it.totalVp} VP" }
+        return MarsTelemetryLogFormatter.appendLog(
+            state.copy(
+                phase = MarsPhase.MARS_GAME_OVER,
+                pendingPrompt = null,
+                finalStandings = standings,
+            ),
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.GENERATION,
+                titleEn = "Mission Complete · Final Standings",
+                titleFa = "پایان ماموریت · جدول رده‌بندی",
+                detailEn = "$summary ($standingsLine)",
+                detailFa = "$summaryFa ($standingsLine)",
+            ),
+            plainLine = summary,
         )
     }
 
@@ -1827,6 +2328,9 @@ object MarsRulesEngine {
         val updatedHex = targetHex.copy(tileType = tileType, ownerId = owner, landClaimedBy = null)
         val newHexes = state.hexes.toMutableList().also { it[hexIdx] = updatedHex }
 
+        val beforeTileState = state
+        val structStartIdx = state.structuredLog.size
+        val plainStartIdx = state.turnLog.size
         var working = state.copy(hexes = newHexes)
 
         // 1. Placement bonuses printed on the hex (skip for off-board)
@@ -1931,11 +2435,45 @@ object MarsRulesEngine {
             else -> Unit
         }
 
+        val actor = working.playerById(playerId)
+        val tileEn = MarsTelemetryLogFormatter.formatTileName(tileType, false)
+        val tileFa = MarsTelemetryLogFormatter.formatTileName(tileType, true)
+        val hexLabel = MarsTelemetryLogFormatter.formatHexLabel(updatedHex)
+        val sourceSpec = MarsCardCatalog.get(sourceCardId)
+        val diffEn = MarsTelemetryLogFormatter.summarizeStateDiff(beforeTileState, working, playerId, false)
+        val diffFa = MarsTelemetryLogFormatter.summarizeStateDiff(beforeTileState, working, playerId, true)
+        val tileSourceEn = sourceSpec?.nameEn
+        val tileSourceFa = sourceSpec?.nameFa
+
+        working = MarsTelemetryLogFormatter.insertLogBeforeSubEvents(
+            working,
+            structStartIdx,
+            plainStartIdx,
+            MarsLogEntry(
+                generation = working.generation,
+                category = MarsLogCategory.TILE_PLACED,
+                actorPlayerId = actor?.id ?: playerId,
+                actorName = actor?.name.orEmpty(),
+                actorColorHex = actor?.colorHex ?: 0xFFD27D46L,
+                cardId = sourceSpec?.id,
+                corporationId = if (sourceCardId == MarsCorpCatalog.THARSIS_REPUBLIC) sourceCardId else null,
+                hexLabel = hexLabel,
+                deltasSummary = diffEn,
+                titleEn = "${actor?.name ?: "Player"} placed $tileEn",
+                titleFa = "${actor?.name ?: "بازیکن"} کاشی $tileFa ساخت",
+                detailEn = listOfNotNull("Hex: $hexLabel", tileSourceEn?.let { "From $it" }, diffEn.ifBlank { null }).joinToString(" · "),
+                detailFa = listOfNotNull("مکان: $hexLabel", tileSourceFa?.let { "از $it" }, diffFa.ifBlank { null }).joinToString(" · "),
+            ),
+            plainLine = "${actor?.name ?: "Player"} placed $tileEn on $hexLabel${if (diffEn.isNotBlank()) " ($diffEn)" else ""}.",
+        )
+
         return working
     }
 
     private fun raiseTemperature(state: MarsMatchState, playerId: String, steps: Int): MarsMatchState {
         var working = state
+        val actorName = state.playerById(playerId)?.name.orEmpty()
+        val actorColor = state.playerById(playerId)?.colorHex ?: 0xFFD27D46L
         repeat(steps) {
             if (working.temperature >= MAX_TEMP) return@repeat
             val nextTemp = (working.temperature + 2).coerceAtMost(MAX_TEMP)
@@ -1944,7 +2482,22 @@ object MarsRulesEngine {
             // Official Temperature Track Bonuses: -24°C (+1 Heat prod), -20°C (+1 Heat prod), 0°C (free Ocean)
             if (nextTemp == -24 || nextTemp == -20) {
                 working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.HEAT, 1)) }
-                working = working.copy(turnLog = (working.turnLog + "Temp bonus at ${nextTemp}°C: +1 Heat prod!").takeLast(60))
+                working = MarsTelemetryLogFormatter.appendLog(
+                    working,
+                    MarsLogEntry(
+                        generation = working.generation,
+                        category = MarsLogCategory.GLOBAL_BONUS,
+                        actorPlayerId = playerId,
+                        actorName = actorName,
+                        actorColorHex = actorColor,
+                        deltasSummary = "+1 Heat prod",
+                        titleEn = "Temp Bonus (${nextTemp}°C) · $actorName",
+                        titleFa = "پاداش دما (${nextTemp}°C) · $actorName",
+                        detailEn = "$actorName gained +1 Heat production",
+                        detailFa = "$actorName +۱ تولید گرما دریافت کرد",
+                    ),
+                    plainLine = "Temp bonus at ${nextTemp}°C ($actorName): +1 Heat prod!",
+                )
             } else if (nextTemp == 0 && working.oceansPlaced < MAX_OCEANS) {
                 val valid = TharsisAtlas.validHexIdsForTile(MarsTileType.OCEAN, playerId, working.hexes)
                 if (valid.isNotEmpty() && working.pendingPrompt == null) {
@@ -1958,6 +2511,22 @@ object MarsRulesEngine {
                             titleFa = "پاداش دمای ۰ درجه: ۱ اقیانوس رایگان بسازید!",
                         ),
                     )
+                    working = MarsTelemetryLogFormatter.appendLog(
+                        working,
+                        MarsLogEntry(
+                            generation = working.generation,
+                            category = MarsLogCategory.GLOBAL_BONUS,
+                            actorPlayerId = playerId,
+                            actorName = actorName,
+                            actorColorHex = actorColor,
+                            deltasSummary = "Free Ocean bonus",
+                            titleEn = "0°C Thermal Bonus · $actorName",
+                            titleFa = "پاداش دمای ۰°C · $actorName",
+                            detailEn = "$actorName unlocked a free Ocean tile placement!",
+                            detailFa = "$actorName یک اقیانوس رایگان باز کرد!",
+                        ),
+                        plainLine = "Temp bonus at 0°C ($actorName): Free Ocean unlocked!",
+                    )
                 }
             }
         }
@@ -1966,6 +2535,8 @@ object MarsRulesEngine {
 
     private fun raiseOxygen(state: MarsMatchState, playerId: String, steps: Int): MarsMatchState {
         var working = state
+        val actorName = state.playerById(playerId)?.name.orEmpty()
+        val actorColor = state.playerById(playerId)?.colorHex ?: 0xFFD27D46L
         repeat(steps) {
             if (working.oxygen >= MAX_OXYGEN) return@repeat
             val nextO2 = (working.oxygen + 1).coerceAtMost(MAX_OXYGEN)
@@ -1973,7 +2544,22 @@ object MarsRulesEngine {
             working = raisePlayerTr(working, playerId, 1)
             // Official Oxygen Track Bonus: 8% O2 grants +1 Temperature step!
             if (nextO2 == 8) {
-                working = working.copy(turnLog = (working.turnLog + "8% O₂ Bonus: +1 Temperature step!").takeLast(60))
+                working = MarsTelemetryLogFormatter.appendLog(
+                    working,
+                    MarsLogEntry(
+                        generation = working.generation,
+                        category = MarsLogCategory.GLOBAL_BONUS,
+                        actorPlayerId = playerId,
+                        actorName = actorName,
+                        actorColorHex = actorColor,
+                        deltasSummary = "+2°C Temp + 1 TR",
+                        titleEn = "8% O₂ Milestone Bonus · $actorName",
+                        titleFa = "پاداش ۸٪ اکسیژن · $actorName",
+                        detailEn = "$actorName raised Temperature +1 step (+2°C)!",
+                        detailFa = "$actorName دما را ۱ گام (+۲°C) بالا برد!",
+                    ),
+                    plainLine = "8% O₂ Bonus ($actorName): +1 Temperature step!",
+                )
                 working = raiseTemperature(working, playerId, 1)
             }
         }
@@ -2142,6 +2728,26 @@ object MarsRulesEngine {
                     val stolen = minOf(3, victim.resources.mc)
                     working = updatePlayer(working, victim.id) { it.copy(resources = it.resources.add(MarsResourceType.MC, -stolen)) }
                     working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.MC, stolen)) }
+                    if (stolen > 0) {
+                        working = MarsTelemetryLogFormatter.appendLog(
+                            working,
+                            MarsLogEntry(
+                                generation = working.generation,
+                                category = MarsLogCategory.ATTACK,
+                                actorPlayerId = player.id,
+                                actorName = player.name,
+                                actorColorHex = player.colorHex,
+                                cardId = card.id,
+                                targetPlayerName = victim.name,
+                                deltasSummary = "${victim.name}: -$stolen M€ → ${player.name}: +$stolen M€",
+                                titleEn = "${player.name} raided ${victim.name} for $stolen M€",
+                                titleFa = "${player.name} $stolen M€ از ${victim.name} دزدید",
+                                detailEn = "${card.nameEn}: stole $stolen M€ from ${victim.name}",
+                                detailFa = "${card.nameFa}: سرقت $stolen M€ از ${victim.name}",
+                            ),
+                            plainLine = "${player.name} (${card.nameEn}) stole $stolen M€ from ${victim.name}.",
+                        )
+                    }
                 } else {
                     // Solo neutral opponent gives 3 M€
                     working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.MC, 3)) }
@@ -2242,9 +2848,32 @@ object MarsRulesEngine {
                 !(resType == MarsResourceType.PLANTS && hasProtectedHabitats(p))
         }
         if (targets.isEmpty()) return state
+        val actor = state.playerById(actorId)
+        val srcCard = MarsCardCatalog.get(sourceCardId)
+        val resEn = MarsTelemetryLogFormatter.formatResourceName(resType, false)
+        val resFa = MarsTelemetryLogFormatter.formatResourceName(resType, true)
         if (targets.size == 1) {
             val victim = targets.first()
-            return updatePlayer(state, victim.id) { it.copy(resources = it.resources.add(resType, -amount, minVal = 0)) }
+            val removed = minOf(amount, victim.resources[resType])
+            val updated = updatePlayer(state, victim.id) { it.copy(resources = it.resources.add(resType, -amount, minVal = 0)) }
+            return MarsTelemetryLogFormatter.appendLog(
+                updated,
+                MarsLogEntry(
+                    generation = state.generation,
+                    category = MarsLogCategory.ATTACK,
+                    actorPlayerId = actor?.id ?: actorId,
+                    actorName = actor?.name.orEmpty(),
+                    actorColorHex = actor?.colorHex ?: 0xFFE05263L,
+                    cardId = srcCard?.id,
+                    targetPlayerName = victim.name,
+                    deltasSummary = "${victim.name}: -$removed $resEn",
+                    titleEn = "${actor?.name ?: "Player"} removed $removed $resEn from ${victim.name}",
+                    titleFa = "${actor?.name ?: "بازیکن"} $removed $resFa از ${victim.name} حذف کرد",
+                    detailEn = srcCard?.nameEn.orEmpty(),
+                    detailFa = srcCard?.nameFa.orEmpty(),
+                ),
+                plainLine = "${actor?.name ?: "Player"} (${srcCard?.nameEn}) removed $removed $resEn from ${victim.name}.",
+            )
         }
         // Multiple targets: if no higher-priority placement prompt is active, ask player; otherwise hit highest stockpile
         if (state.pendingPrompt == null) {
@@ -2262,7 +2891,26 @@ object MarsRulesEngine {
             )
         }
         val topVictim = targets.maxBy { it.resources[resType] }
-        return updatePlayer(state, topVictim.id) { it.copy(resources = it.resources.add(resType, -amount, minVal = 0)) }
+        val removed = minOf(amount, topVictim.resources[resType])
+        val updated = updatePlayer(state, topVictim.id) { it.copy(resources = it.resources.add(resType, -amount, minVal = 0)) }
+        return MarsTelemetryLogFormatter.appendLog(
+            updated,
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.ATTACK,
+                actorPlayerId = actor?.id ?: actorId,
+                actorName = actor?.name.orEmpty(),
+                actorColorHex = actor?.colorHex ?: 0xFFE05263L,
+                cardId = srcCard?.id,
+                targetPlayerName = topVictim.name,
+                deltasSummary = "${topVictim.name}: -$removed $resEn",
+                titleEn = "${actor?.name ?: "Player"} removed $removed $resEn from ${topVictim.name}",
+                titleFa = "${actor?.name ?: "بازیکن"} $removed $resFa از ${topVictim.name} حذف کرد",
+                detailEn = srcCard?.nameEn.orEmpty(),
+                detailFa = srcCard?.nameFa.orEmpty(),
+            ),
+            plainLine = "${actor?.name ?: "Player"} (${srcCard?.nameEn}) removed $removed $resEn from ${topVictim.name}.",
+        )
     }
 
     private fun triggerOpponentProductionDecrease(
@@ -2278,9 +2926,31 @@ object MarsRulesEngine {
             p.id != actorId && p.production[resType] - amount >= minVal
         }
         if (targets.isEmpty()) return state
+        val actor = state.playerById(actorId)
+        val srcCard = MarsCardCatalog.get(sourceCardId)
+        val resEn = MarsTelemetryLogFormatter.formatResourceName(resType, false)
+        val resFa = MarsTelemetryLogFormatter.formatResourceName(resType, true)
         if (targets.size == 1) {
             val victim = targets.first()
-            return updatePlayer(state, victim.id) { it.copy(production = it.production.add(resType, -amount, minVal = minVal)) }
+            val updated = updatePlayer(state, victim.id) { it.copy(production = it.production.add(resType, -amount, minVal = minVal)) }
+            return MarsTelemetryLogFormatter.appendLog(
+                updated,
+                MarsLogEntry(
+                    generation = state.generation,
+                    category = MarsLogCategory.ATTACK,
+                    actorPlayerId = actor?.id ?: actorId,
+                    actorName = actor?.name.orEmpty(),
+                    actorColorHex = actor?.colorHex ?: 0xFFE05263L,
+                    cardId = srcCard?.id,
+                    targetPlayerName = victim.name,
+                    deltasSummary = "${victim.name}: -$amount $resEn prod",
+                    titleEn = "${actor?.name ?: "Player"} reduced ${victim.name}'s $resEn prod",
+                    titleFa = "${actor?.name ?: "بازیکن"} تولید $resFa ${victim.name} را کاهش داد",
+                    detailEn = "${srcCard?.nameEn.orEmpty()} (-$amount $resEn prod)",
+                    detailFa = "${srcCard?.nameFa.orEmpty()} (-$amount تولید $resFa)",
+                ),
+                plainLine = "${actor?.name ?: "Player"} (${srcCard?.nameEn}) reduced ${victim.name}'s $resEn production by $amount.",
+            )
         }
         if (state.pendingPrompt == null) {
             return state.copy(
@@ -2296,7 +2966,25 @@ object MarsRulesEngine {
             )
         }
         val topVictim = targets.maxBy { it.production[resType] }
-        return updatePlayer(state, topVictim.id) { it.copy(production = it.production.add(resType, -amount, minVal = minVal)) }
+        val updated = updatePlayer(state, topVictim.id) { it.copy(production = it.production.add(resType, -amount, minVal = minVal)) }
+        return MarsTelemetryLogFormatter.appendLog(
+            updated,
+            MarsLogEntry(
+                generation = state.generation,
+                category = MarsLogCategory.ATTACK,
+                actorPlayerId = actor?.id ?: actorId,
+                actorName = actor?.name.orEmpty(),
+                actorColorHex = actor?.colorHex ?: 0xFFE05263L,
+                cardId = srcCard?.id,
+                targetPlayerName = topVictim.name,
+                deltasSummary = "${topVictim.name}: -$amount $resEn prod",
+                titleEn = "${actor?.name ?: "Player"} reduced ${topVictim.name}'s $resEn prod",
+                titleFa = "${actor?.name ?: "بازیکن"} تولید $resFa ${topVictim.name} را کاهش داد",
+                detailEn = "${srcCard?.nameEn.orEmpty()} (-$amount $resEn prod)",
+                detailFa = "${srcCard?.nameFa.orEmpty()} (-$amount تولید $resFa)",
+            ),
+            plainLine = "${actor?.name ?: "Player"} (${srcCard?.nameEn}) reduced ${topVictim.name}'s $resEn production by $amount.",
+        )
     }
 
     private fun popTopCard(state: MarsMatchState): Pair<MarsMatchState, String?> {

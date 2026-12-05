@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class RiskMatchCompletionSummary(
     val sessionId: String,
@@ -152,6 +153,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     private val processedOnlineActionIds = mutableSetOf<String>()
     private val recordedCompletedSessionIds = mutableSetOf<String>()
     private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
+    private val isStartingOnlineMatch = AtomicBoolean(false)
 
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
     private val nearbyRawSeats = mutableListOf<LobbySeat>()
@@ -711,6 +713,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 it.copy(
                     activeOnlineRoomCode = room.roomCode,
                     activeOnlineHostUid = room.hostUid,
+                    gameState = if (it.gameState?.modeEnum() == GameMode.ONLINE) null else it.gameState,
                 )
             }
             return
@@ -755,11 +758,12 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     ) {
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
-        if (room.hostUid != uid || room.gameId != GameCatalog.RISK_ID) return
+        if (room.hostUid != uid || room.gameId != GameCatalog.RISK_ID || room.status != "LOBBY") return
         if (room.roster.size !in 2..6) {
             postBanner("Need 2 to 6 commanders in the online lobby to start Risk.")
             return
         }
+        if (!isStartingOnlineMatch.compareAndSet(false, true)) return
         val state = RiskEngine.createNewMatch(
             seats = room.roster,
             mode = GameMode.ONLINE,
@@ -774,32 +778,36 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         onlineMemberLastSeenMs.clear()
         state.players.filter { !it.isBot && it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = nowMs }
         viewModelScope.launch {
-            repo.publishHostRawBoardState(
-                roomCode = room.roomCode,
-                status = "IN_PROGRESS",
-                turnNumber = state.turnNumber,
-                phase = state.phase,
-                revision = state.revision,
-                boardMap = rawMap,
-            ).onSuccess {
-                playSfx(BoardSfx.MILESTONE_FANFARE)
-                _uiState.update {
-                    it.copy(
-                        gameState = state,
-                        viewingPlayerId = uid,
-                        privacyCurtainForPlayerId = null,
-                        activeOnlineRoomCode = room.roomCode,
-                        activeOnlineHostUid = room.hostUid,
-                        selectedOriginId = null,
-                        selectedTargetId = null,
-                        selectedCardIds = emptySet(),
-                    )
+            try {
+                repo.publishHostRawBoardState(
+                    roomCode = room.roomCode,
+                    status = "IN_PROGRESS",
+                    turnNumber = state.turnNumber,
+                    phase = state.phase,
+                    revision = state.revision,
+                    boardMap = rawMap,
+                ).onSuccess {
+                    playSfx(BoardSfx.MILESTONE_FANFARE)
+                    _uiState.update {
+                        it.copy(
+                            gameState = state,
+                            viewingPlayerId = uid,
+                            privacyCurtainForPlayerId = null,
+                            activeOnlineRoomCode = room.roomCode,
+                            activeOnlineHostUid = room.hostUid,
+                            selectedOriginId = null,
+                            selectedTargetId = null,
+                            selectedCardIds = emptySet(),
+                        )
+                    }
+                    startHostOnlineActionProcessor(room.roomCode)
+                    ensureDisconnectWatchdogRunning()
+                    maybeScheduleBotTurn()
+                }.onFailure { err ->
+                    postBanner(err.message ?: "Failed to launch online Risk match.")
                 }
-                startHostOnlineActionProcessor(room.roomCode)
-                ensureDisconnectWatchdogRunning()
-                maybeScheduleBotTurn()
-            }.onFailure { err ->
-                postBanner(err.message ?: "Failed to launch online Risk match.")
+            } finally {
+                isStartingOnlineMatch.set(false)
             }
         }
     }

@@ -22,6 +22,8 @@ object WalkieBitrateSelector {
     private const val BANDWIDTH_MODERATE_KBPS = 6_000
     private const val RTT_HIGH_MS = 180
     private const val RTT_MEDIUM_MS = 75
+    private const val RTT_HIGH_ONLINE_MS = 1_600
+    private const val RTT_MEDIUM_ONLINE_MS = 700
     private const val RTT_UPGRADE_TO_HIGH_MS = 55
     private const val RTT_UPGRADE_TO_MEDIUM_MS = 135
 
@@ -37,10 +39,12 @@ object WalkieBitrateSelector {
         val lowBattery = !telemetry.isCharging && telemetry.batteryPercent <= BATTERY_CRITICAL_PERCENT
         val moderateBattery = !telemetry.isCharging && telemetry.batteryPercent <= BATTERY_MODERATE_PERCENT
         val powerSave = telemetry.isPowerSaveMode && !telemetry.isCharging
+        val highRttThreshold = if (isOnline) RTT_HIGH_ONLINE_MS else RTT_HIGH_MS
+        val mediumRttThreshold = if (isOnline) RTT_MEDIUM_ONLINE_MS else RTT_MEDIUM_MS
 
         // 1. Immediate downgrade to LOW_POWER (8kHz / 60ms / VAD) for low battery, power saver, or weak/stale link
         val severeNetwork = health.isStale ||
-            (rtt != null && rtt > RTT_HIGH_MS) ||
+            (rtt != null && rtt > highRttThreshold) ||
             (bw != null && bw in 1..BANDWIDTH_LOW_KBPS)
 
         if (powerSave || lowBattery || severeNetwork) {
@@ -48,7 +52,7 @@ object WalkieBitrateSelector {
                 powerSave -> "Power Saver active" to "حالت ذخیره باتری فعال"
                 lowBattery -> "Low battery (${telemetry.batteryPercent}%)" to "باتری کم (${telemetry.batteryPercent}%)"
                 health.isStale -> "Stabilizing weak link" to "پایدارسازی اتصال ضعیف"
-                rtt != null && rtt > RTT_HIGH_MS -> "High latency (${rtt}ms)" to "تاخیر بالا (${rtt}ms)"
+                rtt != null && rtt > highRttThreshold -> "High latency (${rtt}ms)" to "تاخیر بالا (${rtt}ms)"
                 else -> "Conserving low bandwidth" to "صرفه‌جویی در پهنای باند"
             }
             return WalkieAdaptiveBitrateState(
@@ -62,7 +66,7 @@ object WalkieBitrateSelector {
         }
 
         // 2. Downgrade / hold at MEDIUM (8kHz / 40ms, 50% bandwidth) for online rooms, moderate battery, moderate RTT/BW, or large tables
-        val moderateNetwork = (rtt != null && rtt > RTT_MEDIUM_MS) ||
+        val moderateNetwork = (rtt != null && rtt > mediumRttThreshold) ||
             (bw != null && bw in 1..BANDWIDTH_MODERATE_KBPS)
         val largeTable = peerCount >= 4
         val holdMediumFromLow = currentProfile == WalkieBitrateProfile.LOW_POWER &&
@@ -75,7 +79,7 @@ object WalkieBitrateSelector {
                 isOnline -> "Online room · Low-latency 32k" to "اتاق آنلاین · تاخیر کم ۳۲k"
                 moderateBattery -> "Battery saver (${telemetry.batteryPercent}%)" to "بهینه‌سازی باتری (${telemetry.batteryPercent}%)"
                 largeTable -> "Multi-speaker table optimization" to "بهینه‌سازی میز شلوغ"
-                rtt != null && rtt > RTT_MEDIUM_MS -> "Moderate latency (${rtt}ms)" to "تاخیر متوسط (${rtt}ms)"
+                rtt != null && rtt > mediumRttThreshold -> "Moderate latency (${rtt}ms)" to "تاخیر متوسط (${rtt}ms)"
                 bw != null && bw <= BANDWIDTH_MODERATE_KBPS -> "Scaled for local Wi-Fi" to "تنظیم‌شده با وای‌فای محلی"
                 else -> "Stabilizing link quality" to "تثبیت کیفیت اتصال"
             }
