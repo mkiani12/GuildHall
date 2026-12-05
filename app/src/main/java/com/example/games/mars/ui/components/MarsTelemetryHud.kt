@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.engine.MarsRulesEngine
 import com.example.games.mars.model.MarsMatchState
@@ -105,13 +109,14 @@ fun MarsTelemetryHud(
     onOpenRules: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val copperBezelBrush = remember {
+    val isDark = LocalIsDarkTheme.current
+    val goldBezelBrush = remember {
         Brush.horizontalGradient(
             colors = listOf(
                 MarsTokens.CopperDeep,
-                MarsTokens.CopperPrimary,
-                MarsTokens.CopperBright,
-                MarsTokens.CopperPrimary,
+                BurnishedGold,
+                BurnishedGoldBright,
+                BurnishedGold,
                 MarsTokens.CopperDeep,
             ),
         )
@@ -131,22 +136,15 @@ fun MarsTelemetryHud(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF15100E),
-                        Color(0xFF0E1420),
-                    ),
-                ),
-            )
+            .background(MaterialTheme.colorScheme.surface)
             .testTag("mars_telemetry_hud"),
     ) {
-        // Top Brushed Copper Trim Line
+        // Top Brushed Gold GuildHall Trim Line
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.dp)
-                .background(copperBezelBrush),
+                .background(goldBezelBrush),
         )
 
         Column(
@@ -170,16 +168,16 @@ fun MarsTelemetryHud(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = MarsTokens.CopperBright,
+                        tint = MarsTokens.uiAccentGold,
                         modifier = Modifier.size(19.dp),
                     )
                 }
 
-                // Embossed Copper Generation Plate
+                // Embossed GuildHall Generation Plate
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF241710),
-                    border = BorderStroke(1.2.dp, MarsTokens.CopperPrimary),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.2.dp, BurnishedGold),
                 ) {
                     val genText = if (state.mode == MarsPlayMode.SOLO_14_GEN) {
                         "${strings.genShort} ${state.generation}/${state.maxSoloGenerations}"
@@ -191,7 +189,7 @@ fun MarsTelemetryHud(
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
-                        color = MarsTokens.CopperBright,
+                        color = MarsTokens.uiAccentGold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
@@ -201,7 +199,7 @@ fun MarsTelemetryHud(
                 if (active != null) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color(active.colorHex).copy(alpha = 0.20f),
+                        color = Color(active.colorHex).copy(alpha = if (isDark) 0.22f else 0.14f),
                         border = BorderStroke(1.dp, Color(active.colorHex).copy(alpha = 0.85f)),
                         modifier = Modifier.weight(1f),
                     ) {
@@ -223,7 +221,7 @@ fun MarsTelemetryHud(
                                 fontFamily = MarsTokens.bodyFont(strings.isPersian),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MarsTokens.ParchmentIvory,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -236,19 +234,19 @@ fun MarsTelemetryHud(
                 HudActionIconButton(
                     icon = Icons.Default.Groups,
                     contentDesc = strings.rivalsTitle,
-                    tint = MarsTokens.ParchmentIvory,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     onClick = onOpenOpponents,
                 )
                 HudActionIconButton(
                     icon = Icons.Default.History,
                     contentDesc = strings.logTitle,
-                    tint = MarsTokens.ParchmentIvory,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     onClick = onOpenLog,
                 )
                 HudActionIconButton(
                     icon = Icons.AutoMirrored.Filled.MenuBook,
                     contentDesc = strings.rulesTitle,
-                    tint = MarsTokens.CopperBright,
+                    tint = MarsTokens.uiAccentGold,
                     onClick = onOpenRules,
                 )
             }
@@ -280,11 +278,11 @@ fun MarsTelemetryHud(
                 )
             }
 
-            // 3. Individual Progress & Planetary Completion Strip (Copper Telemetry Plate)
+            // 3. Individual Progress & Planetary Completion Strip (GuildHall Gilded Telemetry Plate)
             Surface(
                 shape = RoundedCornerShape(9.dp),
-                color = Color(0xFF171419),
-                border = BorderStroke(1.dp, MarsTokens.CopperDeep.copy(alpha = 0.9f)),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MarsTokens.uiGoldBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("mars_individual_telemetry_strip"),
@@ -307,7 +305,7 @@ fun MarsTelemetryHud(
                             fontFamily = MarsTokens.TelemetryMono,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
-                            color = MarsTokens.TrAmber,
+                            color = MarsTokens.uiAccentGold,
                         )
                     }
 
@@ -324,7 +322,7 @@ fun MarsTelemetryHud(
                             fontFamily = MarsTokens.TelemetryMono,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MarsTokens.ResMc,
+                            color = MarsTokens.uiAccentGold,
                             maxLines = 1,
                         )
                     }
@@ -341,7 +339,7 @@ fun MarsTelemetryHud(
                             fontFamily = MarsTokens.displayFont(strings.isPersian),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MarsTokens.ParchmentIvory,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -353,16 +351,16 @@ fun MarsTelemetryHud(
                             },
                             fontFamily = MarsTokens.TelemetryMono,
                             fontSize = 8.5.sp,
-                            color = MarsTokens.DustMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                         )
                     }
 
-                    // Global Terraforming Completion Copper Badge
+                    // Global Terraforming Completion Gilded Badge
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = MarsTokens.CopperDeep.copy(alpha = 0.55f),
-                        border = BorderStroke(0.9.dp, MarsTokens.CopperPrimary),
+                        color = BurnishedGold.copy(alpha = if (isDark) 0.22f else 0.16f),
+                        border = BorderStroke(0.9.dp, BurnishedGold),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -374,14 +372,14 @@ fun MarsTelemetryHud(
                                 fontFamily = MarsTokens.TelemetryMono,
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MarsTokens.CopperBright,
+                                color = MarsTokens.uiAccentGold,
                             )
                             Text(
                                 text = "$overallGlobalPct%",
                                 fontFamily = MarsTokens.TelemetryMono,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
-                                color = if (overallGlobalPct == 100) MarsTokens.OxygenEmerald else MarsTokens.ParchmentIvory,
+                                color = if (overallGlobalPct == 100) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
@@ -389,12 +387,12 @@ fun MarsTelemetryHud(
             }
         }
 
-        // Bottom Brushed Copper Trim Line
+        // Bottom Brushed Gold Trim Line
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.5.dp)
-                .background(copperBezelBrush),
+                .background(goldBezelBrush),
         )
     }
 }
@@ -406,12 +404,13 @@ fun CopperTemperatureTracker(
     isMaxed: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val trackBg = if (LocalIsDarkTheme.current) Color(0xFF2B1E1A) else Color(0xFFD9CAB0)
     Surface(
         shape = RoundedCornerShape(9.dp),
-        color = Color(0xFF191316),
+        color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
             width = if (isMaxed) 1.4.dp else 1.dp,
-            color = if (isMaxed) MarsTokens.CopperBright else MarsTokens.CopperPrimary.copy(alpha = 0.65f),
+            color = if (isMaxed) BurnishedGold else MarsTokens.uiGoldBorder,
         ),
         modifier = modifier,
     ) {
@@ -434,34 +433,34 @@ fun CopperTemperatureTracker(
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
-                        color = if (isMaxed) MarsTokens.CopperBright else MarsTokens.ParchmentIvory,
+                        color = if (isMaxed) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
                 }
                 if (isMaxed) {
-                    Icon(Icons.Default.Check, contentDescription = "Max Temp", tint = MarsTokens.OxygenEmerald, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Default.Check, contentDescription = "Max Temp", tint = MarsTokens.uiJadeAccent, modifier = Modifier.size(12.dp))
                 } else {
                     Text(
                         text = "+8°",
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 8.5.sp,
-                        color = MarsTokens.DustMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            // Copper-Framed Thermometer Bar with Bonus Milestone Ticks (-24°C, -20°C, 0°C)
+            // Gold-Framed Thermometer Bar with Bonus Milestone Ticks (-24°C, -20°C, 0°C)
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp),
             ) {
                 val r = CornerRadius(size.height / 2f, size.height / 2f)
-                drawRoundRect(color = Color(0xFF2A1D19), cornerRadius = r)
+                drawRoundRect(color = trackBg, cornerRadius = r)
                 val fillW = (size.width * progress).coerceAtLeast(if (progress > 0f) size.height else 0f)
                 if (fillW > 0f) {
                     drawRoundRect(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(MarsTokens.TempFrost, MarsTokens.CopperPrimary, MarsTokens.TempCoral),
+                            colors = listOf(MarsTokens.TempFrost, BurnishedGold, MarsTokens.TempCoral),
                         ),
                         size = Size(fillW, size.height),
                         cornerRadius = r,
@@ -477,7 +476,7 @@ fun CopperTemperatureTracker(
                     )
                 }
                 drawRoundRect(
-                    color = MarsTokens.CopperPrimary.copy(alpha = 0.7f),
+                    color = BurnishedGold.copy(alpha = 0.75f),
                     cornerRadius = r,
                     style = Stroke(width = 1.dp.toPx()),
                 )
@@ -493,12 +492,13 @@ fun CopperOxygenTracker(
     isMaxed: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val trackBg = if (LocalIsDarkTheme.current) Color(0xFF1F2622) else Color(0xFFD6CEBC)
     Surface(
         shape = RoundedCornerShape(9.dp),
-        color = Color(0xFF131A19),
+        color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
             width = if (isMaxed) 1.4.dp else 1.dp,
-            color = if (isMaxed) MarsTokens.OxygenEmerald else MarsTokens.CopperPrimary.copy(alpha = 0.65f),
+            color = if (isMaxed) MarsTokens.uiJadeAccent else MarsTokens.uiGoldBorder,
         ),
         modifier = modifier,
     ) {
@@ -521,29 +521,29 @@ fun CopperOxygenTracker(
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
-                        color = if (isMaxed) MarsTokens.OxygenEmerald else MarsTokens.ParchmentIvory,
+                        color = if (isMaxed) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
                 }
                 if (isMaxed) {
-                    Icon(Icons.Default.Check, contentDescription = "Max O2", tint = MarsTokens.OxygenEmerald, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Default.Check, contentDescription = "Max O2", tint = MarsTokens.uiJadeAccent, modifier = Modifier.size(12.dp))
                 } else {
                     Text(
                         text = "14%",
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 8.5.sp,
-                        color = MarsTokens.DustMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            // Copper-Framed Oxygen Bar with 8% (+Temp) Milestone Tick
+            // Gold-Framed Oxygen Bar with 8% (+Temp) Milestone Tick
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp),
             ) {
                 val r = CornerRadius(size.height / 2f, size.height / 2f)
-                drawRoundRect(color = Color(0xFF1D2421), cornerRadius = r)
+                drawRoundRect(color = trackBg, cornerRadius = r)
                 val fillW = (size.width * progress).coerceAtLeast(if (progress > 0f) size.height else 0f)
                 if (fillW > 0f) {
                     drawRoundRect(
@@ -562,7 +562,7 @@ fun CopperOxygenTracker(
                     center = Offset(tickX, size.height / 2f),
                 )
                 drawRoundRect(
-                    color = MarsTokens.CopperPrimary.copy(alpha = 0.7f),
+                    color = BurnishedGold.copy(alpha = 0.75f),
                     cornerRadius = r,
                     style = Stroke(width = 1.dp.toPx()),
                 )
@@ -577,12 +577,15 @@ fun CopperOceanTracker(
     isMaxed: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val trackBg = if (isDark) Color(0xFF1D222B) else Color(0xFFD5CAB5)
+    val emptyPip = if (isDark) Color(0xFF333B49) else Color(0xFFBFB198)
     Surface(
         shape = RoundedCornerShape(9.dp),
-        color = Color(0xFF121822),
+        color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
             width = if (isMaxed) 1.4.dp else 1.dp,
-            color = if (isMaxed) MarsTokens.OceanCerulean else MarsTokens.CopperPrimary.copy(alpha = 0.65f),
+            color = if (isMaxed) MarsTokens.OceanCerulean else MarsTokens.uiGoldBorder,
         ),
         modifier = modifier,
     ) {
@@ -605,22 +608,22 @@ fun CopperOceanTracker(
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
-                        color = if (isMaxed) MarsTokens.OceanCerulean else MarsTokens.ParchmentIvory,
+                        color = if (isMaxed) MarsTokens.OceanCerulean else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
                 }
                 if (isMaxed) {
-                    Icon(Icons.Default.Check, contentDescription = "Max Oceans", tint = MarsTokens.OxygenEmerald, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Default.Check, contentDescription = "Max Oceans", tint = MarsTokens.uiJadeAccent, modifier = Modifier.size(12.dp))
                 }
             }
-            // 9 Discrete Copper-Framed Ocean Tile Pips
+            // 9 Discrete Gold-Framed Ocean Tile Pips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF1B2330))
-                    .border(0.9.dp, MarsTokens.CopperPrimary.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                    .background(trackBg)
+                    .border(0.9.dp, BurnishedGold.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 2.dp, vertical = 1.5.dp),
                 horizontalArrangement = Arrangement.spacedBy(1.5.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -633,7 +636,7 @@ fun CopperOceanTracker(
                             .height(5.dp)
                             .clip(RoundedCornerShape(1.5.dp))
                             .background(
-                                if (filled) MarsTokens.OceanCerulean else Color(0xFF2E3B4E),
+                                if (filled) MarsTokens.OceanCerulean else emptyPip,
                             ),
                     )
                 }
@@ -648,7 +651,7 @@ private fun HudVerticalDivider() {
         modifier = Modifier
             .width(1.dp)
             .height(18.dp)
-            .background(MarsTokens.CopperDeep.copy(alpha = 0.8f)),
+            .background(MarsTokens.uiGoldBorder),
     )
 }
 
@@ -661,8 +664,8 @@ private fun HudActionIconButton(
 ) {
     Surface(
         shape = CircleShape,
-        color = Color(0xFF1B2230),
-        border = BorderStroke(0.9.dp, MarsTokens.CopperDeep),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(0.9.dp, MarsTokens.uiGoldBorder),
         modifier = Modifier.size(30.dp),
     ) {
         IconButton(onClick = onClick, modifier = Modifier.fillMaxSize()) {

@@ -24,9 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.IvoryCardSurface
+import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.mars.data.MarsCardRequirement
 import com.example.games.mars.data.MarsCorpSpec
 import com.example.games.mars.model.MarsPlayerState
@@ -215,10 +216,10 @@ fun MarsResourceStrip(
 
             Surface(
                 shape = RoundedCornerShape(9.dp),
-                color = if (isActionable) accent.copy(alpha = 0.25f * convertPulse) else Color(0xFF1A171C),
+                color = if (isActionable) accent.copy(alpha = 0.24f * convertPulse) else MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(
                     width = if (isActionable) 1.6.dp else 1.dp,
-                    color = if (isActionable) accent else MarsTokens.CopperDeep.copy(alpha = 0.9f),
+                    color = if (isActionable) accent else BurnishedGold.copy(alpha = 0.55f),
                 ),
                 modifier = Modifier
                     .weight(1f)
@@ -228,13 +229,7 @@ fun MarsResourceStrip(
                     .testTag("mars_res_${type.name.lowercase()}"),
             ) {
                 Column(
-                    modifier = Modifier
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF231E24), Color(0xFF141216)),
-                            ),
-                        )
-                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -249,7 +244,7 @@ fun MarsResourceStrip(
                             fontFamily = MarsTokens.TelemetryMono,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Black,
-                            color = MarsTokens.ParchmentIvory,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                         )
                     }
@@ -351,8 +346,8 @@ private fun ResourceChipPill(
     } else {
         Surface(
             shape = RoundedCornerShape(7.dp),
-            color = Color(0xFF231F26),
-            border = BorderStroke(1.dp, MarsTokens.CopperDeep),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
@@ -365,7 +360,7 @@ private fun ResourceChipPill(
                     fontFamily = MarsTokens.TelemetryMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
-                    color = MarsTokens.ParchmentIvory,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -373,7 +368,8 @@ private fun ResourceChipPill(
 }
 
 /**
- * Tap-to-view Quick Resource & Production Legend Dialog using official board-game icons.
+ * Tap-to-view Quick Resource & Production Legend Dialog using official board-game icons
+ * and unified GuildHall dialog styling.
  */
 @Composable
 fun MarsResourceLegendDialog(
@@ -387,8 +383,9 @@ fun MarsResourceLegendDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = MarsTokens.DeepRegolith,
-            border = BorderStroke(1.5.dp, MarsTokens.CopperPrimary),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.5.dp, BurnishedGold),
+            shadowElevation = 10.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -399,13 +396,11 @@ fun MarsResourceLegendDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Default.Info, contentDescription = null, tint = MarsTokens.CopperBright, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Info, contentDescription = null, tint = MarsTokens.uiAccentGold, modifier = Modifier.size(20.dp))
                     Text(
                         text = if (isPersian) "راهنمای صفحه بازیکن" else "Player Board Reference",
-                        fontFamily = MarsTokens.displayFont(isPersian),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MarsTokens.ParchmentIvory,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Text(
@@ -414,10 +409,8 @@ fun MarsResourceLegendDialog(
                     } else {
                         "Top number = current stockpile cubes. Brown box below = Production gained every Generation. Total M€ income = TR (${player.tr}) + M€ Prod (${player.production.mc})."
                     },
-                    fontFamily = MarsTokens.bodyFont(isPersian),
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = MarsTokens.DustMuted,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 val items = listOf(
@@ -456,8 +449,8 @@ fun MarsResourceLegendDialog(
                 items.forEach { (type, title, desc) ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MarsTokens.PlateSurface,
-                        border = BorderStroke(1.dp, MarsTokens.CopperDeep),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -467,20 +460,24 @@ fun MarsResourceLegendDialog(
                         ) {
                             MarsOfficialResourceCube(type = type, size = 24.dp)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MarsTokens.ParchmentIvory)
-                                Text(desc, fontSize = 11.sp, lineHeight = 14.sp, color = MarsTokens.DustMuted)
+                                Text(title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(desc, fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
 
-                Button(
+                BeveledLacquerCtaButton(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = MarsTokens.CopperPrimary, contentColor = Color(0xFF140B06)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shimmer = false,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (isPersian) "متوجه شدم" else "Got It", fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = if (isPersian) "متوجه شدم" else "Got It",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                    )
                 }
             }
         }

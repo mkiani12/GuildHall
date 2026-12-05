@@ -33,10 +33,9 @@ import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +50,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ImperialJade
+import com.example.core.theme.ImperialJadeLight
+import com.example.core.theme.OnImperialJade
+import com.example.core.theme.OnLacquerRed
+import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.mars.data.MarsCardCatalog
 import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.engine.MarsRulesEngine
@@ -96,9 +102,9 @@ fun MarsCommandDeckPanel(
         isMyTurn && state.pendingPrompt == null && player.resources.heat >= 8 && state.temperature < MarsRulesEngine.MAX_TEMP
 
     Surface(
-        color = Color(0xFF131117).copy(alpha = 0.96f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
         shape = if (showExpandToggle) RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp) else RoundedCornerShape(0.dp),
-        border = BorderStroke(1.3.dp, MarsTokens.CopperPrimary.copy(alpha = 0.78f)),
+        border = BorderStroke(1.3.dp, BurnishedGold.copy(alpha = 0.78f)),
         modifier = modifier,
     ) {
         Column(
@@ -127,13 +133,13 @@ fun MarsCommandDeckPanel(
                             .width(34.dp)
                             .height(3.5.dp)
                             .clip(CircleShape)
-                            .background(MarsTokens.GlassBorder),
+                            .background(MaterialTheme.colorScheme.outlineVariant),
                     )
                     Spacer(Modifier.width(8.dp))
                     Icon(
                         imageVector = if (isDeckExpanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
                         contentDescription = null,
-                        tint = MarsTokens.CopperBright,
+                        tint = MarsTokens.uiAccentGold,
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
@@ -145,7 +151,7 @@ fun MarsCommandDeckPanel(
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MarsTokens.DustMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -171,7 +177,7 @@ fun MarsCommandDeckPanel(
                 },
             )
 
-            // 2. Clean Segmented Console Tabs
+            // 2. Clean Segmented Console Tabs (GuildHall Lacquer & Gold styling)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -190,10 +196,10 @@ fun MarsCommandDeckPanel(
                             viewModel.selectTab(tab)
                         },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (selected) MarsTokens.CopperPrimary else MarsTokens.PlateSurface,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(
                             width = if (selected) 1.4.dp else 1.dp,
-                            color = if (selected) MarsTokens.CopperBright else MarsTokens.GlassBorder,
+                            color = if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outlineVariant,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -206,7 +212,7 @@ fun MarsCommandDeckPanel(
                                 fontFamily = MarsTokens.bodyFont(strings.isPersian),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (selected) Color(0xFF140B06) else MarsTokens.ParchmentIvory,
+                                color = if (selected) OnLacquerRed else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -306,7 +312,7 @@ private fun HandTabBody(
             Text(
                 text = if (strings.isPersian) "کارتی در دست ندارید — از تب «پروژه‌ها» یا تبدیل گیاه/گرما استفاده کنید" else "No cards in hand — use Projects tab or convert Plants / Heat",
                 fontFamily = MarsTokens.bodyFont(strings.isPersian),
-                color = MarsTokens.DustMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
             )
         }
@@ -382,14 +388,14 @@ private fun TableauActionsTabBody(
                             fontFamily = MarsTokens.displayFont(strings.isPersian),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MarsTokens.ParchmentIvory,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = corp.ability(strings.isPersian),
                             fontFamily = MarsTokens.bodyFont(strings.isPersian),
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
-                            color = MarsTokens.DustMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -401,7 +407,7 @@ private fun TableauActionsTabBody(
                 Text(
                     text = if (strings.isPersian) "کارت آبی فعالی هنوز بازی نشده است." else "No blue active action cards played yet.",
                     fontSize = 12.sp,
-                    color = MarsTokens.SubtleText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                 )
             }
@@ -427,8 +433,8 @@ private fun TableauActionsTabBody(
             Surface(
                 onClick = { if (ready) onActivate(cid) },
                 shape = RoundedCornerShape(12.dp),
-                color = if (ready) MarsTokens.CardActiveBlue.copy(alpha = 0.24f) else MarsTokens.PlateSurface,
-                border = BorderStroke(1.2.dp, if (ready) MarsTokens.CardActiveBlue else MarsTokens.GlassBorder),
+                color = if (ready) MarsTokens.CardActiveBlue.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.2.dp, if (ready) MarsTokens.CardActiveBlue else MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -441,20 +447,20 @@ private fun TableauActionsTabBody(
                             text = if (stored > 0) "$title (● $stored)" else title,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (used) MarsTokens.DustMuted else MarsTokens.ParchmentIvory,
+                            color = if (used) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = desc,
                             fontSize = 11.sp,
-                            color = MarsTokens.DustMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = when {
-                            used -> MarsTokens.PlateElevated
-                            ready -> MarsTokens.OxygenEmerald
-                            else -> MarsTokens.PlateElevated
+                            used -> MaterialTheme.colorScheme.surface
+                            ready -> ImperialJade
+                            else -> MaterialTheme.colorScheme.surface
                         },
                     ) {
                         Text(
@@ -467,8 +473,8 @@ private fun TableauActionsTabBody(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = when {
-                                used -> MarsTokens.DustMuted
-                                ready -> Color(0xFF0A1B11)
+                                used -> MaterialTheme.colorScheme.onSurfaceVariant
+                                ready -> OnImperialJade
                                 else -> MarsTokens.TempCoral
                             },
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -517,8 +523,8 @@ private fun StandardProjectsTabBody(
             Surface(
                 onClick = { if (affordable) onUseProject(proj) },
                 shape = RoundedCornerShape(12.dp),
-                color = if (affordable) Color(0xFF201C24) else Color(0xFF17151B).copy(alpha = 0.72f),
-                border = BorderStroke(1.1.dp, if (affordable) MarsTokens.CopperPrimary else MarsTokens.CopperDeep.copy(alpha = 0.55f)),
+                color = if (affordable) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.1.dp, if (affordable) BurnishedGold else MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("mars_std_proj_${proj.name.lowercase()}"),
@@ -550,7 +556,7 @@ private fun StandardProjectsTabBody(
                             fontFamily = MarsTokens.bodyFont(strings.isPersian),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (affordable) MarsTokens.ParchmentIvory else MarsTokens.DustMuted,
+                            color = if (affordable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -558,7 +564,7 @@ private fun StandardProjectsTabBody(
                             text = effectDesc,
                             fontFamily = MarsTokens.bodyFont(strings.isPersian),
                             fontSize = 10.sp,
-                            color = MarsTokens.SubtleText,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -567,15 +573,15 @@ private fun StandardProjectsTabBody(
                     if (proj == MarsStandardProject.SELL_PATENTS) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (affordable) MarsTokens.ResMc.copy(alpha = 0.22f) else MarsTokens.DeepRegolith,
-                            border = BorderStroke(1.dp, if (affordable) MarsTokens.ResMc else MarsTokens.GlassBorder),
+                            color = if (affordable) BurnishedGold.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (affordable) BurnishedGold else MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             Text(
                                 text = "+1 M€",
                                 fontFamily = MarsTokens.TelemetryMono,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Black,
-                                color = if (affordable) MarsTokens.ResMc else MarsTokens.SubtleText,
+                                color = if (affordable) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                         }
@@ -605,7 +611,7 @@ private fun MilestonesAwardsTabBody(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text = if (strings.isPersian) "در حالت تک‌نفره ۱۴ نسل، هدف شما تکمیل ۳ شاخص جهانی پیش از پایان نسل ۱۴ است." else "Solo 14-Gen Mode focuses purely on maxing Temp, Oxygen, and Oceans before Gen 14.",
-                color = MarsTokens.DustMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
             )
         }
@@ -622,7 +628,7 @@ private fun MilestonesAwardsTabBody(
                 fontFamily = MarsTokens.TelemetryMono,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = MarsTokens.CopperBright,
+                color = MarsTokens.uiAccentGold,
             )
         }
         items(MarsMilestone.entries) { ms ->
@@ -636,16 +642,16 @@ private fun MilestonesAwardsTabBody(
                 onClick = { if (claimable) onClaimMilestone(ms) },
                 shape = RoundedCornerShape(12.dp),
                 color = when {
-                    ownerName != null -> MarsTokens.TrAmber.copy(alpha = 0.14f)
-                    claimable -> MarsTokens.OxygenEmerald.copy(alpha = 0.20f)
-                    else -> MarsTokens.PlateSurface
+                    ownerName != null -> BurnishedGold.copy(alpha = 0.16f)
+                    claimable -> ImperialJade.copy(alpha = 0.16f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
                 },
                 border = BorderStroke(
                     1.dp,
                     when {
-                        ownerName != null -> MarsTokens.TrAmber.copy(alpha = 0.7f)
-                        claimable -> MarsTokens.OxygenEmerald
-                        else -> MarsTokens.GlassBorder
+                        ownerName != null -> BurnishedGold
+                        claimable -> MarsTokens.uiJadeAccent
+                        else -> MaterialTheme.colorScheme.outlineVariant
                     },
                 ),
                 modifier = Modifier.fillMaxWidth(),
@@ -656,27 +662,37 @@ private fun MilestonesAwardsTabBody(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(strings.milestoneTitle(ms), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MarsTokens.ParchmentIvory)
+                        Text(
+                            text = strings.milestoneTitle(ms),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                         Text(
                             text = ownerName?.let { "★ $it" } ?: if (claimable) "CLAIM 8 M€" else "$cur / $req",
                             fontFamily = MarsTokens.TelemetryMono,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = when {
-                                ownerName != null -> MarsTokens.TrAmber
-                                claimable -> MarsTokens.OxygenEmerald
-                                else -> MarsTokens.DustMuted
+                                ownerName != null -> MarsTokens.uiAccentGold
+                                claimable -> MarsTokens.uiJadeAccent
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     if (ownerName == null) {
                         LinearProgressIndicator(
                             progress = { (cur.toFloat() / req.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) },
-                            color = if (claimable) MarsTokens.OxygenEmerald else MarsTokens.CopperPrimary,
-                            trackColor = Color.White.copy(alpha = 0.08f),
+                            color = if (claimable) MarsTokens.uiJadeAccent else BurnishedGold,
+                            trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(4.dp)
@@ -694,7 +710,7 @@ private fun MilestonesAwardsTabBody(
                 fontFamily = MarsTokens.TelemetryMono,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = MarsTokens.CopperBright,
+                color = MarsTokens.uiAccentGold,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
@@ -708,26 +724,34 @@ private fun MilestonesAwardsTabBody(
             Surface(
                 onClick = { if (fundable) onFundAward(aw) },
                 shape = RoundedCornerShape(12.dp),
-                color = if (funded) MarsTokens.TrAmber.copy(alpha = 0.16f) else MarsTokens.PlateSurface,
-                border = BorderStroke(1.dp, if (funded) MarsTokens.TrAmber else if (fundable) MarsTokens.CopperPrimary else MarsTokens.GlassBorder),
+                color = if (funded) BurnishedGold.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, if (funded || fundable) BurnishedGold else MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.weight(1f),
                     ) {
                         Icon(
                             imageVector = Icons.Default.EmojiEvents,
                             contentDescription = null,
-                            tint = if (funded) MarsTokens.TrAmber else MarsTokens.SubtleText,
+                            tint = if (funded) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
-                        Text(strings.awardTitle(aw), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MarsTokens.ParchmentIvory)
+                        Text(
+                            text = strings.awardTitle(aw),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     Text(
                         text = when {
@@ -738,7 +762,9 @@ private fun MilestonesAwardsTabBody(
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (funded) MarsTokens.TrAmber else if (fundable) MarsTokens.CopperBright else MarsTokens.DustMuted,
+                        color = if (funded || fundable) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -762,13 +788,15 @@ private fun MarsTurnControlFooter(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (state.phase == MarsPhase.MARS_FINAL_GREENERY && isMyTurn) {
-            Button(
+            BeveledLacquerCtaButton(
                 onClick = onFinishGreenery,
-                colors = ButtonDefaults.buttonColors(containerColor = MarsTokens.OxygenEmerald, contentColor = Color(0xFF0A1B11)),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                accentStart = ImperialJadeLight,
+                accentEnd = ImperialJade,
+                bevelBottomColor = Color(0xFF0E3D2E),
+                cornerRadius = 12.dp,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(strings.finishGreeneryLabel, fontWeight = FontWeight.ExtraBold)
+                Text(strings.finishGreeneryLabel, color = OnImperialJade, fontWeight = FontWeight.ExtraBold)
             }
             return
         }
@@ -776,8 +804,8 @@ private fun MarsTurnControlFooter(
         // Visual Action Pips (clear dots instead of cryptic "ACT 0/2")
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = MarsTokens.PlateSurface,
-            border = BorderStroke(1.dp, MarsTokens.GlassBorder),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
@@ -790,7 +818,7 @@ private fun MarsTurnControlFooter(
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = MarsTokens.CopperBright,
+                        color = MarsTokens.uiAccentGold,
                     )
                 } else {
                     val remaining = (2 - player.actionsTakenThisTurn).coerceIn(0, 2)
@@ -800,7 +828,7 @@ private fun MarsTurnControlFooter(
                             modifier = Modifier
                                 .size(9.dp)
                                 .clip(CircleShape)
-                                .background(if (active) MarsTokens.OxygenEmerald else MarsTokens.GlassBorder),
+                                .background(if (active) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.outlineVariant),
                         )
                     }
                     Text(
@@ -808,7 +836,7 @@ private fun MarsTurnControlFooter(
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (remaining > 0 && isMyTurn) MarsTokens.ParchmentIvory else MarsTokens.DustMuted,
+                        color = if (remaining > 0 && isMyTurn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -818,35 +846,32 @@ private fun MarsTurnControlFooter(
             OutlinedButton(
                 onClick = onEndTurn,
                 enabled = isMyTurn && state.phase == MarsPhase.MARS_ACTION && state.pendingPrompt == null && player.actionsTakenThisTurn >= 1,
-                border = BorderStroke(1.dp, MarsTokens.CopperPrimary),
+                border = BorderStroke(1.2.dp, BurnishedGold),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("mars_end_turn_btn"),
             ) {
-                Text(strings.endTurnLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MarsTokens.ParchmentIvory, maxLines = 1)
+                Text(strings.endTurnLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
             }
         }
 
-        Button(
+        val canPass = isMyTurn && state.phase == MarsPhase.MARS_ACTION && state.pendingPrompt == null
+        BeveledLacquerCtaButton(
             onClick = onPassGen,
-            enabled = isMyTurn && state.phase == MarsPhase.MARS_ACTION && state.pendingPrompt == null,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MarsTokens.CopperPrimary,
-                contentColor = Color(0xFF140B06),
-            ),
-            shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            enabled = canPass,
+            shimmer = canPass,
+            cornerRadius = 12.dp,
+            contentPaddingHorizontal = 12.dp,
+            contentPaddingVertical = 10.dp,
             modifier = Modifier
                 .weight(1.05f)
-                .heightIn(min = 44.dp)
                 .testTag("mars_pass_gen_btn"),
         ) {
-            Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(strings.passGenLabel, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Icon(Icons.Default.SkipNext, contentDescription = null, tint = OnLacquerRed, modifier = Modifier.size(16.dp))
+            Text(strings.passGenLabel, fontSize = 12.sp, color = OnLacquerRed, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         }
     }
 }

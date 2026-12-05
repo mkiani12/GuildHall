@@ -1,15 +1,15 @@
 package com.example.games.mars.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -32,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.games.mars.data.MarsCardSpec
 import com.example.games.mars.model.MarsResourceType
 import com.example.games.mars.model.MarsTag
 import com.example.games.mars.model.MarsTileType
@@ -41,10 +42,124 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
+ * Maps any Terraforming Mars project card to its authentic thematic sci-fi card illustration artwork.
+ */
+@DrawableRes
+fun cardArtworkRes(card: MarsCardSpec): Int = when {
+    MarsTag.PLANT in card.tags ||
+        MarsTag.ANIMAL in card.tags ||
+        MarsTag.MICROBE in card.tags ||
+        card.oceanCount > 0 ||
+        card.placeTile == MarsTileType.GREENERY ||
+        card.placeTile == MarsTileType.NATURAL_PRESERVE ||
+        card.placeTile == MarsTileType.ECOLOGICAL_ZONE -> R.drawable.img_mars_card_bio
+    MarsTag.SPACE in card.tags ||
+        MarsTag.JOVIAN in card.tags ||
+        MarsTag.EVENT in card.tags ||
+        MarsTag.SCIENCE in card.tags ||
+        MarsTag.EARTH in card.tags -> R.drawable.img_mars_card_space
+    else -> R.drawable.img_mars_card_industry
+}
+
+private val OctagonCoinShape = GenericShape { size, _ ->
+    val w = size.width
+    val h = size.height
+    val c = minOf(w, h) * 0.24f
+    moveTo(c, 0f)
+    lineTo(w - c, 0f)
+    lineTo(w, c)
+    lineTo(w, h - c)
+    lineTo(w - c, h)
+    lineTo(c, h)
+    lineTo(0f, h - c)
+    lineTo(0f, c)
+    close()
+}
+
+/**
+ * Official Terraforming Mars Top-Left Octagonal Metallic Gold M€ Cost Coin Plate.
+ * Mirrors the beveled octagonal yellow cost coin on physical Terraforming Mars project cards.
+ */
+@Composable
+fun MarsOfficialCostBadge(
+    cost: Int,
+    isDiscounted: Boolean = false,
+    size: Dp = 29.dp,
+    modifier: Modifier = Modifier,
+) {
+    val bgBrush = if (isDiscounted) {
+        Brush.linearGradient(listOf(Color(0xFF74F0A0), Color(0xFF28A857), Color(0xFF1A7A3D)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xFFFFEA70), Color(0xFFF3B729), Color(0xFFC98610)))
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(OctagonCoinShape)
+            .background(Color(0xFF1A1005))
+            .padding(1.5.dp)
+            .clip(OctagonCoinShape)
+            .background(bgBrush)
+            .border(0.9.dp, Color.White.copy(alpha = 0.55f), OctagonCoinShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "$cost",
+            fontFamily = MarsTokens.TelemetryMono,
+            fontSize = if (size >= 30.dp) 13.sp else 11.5.sp,
+            fontWeight = FontWeight.Black,
+            color = Color(0xFF140A02),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/**
+ * Official Terraforming Mars Bottom-Right Round Mars-Globe Victory Point Medallion.
+ * Mirrors the iconic orange-red Mars sphere framed by a golden-bronze ring with bold VP text.
+ */
+@Composable
+fun MarsOfficialVpMedallion(
+    vpText: String,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (vpText.isEmpty()) return
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(Color(0xFFEB7B36), Color(0xFFB54118), Color(0xFF6B2109)),
+                ),
+            )
+            .border(
+                width = if (compact) 1.5.dp else 1.8.dp,
+                brush = Brush.linearGradient(listOf(Color(0xFFFFE07D), Color(0xFFC98324), Color(0xFF703B0E))),
+                shape = RoundedCornerShape(999.dp),
+            )
+            .padding(horizontal = if (compact) 7.dp else 9.dp, vertical = if (compact) 2.dp else 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = vpText,
+            fontFamily = MarsTokens.TelemetryMono,
+            fontSize = if (compact) 9.sp else 10.sp,
+            fontWeight = FontWeight.Black,
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/**
  * Official Terraforming Mars circular Tag Medallion rendered with authentic tabletop vector artwork:
- * Building (brown factory), Space (black gold-star), Science (white atom), Power (purple bolt),
- * Earth (blue-green globe), Jovian (banded Jupiter), Plant (green leaf), Microbe (lime cells),
- * Animal (green paw), City (gray dome skyline), Event (orange down-arrow).
+ * Building (brown factory with windows), Space (black 8-pt gold starburst), Science (white 3-orbit atom),
+ * Power (purple white bolt), Earth (blue-green globe), Jovian (banded Jupiter + Great Red Spot),
+ * Plant (emerald leaf w/ vein), Microbe (lime cells), Animal (forest green 4-toe pawprint),
+ * City (steel-gray domed skyline), Event (vivid orange downward arrow).
  */
 @Composable
 fun MarsOfficialTagMedallion(
@@ -63,32 +178,38 @@ fun MarsOfficialTagMedallion(
         when (tag) {
             MarsTag.BUILDING -> {
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFFAF6B3A), Color(0xFF703E1B)), center = Offset(c.x - innerR * 0.25f, c.y - innerR * 0.25f), radius = innerR * 1.3f),
+                    brush = Brush.radialGradient(listOf(Color(0xFFB87440), Color(0xFF6E3B18)), center = Offset(c.x - innerR * 0.25f, c.y - innerR * 0.25f), radius = innerR * 1.3f),
                     radius = innerR,
                     center = c,
                 )
-                // Dark industrial building silhouette
+                // Classic dark stepped industrial factory/tower silhouette
                 val b = Path().apply {
-                    moveTo(c.x - innerR * 0.52f, c.y + innerR * 0.45f)
-                    lineTo(c.x - innerR * 0.52f, c.y - innerR * 0.12f)
-                    lineTo(c.x - innerR * 0.16f, c.y - innerR * 0.12f)
-                    lineTo(c.x - innerR * 0.16f, c.y - innerR * 0.48f)
-                    lineTo(c.x + innerR * 0.26f, c.y - innerR * 0.48f)
-                    lineTo(c.x + innerR * 0.26f, c.y - innerR * 0.04f)
-                    lineTo(c.x + innerR * 0.52f, c.y - innerR * 0.04f)
-                    lineTo(c.x + innerR * 0.52f, c.y + innerR * 0.45f)
+                    moveTo(c.x - innerR * 0.56f, c.y + innerR * 0.48f)
+                    lineTo(c.x - innerR * 0.56f, c.y - innerR * 0.08f)
+                    lineTo(c.x - innerR * 0.20f, c.y - innerR * 0.08f)
+                    lineTo(c.x - innerR * 0.20f, c.y - innerR * 0.50f)
+                    lineTo(c.x + innerR * 0.24f, c.y - innerR * 0.50f)
+                    lineTo(c.x + innerR * 0.24f, c.y - innerR * 0.16f)
+                    lineTo(c.x + innerR * 0.54f, c.y - innerR * 0.16f)
+                    lineTo(c.x + innerR * 0.54f, c.y + innerR * 0.48f)
                     close()
                 }
-                drawPath(b, color = Color(0xFF281609))
+                drawPath(b, color = Color(0xFF281508))
+                // Subtle lit building windows
+                val winColor = Color(0xFFD99A64)
+                drawRect(winColor, Offset(c.x - innerR * 0.08f, c.y - innerR * 0.34f), Size(innerR * 0.20f, innerR * 0.13f))
+                drawRect(winColor, Offset(c.x - innerR * 0.08f, c.y - innerR * 0.10f), Size(innerR * 0.20f, innerR * 0.13f))
+                drawRect(winColor, Offset(c.x - innerR * 0.44f, c.y + innerR * 0.08f), Size(innerR * 0.16f, innerR * 0.14f))
+                drawRect(winColor, Offset(c.x + innerR * 0.30f, c.y + innerR * 0.04f), Size(innerR * 0.15f, innerR * 0.14f))
             }
 
             MarsTag.SPACE -> {
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFF232732), Color(0xFF0A0C10)), center = c, radius = innerR),
+                    brush = Brush.radialGradient(listOf(Color(0xFF232732), Color(0xFF090B0E)), center = c, radius = innerR),
                     radius = innerR,
                     center = c,
                 )
-                drawStarPath(center = c, outerR = innerR * 0.72f, innerR = innerR * 0.28f, points = 8, color = Color(0xFFFAD048))
+                drawStarPath(center = c, outerR = innerR * 0.76f, innerR = innerR * 0.28f, points = 8, color = Color(0xFFFFD447))
             }
 
             MarsTag.SCIENCE -> {
@@ -101,23 +222,23 @@ fun MarsOfficialTagMedallion(
                 listOf(0f, 60f, 120f).forEach { angle ->
                     rotate(degrees = angle, pivot = c) {
                         drawOval(
-                            color = Color(0xFF161A20),
-                            topLeft = Offset(c.x - innerR * 0.66f, c.y - innerR * 0.25f),
-                            size = Size(innerR * 1.32f, innerR * 0.50f),
+                            color = Color(0xFF14181F),
+                            topLeft = Offset(c.x - innerR * 0.68f, c.y - innerR * 0.25f),
+                            size = Size(innerR * 1.36f, innerR * 0.50f),
                             style = orbitStroke,
                         )
                     }
                 }
-                drawCircle(color = Color(0xFF161A20), radius = innerR * 0.16f, center = c)
+                drawCircle(color = Color(0xFF14181F), radius = innerR * 0.16f, center = c)
             }
 
             MarsTag.POWER -> {
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFFA24DE0), Color(0xFF67239C)), center = Offset(c.x - innerR * 0.2f, c.y - innerR * 0.2f), radius = innerR * 1.3f),
+                    brush = Brush.radialGradient(listOf(Color(0xFFA64EE6), Color(0xFF631E99)), center = Offset(c.x - innerR * 0.2f, c.y - innerR * 0.2f), radius = innerR * 1.3f),
                     radius = innerR,
                     center = c,
                 )
-                drawLightningPath(c, innerR * 0.70f, Color.White)
+                drawLightningPath(c, innerR * 0.72f, Color.White)
             }
 
             MarsTag.EARTH -> {
@@ -126,8 +247,7 @@ fun MarsOfficialTagMedallion(
                     radius = innerR,
                     center = c,
                 )
-                // Stylized continents
-                drawCircle(color = Color(0xFF42B560), radius = innerR * 0.32f, center = Offset(c.x - innerR * 0.26f, c.y - innerR * 0.18f))
+                drawCircle(color = Color(0xFF42B560), radius = innerR * 0.34f, center = Offset(c.x - innerR * 0.26f, c.y - innerR * 0.18f))
                 drawCircle(color = Color(0xFF3DA657), radius = innerR * 0.28f, center = Offset(c.x + innerR * 0.28f, c.y + innerR * 0.12f))
                 drawCircle(color = Color(0xFF4CC46A), radius = innerR * 0.18f, center = Offset(c.x - innerR * 0.12f, c.y + innerR * 0.34f))
             }
@@ -142,7 +262,6 @@ fun MarsOfficialTagMedallion(
                     radius = innerR,
                     center = c,
                 )
-                // Jupiter Great Red Spot
                 drawOval(
                     color = Color(0xFFB54124),
                     topLeft = Offset(c.x + innerR * 0.05f, c.y + innerR * 0.08f),
@@ -156,7 +275,7 @@ fun MarsOfficialTagMedallion(
                     radius = innerR,
                     center = c,
                 )
-                drawLeafPath(c, innerR * 0.65f, Color(0xFF0E3D19))
+                drawLeafPath(c, innerR * 0.66f, Color(0xFF0C3B16), Color(0xFF6FE684))
             }
 
             MarsTag.MICROBE -> {
@@ -167,6 +286,7 @@ fun MarsOfficialTagMedallion(
                 )
                 val ring = Stroke(width = (innerR * 0.11f).coerceAtLeast(1f))
                 drawCircle(color = Color(0xFF233B0B), radius = innerR * 0.34f, center = Offset(c.x - innerR * 0.18f, c.y - innerR * 0.12f), style = ring)
+                drawCircle(color = Color(0xFF233B0B), radius = innerR * 0.12f, center = Offset(c.x - innerR * 0.18f, c.y - innerR * 0.12f))
                 drawCircle(color = Color(0xFF233B0B), radius = innerR * 0.24f, center = Offset(c.x + innerR * 0.26f, c.y + innerR * 0.20f), style = ring)
                 drawCircle(color = Color(0xFF233B0B), radius = innerR * 0.12f, center = Offset(c.x + innerR * 0.22f, c.y - innerR * 0.32f))
             }
@@ -177,54 +297,53 @@ fun MarsOfficialTagMedallion(
                     radius = innerR,
                     center = c,
                 )
-                // Classic dark paw print
+                // Authentic 4-toe + pad paw print
                 val paw = Color(0xFF0A2B18)
-                drawOval(color = paw, topLeft = Offset(c.x - innerR * 0.34f, c.y - innerR * 0.02f), size = Size(innerR * 0.68f, innerR * 0.48f))
-                drawCircle(color = paw, radius = innerR * 0.15f, center = Offset(c.x - innerR * 0.34f, c.y - innerR * 0.22f))
-                drawCircle(color = paw, radius = innerR * 0.16f, center = Offset(c.x, c.y - innerR * 0.36f))
-                drawCircle(color = paw, radius = innerR * 0.15f, center = Offset(c.x + innerR * 0.34f, c.y - innerR * 0.22f))
+                drawOval(color = paw, topLeft = Offset(c.x - innerR * 0.34f, c.y + innerR * 0.02f), size = Size(innerR * 0.68f, innerR * 0.46f))
+                drawCircle(color = paw, radius = innerR * 0.13f, center = Offset(c.x - innerR * 0.42f, c.y - innerR * 0.12f))
+                drawCircle(color = paw, radius = innerR * 0.14f, center = Offset(c.x - innerR * 0.16f, c.y - innerR * 0.34f))
+                drawCircle(color = paw, radius = innerR * 0.14f, center = Offset(c.x + innerR * 0.16f, c.y - innerR * 0.34f))
+                drawCircle(color = paw, radius = innerR * 0.13f, center = Offset(c.x + innerR * 0.42f, c.y - innerR * 0.12f))
             }
 
             MarsTag.CITY -> {
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFFB5C0CC), Color(0xFF606C7A)), center = Offset(c.x - innerR * 0.2f, c.y - innerR * 0.2f), radius = innerR * 1.3f),
+                    brush = Brush.radialGradient(listOf(Color(0xFFB8C4D1), Color(0xFF5D6978)), center = Offset(c.x - innerR * 0.2f, c.y - innerR * 0.2f), radius = innerR * 1.3f),
                     radius = innerR,
                     center = c,
                 )
-                // Domed city skyline
                 drawArc(
-                    color = Color(0xFF232B33),
+                    color = Color(0xFF202830),
                     startAngle = 180f,
                     sweepAngle = 180f,
                     useCenter = true,
-                    topLeft = Offset(c.x - innerR * 0.56f, c.y - innerR * 0.42f),
-                    size = Size(innerR * 1.12f, innerR * 0.88f),
+                    topLeft = Offset(c.x - innerR * 0.58f, c.y - innerR * 0.40f),
+                    size = Size(innerR * 1.16f, innerR * 0.88f),
                 )
                 drawRect(
                     color = Color(0xFFE6EEF7),
-                    topLeft = Offset(c.x - innerR * 0.22f, c.y - innerR * 0.22f),
+                    topLeft = Offset(c.x - innerR * 0.24f, c.y - innerR * 0.20f),
                     size = Size(innerR * 0.18f, innerR * 0.44f),
                 )
                 drawRect(
                     color = Color(0xFFE6EEF7),
                     topLeft = Offset(c.x + innerR * 0.04f, c.y - innerR * 0.32f),
-                    size = Size(innerR * 0.20f, innerR * 0.54f),
+                    size = Size(innerR * 0.20f, innerR * 0.56f),
                 )
             }
 
             MarsTag.EVENT -> {
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFFF27E42), Color(0xFFC4491D)), center = Offset(c.x - innerR * 0.2f, c.y - innerR * 0.2f), radius = innerR * 1.3f),
+                    brush = Brush.radialGradient(listOf(Color(0xFFF58242), Color(0xFFC2461A)), center = Offset(c.x - innerR * 0.2f, c.y - innerR * 0.2f), radius = innerR * 1.3f),
                     radius = innerR,
                     center = c,
                 )
-                // Bold downward arrow
                 val arrow = Path().apply {
                     moveTo(c.x - innerR * 0.20f, c.y - innerR * 0.50f)
                     lineTo(c.x + innerR * 0.20f, c.y - innerR * 0.50f)
                     lineTo(c.x + innerR * 0.20f, c.y + innerR * 0.04f)
                     lineTo(c.x + innerR * 0.48f, c.y + innerR * 0.04f)
-                    lineTo(c.x, c.y + innerR * 0.55f)
+                    lineTo(c.x, c.y + innerR * 0.56f)
                     lineTo(c.x - innerR * 0.48f, c.y + innerR * 0.04f)
                     lineTo(c.x - innerR * 0.20f, c.y + innerR * 0.04f)
                     close()
@@ -235,7 +354,7 @@ fun MarsOfficialTagMedallion(
 
         // Crisp white inner gloss ring
         drawCircle(
-            color = Color.White.copy(alpha = 0.35f),
+            color = Color.White.copy(alpha = 0.38f),
             radius = innerR * 0.96f,
             center = c,
             style = Stroke(width = (r * 0.08f).coerceAtLeast(0.8f)),
@@ -245,12 +364,12 @@ fun MarsOfficialTagMedallion(
 
 /**
  * Official Terraforming Mars Square Resource Cube Icon:
- * - M€: Yellow coin square with bold value or "M€"
- * - Steel: Warm brown square with hammer/anvil silhouette
- * - Titanium: Pitch-black square with bright gold 8-point star
- * - Plants: Lush green square with dark-green leaf
- * - Energy: Deep purple square with white lightning bolt
- * - Heat: Red-orange square with 3 wavy rising thermal lines
+ * - M€: Beveled metallic golden-yellow coin square with bold value or "M€"
+ * - Steel: Warm copper-brown square with authentic diagonal dark sledgehammer
+ * - Titanium: Pitch-black square with bright gold 8-point starburst
+ * - Plants: Lush green square with dark-green leaf & pale vein
+ * - Energy: Deep royal-purple square with crisp white lightning bolt
+ * - Heat: Vivid red-orange square with 3 wavy rising heat flame-arrows
  */
 @Composable
 fun MarsOfficialResourceCube(
@@ -265,9 +384,9 @@ fun MarsOfficialResourceCube(
                 .size(size)
                 .clip(RoundedCornerShape(4.dp))
                 .background(
-                    Brush.linearGradient(listOf(Color(0xFFFFDE59), Color(0xFFE3A820))),
+                    Brush.linearGradient(listOf(Color(0xFFFFE666), Color(0xFFEBA91E), Color(0xFFC8830F))),
                 )
-                .border(1.2.dp, Color(0xFF261808), RoundedCornerShape(4.dp)),
+                .border(1.3.dp, Color(0xFF241606), RoundedCornerShape(4.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -275,8 +394,9 @@ fun MarsOfficialResourceCube(
                 fontFamily = MarsTokens.TelemetryMono,
                 fontSize = if (size >= 24.dp) 10.sp else 8.sp,
                 fontWeight = FontWeight.Black,
-                color = Color(0xFF1A1105),
+                color = Color(0xFF1A1004),
                 maxLines = 1,
+                softWrap = false,
             )
         }
         return
@@ -293,11 +413,11 @@ fun MarsOfficialResourceCube(
         val r = minOf(w, h) / 2f
 
         val bgBrush = when (type) {
-            MarsResourceType.STEEL -> Brush.linearGradient(listOf(Color(0xFFAD6C3E), Color(0xFF6B3C1B)))
-            MarsResourceType.TITANIUM -> Brush.linearGradient(listOf(Color(0xFF282E3A), Color(0xFF0E1015)))
-            MarsResourceType.PLANTS -> Brush.linearGradient(listOf(Color(0xFF4EC964), Color(0xFF227532)))
-            MarsResourceType.ENERGY -> Brush.linearGradient(listOf(Color(0xFF9F4CE0), Color(0xFF5D2094)))
-            MarsResourceType.HEAT -> Brush.linearGradient(listOf(Color(0xFFFF6B35), Color(0xFFB82914)))
+            MarsResourceType.STEEL -> Brush.linearGradient(listOf(Color(0xFFB57242), Color(0xFF6B3B1A)))
+            MarsResourceType.TITANIUM -> Brush.linearGradient(listOf(Color(0xFF262B36), Color(0xFF0A0C11)))
+            MarsResourceType.PLANTS -> Brush.linearGradient(listOf(Color(0xFF4EC964), Color(0xFF207330)))
+            MarsResourceType.ENERGY -> Brush.linearGradient(listOf(Color(0xFFA24DE6), Color(0xFF5A1D91)))
+            MarsResourceType.HEAT -> Brush.linearGradient(listOf(Color(0xFFFF6B35), Color(0xFFB52612)))
             MarsResourceType.MC -> Brush.linearGradient(listOf(Color(0xFFFFDE59), Color(0xFFE3A820)))
         }
         drawRoundRect(brush = bgBrush, cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()))
@@ -309,38 +429,50 @@ fun MarsOfficialResourceCube(
 
         when (type) {
             MarsResourceType.STEEL -> {
-                // Classic board game hammer silhouette
-                drawRect(
-                    color = Color(0xFF291408),
-                    topLeft = Offset(c.x - r * 0.48f, c.y - r * 0.44f),
-                    size = Size(r * 0.96f, r * 0.34f),
-                )
-                drawRect(
-                    color = Color(0xFF291408),
-                    topLeft = Offset(c.x - r * 0.14f, c.y - r * 0.12f),
-                    size = Size(r * 0.28f, r * 0.62f),
-                )
+                // Authentic board-game diagonal dark sledgehammer
+                rotate(degrees = -35f, pivot = c) {
+                    drawRoundRect(
+                        color = Color(0xFF261206),
+                        topLeft = Offset(c.x - r * 0.48f, c.y - r * 0.46f),
+                        size = Size(r * 0.96f, r * 0.34f),
+                        cornerRadius = CornerRadius(1.5f, 1.5f),
+                    )
+                    drawRoundRect(
+                        color = Color(0xFF261206),
+                        topLeft = Offset(c.x - r * 0.13f, c.y - r * 0.14f),
+                        size = Size(r * 0.26f, r * 0.72f),
+                        cornerRadius = CornerRadius(1.2f, 1.2f),
+                    )
+                }
             }
             MarsResourceType.TITANIUM -> {
-                drawStarPath(c, outerR = r * 0.68f, innerR = r * 0.26f, points = 8, color = Color(0xFFFAD048))
+                drawStarPath(c, outerR = r * 0.72f, innerR = r * 0.26f, points = 8, color = Color(0xFFFFD447))
             }
             MarsResourceType.PLANTS -> {
-                drawLeafPath(c, r * 0.62f, Color(0xFF0D3816))
+                drawLeafPath(c, r * 0.64f, Color(0xFF0C3815), Color(0xFF6CE382))
             }
             MarsResourceType.ENERGY -> {
-                drawLightningPath(c, r * 0.66f, Color.White)
+                drawLightningPath(c, r * 0.68f, Color.White)
             }
             MarsResourceType.HEAT -> {
-                // Three classic rising thermal waves
-                val sw = (r * 0.15f).coerceAtLeast(1.4f)
-                listOf(-0.36f, 0f, 0.36f).forEach { xOff ->
+                // Three classic rising thermal waves with arrowheads
+                val sw = (r * 0.14f).coerceAtLeast(1.3f)
+                listOf(-0.38f, 0f, 0.38f).forEach { xOff ->
                     val x = c.x + r * xOff
                     val p = Path().apply {
-                        moveTo(x, c.y + r * 0.48f)
-                        quadraticBezierTo(x - r * 0.16f, c.y + r * 0.12f, x, c.y)
-                        quadraticBezierTo(x + r * 0.16f, c.y - r * 0.22f, x, c.y - r * 0.48f)
+                        moveTo(x, c.y + r * 0.50f)
+                        quadraticBezierTo(x - r * 0.16f, c.y + r * 0.14f, x, c.y - r * 0.02f)
+                        quadraticBezierTo(x + r * 0.16f, c.y - r * 0.24f, x, c.y - r * 0.44f)
                     }
-                    drawPath(p, color = Color(0xFFFFE066), style = Stroke(width = sw, cap = StrokeCap.Round))
+                    drawPath(p, color = Color(0xFFFFE46B), style = Stroke(width = sw, cap = StrokeCap.Round))
+                    // Tiny upward arrowhead tip
+                    val tip = Path().apply {
+                        moveTo(x, c.y - r * 0.58f)
+                        lineTo(x + r * 0.15f, c.y - r * 0.34f)
+                        lineTo(x - r * 0.15f, c.y - r * 0.34f)
+                        close()
+                    }
+                    drawPath(tip, color = Color(0xFFFFE46B))
                 }
             }
             MarsResourceType.MC -> Unit
@@ -366,7 +498,7 @@ fun MarsBoardProductionBox(
         Box(
             modifier = Modifier
                 .padding(1.5.dp)
-                .border(0.8.dp, Color(0xFFC48A56).copy(alpha = 0.7f), RoundedCornerShape(4.5.dp))
+                .border(0.8.dp, Color(0xFFC48A56).copy(alpha = 0.75f), RoundedCornerShape(4.5.dp))
                 .padding(horizontal = 5.dp, vertical = 3.dp),
         ) {
             content()
@@ -375,7 +507,7 @@ fun MarsBoardProductionBox(
 }
 
 /**
- * Official Terraforming Mars Mini Parameter / Tile Badges (Ocean hex, Temp thermometer, O2 circle, TR globe, City/Greenery hex).
+ * Official Terraforming Mars Mini Parameter / Tile Badges (Ocean hex, Greenery hex, City hex, Special hex).
  */
 @Composable
 fun MarsMiniHexTileIcon(
@@ -405,11 +537,11 @@ fun MarsMiniHexTileIcon(
         drawPath(hex, color = Color(0xFF1A1614), style = Stroke(width = 1.2.dp.toPx()))
         when (tileType) {
             MarsTileType.OCEAN -> {
-                drawLine(Color.White.copy(alpha = 0.8f), Offset(c.x - r * 0.42f, c.y - r * 0.1f), Offset(c.x + r * 0.42f, c.y - r * 0.1f), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
-                drawLine(Color.White.copy(alpha = 0.6f), Offset(c.x - r * 0.30f, c.y + r * 0.22f), Offset(c.x + r * 0.30f, c.y + r * 0.22f), strokeWidth = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color.White.copy(alpha = 0.85f), Offset(c.x - r * 0.42f, c.y - r * 0.1f), Offset(c.x + r * 0.42f, c.y - r * 0.1f), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color.White.copy(alpha = 0.65f), Offset(c.x - r * 0.30f, c.y + r * 0.22f), Offset(c.x + r * 0.30f, c.y + r * 0.22f), strokeWidth = 1.2.dp.toPx(), cap = StrokeCap.Round)
             }
             MarsTileType.GREENERY -> {
-                drawLeafPath(c, r * 0.56f, Color(0xFF0E3D19))
+                drawLeafPath(c, r * 0.56f, Color(0xFF0E3D19), Color(0xFF6CE382))
             }
             MarsTileType.CITY, MarsTileType.CAPITAL -> {
                 drawCircle(color = Color(0xFF222933), radius = r * 0.40f, center = c)
@@ -425,7 +557,7 @@ fun MarsMiniHexTileIcon(
 @Composable
 fun MarsThermometerIcon(size: Dp = 18.dp, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.size(size)) {
-        val cx = this.size.width / 2f
+        val cx = this.size.width * 0.45f
         val h = this.size.height
         val stemW = this.size.width * 0.28f
         drawRoundRect(
@@ -434,7 +566,7 @@ fun MarsThermometerIcon(size: Dp = 18.dp, modifier: Modifier = Modifier) {
             size = Size(stemW + 2f, h * 0.64f),
             cornerRadius = CornerRadius(stemW, stemW),
         )
-        drawCircle(color = Color(0xFF231814), radius = this.size.width * 0.28f, center = Offset(cx, h * 0.76f))
+        drawCircle(color = Color(0xFF231814), radius = this.size.width * 0.27f, center = Offset(cx, h * 0.76f))
         drawRoundRect(
             color = Color(0xFFEBF1F7),
             topLeft = Offset(cx - stemW / 2f, h * 0.10f),
@@ -446,7 +578,19 @@ fun MarsThermometerIcon(size: Dp = 18.dp, modifier: Modifier = Modifier) {
             topLeft = Offset(cx - stemW * 0.34f, h * 0.34f),
             size = Size(stemW * 0.68f, h * 0.36f),
         )
-        drawCircle(color = Color(0xFFE84225), radius = this.size.width * 0.21f, center = Offset(cx, h * 0.76f))
+        drawCircle(color = Color(0xFFE84225), radius = this.size.width * 0.20f, center = Offset(cx, h * 0.76f))
+        // Authentic side degree scale tick marks
+        val tickX1 = cx + stemW * 0.70f
+        val tickX2 = cx + stemW * 1.25f
+        listOf(0.18f, 0.34f, 0.50f).forEach { yFrac ->
+            drawLine(
+                color = Color(0xFFFFD6A8),
+                start = Offset(tickX1, h * yFrac),
+                end = Offset(tickX2, h * yFrac),
+                strokeWidth = 1.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }
 
@@ -466,6 +610,8 @@ fun MarsOxygenBadgeIcon(size: Dp = 18.dp, modifier: Modifier = Modifier) {
             fontSize = if (size >= 20.dp) 8.sp else 7.sp,
             fontWeight = FontWeight.Black,
             color = Color(0xFF1A120A),
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -477,9 +623,13 @@ fun MarsTrGlobeIcon(size: Dp = 20.dp, modifier: Modifier = Modifier) {
             .size(size)
             .clip(CircleShape)
             .background(
-                Brush.radialGradient(listOf(Color(0xFFEB6B38), Color(0xFFA83318))),
+                Brush.radialGradient(listOf(Color(0xFFF0743A), Color(0xFFB33818), Color(0xFF6B1E0B))),
             )
-            .border(1.5.dp, MarsTokens.TrAmber, CircleShape),
+            .border(
+                width = 1.6.dp,
+                brush = Brush.sweepGradient(listOf(MarsTokens.TrAmber, MarsTokens.OxygenEmerald, MarsTokens.TrAmber)),
+                shape = CircleShape,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -488,6 +638,8 @@ fun MarsTrGlobeIcon(size: Dp = 20.dp, modifier: Modifier = Modifier) {
             fontSize = if (size >= 22.dp) 8.sp else 7.sp,
             fontWeight = FontWeight.Black,
             color = Color.White,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -594,7 +746,7 @@ private fun DrawScope.drawLightningPath(c: Offset, r: Float, color: Color) {
     drawPath(bolt, color = color)
 }
 
-private fun DrawScope.drawLeafPath(c: Offset, r: Float, color: Color) {
+private fun DrawScope.drawLeafPath(c: Offset, r: Float, color: Color, veinColor: Color) {
     val leaf = Path().apply {
         moveTo(c.x, c.y - r * 0.85f)
         quadraticBezierTo(c.x + r * 0.82f, c.y - r * 0.18f, c.x, c.y + r * 0.65f)
@@ -602,6 +754,13 @@ private fun DrawScope.drawLeafPath(c: Offset, r: Float, color: Color) {
         close()
     }
     drawPath(leaf, color = color)
+    drawLine(
+        color = veinColor.copy(alpha = 0.7f),
+        start = Offset(c.x, c.y - r * 0.50f),
+        end = Offset(c.x, c.y + r * 0.46f),
+        strokeWidth = (r * 0.13f).coerceAtLeast(0.9f),
+        cap = StrokeCap.Round,
+    )
     drawLine(
         color = color,
         start = Offset(c.x, c.y + r * 0.48f),

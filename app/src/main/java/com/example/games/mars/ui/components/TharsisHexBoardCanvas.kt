@@ -462,8 +462,8 @@ fun MarsHexInspectorCard(
     Surface(
         onClick = onDismiss,
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF151218).copy(alpha = 0.96f),
-        border = BorderStroke(1.3.dp, MarsTokens.CopperPrimary),
+        color = androidx.compose.material3.MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        border = BorderStroke(1.3.dp, com.example.core.theme.BurnishedGold),
         shadowElevation = 6.dp,
         modifier = modifier.widthIn(max = 264.dp),
     ) {
@@ -489,14 +489,14 @@ fun MarsHexInspectorCard(
                     fontFamily = MarsTokens.displayFont(isPersian),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MarsTokens.CopperBright,
+                    color = MarsTokens.uiAccentGold,
                 )
             }
             Text(
                 text = if (owner != null) "$tileTitle · ${owner.name}" else tileTitle,
                 fontFamily = MarsTokens.bodyFont(isPersian),
                 fontSize = 11.sp,
-                color = MarsTokens.ParchmentIvory,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
             )
             if (hex.bonuses.isNotEmpty() && hex.tileType == null) {
                 FlowRow(
@@ -508,7 +508,7 @@ fun MarsHexInspectorCard(
                             HexBonus.STEEL -> Triple(MarsResourceType.STEEL, if (isPersian) "+$count فولاد" else "+$count Steel", MarsTokens.ResSteel)
                             HexBonus.TITANIUM -> Triple(MarsResourceType.TITANIUM, if (isPersian) "+$count تیتانیوم" else "+$count Titanium", MarsTokens.ResTitanium)
                             HexBonus.PLANT -> Triple(MarsResourceType.PLANTS, if (isPersian) "+$count گیاه" else "+$count Plant", MarsTokens.ResPlants)
-                            HexBonus.CARD -> Triple(null, if (isPersian) "+$count کارت" else "+$count Card", MarsTokens.ParchmentIvory)
+                            HexBonus.CARD -> Triple(null, if (isPersian) "+$count کارت" else "+$count Card", androidx.compose.material3.MaterialTheme.colorScheme.onSurface)
                         }
                         Surface(
                             shape = RoundedCornerShape(6.dp),

@@ -4,7 +4,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Biotech
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Eco
@@ -17,64 +16,110 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.example.R
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.DarkLacquerBg
+import com.example.core.theme.DarkLacquerSurface
+import com.example.core.theme.DarkLacquerSurfaceVariant
+import com.example.core.theme.DarkOutlineSepia
+import com.example.core.theme.ImperialJade
+import com.example.core.theme.LacquerRed
+import com.example.core.theme.LocalIsDarkTheme
+import com.example.core.theme.WarmIvoryText
+import com.example.core.theme.WarmSepiaSubtext
 import com.example.games.mars.model.MarsCardCategory
 import com.example.games.mars.model.MarsResourceType
 import com.example.games.mars.model.MarsTag
 
 /**
- * Orbital Obsidian & Martian Copper Atlas visual design system.
- *
- * Uses cool deep-space obsidian surfaces for aerospace command consoles so the
- * warm terracotta Mars globe, cerulean oceans, emerald biosphere, and luminous
- * gold MegaCredits achieve high contrast and instant visual clarity.
+ * Terraforming Mars tokens unified with the global GuildHall Vintage Lacquer,
+ * Imperial Jade & Burnished Gold design system (supporting both Light and Dark themes),
+ * while retaining authentic physical Terraforming Mars board-game semantic pigments
+ * for cards, resources, tags, and global terraforming tracks.
  */
 object MarsTokens {
 
-    // Deep-Space Orbital Console Surfaces (High Contrast vs Warm Mars Planet)
-    val VoidBasalt = Color(0xFF0A0F17)
-    val DeepRegolith = Color(0xFF101723)
-    val PlateSurface = Color(0xFF172131)
-    val PlateElevated = Color(0xFF202D42)
-    val GlassBorder = Color(0xFF2E3F59)
-    val ParchmentIvory = Color(0xFFF3F6FB)
-    val DustMuted = Color(0xFF9EB0C8)
-    val SubtleText = Color(0xFF7286A3)
+    // GuildHall-Aligned Warm Tabletop Dark Fallback Surfaces (replaces detached blue-slate)
+    val VoidBasalt = DarkLacquerBg
+    val DeepRegolith = DarkLacquerSurface
+    val PlateSurface = DarkLacquerSurfaceVariant
+    val PlateElevated = Color(0xFF3A2A24)
+    val GlassBorder = DarkOutlineSepia
+    val ParchmentIvory = WarmIvoryText
+    val DustMuted = WarmSepiaSubtext
+    val SubtleText = Color(0xFF9B8878)
 
-    // Brushed Martian Copper & Warm Regolith Highlights
-    val CopperBright = Color(0xFFF6BE6A)
-    val CopperPrimary = Color(0xFFE08B43)
-    val CopperDeep = Color(0xFF6B3E22)
-    val RegolithGlow = Color(0xFFC7522B)
+    // GuildHall Burnished Gold & Warm Martian Regolith Accents
+    val CopperBright = BurnishedGoldBright
+    val CopperPrimary = BurnishedGold
+    val CopperDeep = Color(0xFF6B4C18)
+    val RegolithGlow = LacquerRed
     val RegolithLight = Color(0xFFA84220)
     val RegolithDark = Color(0xFF4F1F12)
 
-    // Global Parameter Telemetry Accents
-    val TempCoral = Color(0xFFFF6647)
-    val TempFrost = Color(0xFF5BC8F5)
-    val OxygenEmerald = Color(0xFF39D98A)
-    val OceanCerulean = Color(0xFF33AEF0)
+    // Dynamic GuildHall Light / Dark Theme Accessors (use these across all UI chrome & dialogs)
+    val uiBackground: Color
+        @Composable get() = MaterialTheme.colorScheme.background
+
+    val uiSurface: Color
+        @Composable get() = MaterialTheme.colorScheme.surface
+
+    val uiSurfaceVariant: Color
+        @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+
+    val uiElevatedSurface: Color
+        @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF332420) else MaterialTheme.colorScheme.surfaceVariant
+
+    val uiBorder: Color
+        @Composable get() = MaterialTheme.colorScheme.outline
+
+    val uiGoldBorder: Color
+        @Composable get() = if (LocalIsDarkTheme.current) BurnishedGoldBright.copy(alpha = 0.65f) else BurnishedGold.copy(alpha = 0.72f)
+
+    val uiTextPrimary: Color
+        @Composable get() = MaterialTheme.colorScheme.onSurface
+
+    val uiTextMuted: Color
+        @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val uiAccentGold: Color
+        @Composable get() = if (LocalIsDarkTheme.current) BurnishedGoldBright else Color(0xFF9C6D0A)
+
+    val uiPrimaryAction: Color
+        @Composable get() = MaterialTheme.colorScheme.primary
+
+    val uiJadeAccent: Color
+        @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF34A681) else ImperialJade
+
+    // Global Parameter Telemetry Accents (Authentic Terraforming Mars Board-Game Colors)
+    val TempCoral = Color(0xFFD94A2F)
+    val TempFrost = Color(0xFF46AEE0)
+    val OxygenEmerald = Color(0xFF28A866)
+    val OceanCerulean = Color(0xFF258FD6)
     val OceanDeep = Color(0xFF124A78)
-    val TrAmber = Color(0xFFF7C948)
+    val TrAmber = BurnishedGoldBright
 
     // Card Category Strips (Authentic Terraforming Mars Color Coding)
     val CardActiveBlue = Color(0xFF2B82C9)
     val CardAutomatedGreen = Color(0xFF2C9C5E)
-    val CardEventRed = Color(0xFFD9533F)
-    val CardCorpGold = Color(0xFFE3A83B)
+    val CardEventRed = Color(0xFFC43D2C)
+    val CardCorpGold = BurnishedGold
 
-    // Six Resource Semantic Badges
-    val ResMc = Color(0xFFF7C948)
-    val ResSteel = Color(0xFFC58250)
-    val ResTitanium = Color(0xFF8AA2C4)
-    val ResPlants = Color(0xFF3FD076)
-    val ResEnergy = Color(0xFFB370F7)
-    val ResHeat = Color(0xFFFF6B3D)
+    // Six Resource Semantic Badges (Authentic Terraforming Mars Cubes)
+    val ResMc = Color(0xFFE5AE22)
+    val ResSteel = Color(0xFFB56E3E)
+    val ResTitanium = Color(0xFF7B90B0)
+    val ResPlants = Color(0xFF35B865)
+    val ResEnergy = Color(0xFF9852DC)
+    val ResHeat = Color(0xFFE85A2C)
     val ProductionBrown = Color(0xFF5D3A24)
     val ProductionBorder = Color(0xFF9E6640)
 

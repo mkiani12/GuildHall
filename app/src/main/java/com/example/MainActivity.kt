@@ -1243,9 +1243,14 @@ fun GuildHallApp(
                 }
 
                 composable(GuildHallRoutes.MARS_MATCH) {
+                    val marsRoom = uiState.activeOnlineRoom?.takeIf { it.gameId == GameCatalog.MARS_ID }
+                    val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
                     MarsMatchWorkspaceScreen(
                         uiState = marsUiState,
                         viewModel = marsViewModel,
+                        nearbyState = marsNearbyState,
+                        activeOnlineHostUid = marsRoom?.hostUid,
+                        currentOnlineUid = currentUid,
                         onExitToHub = {
                             marsViewModel.leaveMatch()
                             val room = uiState.activeOnlineRoom
@@ -1256,6 +1261,11 @@ fun GuildHallApp(
                                     viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
                                 }
                             }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onTerminateMatchAsHost = {
+                            marsViewModel.leaveMatch()
+                            viewModel.terminateActiveOnlineRoomAsHost()
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
                         },
                     )

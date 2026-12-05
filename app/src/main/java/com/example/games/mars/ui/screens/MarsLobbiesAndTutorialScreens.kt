@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,20 +37,18 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WifiFind
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -58,11 +57,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -73,20 +74,218 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRadioHelper
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ImperialJade
+import com.example.core.theme.IvoryCardSurface
+import com.example.core.theme.LacquerRed
+import com.example.core.theme.LocalIsDarkTheme
+import com.example.core.theme.MahoganyInk
+import com.example.core.ui.BeveledLacquerCtaButton
+import com.example.core.ui.BrassOrnamentDivider
+import com.example.core.ui.GildedCornerOrnamentCanvas
+import com.example.core.ui.HostLeaveOrTerminateDialog
+import com.example.core.ui.PressableTabletopCard
+import com.example.core.ui.TabletopAtmosphereBackground
+import com.example.core.ui.TranslucentObsidianChip
+import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.components.CorpStartingBundleChips
-import com.example.games.mars.ui.components.MarsSpaceTabletopBackdrop
 import com.example.games.mars.ui.theme.MarsTokens
 import com.example.games.mars.viewmodel.MarsSessionViewModel
 import com.example.games.mars.viewmodel.MarsUiState
 
 /**
+ * Shared GuildHall gilded curved header matching Risk and Chinatown lobbies.
+ */
+@Composable
+private fun MarsGuildLobbyHeader(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    leadingIcon: ImageVector,
+    backTestTag: String,
+    onBack: () -> Unit,
+) {
+    val appStrings = LocalAppStrings.current
+    val haptics = rememberBoardHaptics()
+    val headerShape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(12.dp, headerShape)
+            .clip(headerShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF1F110E),
+                        Color(0xFF391412),
+                        Color(0xFF1A0E0C),
+                    ),
+                ),
+            )
+            .border(
+                width = 1.4.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        BurnishedGold.copy(alpha = 0.45f),
+                        BurnishedGoldBright.copy(alpha = 0.85f),
+                    ),
+                ),
+                shape = headerShape,
+            ),
+    ) {
+        GildedCornerOrnamentCanvas(
+            modifier = Modifier
+                .matchParentSize()
+                .statusBarsPadding(),
+            color = BurnishedGoldBright.copy(alpha = 0.55f),
+            inset = 10.dp,
+            armLength = 12.dp,
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MahoganyInk.copy(alpha = 0.88f),
+                border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.8f)),
+                modifier = Modifier.size(48.dp),
+            ) {
+                IconButton(
+                    onClick = {
+                        haptics.cardTap()
+                        onBack()
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag(backTestTag),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = appStrings.backLabel,
+                        tint = IvoryCardSurface,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = BurnishedGoldBright,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = if (appStrings.isPersian) 0.sp else 1.1.sp,
+                        ),
+                        color = BurnishedGoldBright,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                    ),
+                    color = IvoryCardSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            TranslucentObsidianChip(
+                borderColor = BurnishedGoldBright.copy(alpha = 0.72f),
+                backgroundColor = Color(0xCC120908),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Groups,
+                    contentDescription = null,
+                    tint = BurnishedGoldBright,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = IvoryCardSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarsGuildSectionHeading(
+    title: String,
+    icon: ImageVector,
+    isPersian: Boolean,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = LacquerRed.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+            modifier = Modifier.size(28.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = BurnishedGold,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = if (isPersian) 0.sp else 0.9.sp,
+            ),
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
  * Pass & Play and 14-Generation Solo Terraforming Setup Screen.
+ * Follows the unified GuildHall tabletop design system (Light & Dark adaptive).
  */
 @Composable
 fun MarsPassAndPlaySetupScreen(
@@ -97,292 +296,354 @@ fun MarsPassAndPlaySetupScreen(
 ) {
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { MarsStringBundle(appStrings.isPersian) }
+    val haptics = rememberBoardHaptics()
+    val isDark = LocalIsDarkTheme.current
     BackHandler { onBack() }
 
+    val seatCountLabel = if (uiState.isSoloSelected) {
+        if (strings.isPersian) "تک‌نفره" else "1P Solo"
+    } else {
+        "${uiState.passAndPlaySeats.size}P"
+    }
+    val botCount = if (uiState.isSoloSelected) 0 else uiState.passAndPlaySeats.count { it.isBot }
+    val humanCount = if (uiState.isSoloSelected) 1 else uiState.passAndPlaySeats.size - botCount
+
     Scaffold(
-        containerColor = MarsTokens.VoidBasalt,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { _ ->
-        Box(
+        bottomBar = {
+            Surface(
+                color = if (isDark) Color(0xF5180E0C) else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                shadowElevation = 14.dp,
+                border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.55f)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 580.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (uiState.isSoloSelected) strings.soloLabel else strings.multiplayerLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = if (strings.isPersian) {
+                                "$humanCount انسان · $botCount ربات"
+                            } else {
+                                "$humanCount Human · $botCount AI"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+
+                    BeveledLacquerCtaButton(
+                        onClick = {
+                            haptics.cardTap()
+                            viewModel.startLocalMatch()
+                            onStartMatch()
+                        },
+                        cornerRadius = 16.dp,
+                        contentPaddingVertical = 12.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 580.dp)
+                            .heightIn(min = 54.dp)
+                            .testTag("mars_launch_mission_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RocketLaunch,
+                            contentDescription = null,
+                            tint = IvoryCardSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = strings.launchMissionBtn,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
+                            ),
+                            color = IvoryCardSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        TabletopAtmosphereBackground(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MarsTokens.VoidBasalt)
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .testTag("mars_pass_play_setup"),
-            contentAlignment = Alignment.TopCenter,
         ) {
-            MarsSpaceTabletopBackdrop(scrimAlpha = 0.56f)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 620.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(bottom = innerPadding.calculateBottomPadding()),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Header
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                MarsGuildLobbyHeader(
+                    title = strings.title,
+                    subtitle = if (strings.isPersian) "اطلس ۶۱ خانه‌ای · ۱۲ شرکت · ۲۰۸ کارت" else "61-HEX THARSIS ATLAS · 12 CORPS · 208 CARDS",
+                    badgeText = seatCountLabel,
+                    leadingIcon = Icons.Default.Public,
+                    backTestTag = "mars_setup_back_btn",
+                    onBack = onBack,
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .widthIn(max = 620.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MarsTokens.PlateSurface,
-                        border = BorderStroke(1.dp, MarsTokens.GlassBorder),
-                        modifier = Modifier.size(42.dp),
+                    // Mode Switcher: 14-Gen Solo vs 2-5 Players
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MarsTokens.CopperBright)
+                        ModeSelectionCard(
+                            icon = Icons.Default.Public,
+                            title = strings.soloLabel,
+                            subtitle = if (strings.isPersian) "شروع TR ۱۴ · ۱۴ نسل مهلت" else "TR 14 · 14-Gen Race",
+                            selected = uiState.isSoloSelected,
+                            accent = ImperialJade,
+                            onClick = {
+                                haptics.cardTap()
+                                viewModel.setSoloMode(true)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("mars_mode_solo_btn"),
+                        )
+                        ModeSelectionCard(
+                            icon = Icons.Default.Groups,
+                            title = strings.multiplayerLabel,
+                            subtitle = if (strings.isPersian) "انسان + ربات هوشمند" else "Humans + Smart AI",
+                            selected = !uiState.isSoloSelected,
+                            accent = LacquerRed,
+                            onClick = {
+                                haptics.cardTap()
+                                viewModel.setSoloMode(false)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("mars_mode_multi_btn"),
+                        )
+                    }
+
+                    // Ruleset & Draft Configuration Card
+                    MarsGuildSectionHeading(
+                        title = if (strings.isPersian) "تنظیمات ماموریت" else "MISSION CONFIGURATION",
+                        icon = Icons.Default.Tune,
+                        isPersian = strings.isPersian,
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.55f)),
+                        shadowElevation = 3.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (uiState.corporateEraEnabled || uiState.isSoloSelected) strings.corporateEraLabel else strings.standardRulesLabel,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = if (strings.isPersian) "تولید پایه ۰ و کل ۲۰۸ کارت رسمی" else "0 starting production & full 208-card deck",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.corporateEraEnabled || uiState.isSoloSelected,
+                                    enabled = !uiState.isSoloSelected,
+                                    onCheckedChange = { viewModel.setCorporateEra(it) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = IvoryCardSurface,
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                )
+                            }
+
+                            if (!uiState.isSoloSelected) {
+                                BrassOrnamentDivider()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = strings.draftToggleLabel,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = if (strings.isPersian) "درفت نوبتی ۴ کارت از نسل دوم" else "Alternating 4-card draft from Generation 2",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = uiState.draftEnabled,
+                                        onCheckedChange = { viewModel.setDraftEnabled(it) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = IvoryCardSurface,
+                                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.title,
-                            fontFamily = MarsTokens.displayFont(strings.isPersian),
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MarsTokens.ParchmentIvory,
-                        )
-                        Text(
-                            text = if (strings.isPersian) "اطلس ۶۱ خانه‌ای · ۱۲ شرکت · ۲۰۸ کارت" else "61-Hex Tharsis Atlas · 12 Corps · 208 Cards",
-                            fontFamily = MarsTokens.TelemetryMono,
-                            fontSize = 11.sp,
-                            color = MarsTokens.CopperBright,
-                        )
-                    }
-                }
 
-                // Mode Switcher: 14-Gen Solo vs 2-5 Players
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    ModeSelectionCard(
-                        icon = Icons.Default.Public,
-                        title = strings.soloLabel,
-                        subtitle = if (strings.isPersian) "شروع TR ۱۴ · ۱۴ نسل مهلت" else "TR 14 · 14-Gen Race",
-                        selected = uiState.isSoloSelected,
-                        accent = MarsTokens.OceanCerulean,
-                        onClick = { viewModel.setSoloMode(true) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("mars_mode_solo_btn"),
-                    )
-                    ModeSelectionCard(
-                        icon = Icons.Default.Groups,
-                        title = strings.multiplayerLabel,
-                        subtitle = if (strings.isPersian) "انسان + ربات هوشمند" else "Humans + Smart AI",
-                        selected = !uiState.isSoloSelected,
-                        accent = MarsTokens.CopperPrimary,
-                        onClick = { viewModel.setSoloMode(false) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("mars_mode_multi_btn"),
-                    )
-                }
-
-                // Ruleset & Draft Configuration Card
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MarsTokens.PlateSurface,
-                    border = BorderStroke(1.dp, MarsTokens.GlassBorder),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = if (strings.isPersian) "تنظیمات ماموریت" else "MISSION CONFIGURATION",
-                            fontFamily = MarsTokens.TelemetryMono,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MarsTokens.CopperBright,
+                    // Player Count & Roster (2-5 Players)
+                    if (!uiState.isSoloSelected) {
+                        MarsGuildSectionHeading(
+                            title = if (strings.isPersian) "تعداد شرکت‌ها و بازیکنان" else "MEGACORPORATION SEATS",
+                            icon = Icons.Default.Groups,
+                            isPersian = strings.isPersian,
                         )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (uiState.corporateEraEnabled || uiState.isSoloSelected) strings.corporateEraLabel else strings.standardRulesLabel,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = MarsTokens.ParchmentIvory,
-                                )
-                                Text(
-                                    text = if (strings.isPersian) "تولید پایه ۰ و کل ۲۰۸ کارت رسمی" else "0 starting production & full 208-card deck",
-                                    fontSize = 11.sp,
-                                    color = MarsTokens.DustMuted,
-                                )
-                            }
-                            Switch(
-                                checked = uiState.corporateEraEnabled || uiState.isSoloSelected,
-                                enabled = !uiState.isSoloSelected,
-                                onCheckedChange = { viewModel.setCorporateEra(it) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color(0xFF140B06),
-                                    checkedTrackColor = MarsTokens.CopperPrimary,
-                                ),
-                            )
-                        }
-
-                        if (!uiState.isSoloSelected) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(strings.draftToggleLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MarsTokens.ParchmentIvory)
-                                    Text(
-                                        text = if (strings.isPersian) "درفت نوبتی ۴ کارت از نسل دوم" else "Alternating 4-card draft from Generation 2",
-                                        fontSize = 11.sp,
-                                        color = MarsTokens.DustMuted,
-                                    )
-                                }
-                                Switch(
-                                    checked = uiState.draftEnabled,
-                                    onCheckedChange = { viewModel.setDraftEnabled(it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color(0xFF140B06),
-                                        checkedTrackColor = MarsTokens.CopperPrimary,
+                            (2..5).forEach { count ->
+                                val sel = uiState.passAndPlaySeats.size == count
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        viewModel.setPassAndPlayPlayerCount(count)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        width = if (sel) 1.5.dp else 1.dp,
+                                        color = if (sel) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                                     ),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Player Count & Roster (2-5 Players)
-                if (!uiState.isSoloSelected) {
-                    Text(
-                        text = if (strings.isPersian) "تعداد شرکت‌ها و بازیکنان" else "MEGACORPORATION SEATS",
-                        fontFamily = MarsTokens.TelemetryMono,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MarsTokens.CopperBright,
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        (2..5).forEach { count ->
-                            val sel = uiState.passAndPlaySeats.size == count
-                            Surface(
-                                onClick = { viewModel.setPassAndPlayPlayerCount(count) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (sel) MarsTokens.CopperPrimary else MarsTokens.PlateSurface,
-                                border = BorderStroke(1.dp, if (sel) MarsTokens.CopperBright else MarsTokens.GlassBorder),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "${count}P",
-                                        fontFamily = MarsTokens.TelemetryMono,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (sel) Color(0xFF140B06) else MarsTokens.ParchmentIvory,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    uiState.passAndPlaySeats.forEachIndexed { idx, seat ->
-                        val seatColor = Color(MarsSessionViewModel.SEAT_COLORS[idx % 5])
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MarsTokens.PlateSurface,
-                            border = BorderStroke(1.dp, seatColor.copy(alpha = 0.55f)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
                                     modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(seatColor),
-                                )
-                                OutlinedTextField(
-                                    value = seat.name,
-                                    onValueChange = { viewModel.updatePassAndPlaySeatName(idx, it) },
-                                    singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = MarsTokens.ParchmentIvory,
-                                        unfocusedTextColor = MarsTokens.ParchmentIvory,
-                                        focusedBorderColor = MarsTokens.CopperBright,
-                                        unfocusedBorderColor = MarsTokens.GlassBorder,
-                                    ),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (idx > 0) {
-                                    Surface(
-                                        onClick = { viewModel.togglePassAndPlaySeatBot(idx) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (seat.isBot) MarsTokens.CardActiveBlue.copy(alpha = 0.25f) else MarsTokens.OxygenEmerald.copy(alpha = 0.20f),
-                                        border = BorderStroke(1.dp, if (seat.isBot) MarsTokens.CardActiveBlue else MarsTokens.OxygenEmerald),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        .weight(1f)
+                                        .height(44.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${count}P",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = if (sel) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        uiState.passAndPlaySeats.forEachIndexed { idx, seat ->
+                            val seatColor = Color(MarsSessionViewModel.SEAT_COLORS[idx % 5])
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.3.dp, seatColor.copy(alpha = 0.65f)),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(seatColor)
+                                            .border(1.dp, BurnishedGoldBright, CircleShape),
+                                    )
+                                    OutlinedTextField(
+                                        value = seat.name,
+                                        onValueChange = { viewModel.updatePassAndPlaySeatName(idx, it) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (idx > 0) {
+                                        Surface(
+                                            onClick = {
+                                                haptics.cardTap()
+                                                viewModel.togglePassAndPlaySeatBot(idx)
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (seat.isBot) {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.tertiaryContainer
+                                            },
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (seat.isBot) ImperialJade else BurnishedGold,
+                                            ),
                                         ) {
-                                            Icon(
-                                                imageVector = if (seat.isBot) Icons.Default.SmartToy else Icons.Default.Person,
-                                                contentDescription = null,
-                                                tint = MarsTokens.ParchmentIvory,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(
-                                                text = if (seat.isBot) "AI" else (if (strings.isPersian) "انسان" else "Human"),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MarsTokens.ParchmentIvory,
-                                            )
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (seat.isBot) Icons.Default.SmartToy else Icons.Default.Person,
+                                                    contentDescription = null,
+                                                    tint = if (seat.isBot) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Text(
+                                                    text = if (seat.isBot) "AI" else (if (strings.isPersian) "انسان" else "Human"),
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (seat.isBot) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                Spacer(Modifier.height(4.dp))
-
-                Button(
-                    onClick = {
-                        viewModel.startLocalMatch()
-                        onStartMatch()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MarsTokens.CopperPrimary,
-                        contentColor = Color(0xFF140B06),
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("mars_launch_mission_btn"),
-                ) {
-                    Icon(Icons.Default.RocketLaunch, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = strings.launchMissionBtn,
-                        fontFamily = MarsTokens.displayFont(strings.isPersian),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -399,11 +660,30 @@ private fun ModeSelectionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    val isDark = LocalIsDarkTheme.current
+    val containerColor = when {
+        selected && isDark -> accent.copy(alpha = 0.22f)
+        selected -> accent.copy(alpha = 0.12f)
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val borderBrush = if (selected) {
+        Brush.linearGradient(listOf(accent, BurnishedGoldBright, accent))
+    } else {
+        Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
+            ),
+        )
+    }
+
+    PressableTabletopCard(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = if (selected) accent.copy(alpha = 0.20f) else MarsTokens.PlateSurface,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) accent else MarsTokens.GlassBorder),
+        containerColor = containerColor,
+        borderBrush = borderBrush,
+        borderWidth = if (selected) 2.dp else 1.dp,
+        elevation = if (selected) 7.dp else 3.dp,
         modifier = modifier,
     ) {
         Column(
@@ -412,9 +692,10 @@ private fun ModeSelectionCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = if (selected) 0.30f else 0.14f)),
+                    .background(accent.copy(alpha = if (selected) 0.24f else 0.14f))
+                    .border(1.dp, accent.copy(alpha = 0.55f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
@@ -422,16 +703,15 @@ private fun ModeSelectionCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 14.sp,
-                    color = MarsTokens.ParchmentIvory,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
-                    fontSize = 11.sp,
-                    color = MarsTokens.DustMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -442,6 +722,7 @@ private fun ModeSelectionCard(
 
 /**
  * Nearby Local P2P Lobby for Terraforming Mars (Bluetooth / Wi-Fi Direct + Local P2P Voice Priority).
+ * Unified with GuildHall tabletop styling, shared NearbyHostVoicePolicyCard, and HostLeaveOrTerminateDialog.
  */
 @Composable
 fun MarsNearbyLobbyScreen(
@@ -453,7 +734,18 @@ fun MarsNearbyLobbyScreen(
     val context = LocalContext.current
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { MarsStringBundle(appStrings.isPersian) }
+    val haptics = rememberBoardHaptics()
     val requiredPerms = remember { NearbyRadioHelper.requiredPermissions() }
+    var showHostLeaveConfirm by remember { mutableStateOf(false) }
+
+    val handleBackRequest: () -> Unit = {
+        if (nearbyState.role == NearbyRole.HOST) {
+            showHostLeaveConfirm = true
+        } else {
+            viewModel.stopNearbySession()
+            onBack()
+        }
+    }
 
     val hostPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (res.values.all { it }) viewModel.hostNearbyTable()
@@ -462,201 +754,263 @@ fun MarsNearbyLobbyScreen(
         if (res.values.all { it }) viewModel.scanNearbyTables()
     }
 
-    BackHandler {
-        viewModel.stopNearbySession()
-        onBack()
-    }
+    BackHandler { handleBackRequest() }
 
     Scaffold(
-        containerColor = MarsTokens.VoidBasalt,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { _ ->
-        Box(
+        TabletopAtmosphereBackground(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF1A2334), MarsTokens.VoidBasalt)))
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .testTag("mars_nearby_lobby"),
-            contentAlignment = Alignment.TopCenter,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 620.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                MarsGuildLobbyHeader(
+                    title = "${strings.title} · ${if (strings.isPersian) "شبکه محلی" else "Nearby P2P"}",
+                    subtitle = nearbyState.statusMessage.ifBlank {
+                        if (strings.isPersian) "بلوتوث و وای‌فای مستقیم بدون اینترنت" else "BLUETOOTH & WI-FI DIRECT TABLE"
+                    },
+                    badgeText = "${uiState.nearbyRoster.size}/5",
+                    leadingIcon = Icons.Default.BluetoothConnected,
+                    backTestTag = "mars_nearby_back_btn",
+                    onBack = handleBackRequest,
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .widthIn(max = 620.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MarsTokens.PlateSurface,
-                        border = BorderStroke(1.dp, MarsTokens.GlassBorder),
-                        modifier = Modifier.size(42.dp),
-                    ) {
-                        IconButton(onClick = {
-                            viewModel.stopNearbySession()
-                            onBack()
-                        }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MarsTokens.CopperBright)
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = "${strings.title} · Nearby P2P",
-                            fontFamily = MarsTokens.displayFont(strings.isPersian),
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MarsTokens.ParchmentIvory,
-                        )
-                        Text(nearbyState.statusMessage, fontSize = 11.sp, color = MarsTokens.DustMuted)
-                    }
-                }
-
-                nearbyState.errorMessage?.let { err ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MarsTokens.CardEventRed.copy(alpha = 0.20f),
-                        border = BorderStroke(1.dp, MarsTokens.CardEventRed),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(err, fontSize = 12.sp, color = MarsTokens.ParchmentIvory)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = {
-                                    runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                }) { Text("Bluetooth", color = MarsTokens.CopperBright, fontSize = 11.sp) }
-                                OutlinedButton(onClick = {
-                                    runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                }) { Text("Wi-Fi", color = MarsTokens.CopperBright, fontSize = 11.sp) }
-                                OutlinedButton(onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                    }
-                                }) { Text("App Settings", color = MarsTokens.CopperBright, fontSize = 11.sp) }
-                            }
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = { hostPermLauncher.launch(requiredPerms) },
-                        colors = ButtonDefaults.buttonColors(containerColor = MarsTokens.CopperPrimary, contentColor = Color(0xFF140B06)),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Icon(Icons.Default.BluetoothConnected, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Host Table", fontWeight = FontWeight.ExtraBold)
-                    }
-                    OutlinedButton(
-                        onClick = { scanPermLauncher.launch(requiredPerms) },
-                        border = BorderStroke(1.dp, MarsTokens.CopperBright),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Icon(Icons.Default.WifiFind, contentDescription = null, tint = MarsTokens.CopperBright, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Scan Tables", color = MarsTokens.ParchmentIvory, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                if (nearbyState.discoveredTables.isNotEmpty()) {
-                    Text("DISCOVERED TABLES", fontFamily = MarsTokens.TelemetryMono, fontSize = 11.sp, color = MarsTokens.CopperBright)
-                    nearbyState.discoveredTables.forEach { table ->
+                    nearbyState.errorMessage?.let { err ->
                         Surface(
-                            onClick = { viewModel.joinNearbyTable(table.endpointId, table.tableName) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = MarsTokens.PlateSurface,
-                            border = BorderStroke(1.dp, MarsTokens.OxygenEmerald),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                            border = BorderStroke(1.2.dp, LacquerRed),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(table.tableName, fontWeight = FontWeight.Bold, color = MarsTokens.ParchmentIvory)
-                                Text("JOIN", fontFamily = MarsTokens.TelemetryMono, color = MarsTokens.OxygenEmerald, fontWeight = FontWeight.ExtraBold)
-                            }
-                        }
-                    }
-                }
-
-                if (uiState.nearbyRoster.isNotEmpty()) {
-                    Text("SEATED MEGACORPORATIONS (${uiState.nearbyRoster.size}/5)", fontFamily = MarsTokens.TelemetryMono, fontSize = 11.sp, color = MarsTokens.CopperBright)
-                    uiState.nearbyRoster.forEach { seat ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MarsTokens.PlateSurface,
-                            border = BorderStroke(1.dp, MarsTokens.GlassBorder),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "${seat.name}${if (seat.host) " (Host)" else if (seat.isBot) " (AI)" else ""}",
-                                    color = MarsTokens.ParchmentIvory,
-                                    fontWeight = FontWeight.Bold,
+                                    text = err,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                if (nearbyState.role == NearbyRole.HOST && seat.isBot) {
-                                    IconButton(onClick = { viewModel.removeNearbyBotSeat(seat.id) }, modifier = Modifier.size(30.dp)) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Remove AI", tint = MarsTokens.TempCoral)
-                                    }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                        },
+                                        border = BorderStroke(1.dp, BurnishedGold),
+                                    ) { Text("Bluetooth", fontSize = 11.sp) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                        },
+                                        border = BorderStroke(1.dp, BurnishedGold),
+                                    ) { Text("Wi-Fi", fontSize = 11.sp) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                                )
+                                            }
+                                        },
+                                        border = BorderStroke(1.dp, BurnishedGold),
+                                    ) { Text("App Settings", fontSize = 11.sp) }
                                 }
                             }
                         }
                     }
 
-                    if (nearbyState.role == NearbyRole.HOST) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        BeveledLacquerCtaButton(
+                            onClick = {
+                                haptics.cardTap()
+                                hostPermLauncher.launch(requiredPerms)
+                            },
+                            shimmer = false,
+                            cornerRadius = 14.dp,
+                            modifier = Modifier.weight(1f),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Default.Mic, contentDescription = null, tint = MarsTokens.CopperBright)
-                                Text("Local P2P Voice Chat", color = MarsTokens.ParchmentIvory, fontSize = 13.sp)
-                            }
-                            Switch(
-                                checked = uiState.nearbyVoiceChatEnabled,
-                                onCheckedChange = { viewModel.toggleNearbyVoiceChat(it) },
+                            Icon(Icons.Default.BluetoothConnected, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = if (strings.isPersian) "میزبانی میز" else "Host Table",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.cardTap()
+                                scanPermLauncher.launch(requiredPerms)
+                            },
+                            border = BorderStroke(1.3.dp, BurnishedGold),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Default.WifiFind, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (strings.isPersian) "جستجوی میز" else "Scan Tables",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = { viewModel.addNearbyBotSeat() },
-                                enabled = uiState.nearbyRoster.size < 5,
-                                border = BorderStroke(1.dp, MarsTokens.CopperPrimary),
+                    if (nearbyState.discoveredTables.isNotEmpty()) {
+                        MarsGuildSectionHeading(
+                            title = if (strings.isPersian) "میزهای یافت‌شده" else "DISCOVERED TABLES",
+                            icon = Icons.Default.WifiFind,
+                            isPersian = strings.isPersian,
+                        )
+                        nearbyState.discoveredTables.forEach { table ->
+                            Surface(
+                                onClick = {
+                                    haptics.cardTap()
+                                    viewModel.joinNearbyTable(table.endpointId, table.tableName)
+                                },
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f).height(48.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.3.dp, ImperialJade),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = null, tint = MarsTokens.CopperBright)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Add AI Corp", color = MarsTokens.ParchmentIvory)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = table.tableName,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = if (strings.isPersian) "ورود" else "JOIN",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = ImperialJade,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
-                            Button(
-                                onClick = { viewModel.startNearbyMatch() },
-                                enabled = uiState.nearbyRoster.size >= 2,
-                                colors = ButtonDefaults.buttonColors(containerColor = MarsTokens.OxygenEmerald, contentColor = Color(0xFF0A1B11)),
+                        }
+                    }
+
+                    if (uiState.nearbyRoster.isNotEmpty()) {
+                        MarsGuildSectionHeading(
+                            title = if (strings.isPersian) {
+                                "شرکت‌های نشسته (${uiState.nearbyRoster.size}/۵)"
+                            } else {
+                                "SEATED MEGACORPORATIONS (${uiState.nearbyRoster.size}/5)"
+                            },
+                            icon = Icons.Default.Groups,
+                            isPersian = strings.isPersian,
+                        )
+                        uiState.nearbyRoster.forEach { seat ->
+                            Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1.2f).height(48.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Launch Match", fontWeight = FontWeight.ExtraBold)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${seat.name}${if (seat.host) " (Host)" else if (seat.isBot) " (AI)" else ""}",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (nearbyState.role == NearbyRole.HOST && seat.isBot) {
+                                        IconButton(onClick = { viewModel.removeNearbyBotSeat(seat.id) }, modifier = Modifier.size(34.dp)) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Remove AI", tint = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        NearbyHostVoicePolicyCard(
+                            isHost = nearbyState.role == NearbyRole.HOST,
+                            isConnectedToHost = nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId != null,
+                            voiceChatEnabled = uiState.nearbyVoiceChatEnabled,
+                            isPersian = strings.isPersian,
+                            onToggleVoiceChat = { viewModel.toggleNearbyVoiceChat(it) },
+                        )
+
+                        if (nearbyState.role == NearbyRole.HOST) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        viewModel.addNearbyBotSeat()
+                                    },
+                                    enabled = uiState.nearbyRoster.size < 5,
+                                    border = BorderStroke(1.3.dp, BurnishedGold),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = if (strings.isPersian) "افزودن ربات" else "Add AI Corp",
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                BeveledLacquerCtaButton(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        viewModel.startNearbyMatch()
+                                    },
+                                    enabled = uiState.nearbyRoster.size >= 2,
+                                    cornerRadius = 14.dp,
+                                    modifier = Modifier.weight(1.2f),
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = IvoryCardSurface)
+                                    Text(
+                                        text = if (strings.isPersian) "شروع بازی" else "Launch Match",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = IvoryCardSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -664,10 +1018,25 @@ fun MarsNearbyLobbyScreen(
             }
         }
     }
+
+    if (showHostLeaveConfirm) {
+        HostLeaveOrTerminateDialog(
+            isPersian = strings.isPersian,
+            isOnline = false,
+            isLobby = true,
+            onTerminateGame = {
+                showHostLeaveConfirm = false
+                viewModel.stopNearbySession()
+                onBack()
+            },
+            onLeaveKeepOpen = null,
+            onStay = { showHostLeaveConfirm = false },
+        )
+    }
 }
 
 /**
- * Clean 3-Tab Quick-Reference Terraforming Mars Rules Codex.
+ * Clean 3-Tab Quick-Reference Terraforming Mars Rules Codex styled in the GuildHall theme.
  */
 @Composable
 fun MarsRulesCodexDialog(
@@ -684,22 +1053,21 @@ fun MarsRulesCodexDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = MarsTokens.DeepRegolith,
-            border = BorderStroke(1.5.dp, MarsTokens.CopperPrimary),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.5.dp, BurnishedGold),
+            shadowElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("mars_rules_codex"),
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     text = strings.rulesTitle,
-                    fontFamily = MarsTokens.displayFont(strings.isPersian),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MarsTokens.CopperBright,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
 
                 // Segmented Codex Tabs
@@ -712,16 +1080,21 @@ fun MarsRulesCodexDialog(
                         Surface(
                             onClick = { selectedTab = idx },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (active) MarsTokens.CopperPrimary else MarsTokens.PlateSurface,
-                            border = BorderStroke(1.dp, if (active) MarsTokens.CopperBright else MarsTokens.GlassBorder),
-                            modifier = Modifier.weight(1f).heightIn(min = 36.dp),
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                                 Text(
                                     text = label,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (active) Color(0xFF140B06) else MarsTokens.ParchmentIvory,
+                                    color = if (active) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -798,8 +1171,8 @@ fun MarsRulesCodexDialog(
                                 val accent = Color(corp.accentHex)
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = MarsTokens.PlateSurface,
-                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Column(
@@ -808,16 +1181,14 @@ fun MarsRulesCodexDialog(
                                     ) {
                                         Text(
                                             text = corp.name(strings.isPersian),
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = MarsTokens.ParchmentIvory,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
                                         )
                                         CorpStartingBundleChips(corp = corp, isPersian = strings.isPersian)
                                         Text(
                                             text = corp.ability(strings.isPersian),
-                                            fontSize = 11.sp,
-                                            lineHeight = 15.sp,
-                                            color = MarsTokens.DustMuted,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                 }
@@ -826,13 +1197,17 @@ fun MarsRulesCodexDialog(
                     }
                 }
 
-                Button(
+                BeveledLacquerCtaButton(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = MarsTokens.CopperPrimary, contentColor = Color(0xFF140B06)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shimmer = false,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (strings.isPersian) "بستن" else "Close Codex", fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = if (strings.isPersian) "بستن" else "Close Codex",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                    )
                 }
             }
         }
@@ -843,13 +1218,24 @@ fun MarsRulesCodexDialog(
 private fun CodexSection(title: String, body: String) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MarsTokens.PlateSurface,
-        border = BorderStroke(1.dp, MarsTokens.GlassBorder),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = MarsTokens.CopperBright)
-            Text(body, fontSize = 12.sp, lineHeight = 18.sp, color = MarsTokens.ParchmentIvory)
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
