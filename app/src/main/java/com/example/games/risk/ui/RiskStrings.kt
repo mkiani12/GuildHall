@@ -400,6 +400,18 @@ data class RiskStringBundle(
     val nearbyReconnectBtn: String get() = if (isPersian) "اتصال مجدد" else "Reconnect"
     val nearbyReconnectingLabel: String get() = if (isPersian) "در حال یافتن میزبان..." else "Searching for host..."
 
+    // Enemy Territory Charge / Fortify Visual Alerts
+    val enemyChargingTag: String get() = if (isPersian) "تقویت نیرو" else "CHARGING"
+    val enemyFortifyingTag: String get() = if (isPersian) "انتقال نیرو" else "FORTIFYING"
+
+    fun enemyChargingBanner(playerName: String, territoryName: String, added: Int, totalArmies: Int): String =
+        if (isPersian) "$playerName: +${digits(added)} در $territoryName (${digits(totalArmies)})"
+        else "$playerName +${digits(added)} → $territoryName (${digits(totalArmies)})"
+
+    fun enemyFortifyingBanner(playerName: String, fromName: String, toName: String, moved: Int): String =
+        if (isPersian) "$playerName (+${digits(moved)}): $fromName ← $toName"
+        else "$playerName +${digits(moved)}: $fromName → $toName"
+
     // Tutorial
     val tutorialTitle: String get() = if (isPersian) "آموزش تعاملی ریسک" else "Risk Field Training"
     val tutorialNext: String get() = if (isPersian) "گام بعدی" else "Next Briefing"

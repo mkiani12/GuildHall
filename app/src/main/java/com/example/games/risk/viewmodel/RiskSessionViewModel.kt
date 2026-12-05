@@ -31,6 +31,8 @@ import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskVictoryMode
 import com.example.games.risk.ui.components.RiskBattleAnimationEvent
+import com.example.games.risk.ui.components.RiskTerritoryChargeDetector
+import com.example.games.risk.ui.components.RiskTerritoryChargeEvent
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -105,6 +107,8 @@ data class RiskUiState(
     val newlyRevealedObjective: RiskObjectiveCard? = null,
     val lastConqueredTerritoryId: String? = null,
     val activeBattleAnimation: RiskBattleAnimationEvent? = null,
+    val activeTerritoryCharge: RiskTerritoryChargeEvent? = null,
+    val activeEnemyTurnCharges: Map<String, Int> = emptyMap(),
     val mapAutoZoomEnabled: Boolean = true,
     val showOtherPlayersDiceRolls: Boolean = true,
     val isBotThinking: Boolean = false,
@@ -140,6 +144,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     val matchCompletions: SharedFlow<RiskMatchCompletionSummary> = _matchCompletions.asSharedFlow()
 
     private var botTurnJob: Job? = null
+    private var chargeClearJob: Job? = null
     private var onlineActionsJob: Job? = null
     private var disconnectWatchdogJob: Job? = null
     private var onlineHeartbeatJob: Job? = null
@@ -342,6 +347,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 selectedCardIds = emptySet(),
                 lastConqueredTerritoryId = null,
                 activeBattleAnimation = null,
+                activeTerritoryCharge = null,
+                activeEnemyTurnCharges = emptyMap(),
                 bannerMessage = null,
             )
         }
@@ -1543,6 +1550,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         botTurnJob?.cancel()
         botTurnJob = null
+        chargeClearJob?.cancel()
+        chargeClearJob = null
         onlineActionsJob?.cancel()
         onlineActionsJob = null
         disconnectWatchdogJob?.cancel()
@@ -1569,6 +1578,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 showCommandersSheet = false,
                 newlyRevealedObjective = null,
                 activeBattleAnimation = null,
+                activeTerritoryCharge = null,
+                activeEnemyTurnCharges = emptyMap(),
                 bannerMessage = null,
             )
         }
@@ -1663,13 +1674,29 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             (next.activeAttackOriginId != prev?.activeAttackOriginId ||
                 next.activeAttackTargetId != prev?.activeAttackTargetId)
 
+        val localViewerId = when (next.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> null
+            GameMode.NEARBY_LOCAL -> cur.localPlayerId
+            GameMode.ONLINE -> currentOnlineUser()?.uid
+        }
+        val (resolvedActiveCharge, resolvedTurnCharges) = resolveChargeTransition(
+            prev = prev,
+            next = next,
+            localViewerId = localViewerId,
+            previousTurnCharges = cur.activeEnemyTurnCharges,
+            turnChanged = turnChanged,
+            hasNewBattle = outcome.battleReport != null,
+            previousActiveCharge = cur.activeTerritoryCharge,
+        )
+        val hasNewCharge = resolvedActiveCharge != null && resolvedActiveCharge.eventId != cur.activeTerritoryCharge?.eventId
+
         // Sound effects
         if (!isAttackFocusOnly) {
             when {
                 outcome.newlyFinished || outcome.claimedObjective != null -> playSfx(BoardSfx.MILESTONE_FANFARE)
                 outcome.territoryConqueredId != null -> playSfx(BoardSfx.TRADE_ACCEPTED)
                 outcome.cardSetTraded -> playSfx(BoardSfx.DRAW_TILES)
-                outcome.battleReport != null -> playSfx(BoardSfx.TILE_PLACE)
+                outcome.battleReport != null || hasNewCharge -> playSfx(BoardSfx.TILE_PLACE)
                 else -> playSfx(BoardSfx.BUTTON_CLICK)
             }
         }
@@ -1753,6 +1780,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 newlyRevealedObjective = outcome.claimedObjective ?: it.newlyRevealedObjective,
                 lastConqueredTerritoryId = if (isAttackFocusOnly) it.lastConqueredTerritoryId else outcome.territoryConqueredId,
                 activeBattleAnimation = nextBattleAnim ?: if (turnChanged) null else it.activeBattleAnimation,
+                activeTerritoryCharge = resolvedActiveCharge,
+                activeEnemyTurnCharges = resolvedTurnCharges,
                 bannerMessage = null,
             )
         }
@@ -1847,6 +1876,22 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     preBattleState = prev,
                 )
             }
+        val curUi = _uiState.value
+        val remoteTurnChanged = prev?.activePlayer()?.id != null &&
+            activeAfter?.id != null &&
+            prev.activePlayer()?.id != activeAfter.id
+        val (resolvedRemoteCharge, resolvedRemoteTurnCharges) = resolveChargeTransition(
+            prev = prev,
+            next = remoteState,
+            localViewerId = viewingId,
+            previousTurnCharges = curUi.activeEnemyTurnCharges,
+            turnChanged = remoteTurnChanged,
+            hasNewBattle = syncedBattleAnim != null,
+            previousActiveCharge = curUi.activeTerritoryCharge,
+        )
+        if (resolvedRemoteCharge != null && resolvedRemoteCharge.eventId != curUi.activeTerritoryCharge?.eventId) {
+            playSfx(BoardSfx.TILE_PLACE)
+        }
         val prevClaimedIds = prev?.objectives?.filter { it.claimedByPlayerId != null }?.map { it.id }?.toSet().orEmpty()
         val newlyClaimedRemoteObj = remoteState.objectives.firstOrNull {
             it.claimedByPlayerId != null && it.id !in prevClaimedIds
@@ -1861,6 +1906,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 privacyCurtainForPlayerId = null,
                 lastConqueredTerritoryId = newConquered,
                 activeBattleAnimation = syncedBattleAnim ?: it.activeBattleAnimation,
+                activeTerritoryCharge = resolvedRemoteCharge,
+                activeEnemyTurnCharges = resolvedRemoteTurnCharges,
                 newlyRevealedObjective = newlyClaimedRemoteObj ?: it.newlyRevealedObjective,
                 selectedOriginId = if (activeAfter?.id != viewingId) null else it.selectedOriginId,
                 selectedTargetId = if (activeAfter?.id != viewingId) null else it.selectedTargetId,
@@ -1972,7 +2019,11 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         botTurnJob = viewModelScope.launch {
             _uiState.update { it.copy(isBotThinking = true) }
-            val pacingDelayMs = if (_uiState.value.activeBattleAnimation != null) 1850L else 520L
+            val pacingDelayMs = when {
+                _uiState.value.activeBattleAnimation != null -> 1850L
+                _uiState.value.activeTerritoryCharge != null -> 1150L
+                else -> 520L
+            }
             delay(pacingDelayMs)
             val latest = _uiState.value.gameState ?: return@launch
             if (latest.phaseEnum() == RiskPhase.GAME_OVER) {
@@ -2000,6 +2051,56 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    private fun scheduleChargeClear(eventId: String) {
+        chargeClearJob?.cancel()
+        chargeClearJob = viewModelScope.launch {
+            delay(1750L)
+            _uiState.update { cur ->
+                if (cur.activeTerritoryCharge?.eventId == eventId) {
+                    cur.copy(activeTerritoryCharge = null)
+                } else cur
+            }
+        }
+    }
+
+    private fun resolveChargeTransition(
+        prev: RiskGameState?,
+        next: RiskGameState,
+        localViewerId: String?,
+        previousTurnCharges: Map<String, Int>,
+        turnChanged: Boolean,
+        hasNewBattle: Boolean,
+        previousActiveCharge: RiskTerritoryChargeEvent?,
+    ): Pair<RiskTerritoryChargeEvent?, Map<String, Int>> {
+        val chargeEvent = RiskTerritoryChargeDetector.detectEnemyCharge(
+            prev = prev,
+            next = next,
+            localPlayerId = localViewerId,
+            previousTurnCharges = previousTurnCharges,
+        )
+        val nextTurnCharges = when {
+            turnChanged -> emptyMap()
+            chargeEvent != null ->
+                previousTurnCharges + (chargeEvent.territoryId to chargeEvent.totalAddedThisTurnOnTerritory)
+            else -> previousTurnCharges
+        }
+        val activeAfter = next.activePlayer()
+        val nextActiveCharge = when {
+            chargeEvent != null -> {
+                scheduleChargeClear(chargeEvent.eventId)
+                chargeEvent
+            }
+            hasNewBattle ||
+                turnChanged ||
+                (activeAfter != null && !activeAfter.isBot && next.modeEnum() == GameMode.PASS_AND_PLAY) -> {
+                chargeClearJob?.cancel()
+                null
+            }
+            else -> previousActiveCharge
+        }
+        return nextActiveCharge to nextTurnCharges
+    }
+
     private fun postBanner(message: String) {
         _uiState.update { it.copy(bannerMessage = message) }
     }
@@ -2007,6 +2108,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     override fun onCleared() {
         super.onCleared()
         botTurnJob?.cancel()
+        chargeClearJob?.cancel()
         onlineActionsJob?.cancel()
         disconnectWatchdogJob?.cancel()
         onlineHeartbeatJob?.cancel()

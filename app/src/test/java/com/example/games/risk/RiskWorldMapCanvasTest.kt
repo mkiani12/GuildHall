@@ -2,9 +2,11 @@ package com.example.games.risk
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -14,15 +16,19 @@ import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskWorldAtlas
+import com.example.games.risk.model.RiskBattleReport
 import com.example.games.risk.model.RiskContinent
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTerritoryState
 import com.example.games.risk.model.RiskVictoryMode
 import com.example.games.risk.ui.RiskStringBundle
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import com.example.games.risk.ui.components.RiskMapBadgeLayout
 import com.example.games.risk.ui.components.RiskMapViewportMath
+import com.example.games.risk.ui.components.RiskTerritoryChargeDetector
+import com.example.games.risk.ui.components.RiskTerritoryChargeEvent
 import com.example.games.risk.ui.components.RiskTopWarHud
 import com.example.games.risk.ui.components.RiskWorldMapCanvas
 import org.junit.Assert.assertEquals
@@ -506,5 +512,249 @@ class RiskWorldMapCanvasTest {
             }
         }
         assertTrue("Unmarked water-separated territory connections found: $missing", missing.isEmpty())
+    }
+
+    @Test
+    fun enemyChargeDetectorIdentifiesBotReinforceFortifyAccumulationAndIgnoresLocalHumanAndCombat() {
+        val base = createSampleState()
+        val human = base.players.first { !it.isBot }
+        val bot = base.players.first { it.isBot }
+        val humanIdx = base.players.indexOfFirst { it.id == human.id }
+        val botIdx = base.players.indexOfFirst { it.id == bot.id }
+
+        val terADef = RiskWorldAtlas.territories.first { it.neighbors.size >= 2 }
+        val terAId = terADef.id
+        val terBId = terADef.neighbors.first()
+        val terCId = RiskWorldAtlas.territories.first { it.id != terAId && it.id != terBId }.id
+
+        val initialTerritories = base.territories.toMutableMap().apply {
+            this[terAId] = RiskTerritoryState(terAId, ownerId = bot.id, armies = 2)
+            this[terBId] = RiskTerritoryState(terBId, ownerId = bot.id, armies = 4)
+            this[terCId] = RiskTerritoryState(terCId, ownerId = human.id, armies = 2)
+        }
+        val prevReinforce = base.copy(
+            mode = GameMode.PASS_AND_PLAY.name,
+            turnNumber = 3,
+            activePlayerIndex = botIdx,
+            phase = RiskPhase.REINFORCE.name,
+            territories = initialTerritories,
+        )
+
+        // 1. Bot places +3 armies on terAId during REINFORCE
+        val nextReinforce1 = prevReinforce.copy(
+            revision = prevReinforce.revision + 1,
+            territories = initialTerritories + (
+                terAId to RiskTerritoryState(terAId, ownerId = bot.id, armies = 5)
+            ),
+        )
+        val charge1 = RiskTerritoryChargeDetector.detectEnemyCharge(
+            prev = prevReinforce,
+            next = nextReinforce1,
+            localPlayerId = human.id,
+            previousTurnCharges = emptyMap(),
+        )
+        assertNotNull("Expected enemy REINFORCE charge event", charge1)
+        assertEquals(bot.id, charge1!!.playerId)
+        assertEquals(terAId, charge1.territoryId)
+        assertEquals(3, charge1.addedArmies)
+        assertEquals(3, charge1.totalAddedThisTurnOnTerritory)
+        assertEquals(5, charge1.resultingArmies)
+        assertNull(charge1.fromTerritoryId)
+
+        // 2. Same-turn accumulation (+2 more on terAId -> +5 total on this turn)
+        val nextReinforce2 = nextReinforce1.copy(
+            revision = nextReinforce1.revision + 1,
+            territories = nextReinforce1.territories + (
+                terAId to RiskTerritoryState(terAId, ownerId = bot.id, armies = 7)
+            ),
+        )
+        val charge2 = RiskTerritoryChargeDetector.detectEnemyCharge(
+            prev = nextReinforce1,
+            next = nextReinforce2,
+            localPlayerId = human.id,
+            previousTurnCharges = mapOf(terAId to 3),
+        )
+        assertNotNull("Expected accumulated charge event", charge2)
+        assertEquals(2, charge2!!.addedArmies)
+        assertEquals(5, charge2.totalAddedThisTurnOnTerritory)
+        assertEquals(7, charge2.resultingArmies)
+
+        // 3. Bot end-of-turn FORTIFY moves 2 armies from terBId -> terAId (turn advances immediately)
+        val nextFortify = nextReinforce2.copy(
+            turnNumber = 4,
+            activePlayerIndex = humanIdx,
+            phase = RiskPhase.REINFORCE.name,
+            revision = nextReinforce2.revision + 1,
+            territories = nextReinforce2.territories + mapOf(
+                terBId to RiskTerritoryState(terBId, ownerId = bot.id, armies = 2),
+                terAId to RiskTerritoryState(terAId, ownerId = bot.id, armies = 9),
+            ),
+        )
+        val fortifyCharge = RiskTerritoryChargeDetector.detectEnemyCharge(
+            prev = nextReinforce2,
+            next = nextFortify,
+            localPlayerId = human.id,
+            previousTurnCharges = mapOf(terAId to 5),
+        )
+        assertNotNull("Expected enemy FORTIFY charge event", fortifyCharge)
+        assertEquals(bot.id, fortifyCharge!!.playerId)
+        assertEquals(terAId, fortifyCharge.territoryId)
+        assertEquals(terBId, fortifyCharge.fromTerritoryId)
+        assertEquals(2, fortifyCharge.addedArmies)
+        assertEquals(7, fortifyCharge.totalAddedThisTurnOnTerritory)
+        assertEquals(9, fortifyCharge.resultingArmies)
+
+        // 4. Online remote player charge is detected for local observers, ignored for the acting player
+        val onlinePlayers = base.players.map {
+            if (it.id == bot.id) it.copy(id = "remote_p2", name = "Sara", isBot = false) else it
+        }
+        val prevOnline = prevReinforce.copy(
+            mode = GameMode.ONLINE.name,
+            players = onlinePlayers,
+            activePlayerIndex = botIdx,
+            territories = initialTerritories + (
+                terAId to RiskTerritoryState(terAId, ownerId = "remote_p2", armies = 3)
+            ),
+        )
+        val nextOnline = prevOnline.copy(
+            revision = prevOnline.revision + 1,
+            territories = prevOnline.territories + (
+                terAId to RiskTerritoryState(terAId, ownerId = "remote_p2", armies = 6)
+            ),
+        )
+        val onlineCharge = RiskTerritoryChargeDetector.detectEnemyCharge(
+            prev = prevOnline,
+            next = nextOnline,
+            localPlayerId = human.id,
+            previousTurnCharges = emptyMap(),
+        )
+        assertNotNull("Expected remote online enemy charge", onlineCharge)
+        assertEquals("remote_p2", onlineCharge!!.playerId)
+        assertEquals(3, onlineCharge.addedArmies)
+
+        val selfOnlineIgnored = RiskTerritoryChargeDetector.detectEnemyCharge(
+            prev = prevOnline,
+            next = nextOnline,
+            localPlayerId = "remote_p2",
+            previousTurnCharges = emptyMap(),
+        )
+        assertNull("Online acting player should not see enemy charge FX for self", selfOnlineIgnored)
+
+        // 5. Local human Pass-and-Play reinforce is ignored
+        val prevHuman = prevReinforce.copy(
+            activePlayerIndex = humanIdx,
+            phase = RiskPhase.REINFORCE.name,
+        )
+        val nextHuman = prevHuman.copy(
+            revision = prevHuman.revision + 1,
+            territories = prevHuman.territories + (
+                terCId to RiskTerritoryState(terCId, ownerId = human.id, armies = 5)
+            ),
+        )
+        val humanCharge = RiskTerritoryChargeDetector.detectEnemyCharge(
+            prev = prevHuman,
+            next = nextHuman,
+            localPlayerId = human.id,
+            previousTurnCharges = emptyMap(),
+        )
+        assertNull("Local human reinforcement must not trigger enemy charge FX", humanCharge)
+
+        // 6. Combat resolution (with lastBattleReport) must not misclassify occupation as charge FX
+        val nextCombat = nextReinforce1.copy(
+            lastBattleReport = RiskBattleReport(
+                attackerId = bot.id,
+                defenderId = human.id,
+                fromTerritoryId = terBId,
+                toTerritoryId = terAId,
+                attackerDice = listOf(6, 5),
+                defenderDice = listOf(1),
+                attackerLosses = 0,
+                defenderLosses = 1,
+                conquered = true,
+            ),
+        )
+        val combatIgnored = RiskTerritoryChargeDetector.detectEnemyCharge(
+            prev = prevReinforce,
+            next = nextCombat,
+            localPlayerId = human.id,
+            previousTurnCharges = emptyMap(),
+        )
+        assertNull("Combat transition must not emit enemy charge FX", combatIgnored)
+    }
+
+    @Test
+    fun worldMapDisplaysBoldEnemyChargeCalloutAndRendersSurgeFxCleanly() {
+        val base = createSampleState()
+        val bot = base.players.first { it.isBot }
+        val botIdx = base.players.indexOfFirst { it.id == bot.id }
+
+        val targetDef = RiskWorldAtlas.territories.first { it.neighbors.isNotEmpty() }
+        val sourceDef = RiskWorldAtlas.byId[targetDef.neighbors.first()]!!
+
+        val updatedTerritories = base.territories + mapOf(
+            targetDef.id to RiskTerritoryState(targetDef.id, ownerId = bot.id, armies = 6),
+            sourceDef.id to RiskTerritoryState(sourceDef.id, ownerId = bot.id, armies = 3),
+        )
+        val state = base.copy(
+            activePlayerIndex = botIdx,
+            phase = RiskPhase.REINFORCE.name,
+            territories = updatedTerritories,
+        )
+
+        val activeChargeState = mutableStateOf(
+            RiskTerritoryChargeEvent(
+                eventId = "charge-test-1",
+                playerId = bot.id,
+                playerName = bot.name,
+                playerColorIndex = bot.colorIndex,
+                territoryId = targetDef.id,
+                addedArmies = 4,
+                totalAddedThisTurnOnTerritory = 4,
+                resultingArmies = 6,
+                fromTerritoryId = null,
+                turnNumber = 1,
+            ),
+        )
+        val turnChargesState = mutableStateOf(mapOf(targetDef.id to 4))
+
+        composeTestRule.setContent {
+            RiskWorldMapCanvas(
+                state = state,
+                strings = RiskStringBundle(isPersian = false),
+                selectedOriginId = null,
+                selectedTargetId = null,
+                lastConqueredTerritoryId = null,
+                onTerritoryTapped = {},
+                activeTerritoryCharge = activeChargeState.value,
+                activeEnemyTurnCharges = turnChargesState.value,
+            )
+        }
+
+        val callout = composeTestRule.onNodeWithTag("risk_enemy_charge_callout")
+        callout.assertIsDisplayed()
+        callout.assertTextContains("CHARGING", substring = true)
+        callout.assertTextContains(bot.name, substring = true)
+        callout.assertTextContains("+4", substring = true)
+        callout.assertTextContains(targetDef.nameEn, substring = true)
+
+        // Transition to FORTIFYING event with source -> target march arc
+        composeTestRule.runOnIdle {
+            activeChargeState.value = activeChargeState.value.copy(
+                eventId = "charge-test-2",
+                addedArmies = 3,
+                totalAddedThisTurnOnTerritory = 7,
+                resultingArmies = 9,
+                fromTerritoryId = sourceDef.id,
+            )
+            turnChargesState.value = mapOf(targetDef.id to 7)
+        }
+        composeTestRule.waitForIdle()
+
+        callout.assertIsDisplayed()
+        callout.assertTextContains("FORTIFYING", substring = true)
+        callout.assertTextContains(bot.name, substring = true)
+        callout.assertTextContains("+3", substring = true)
+        callout.assertTextContains(sourceDef.nameEn, substring = true)
+        callout.assertTextContains(targetDef.nameEn, substring = true)
     }
 }

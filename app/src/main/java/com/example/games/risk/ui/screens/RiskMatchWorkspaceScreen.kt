@@ -352,6 +352,8 @@ fun RiskMatchWorkspaceScreen(
                         selectedTargetId = displayUiState.selectedTargetId,
                         lastConqueredTerritoryId = displayUiState.lastConqueredTerritoryId,
                         activeBattleAnimation = resolvedMapBattleEvent,
+                        activeTerritoryCharge = displayUiState.activeTerritoryCharge,
+                        activeEnemyTurnCharges = displayUiState.activeEnemyTurnCharges,
                         autoZoomEnabled = uiState.mapAutoZoomEnabled,
                         onToggleAutoZoom = onToggleMapAutoZoom,
                         showOtherPlayersDiceRolls = uiState.showOtherPlayersDiceRolls,
