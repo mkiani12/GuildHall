@@ -94,4 +94,20 @@ object RiskTerritoryChargeDetector {
             turnNumber = prev.turnNumber,
         )
     }
+
+    /**
+     * Ensures charge shockwave/bubble canvas effects render ONLY while the currently active event
+     * matches the rendered event and animation progress has not completed. Prevents frozen rings
+     * or halos if an animation coroutine is cancelled mid-flight by combat or turn transitions.
+     */
+    fun isChargeFxRenderable(
+        activeEvent: RiskTerritoryChargeEvent?,
+        renderedEvent: RiskTerritoryChargeEvent?,
+        progress: Float,
+    ): Boolean =
+        activeEvent != null &&
+            renderedEvent != null &&
+            activeEvent.eventId == renderedEvent.eventId &&
+            progress >= 0f &&
+            progress < 0.995f
 }

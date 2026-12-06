@@ -2326,7 +2326,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     private fun scheduleChargeClear(eventId: String) {
         chargeClearJob?.cancel()
         chargeClearJob = viewModelScope.launch {
-            delay(1750L)
+            delay(1180L)
             _uiState.update { cur ->
                 if (cur.activeTerritoryCharge?.eventId == eventId) {
                     cur.copy(activeTerritoryCharge = null)
@@ -2344,6 +2344,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         hasNewBattle: Boolean,
         previousActiveCharge: RiskTerritoryChargeEvent?,
     ): Pair<RiskTerritoryChargeEvent?, Map<String, Int>> {
+        val setupCompleted = prev?.phaseEnum() == RiskPhase.SETUP_REINFORCE && next.phaseEnum() == RiskPhase.REINFORCE
+        val gameFinished = next.phaseEnum() == RiskPhase.GAME_OVER
         val chargeEvent = RiskTerritoryChargeDetector.detectEnemyCharge(
             prev = prev,
             next = next,
@@ -2351,7 +2353,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             previousTurnCharges = previousTurnCharges,
         )
         val nextTurnCharges = when {
-            turnChanged -> emptyMap()
+            turnChanged || setupCompleted || gameFinished -> emptyMap()
             chargeEvent != null ->
                 previousTurnCharges + (chargeEvent.territoryId to chargeEvent.totalAddedThisTurnOnTerritory)
             else -> previousTurnCharges
@@ -2364,6 +2366,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             }
             hasNewBattle ||
                 turnChanged ||
+                setupCompleted ||
+                gameFinished ||
                 (activeAfter != null && !activeAfter.isBot && next.modeEnum() == GameMode.PASS_AND_PLAY) -> {
                 chargeClearJob?.cancel()
                 null
@@ -2485,6 +2489,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (state.phaseEnum() == RiskPhase.GAME_OVER) return
         if (cur.activeBattleAnimation != null) {
             dismissBattleAnimation()
+        }
+        if (cur.activeTerritoryCharge != null) {
+            chargeClearJob?.cancel()
+            _uiState.update { it.copy(activeTerritoryCharge = null) }
         }
         if (botTurnJob?.isActive != true) {
             maybeScheduleBotTurn()

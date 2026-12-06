@@ -434,4 +434,73 @@ class GamePreparationTest {
         }
         composeRule.onNodeWithTag("prep_waiting_host_banner").assertIsDisplayed()
     }
+
+    @Test
+    @Config(qualifiers = "w840dp-h390dp-land")
+    fun `risk preparation overlay renders clean landscape split across all phases and 6 colors without scrolling off screen`() {
+        val rollInitial = GamePreparationEngine.createPreparation(
+            gameId = GameCatalog.RISK_ID,
+            mode = GameMode.PASS_AND_PLAY.name,
+            seats = sampleSeats(6),
+            prepId = "prep_risk_land",
+        )
+        var draftState = rollInitial
+        listOf(6, 5, 4, 3, 2, 1).forEachIndexed { idx, roll ->
+            draftState = GamePreparationEngine.rollDie(draftState, "p${idx + 1}", forcedRoll = roll).getOrThrow()
+        }
+        var revealState = draftState
+        listOf(0, 1, 2, 3, 4, 5).forEachIndexed { idx, color ->
+            revealState = GamePreparationEngine.pickColor(revealState, "p${idx + 1}", color).getOrThrow()
+        }
+
+        var phaseState by mutableStateOf(draftState)
+        var persianMode by mutableStateOf(false)
+        var pickedColor: Pair<String, Int>? = null
+        var rolledAll = false
+        var launched = false
+
+        composeRule.setContent {
+            GuildHallTheme(isPersian = persianMode, darkTheme = !persianMode) {
+                GamePreparationOverlay(
+                    state = phaseState,
+                    localSeatId = "p1",
+                    isPassAndPlay = true,
+                    isHostOrLocal = true,
+                    isPersian = persianMode,
+                    onRollDie = {},
+                    onRollAllRemaining = { rolledAll = true },
+                    onPickColor = { seatId, cIdx -> pickedColor = seatId to cIdx },
+                    onLaunchMatch = { launched = true },
+                    onCancel = {},
+                )
+            }
+        }
+
+        // COLOR_DRAFT (English Dark Landscape): split view, all 6 Risk swatches + ladder visible simultaneously
+        composeRule.onNodeWithTag("prep_landscape_split").assertIsDisplayed()
+        composeRule.onNodeWithTag("prep_overlay_list").assertIsDisplayed()
+        for (cIdx in 0..5) {
+            composeRule.onNodeWithTag("prep_color_option_$cIdx").assertIsDisplayed().assertIsEnabled()
+        }
+        composeRule.onNodeWithTag("prep_color_option_4").performClick()
+        composeRule.runOnIdle { assertEquals("p1" to 4, pickedColor) }
+
+        // COLOR_DRAFT (Persian Light Landscape): all 6 swatches still displayed & clickable
+        composeRule.runOnIdle { persianMode = true }
+        for (cIdx in 0..5) {
+            composeRule.onNodeWithTag("prep_color_option_$cIdx").assertIsDisplayed()
+        }
+
+        // DICE_ROLL_OFF (Landscape): Roll All Remaining CTA stays visible without vertical scrolling
+        composeRule.runOnIdle { phaseState = rollInitial }
+        composeRule.onNodeWithTag("prep_landscape_split").assertIsDisplayed()
+        composeRule.onNodeWithTag("prep_roll_all_btn").assertIsDisplayed().performClick()
+        assertTrue(rolledAll)
+
+        // ORDER_REVEAL (Landscape): Start Match CTA stays visible simultaneously with turn order list
+        composeRule.runOnIdle { phaseState = revealState }
+        composeRule.onNodeWithTag("prep_landscape_split").assertIsDisplayed()
+        composeRule.onNodeWithTag("prep_launch_match_btn").assertIsDisplayed().performClick()
+        assertTrue(launched)
+    }
 }

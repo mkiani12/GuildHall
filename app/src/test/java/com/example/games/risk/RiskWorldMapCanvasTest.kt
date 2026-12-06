@@ -32,6 +32,7 @@ import com.example.games.risk.ui.components.RiskTerritoryChargeEvent
 import com.example.games.risk.ui.components.RiskTopWarHud
 import com.example.games.risk.ui.components.RiskWorldMapCanvas
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -756,5 +757,114 @@ class RiskWorldMapCanvasTest {
         callout.assertTextContains("+3", substring = true)
         callout.assertTextContains(sourceDef.nameEn, substring = true)
         callout.assertTextContains(targetDef.nameEn, substring = true)
+    }
+
+    @Test
+    fun `charge fx render gate clears immediately when active event clears or finishes`() {
+        val sample = RiskTerritoryChargeEvent(
+            eventId = "charge_rev5_p2_brazil",
+            playerId = "p2",
+            playerName = "Bot",
+            playerColorIndex = 1,
+            territoryId = "brazil",
+            addedArmies = 3,
+            totalAddedThisTurnOnTerritory = 3,
+            resultingArmies = 6,
+        )
+        assertTrue(RiskTerritoryChargeDetector.isChargeFxRenderable(sample, sample, 0.0f))
+        assertTrue(RiskTerritoryChargeDetector.isChargeFxRenderable(sample, sample, 0.5f))
+        // Completed progress must stop rendering even if event hasn't cleared yet
+        assertFalse(RiskTerritoryChargeDetector.isChargeFxRenderable(sample, sample, 0.995f))
+        assertFalse(RiskTerritoryChargeDetector.isChargeFxRenderable(sample, sample, 1.0f))
+        // Mid-flight cancellation / clearing active event must stop rendering immediately even at progress=0.5f
+        assertFalse(RiskTerritoryChargeDetector.isChargeFxRenderable(null, sample, 0.5f))
+        // Mismatched eventIds must never render stale event bubbles
+        assertFalse(
+            RiskTerritoryChargeDetector.isChargeFxRenderable(
+                activeEvent = sample.copy(eventId = "charge_rev6_p2_peru"),
+                renderedEvent = sample,
+                progress = 0.4f,
+            ),
+        )
+    }
+
+    @Test
+    fun `clearing activeTerritoryCharge mid-flight and after completion leaves zero lingering callout`() {
+        val base = RiskEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat(id = "p1", name = "Human", colorIndex = 0, isBot = false),
+                LobbySeat(id = "p2", name = "Napoleon", colorIndex = 2, isBot = true),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            victoryMode = RiskVictoryMode.WORLD_DOMINATION,
+            setupStyle = RiskSetupStyle.AUTO_DEAL,
+            sessionId = "charge-clear-test",
+            random = Random(31L),
+        )
+        val bot = base.players[1]
+        val targetDef = RiskWorldAtlas.territories.first()
+
+        val initialCharge = RiskTerritoryChargeEvent(
+            eventId = "charge-clear-1",
+            playerId = bot.id,
+            playerName = bot.name,
+            playerColorIndex = bot.colorIndex,
+            territoryId = targetDef.id,
+            addedArmies = 4,
+            totalAddedThisTurnOnTerritory = 4,
+            resultingArmies = 8,
+            fromTerritoryId = null,
+            turnNumber = 1,
+        )
+        val activeChargeState = mutableStateOf<RiskTerritoryChargeEvent?>(initialCharge)
+        val turnChargesState = mutableStateOf(mapOf(targetDef.id to 4))
+
+        composeTestRule.mainClock.autoAdvance = false
+        try {
+            composeTestRule.setContent {
+                RiskWorldMapCanvas(
+                    state = base,
+                    strings = RiskStringBundle(isPersian = false),
+                    selectedOriginId = null,
+                    selectedTargetId = null,
+                    lastConqueredTerritoryId = null,
+                    onTerritoryTapped = {},
+                    activeTerritoryCharge = activeChargeState.value,
+                    activeEnemyTurnCharges = turnChargesState.value,
+                )
+            }
+
+            // Mid-flight (450ms into 1050ms animation)
+            composeTestRule.mainClock.advanceTimeBy(450L)
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("risk_enemy_charge_callout").assertIsDisplayed()
+
+            // Simulate early interruption (e.g. bot transitions immediately to attack or turn ends)
+            composeTestRule.runOnIdle {
+                activeChargeState.value = null
+                turnChargesState.value = emptyMap()
+            }
+            composeTestRule.mainClock.advanceTimeByFrame()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("risk_enemy_charge_callout").assertDoesNotExist()
+
+            // Second charge runs past full 1050ms duration and clears cleanly with auto-advance enabled
+            composeTestRule.mainClock.autoAdvance = true
+            composeTestRule.runOnIdle {
+                activeChargeState.value = initialCharge.copy(eventId = "charge-clear-2")
+                turnChargesState.value = mapOf(targetDef.id to 4)
+            }
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("risk_enemy_charge_callout").assertIsDisplayed()
+
+            composeTestRule.runOnIdle {
+                activeChargeState.value = null
+                turnChargesState.value = emptyMap()
+            }
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("risk_enemy_charge_callout").assertDoesNotExist()
+        } finally {
+            composeTestRule.mainClock.autoAdvance = true
+        }
     }
 }

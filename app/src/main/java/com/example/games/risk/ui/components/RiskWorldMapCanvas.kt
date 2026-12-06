@@ -112,7 +112,9 @@ import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.riskFactionColor
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -504,28 +506,54 @@ fun RiskWorldMapCanvas(
     var renderedBattleEvent by remember { mutableStateOf<RiskBattleAnimationEvent?>(null) }
 
     LaunchedEffect(activeBattleAnimation?.eventId) {
-        if (activeBattleAnimation != null) {
-            renderedBattleEvent = activeBattleAnimation
+        val event = activeBattleAnimation
+        if (event == null) {
+            renderedBattleEvent = null
+            battleFxProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        renderedBattleEvent = event
+        try {
             battleFxProgress.snapTo(0f)
             battleFxProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 1280, easing = LinearEasing),
             )
+        } finally {
+            if (renderedBattleEvent?.eventId == event.eventId) {
+                renderedBattleEvent = null
+                withContext(NonCancellable) {
+                    battleFxProgress.snapTo(1f)
+                }
+            }
         }
     }
 
-    // Choreographed enemy territory charge/fortify surge FX progress (0f -> 1f over 1350ms)
+    // Choreographed enemy territory charge/fortify surge FX progress (0f -> 1f over 1050ms)
     val chargeFxProgress = remember { Animatable(1f) }
     var renderedChargeEvent by remember { mutableStateOf<RiskTerritoryChargeEvent?>(null) }
 
     LaunchedEffect(activeTerritoryCharge?.eventId) {
-        if (activeTerritoryCharge != null) {
-            renderedChargeEvent = activeTerritoryCharge
+        val event = activeTerritoryCharge
+        if (event == null) {
+            renderedChargeEvent = null
+            chargeFxProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        renderedChargeEvent = event
+        try {
             chargeFxProgress.snapTo(0f)
             chargeFxProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 1350, easing = LinearEasing),
+                animationSpec = tween(durationMillis = 1050, easing = LinearEasing),
             )
+        } finally {
+            if (renderedChargeEvent?.eventId == event.eventId) {
+                renderedChargeEvent = null
+                withContext(NonCancellable) {
+                    chargeFxProgress.snapTo(1f)
+                }
+            }
         }
     }
 
@@ -918,9 +946,17 @@ fun RiskWorldMapCanvas(
 
             // 5C. Pass 3 — Distinct 6-Continent Vintage Parchment Fills (Europe cool blue vs Asia emerald vs Africa ochre)
             //     with crisp inter-continental frontier separation + faction rings & heraldic flags for ownership.
-            val activeFx = renderedBattleEvent?.takeIf { battleFxProgress.value < 0.99f }
+            val activeFx = renderedBattleEvent?.takeIf {
+                activeBattleAnimation?.eventId == it.eventId && battleFxProgress.value < 0.995f
+            }
             val fxProgress = battleFxProgress.value
-            val activeChargeFx = renderedChargeEvent?.takeIf { chargeFxProgress.value < 0.99f }
+            val activeChargeFx = renderedChargeEvent?.takeIf {
+                RiskTerritoryChargeDetector.isChargeFxRenderable(
+                    activeEvent = activeTerritoryCharge,
+                    renderedEvent = it,
+                    progress = chargeFxProgress.value,
+                )
+            }
             val chargeProgress = chargeFxProgress.value
             val activeChargeColor = activeChargeFx?.let { riskFactionColor(it.playerColorIndex) }
 
@@ -1247,13 +1283,15 @@ fun RiskWorldMapCanvas(
                 }
 
                 // Bright golden energy beacon halo when an enemy is actively charging this territory
-                if (isChargingTarget) {
+                if (isChargingTarget && chargeProgress in 0.001f..0.995f) {
                     val glowAlpha = sin(chargeProgress * PI).toFloat()
-                    drawCircle(
-                        color = BurnishedGoldBright.copy(alpha = 0.55f * glowAlpha),
-                        radius = r * 1.62f,
-                        center = center,
-                    )
+                    if (glowAlpha > 0.01f) {
+                        drawCircle(
+                            color = BurnishedGoldBright.copy(alpha = 0.55f * glowAlpha),
+                            radius = r * 1.62f,
+                            center = center,
+                        )
+                    }
                 }
 
                 // Owner Flag Pennant anchored cleanly at 2:30 right of the troop medallion (zero overlap with 12:00 Crown)
@@ -1464,7 +1502,10 @@ fun RiskWorldMapCanvas(
             }
 
             // Bold Enemy Territory Charge / Fortify Callout Strip
-            if (activeTerritoryCharge != null && activeBattleAnimation == null) {
+            val isBattleFxRunning = activeBattleAnimation != null &&
+                renderedBattleEvent?.eventId == activeBattleAnimation.eventId &&
+                battleFxProgress.value < 0.995f
+            if (activeTerritoryCharge != null && !isBattleFxRunning) {
                 val targetDef = RiskWorldAtlas.byId[activeTerritoryCharge.territoryId]
                 val fromDef = activeTerritoryCharge.fromTerritoryId?.let { RiskWorldAtlas.byId[it] }
                 val factionColor = riskFactionColor(activeTerritoryCharge.playerColorIndex)
@@ -2164,20 +2205,22 @@ private fun DrawScope.drawOnMapTerritoryChargeAnimation(
     for (ringIdx in 0..2) {
         val delayOffset = ringIdx * 0.14f
         val ringT = ((progress - delayOffset) / (1f - delayOffset)).coerceIn(0f, 1f)
-        if (ringT > 0f) {
+        if (ringT > 0f && ringT < 1f) {
             val fadeRing = (1f - ringT).coerceIn(0f, 1f)
-            val radius = (14f + (50f + ringIdx * 10f) * ringT) * s
-            val ringColor = when (ringIdx) {
-                0 -> Color(0xFFFFF8E1)
-                1 -> BurnishedGoldBright
-                else -> factionColor
+            if (fadeRing > 0.01f) {
+                val radius = (14f + (50f + ringIdx * 10f) * ringT) * s
+                val ringColor = when (ringIdx) {
+                    0 -> Color(0xFFFFF8E1)
+                    1 -> BurnishedGoldBright
+                    else -> factionColor
+                }
+                drawCircle(
+                    color = ringColor.copy(alpha = fadeRing * 0.90f),
+                    radius = radius,
+                    center = toScreen,
+                    style = Stroke(width = (3.8f * fadeRing + 1.2f) * s),
+                )
             }
-            drawCircle(
-                color = ringColor.copy(alpha = fadeRing * 0.90f),
-                radius = radius,
-                center = toScreen,
-                style = Stroke(width = (3.8f * fadeRing + 1.2f) * s),
-            )
         }
     }
 
@@ -2185,19 +2228,21 @@ private fun DrawScope.drawOnMapTerritoryChargeAnimation(
     if (progress in 0.05f..0.90f) {
         val sparkT = ((progress - 0.05f) / 0.85f).coerceIn(0f, 1f)
         val sparkAlpha = sin(sparkT * PI).toFloat()
-        for (i in 0 until 8) {
-            val angle = i * (PI / 4.0) - PI / 8.0
-            val radialDist = (16f + 28f * sparkT) * s
-            val liftY = -14f * sparkT * s
-            val sp = Offset(
-                x = toScreen.x + (cos(angle) * radialDist).toFloat(),
-                y = toScreen.y + (sin(angle) * radialDist * 0.78f).toFloat() + liftY,
-            )
-            drawCircle(
-                color = if (i % 2 == 0) BurnishedGoldBright.copy(alpha = 0.92f * sparkAlpha) else IvoryCardSurface.copy(alpha = 0.85f * sparkAlpha),
-                radius = (3.6f * (1f - sparkT * 0.4f)) * s,
-                center = sp,
-            )
+        if (sparkAlpha > 0.01f) {
+            for (i in 0 until 8) {
+                val angle = i * (PI / 4.0) - PI / 8.0
+                val radialDist = (16f + 28f * sparkT) * s
+                val liftY = -14f * sparkT * s
+                val sp = Offset(
+                    x = toScreen.x + (cos(angle) * radialDist).toFloat(),
+                    y = toScreen.y + (sin(angle) * radialDist * 0.78f).toFloat() + liftY,
+                )
+                drawCircle(
+                    color = if (i % 2 == 0) BurnishedGoldBright.copy(alpha = 0.92f * sparkAlpha) else IvoryCardSurface.copy(alpha = 0.85f * sparkAlpha),
+                    radius = (3.6f * (1f - sparkT * 0.4f)) * s,
+                    center = sp,
+                )
+            }
         }
     }
 
@@ -2207,21 +2252,23 @@ private fun DrawScope.drawOnMapTerritoryChargeAnimation(
         progress < 0.74f -> 1f
         else -> ((1f - progress) / 0.26f).coerceIn(0f, 1f)
     }
-    val riseOffsetY = (18f + 30f * progress) * s
-    val pillLabel = if (event.totalAddedThisTurnOnTerritory > event.addedArmies) {
-        "+${strings.digits(event.addedArmies)} (▲${strings.digits(event.totalAddedThisTurnOnTerritory)})"
-    } else {
-        "+${strings.digits(event.addedArmies)}"
+    if (riseAlpha > 0.01f) {
+        val riseOffsetY = (18f + 30f * progress) * s
+        val pillLabel = if (event.totalAddedThisTurnOnTerritory > event.addedArmies) {
+            "+${strings.digits(event.addedArmies)} (▲${strings.digits(event.totalAddedThisTurnOnTerritory)})"
+        } else {
+            "+${strings.digits(event.addedArmies)}"
+        }
+        drawFloatingCasualtyPill(
+            center = Offset(toScreen.x, toScreen.y - riseOffsetY),
+            label = pillLabel,
+            bgColor = factionColor.copy(alpha = 0.96f * riseAlpha),
+            borderColor = BurnishedGoldBright.copy(alpha = riseAlpha),
+            textColor = IvoryCardSurface.copy(alpha = riseAlpha),
+            scale = s * 1.18f,
+            paint = badgePaint,
+        )
     }
-    drawFloatingCasualtyPill(
-        center = Offset(toScreen.x, toScreen.y - riseOffsetY),
-        label = pillLabel,
-        bgColor = factionColor.copy(alpha = 0.96f * riseAlpha),
-        borderColor = BurnishedGoldBright.copy(alpha = riseAlpha),
-        textColor = IvoryCardSurface.copy(alpha = riseAlpha),
-        scale = s * 1.18f,
-        paint = badgePaint,
-    )
 }
 
 private fun DrawScope.drawDefenderShieldCrest(

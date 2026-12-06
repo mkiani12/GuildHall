@@ -6,16 +6,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,8 +27,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
@@ -218,320 +224,607 @@ fun GamePreparationOverlay(
                 .fillMaxSize()
                 .testTag("prep_overlay"),
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                // Header
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF281512), MahoganyInk, Color(0xFF22110E)),
-                            ),
-                        )
-                        .border(
-                            width = 1.2.dp,
-                            color = BurnishedGold.copy(alpha = 0.6f),
-                        )
-                        .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isCompactLandscape = maxWidth > maxHeight && maxHeight < 560.dp
+
+                if (isCompactLandscape) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        // Slim Single-Row Landscape Header + Inline Stage Progress
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(BurnishedGold.copy(alpha = 0.18f))
-                                .border(1.2.dp, BurnishedGoldBright, CircleShape),
-                            contentAlignment = Alignment.Center,
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFF281512), MahoganyInk, Color(0xFF22110E)),
+                                    ),
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = BurnishedGold.copy(alpha = 0.6f),
+                                )
+                                .statusBarsPadding()
+                                .displayCutoutPadding()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Casino,
-                                contentDescription = null,
-                                tint = BurnishedGoldBright,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isPersian) "مرحله آماده‌سازی بازی" else "Game Preparation Stage",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                                color = IvoryCardSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (isPersian) {
-                                    "تاس (رتبه‌بندی) · انتخاب رنگ · ترتیب معکوس بازی"
-                                } else {
-                                    "Dice Roll-Off · Color Draft · Reverse Turn Order"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BurnishedGoldBright,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (isHostOrLocal) {
-                            IconButton(
-                                onClick = {
-                                    haptics.cardTap()
-                                    onCancel()
-                                },
-                                enabled = !isBusy,
-                                modifier = Modifier.testTag("prep_close_btn"),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = if (isPersian) "انصراف" else "Cancel",
-                                    tint = IvoryCardSurface,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 3-Step Stage Bar
-                PreparationStepProgressBar(
-                    phase = phase,
-                    isPersian = isPersian,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 620.dp)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-
-                // Live Event / Tie Banner
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (phase == PreparationPhase.DICE_ROLL_OFF && state.roundNumber > 1) {
-                        LacquerRed.copy(alpha = if (isDark) 0.24f else 0.12f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (phase == PreparationPhase.DICE_ROLL_OFF && state.roundNumber > 1) LacquerRed else BurnishedGold.copy(alpha = 0.7f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 620.dp)
-                        .padding(horizontal = 14.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (phase == PreparationPhase.DICE_ROLL_OFF) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (state.roundNumber > 1) LacquerRed else BurnishedGold,
-                            ) {
-                                Text(
-                                    text = if (isPersian) "دور ${state.roundNumber}" else "Round ${state.roundNumber}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                    color = IvoryCardSurface,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            text = state.lastEvent(isPersian),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                // Main Scrollable Body
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .widthIn(max = 620.dp)
-                        .testTag("prep_overlay_list"),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    when (phase) {
-                        PreparationPhase.DICE_ROLL_OFF -> {
-                            items(state.seats, key = { it.seatId }) { seat ->
-                                val isWaitingToRoll = state.canSeatRoll(seat.seatId)
-                                val canTapRoll = !isBusy && isWaitingToRoll && !seat.isBot &&
-                                    (isPassAndPlay || seat.seatId == localSeatId)
-                                val activeBracket = state.activeBrackets.firstOrNull { seat.seatId in it.seatIds }
-                                PrepDiceRollSeatCard(
-                                    seat = seat,
-                                    isSelf = seat.seatId == localSeatId,
-                                    canRoll = canTapRoll,
-                                    isTiedBracket = activeBracket != null && activeBracket.seatIds.size > 1 && state.roundNumber > 1,
-                                    tieRangeLabel = activeBracket?.let { "#${it.startRank}–#${it.endRank}" },
-                                    isPersian = isPersian,
-                                    onRoll = {
-                                        haptics.cardTap()
-                                        onRollDie(seat.seatId)
-                                    },
-                                )
-                            }
-                        }
-
-                        PreparationPhase.COLOR_DRAFT -> {
-                            item {
-                                val picker = state.seatById(state.activePickerSeatId ?: "")
-                                val canLocalPick = !isBusy && picker != null && !picker.isBot &&
-                                    (isPassAndPlay || picker.seatId == localSeatId)
-                                PrepColorPickerBoard(
-                                    state = state,
-                                    activePicker = picker,
-                                    canPick = canLocalPick,
-                                    isPersian = isPersian,
-                                    onPickColor = { cIdx ->
-                                        val pid = picker?.seatId ?: return@PrepColorPickerBoard
-                                        haptics.cardTap()
-                                        onPickColor(pid, cIdx)
-                                    },
-                                )
-                            }
-                            items(state.seatsInPickOrder(), key = { it.seatId }) { seat ->
-                                val total = state.seats.size
-                                val expectedTurn = seat.resolvedPickRank?.let { (total - it) + 1 }
-                                val chosenColor = state.colorOptionFor(seat.chosenColorIndex)
-                                PrepPickLadderCard(
-                                    seat = seat,
-                                    isActivePicker = seat.seatId == state.activePickerSeatId,
-                                    chosenColor = chosenColor,
-                                    previewTurnOrder = expectedTurn,
-                                    isPersian = isPersian,
-                                )
-                            }
-                        }
-
-                        PreparationPhase.ORDER_REVEAL -> {
-                            items(state.seatsInFinalTurnOrder(), key = { it.seatId }) { seat ->
-                                PrepFinalTurnOrderCard(
-                                    seat = seat,
-                                    totalPlayers = state.seats.size,
-                                    chosenColor = state.colorOptionFor(seat.chosenColorIndex),
-                                    isSelf = seat.seatId == localSeatId,
-                                    isPersian = isPersian,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Bottom Bar
-                Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
-                    shadowElevation = 12.dp,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 620.dp)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        when (phase) {
-                            PreparationPhase.DICE_ROLL_OFF -> {
-                                val pendingHumans = state.seats.count { !it.isBot && state.canSeatRoll(it.seatId) }
-                                if (isPassAndPlay && onRollAllRemaining != null && pendingHumans > 0) {
-                                    BeveledLacquerCtaButton(
-                                        onClick = {
-                                            haptics.cardTap()
-                                            onRollAllRemaining()
-                                        },
-                                        enabled = !isBusy,
-                                        cornerRadius = 14.dp,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 50.dp)
-                                            .testTag("prep_roll_all_btn"),
-                                    ) {
-                                        Icon(Icons.Default.Casino, contentDescription = null, tint = IvoryCardSurface)
-                                        Text(
-                                            text = if (isPersian) "تاس ریختن همگانی" else "Roll All Remaining",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = IvoryCardSurface,
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = if (isPersian) {
-                                            "هر بازیکن منتظر باید تاس خود را بیندازد تا ترتیب انتخاب رنگ مشخص شود."
-                                        } else {
-                                            "Each waiting player must roll their die to set the color pick order."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(BurnishedGold.copy(alpha = 0.18f))
+                                        .border(1.dp, BurnishedGoldBright, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Casino,
+                                        contentDescription = null,
+                                        tint = BurnishedGoldBright,
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
-                            }
-
-                            PreparationPhase.COLOR_DRAFT -> {
-                                val picker = state.seatById(state.activePickerSeatId ?: "")
                                 Text(
-                                    text = if (isPersian) {
-                                        "در انتظار انتخاب رنگ توسط ${picker?.name ?: "..."} — نفر آخرِ انتخاب، نفر اول بازی است."
-                                    } else {
-                                        "Waiting for ${picker?.name ?: "..."} to pick a color — last picker starts Turn #1."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = if (isPersian) "آماده‌سازی بازی" else "Preparation",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                    color = IvoryCardSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                            }
-
-                            PreparationPhase.ORDER_REVEAL -> {
+                                PreparationStepProgressBar(
+                                    phase = phase,
+                                    isPersian = isPersian,
+                                    compact = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .widthIn(max = 420.dp),
+                                )
                                 if (isHostOrLocal) {
-                                    BeveledLacquerCtaButton(
+                                    IconButton(
                                         onClick = {
                                             haptics.cardTap()
-                                            onLaunchMatch()
+                                            onCancel()
                                         },
                                         enabled = !isBusy,
-                                        cornerRadius = 14.dp,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 54.dp)
-                                            .testTag("prep_launch_match_btn"),
+                                            .size(34.dp)
+                                            .testTag("prep_close_btn"),
                                     ) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = IvoryCardSurface)
-                                        Text(
-                                            text = if (isPersian) "شروع بازی با همین ترتیب" else "Start Match",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = IvoryCardSurface,
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = if (isPersian) "انصراف" else "Cancel",
+                                            tint = IvoryCardSurface,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
-                                } else {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = ImperialJade.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, ImperialJade),
+                                }
+                            }
+                        }
+
+                        // 2-Pane Horizontal Body
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .widthIn(max = 1040.dp)
+                                .displayCutoutPadding()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("prep_landscape_split"),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            when (phase) {
+                                PreparationPhase.DICE_ROLL_OFF -> {
+                                    Column(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("prep_waiting_host_banner"),
+                                            .weight(0.78f)
+                                            .fillMaxHeight()
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
+                                        PrepEventBannerSurface(
+                                            state = state,
+                                            phase = phase,
+                                            isDark = isDark,
+                                            isPersian = isPersian,
+                                        )
+                                        val pendingHumans = state.seats.count { !it.isBot && state.canSeatRoll(it.seatId) }
+                                        if (isPassAndPlay && onRollAllRemaining != null && pendingHumans > 0) {
+                                            BeveledLacquerCtaButton(
+                                                onClick = {
+                                                    haptics.cardTap()
+                                                    onRollAllRemaining()
+                                                },
+                                                enabled = !isBusy,
+                                                cornerRadius = 14.dp,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("prep_roll_all_btn"),
+                                            ) {
+                                                Icon(Icons.Default.Casino, contentDescription = null, tint = IvoryCardSurface)
+                                                Text(
+                                                    text = if (isPersian) "تاس ریختن همگانی" else "Roll All Remaining",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = IvoryCardSurface,
+                                                )
+                                            }
+                                        } else {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Text(
+                                                    text = if (isPersian) {
+                                                        "هر بازیکن منتظر باید تاس خود را بیندازد تا ترتیب انتخاب رنگ مشخص شود."
+                                                    } else {
+                                                        "Each waiting player must roll their die to set the color pick order."
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(10.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .weight(1.22f)
+                                            .fillMaxHeight()
+                                            .testTag("prep_overlay_list"),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        items(state.seats, key = { it.seatId }) { seat ->
+                                            val isWaitingToRoll = state.canSeatRoll(seat.seatId)
+                                            val canTapRoll = !isBusy && isWaitingToRoll && !seat.isBot &&
+                                                (isPassAndPlay || seat.seatId == localSeatId)
+                                            val activeBracket = state.activeBrackets.firstOrNull { seat.seatId in it.seatIds }
+                                            PrepDiceRollSeatCard(
+                                                seat = seat,
+                                                isSelf = seat.seatId == localSeatId,
+                                                canRoll = canTapRoll,
+                                                isTiedBracket = activeBracket != null && activeBracket.seatIds.size > 1 && state.roundNumber > 1,
+                                                tieRangeLabel = activeBracket?.let { "#${it.startRank}–#${it.endRank}" },
+                                                isPersian = isPersian,
+                                                onRoll = {
+                                                    haptics.cardTap()
+                                                    onRollDie(seat.seatId)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                PreparationPhase.COLOR_DRAFT -> {
+                                    val picker = state.seatById(state.activePickerSeatId ?: "")
+                                    val canLocalPick = !isBusy && picker != null && !picker.isBot &&
+                                        (isPassAndPlay || picker.seatId == localSeatId)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1.18f)
+                                            .fillMaxHeight()
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        PrepColorPickerBoard(
+                                            state = state,
+                                            activePicker = picker,
+                                            canPick = canLocalPick,
+                                            isPersian = isPersian,
+                                            compactLandscape = true,
+                                            onPickColor = { cIdx ->
+                                                val pid = picker?.seatId ?: return@PrepColorPickerBoard
+                                                haptics.cardTap()
+                                                onPickColor(pid, cIdx)
+                                            },
+                                        )
+                                        PrepEventBannerSurface(
+                                            state = state,
+                                            phase = phase,
+                                            isDark = isDark,
+                                            isPersian = isPersian,
+                                        )
+                                    }
+
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .weight(0.82f)
+                                            .fillMaxHeight()
+                                            .testTag("prep_overlay_list"),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        items(state.seatsInPickOrder(), key = { it.seatId }) { seat ->
+                                            val total = state.seats.size
+                                            val expectedTurn = seat.resolvedPickRank?.let { (total - it) + 1 }
+                                            val chosenColor = state.colorOptionFor(seat.chosenColorIndex)
+                                            PrepPickLadderCard(
+                                                seat = seat,
+                                                isActivePicker = seat.seatId == state.activePickerSeatId,
+                                                chosenColor = chosenColor,
+                                                previewTurnOrder = expectedTurn,
+                                                isPersian = isPersian,
+                                                compact = true,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                PreparationPhase.ORDER_REVEAL -> {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(0.78f)
+                                            .fillMaxHeight()
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        PrepEventBannerSurface(
+                                            state = state,
+                                            phase = phase,
+                                            isDark = isDark,
+                                            isPersian = isPersian,
+                                        )
+                                        if (isHostOrLocal) {
+                                            BeveledLacquerCtaButton(
+                                                onClick = {
+                                                    haptics.cardTap()
+                                                    onLaunchMatch()
+                                                },
+                                                enabled = !isBusy,
+                                                cornerRadius = 14.dp,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 52.dp)
+                                                    .testTag("prep_launch_match_btn"),
+                                            ) {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = IvoryCardSurface)
+                                                Text(
+                                                    text = if (isPersian) "شروع بازی با همین ترتیب" else "Start Match",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = IvoryCardSurface,
+                                                )
+                                            }
+                                        } else {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = ImperialJade.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, ImperialJade),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("prep_waiting_host_banner"),
+                                            ) {
+                                                Text(
+                                                    text = if (isPersian) {
+                                                        "ترتیب بازی مشخص شد! منتظر تایید میزبان برای شروع بازی..."
+                                                    } else {
+                                                        "Turn order locked! Waiting for host to launch the match..."
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                    color = ImperialJade,
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .weight(1.22f)
+                                            .fillMaxHeight()
+                                            .testTag("prep_overlay_list"),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        items(state.seatsInFinalTurnOrder(), key = { it.seatId }) { seat ->
+                                            PrepFinalTurnOrderCard(
+                                                seat = seat,
+                                                totalPlayers = state.seats.size,
+                                                chosenColor = state.colorOptionFor(seat.chosenColorIndex),
+                                                isSelf = seat.seatId == localSeatId,
+                                                isPersian = isPersian,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        // Header
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFF281512), MahoganyInk, Color(0xFF22110E)),
+                                    ),
+                                )
+                                .border(
+                                    width = 1.2.dp,
+                                    color = BurnishedGold.copy(alpha = 0.6f),
+                                )
+                                .statusBarsPadding()
+                                .displayCutoutPadding()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(BurnishedGold.copy(alpha = 0.18f))
+                                        .border(1.2.dp, BurnishedGoldBright, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Casino,
+                                        contentDescription = null,
+                                        tint = BurnishedGoldBright,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isPersian) "مرحله آماده‌سازی بازی" else "Game Preparation Stage",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                        color = IvoryCardSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (isPersian) {
+                                            "تاس (رتبه‌بندی) · انتخاب رنگ · ترتیب معکوس بازی"
+                                        } else {
+                                            "Dice Roll-Off · Color Draft · Reverse Turn Order"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BurnishedGoldBright,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (isHostOrLocal) {
+                                    IconButton(
+                                        onClick = {
+                                            haptics.cardTap()
+                                            onCancel()
+                                        },
+                                        enabled = !isBusy,
+                                        modifier = Modifier.testTag("prep_close_btn"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = if (isPersian) "انصراف" else "Cancel",
+                                            tint = IvoryCardSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3-Step Stage Bar
+                        PreparationStepProgressBar(
+                            phase = phase,
+                            isPersian = isPersian,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 620.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+
+                        // Live Event / Tie Banner
+                        PrepEventBannerSurface(
+                            state = state,
+                            phase = phase,
+                            isDark = isDark,
+                            isPersian = isPersian,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 620.dp)
+                                .padding(horizontal = 14.dp),
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        // Main Scrollable Body
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .widthIn(max = 620.dp)
+                                .testTag("prep_overlay_list"),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            when (phase) {
+                                PreparationPhase.DICE_ROLL_OFF -> {
+                                    items(state.seats, key = { it.seatId }) { seat ->
+                                        val isWaitingToRoll = state.canSeatRoll(seat.seatId)
+                                        val canTapRoll = !isBusy && isWaitingToRoll && !seat.isBot &&
+                                            (isPassAndPlay || seat.seatId == localSeatId)
+                                        val activeBracket = state.activeBrackets.firstOrNull { seat.seatId in it.seatIds }
+                                        PrepDiceRollSeatCard(
+                                            seat = seat,
+                                            isSelf = seat.seatId == localSeatId,
+                                            canRoll = canTapRoll,
+                                            isTiedBracket = activeBracket != null && activeBracket.seatIds.size > 1 && state.roundNumber > 1,
+                                            tieRangeLabel = activeBracket?.let { "#${it.startRank}–#${it.endRank}" },
+                                            isPersian = isPersian,
+                                            onRoll = {
+                                                haptics.cardTap()
+                                                onRollDie(seat.seatId)
+                                            },
+                                        )
+                                    }
+                                }
+
+                                PreparationPhase.COLOR_DRAFT -> {
+                                    item {
+                                        val picker = state.seatById(state.activePickerSeatId ?: "")
+                                        val canLocalPick = !isBusy && picker != null && !picker.isBot &&
+                                            (isPassAndPlay || picker.seatId == localSeatId)
+                                        PrepColorPickerBoard(
+                                            state = state,
+                                            activePicker = picker,
+                                            canPick = canLocalPick,
+                                            isPersian = isPersian,
+                                            compactLandscape = false,
+                                            onPickColor = { cIdx ->
+                                                val pid = picker?.seatId ?: return@PrepColorPickerBoard
+                                                haptics.cardTap()
+                                                onPickColor(pid, cIdx)
+                                            },
+                                        )
+                                    }
+                                    items(state.seatsInPickOrder(), key = { it.seatId }) { seat ->
+                                        val total = state.seats.size
+                                        val expectedTurn = seat.resolvedPickRank?.let { (total - it) + 1 }
+                                        val chosenColor = state.colorOptionFor(seat.chosenColorIndex)
+                                        PrepPickLadderCard(
+                                            seat = seat,
+                                            isActivePicker = seat.seatId == state.activePickerSeatId,
+                                            chosenColor = chosenColor,
+                                            previewTurnOrder = expectedTurn,
+                                            isPersian = isPersian,
+                                            compact = false,
+                                        )
+                                    }
+                                }
+
+                                PreparationPhase.ORDER_REVEAL -> {
+                                    items(state.seatsInFinalTurnOrder(), key = { it.seatId }) { seat ->
+                                        PrepFinalTurnOrderCard(
+                                            seat = seat,
+                                            totalPlayers = state.seats.size,
+                                            chosenColor = state.colorOptionFor(seat.chosenColorIndex),
+                                            isSelf = seat.seatId == localSeatId,
+                                            isPersian = isPersian,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Bottom Bar
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                            shadowElevation = 12.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 620.dp)
+                                    .navigationBarsPadding()
+                                    .displayCutoutPadding()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                when (phase) {
+                                    PreparationPhase.DICE_ROLL_OFF -> {
+                                        val pendingHumans = state.seats.count { !it.isBot && state.canSeatRoll(it.seatId) }
+                                        if (isPassAndPlay && onRollAllRemaining != null && pendingHumans > 0) {
+                                            BeveledLacquerCtaButton(
+                                                onClick = {
+                                                    haptics.cardTap()
+                                                    onRollAllRemaining()
+                                                },
+                                                enabled = !isBusy,
+                                                cornerRadius = 14.dp,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 50.dp)
+                                                    .testTag("prep_roll_all_btn"),
+                                            ) {
+                                                Icon(Icons.Default.Casino, contentDescription = null, tint = IvoryCardSurface)
+                                                Text(
+                                                    text = if (isPersian) "تاس ریختن همگانی" else "Roll All Remaining",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = IvoryCardSurface,
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = if (isPersian) {
+                                                    "هر بازیکن منتظر باید تاس خود را بیندازد تا ترتیب انتخاب رنگ مشخص شود."
+                                                } else {
+                                                    "Each waiting player must roll their die to set the color pick order."
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+
+                                    PreparationPhase.COLOR_DRAFT -> {
+                                        val picker = state.seatById(state.activePickerSeatId ?: "")
                                         Text(
                                             text = if (isPersian) {
-                                                "ترتیب بازی مشخص شد! منتظر تایید میزبان برای شروع بازی..."
+                                                "در انتظار انتخاب رنگ توسط ${picker?.name ?: "..."} — نفر آخرِ انتخاب، نفر اول بازی است."
                                             } else {
-                                                "Turn order locked! Waiting for host to launch the match..."
+                                                "Waiting for ${picker?.name ?: "..."} to pick a color — last picker starts Turn #1."
                                             },
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = ImperialJade,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
+                                    }
+
+                                    PreparationPhase.ORDER_REVEAL -> {
+                                        if (isHostOrLocal) {
+                                            BeveledLacquerCtaButton(
+                                                onClick = {
+                                                    haptics.cardTap()
+                                                    onLaunchMatch()
+                                                },
+                                                enabled = !isBusy,
+                                                cornerRadius = 14.dp,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 54.dp)
+                                                    .testTag("prep_launch_match_btn"),
+                                            ) {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = IvoryCardSurface)
+                                                Text(
+                                                    text = if (isPersian) "شروع بازی با همین ترتیب" else "Start Match",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = IvoryCardSurface,
+                                                )
+                                            }
+                                        } else {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = ImperialJade.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, ImperialJade),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("prep_waiting_host_banner"),
+                                            ) {
+                                                Text(
+                                                    text = if (isPersian) {
+                                                        "ترتیب بازی مشخص شد! منتظر تایید میزبان برای شروع بازی..."
+                                                    } else {
+                                                        "Turn order locked! Waiting for host to launch the match..."
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                    color = ImperialJade,
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -544,10 +837,60 @@ fun GamePreparationOverlay(
 }
 
 @Composable
+private fun PrepEventBannerSurface(
+    state: GamePreparationState,
+    phase: PreparationPhase,
+    isDark: Boolean,
+    isPersian: Boolean,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (phase == PreparationPhase.DICE_ROLL_OFF && state.roundNumber > 1) {
+            LacquerRed.copy(alpha = if (isDark) 0.24f else 0.12f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        border = BorderStroke(
+            1.dp,
+            if (phase == PreparationPhase.DICE_ROLL_OFF && state.roundNumber > 1) LacquerRed else BurnishedGold.copy(alpha = 0.7f),
+        ),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (phase == PreparationPhase.DICE_ROLL_OFF) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (state.roundNumber > 1) LacquerRed else BurnishedGold,
+                ) {
+                    Text(
+                        text = if (isPersian) "دور ${state.roundNumber}" else "Round ${state.roundNumber}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                        color = IvoryCardSurface,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            Text(
+                text = state.lastEvent(isPersian),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PreparationStepProgressBar(
     phase: PreparationPhase,
     isPersian: Boolean,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val steps = listOf(
         PreparationPhase.DICE_ROLL_OFF to (if (isPersian) "۱. تاس" else "1. Roll Dice"),
@@ -582,7 +925,10 @@ private fun PreparationStepProgressBar(
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (compact) 4.dp else 6.dp,
+                        vertical = if (compact) 4.dp else 6.dp,
+                    ),
                 ) {
                     Text(
                         text = label,
@@ -723,13 +1069,13 @@ private fun PrepDiceRollSeatCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PrepColorPickerBoard(
     state: GamePreparationState,
     activePicker: PreparationSeatState?,
     canPick: Boolean,
     isPersian: Boolean,
+    compactLandscape: Boolean = false,
     onPickColor: (Int) -> Unit,
 ) {
     Surface(
@@ -739,8 +1085,8 @@ private fun PrepColorPickerBoard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(if (compactLandscape) 10.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 8.dp else 10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -755,6 +1101,8 @@ private fun PrepColorPickerBoard(
                     },
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
@@ -767,57 +1115,80 @@ private fun PrepColorPickerBoard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                state.colorPalette.forEach { opt ->
-                    val owner = state.seats.firstOrNull { it.chosenColorIndex == opt.colorIndex }
-                    val isTaken = owner != null
-                    val swatchColor = Color(opt.colorHex)
-                    val clickable = canPick && !isTaken
-                    Surface(
-                        onClick = { onPickColor(opt.colorIndex) },
-                        enabled = clickable,
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isTaken) swatchColor.copy(alpha = 0.25f) else swatchColor.copy(alpha = 0.92f),
-                        border = BorderStroke(
-                            width = if (clickable) 1.5.dp else 1.dp,
-                            color = if (isTaken) swatchColor.copy(alpha = 0.5f) else IvoryCardSurface.copy(alpha = 0.85f),
-                        ),
-                        modifier = Modifier.testTag("prep_color_option_${opt.colorIndex}"),
-                    ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val columns = when {
+                    compactLandscape && maxWidth >= 360.dp -> 3
+                    else -> 2
+                }
+                val rows = state.colorPalette.chunked(columns)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rows.forEach { rowOptions ->
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(swatchColor)
-                                    .border(1.dp, IvoryCardSurface, CircleShape),
-                            )
-                            Text(
-                                text = if (owner != null) {
-                                    "${opt.name(isPersian)} · ${owner.name}"
-                                } else {
-                                    opt.name(isPersian)
-                                },
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (isTaken) MaterialTheme.colorScheme.onSurfaceVariant else IvoryCardSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (isTaken) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = ImperialJade,
-                                    modifier = Modifier.size(14.dp),
-                                )
+                            rowOptions.forEach { opt ->
+                                val owner = state.seats.firstOrNull { it.chosenColorIndex == opt.colorIndex }
+                                val isTaken = owner != null
+                                val swatchColor = Color(opt.colorHex)
+                                val clickable = canPick && !isTaken
+                                Surface(
+                                    onClick = { onPickColor(opt.colorIndex) },
+                                    enabled = clickable,
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isTaken) swatchColor.copy(alpha = 0.25f) else swatchColor.copy(alpha = 0.92f),
+                                    border = BorderStroke(
+                                        width = if (clickable) 1.5.dp else 1.dp,
+                                        color = if (isTaken) swatchColor.copy(alpha = 0.5f) else IvoryCardSurface.copy(alpha = 0.85f),
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = if (compactLandscape) 42.dp else 44.dp)
+                                        .testTag("prep_color_option_${opt.colorIndex}"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = if (compactLandscape) 9.dp else 12.dp,
+                                            vertical = if (compactLandscape) 7.dp else 9.dp,
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(CircleShape)
+                                                .background(swatchColor)
+                                                .border(1.dp, IvoryCardSurface, CircleShape),
+                                        )
+                                        Text(
+                                            text = if (owner != null) {
+                                                "${opt.name(isPersian)} · ${owner.name}"
+                                            } else {
+                                                opt.name(isPersian)
+                                            },
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isTaken) MaterialTheme.colorScheme.onSurfaceVariant else IvoryCardSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (isTaken) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = ImperialJade,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            repeat(columns - rowOptions.size) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -834,6 +1205,7 @@ private fun PrepPickLadderCard(
     chosenColor: PreparationColorOption?,
     previewTurnOrder: Int?,
     isPersian: Boolean,
+    compact: Boolean = false,
 ) {
     val accent = chosenColor?.let { Color(it.colorHex) } ?: BurnishedGold
     Surface(
@@ -848,7 +1220,7 @@ private fun PrepPickLadderCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -856,7 +1228,7 @@ private fun PrepPickLadderCard(
                 text = "#${seat.resolvedPickRank ?: "-"}",
                 accent = if (isActivePicker) BurnishedGold else accent,
             )
-            PixelAvatarMedallion(avatarId = seat.avatarId, ringColor = accent, size = 30.dp)
+            PixelAvatarMedallion(avatarId = seat.avatarId, ringColor = accent, size = if (compact) 26.dp else 30.dp)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = seat.name,
@@ -966,6 +1338,7 @@ private fun PrepFinalTurnOrderCard(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (isSelf) {
                         PrepBadgePill(
