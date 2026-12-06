@@ -97,6 +97,8 @@ import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.profile.ProfileAvatarPickerDialog
+import com.example.core.registry.GameCatalog
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
@@ -111,10 +113,14 @@ import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.core.ui.LiveBeaconDot
 import com.example.core.ui.PressableTabletopCard
+import com.example.core.ui.ResumeOrRestartMatchDialog
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
 import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.core.multiplayer.nearby.NearbyRadioHelper
+import com.example.core.preparation.GamePreparationOverlay
+import com.example.core.preparation.GamePreparationState
+import com.example.core.preparation.GamePreparationToggleCard
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskBotDifficulty
@@ -338,12 +344,23 @@ fun RiskPassAndPlayLobbyScreen(
     onRemoveSeat: (String) -> Unit,
     onStartMatch: () -> Unit,
     onBack: () -> Unit,
+    savedLocalMatch: SavedLocalMatchSummary? = null,
+    onResumeSavedMatch: () -> Unit = {},
+    preparationStageEnabled: Boolean = false,
+    activePreparation: GamePreparationState? = null,
+    onTogglePreparationStage: (Boolean) -> Unit = {},
+    onRollPrepDie: (String) -> Unit = {},
+    onRollAllPrepDice: () -> Unit = {},
+    onPickPrepColor: (String, Int) -> Unit = { _, _ -> },
+    onLaunchPreparedMatch: () -> Unit = {},
+    onCancelPreparation: () -> Unit = {},
 ) {
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { RiskStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
     val isDark = LocalIsDarkTheme.current
     var editingAvatarSeat by remember { mutableStateOf<LobbySeat?>(null) }
+    var showResumeDialog by remember { mutableStateOf(false) }
 
     val botCount = seats.count { it.isBot }
     val humanCount = seats.size - botCount
@@ -396,7 +413,11 @@ fun RiskPassAndPlayLobbyScreen(
                     BeveledLacquerCtaButton(
                         onClick = {
                             haptics.cardTap()
-                            onStartMatch()
+                            if (savedLocalMatch != null) {
+                                showResumeDialog = true
+                            } else {
+                                onStartMatch()
+                            }
                         },
                         enabled = seats.size in 2..6,
                         cornerRadius = 16.dp,
@@ -667,6 +688,14 @@ fun RiskPassAndPlayLobbyScreen(
                         }
                     }
 
+                    GamePreparationToggleCard(
+                        enabled = preparationStageEnabled,
+                        canEdit = true,
+                        isPersian = strings.isPersian,
+                        onToggle = onTogglePreparationStage,
+                        switchTestTag = "risk_prep_toggle_switch",
+                    )
+
                     Spacer(Modifier.height(10.dp))
                 }
             }
@@ -683,6 +712,41 @@ fun RiskPassAndPlayLobbyScreen(
                 editingAvatarSeat = null
             },
             onDismiss = { editingAvatarSeat = null },
+        )
+    }
+
+    if (showResumeDialog && savedLocalMatch != null) {
+        val riskTitle = remember(strings.isPersian) {
+            GameCatalog.gameById(GameCatalog.RISK_ID)?.title(strings.isPersian) ?: "Risk: Global Conquest"
+        }
+        ResumeOrRestartMatchDialog(
+            gameTitle = riskTitle,
+            summary = savedLocalMatch,
+            isPersian = strings.isPersian,
+            onResume = {
+                showResumeDialog = false
+                onResumeSavedMatch()
+            },
+            onRestart = {
+                showResumeDialog = false
+                onStartMatch()
+            },
+            onDismiss = { showResumeDialog = false },
+        )
+    }
+
+    if (activePreparation != null) {
+        GamePreparationOverlay(
+            state = activePreparation,
+            localSeatId = null,
+            isPassAndPlay = true,
+            isHostOrLocal = true,
+            isPersian = strings.isPersian,
+            onRollDie = onRollPrepDie,
+            onRollAllRemaining = onRollAllPrepDice,
+            onPickColor = onPickPrepColor,
+            onLaunchMatch = onLaunchPreparedMatch,
+            onCancel = onCancelPreparation,
         )
     }
 }
@@ -1313,6 +1377,14 @@ fun RiskNearbyLobbyScreen(
     onConnectToTable: (String, String) -> Unit,
     onStartMatchAsHost: () -> Unit,
     onStopAndBack: () -> Unit,
+    localPlayerId: String = "",
+    preparationStageEnabled: Boolean = false,
+    activePreparation: GamePreparationState? = null,
+    onTogglePreparationStage: (Boolean) -> Unit = {},
+    onRollPrepDie: (String) -> Unit = {},
+    onPickPrepColor: (String, Int) -> Unit = { _, _ -> },
+    onLaunchPreparedMatch: () -> Unit = {},
+    onCancelPreparation: () -> Unit = {},
 ) {
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { RiskStringBundle(appStrings.isPersian) }
@@ -1533,6 +1605,16 @@ fun RiskNearbyLobbyScreen(
                         isPersian = strings.isPersian,
                         onToggleVoiceChat = onToggleVoiceChat,
                     )
+
+                    if (nearbyState.role == NearbyRole.HOST || nearbyState.role == NearbyRole.GUEST) {
+                        GamePreparationToggleCard(
+                            enabled = preparationStageEnabled,
+                            canEdit = nearbyState.role == NearbyRole.HOST,
+                            isPersian = strings.isPersian,
+                            onToggle = onTogglePreparationStage,
+                            switchTestTag = "risk_nearby_prep_toggle_switch",
+                        )
+                    }
 
                     if (nearbyState.role == NearbyRole.HOST) {
                         RiskModeOptionSection(
@@ -1761,5 +1843,20 @@ fun RiskNearbyLobbyScreen(
                 }
             }
         }
+    }
+
+    if (activePreparation != null) {
+        GamePreparationOverlay(
+            state = activePreparation,
+            localSeatId = localPlayerId,
+            isPassAndPlay = false,
+            isHostOrLocal = nearbyState.role == NearbyRole.HOST,
+            isPersian = strings.isPersian,
+            onRollDie = onRollPrepDie,
+            onRollAllRemaining = null,
+            onPickColor = onPickPrepColor,
+            onLaunchMatch = onLaunchPreparedMatch,
+            onCancel = onCancelPreparation,
+        )
     }
 }

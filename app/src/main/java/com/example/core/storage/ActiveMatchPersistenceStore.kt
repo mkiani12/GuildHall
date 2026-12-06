@@ -1,0 +1,311 @@
+package com.example.core.storage
+
+import android.content.Context
+import com.example.core.registry.GameCatalog
+import com.example.games.chinatown.model.GamePhase
+import com.example.games.chinatown.model.GameState
+import com.example.games.mars.model.MarsMatchState
+import com.example.games.mars.model.MarsPhase
+import com.example.games.mars.model.MarsPlayMode
+import com.example.games.risk.model.RiskGameState
+import com.example.games.risk.model.RiskPhase
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * Lightweight summary metadata for a persisted local/pass-and-play/solo match,
+ * safe to keep inside UI state without holding full serialized match JSON.
+ */
+data class SavedLocalMatchSummary(
+    val gameId: String,
+    val sessionId: String,
+    val playMode: String,
+    val viewingPlayerId: String? = null,
+    val playerNames: List<String> = emptyList(),
+    val playerCount: Int = 0,
+    val progressEn: String = "",
+    val progressFa: String = "",
+    val savedAtEpochMs: Long = 0L,
+)
+
+/**
+ * Full persisted local match record combining [SavedLocalMatchSummary] and serialized state JSON.
+ */
+data class SavedLocalMatchRecord(
+    val summary: SavedLocalMatchSummary,
+    val stateJson: String,
+)
+
+/**
+ * Persists the currently joined in-progress online room pointer so an OS process kill
+ * while in an online match can automatically re-attach without stranding the player.
+ */
+data class ActiveOnlineSessionPointer(
+    val gameId: String,
+    val roomCode: String,
+    val savedAtEpochMs: Long,
+)
+
+/**
+ * Atomic file-backed store for active unfinished matches (Chinatown, Risk, Terraforming Mars)
+ * and active online room recovery pointers.
+ *
+ * Uses per-game JSON files in app-internal storage (`filesDir/guildhall_saved_matches`) with
+ * write-to-temp + fsync + atomic rename so background kills mid-write never corrupt saves or
+ * trigger Room destructive migrations.
+ */
+class ActiveMatchPersistenceStore(private val storageDir: File) {
+
+    constructor(context: Context) : this(
+        File(context.applicationContext.filesDir, DEFAULT_DIR_NAME),
+    )
+
+    private val lock = Any()
+    private val moshi: Moshi = Moshi.Builder()
+        .addLast(KotlinJsonAdapterFactory())
+        .build()
+    private val localRecordAdapter = moshi.adapter(SavedLocalMatchRecord::class.java)
+    private val onlinePointerAdapter = moshi.adapter(ActiveOnlineSessionPointer::class.java)
+
+    fun saveLocalMatch(record: SavedLocalMatchRecord) {
+        synchronized(lock) {
+            val file = localMatchFile(record.summary.gameId) ?: return
+            val json = runCatching { localRecordAdapter.toJson(record) }.getOrNull() ?: return
+            writeAtomic(file, json)
+        }
+    }
+
+    fun loadLocalMatch(gameId: String): SavedLocalMatchRecord? {
+        synchronized(lock) {
+            val file = localMatchFile(gameId) ?: return null
+            if (!file.exists()) return null
+            val record = runCatching { localRecordAdapter.fromJson(file.readText(Charsets.UTF_8)) }.getOrNull()
+            if (record == null || record.stateJson.isBlank() || record.summary.gameId != gameId) {
+                runCatching { file.delete() }
+                return null
+            }
+            return record
+        }
+    }
+
+    fun loadLocalMatchSummary(gameId: String): SavedLocalMatchSummary? =
+        loadLocalMatch(gameId)?.summary
+
+    fun loadAllLocalMatchSummaries(): List<SavedLocalMatchSummary> {
+        synchronized(lock) {
+            return SUPPORTED_GAME_IDS
+                .mapNotNull { loadLocalMatchSummary(it) }
+                .sortedByDescending { it.savedAtEpochMs }
+        }
+    }
+
+    fun clearLocalMatch(gameId: String) {
+        synchronized(lock) {
+            localMatchFile(gameId)?.let { file ->
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    fun saveActiveOnlineSession(pointer: ActiveOnlineSessionPointer) {
+        synchronized(lock) {
+            val cleanCode = pointer.roomCode.trim().uppercase()
+            if (cleanCode.isBlank() || pointer.gameId !in SUPPORTED_GAME_IDS) return
+            val json = runCatching {
+                onlinePointerAdapter.toJson(pointer.copy(roomCode = cleanCode))
+            }.getOrNull() ?: return
+            writeAtomic(onlinePointerFile(), json)
+        }
+    }
+
+    fun loadActiveOnlineSession(
+        maxAgeMs: Long = DEFAULT_ONLINE_POINTER_MAX_AGE_MS,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): ActiveOnlineSessionPointer? {
+        synchronized(lock) {
+            val file = onlinePointerFile()
+            if (!file.exists()) return null
+            val parsed = runCatching {
+                onlinePointerAdapter.fromJson(file.readText(Charsets.UTF_8))
+            }.getOrNull()
+            if (parsed == null || parsed.roomCode.isBlank() || parsed.gameId !in SUPPORTED_GAME_IDS) {
+                runCatching { file.delete() }
+                return null
+            }
+            val ageMs = nowEpochMs - parsed.savedAtEpochMs
+            if (ageMs < 0L || ageMs > maxAgeMs) {
+                runCatching { file.delete() }
+                return null
+            }
+            return parsed
+        }
+    }
+
+    fun clearActiveOnlineSession(expectedRoomCode: String? = null) {
+        synchronized(lock) {
+            val file = onlinePointerFile()
+            if (!file.exists()) return
+            if (expectedRoomCode != null) {
+                val cleanExpected = expectedRoomCode.trim().uppercase()
+                val existing = runCatching {
+                    onlinePointerAdapter.fromJson(file.readText(Charsets.UTF_8))
+                }.getOrNull()
+                if (existing != null && !existing.roomCode.equals(cleanExpected, ignoreCase = true)) {
+                    return
+                }
+            }
+            runCatching { file.delete() }
+        }
+    }
+
+    private fun localMatchFile(gameId: String): File? = when (gameId) {
+        GameCatalog.CHINATOWN_ID -> File(storageDir, "chinatown_local.json")
+        GameCatalog.RISK_ID -> File(storageDir, "risk_local.json")
+        GameCatalog.MARS_ID -> File(storageDir, "mars_local.json")
+        else -> null
+    }
+
+    private fun onlinePointerFile(): File = File(storageDir, "active_online_session.json")
+
+    private fun writeAtomic(target: File, content: String) {
+        runCatching {
+            if (!storageDir.exists()) {
+                storageDir.mkdirs()
+            }
+            val tempFile = File(storageDir, "${target.name}.tmp")
+            FileOutputStream(tempFile).use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
+            if (!tempFile.renameTo(target)) {
+                target.writeText(content, Charsets.UTF_8)
+                tempFile.delete()
+            }
+        }
+    }
+
+    companion object {
+        private const val DEFAULT_DIR_NAME = "guildhall_saved_matches"
+        const val DEFAULT_ONLINE_POINTER_MAX_AGE_MS = 3_600_000L
+
+        private val SUPPORTED_GAME_IDS = listOf(
+            GameCatalog.MARS_ID,
+            GameCatalog.RISK_ID,
+            GameCatalog.CHINATOWN_ID,
+        )
+
+        fun buildChinatownSummary(
+            state: GameState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val phase = state.phaseEnum()
+            val phaseEn = phase.displayTitle
+            val phaseFa = when (phase) {
+                GamePhase.DEAL_LOTS -> "انتخاب زمین‌ها"
+                GamePhase.DRAW_SHOPS -> "برداشت کاشی"
+                GamePhase.TRADE -> "میز مذاکره"
+                GamePhase.BUILD -> "ساخت مغازه"
+                GamePhase.INCOME -> "درآمد سالانه"
+                GamePhase.GAME_OVER -> "پایان بازی"
+            }
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.CHINATOWN_ID,
+                sessionId = state.sessionId,
+                playMode = state.mode,
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Year ${state.year}/6 · $phaseEn",
+                progressFa = "سال ${toPersianDigits(state.year)} از ۶ · $phaseFa",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildRiskSummary(
+            state: RiskGameState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val phase = state.phaseEnum()
+            val (phaseEn, phaseFa) = when (phase) {
+                RiskPhase.SETUP_CLAIM -> "Setup Claim" to "تصرف اولیه"
+                RiskPhase.SETUP_REINFORCE -> "Setup Reinforce" to "استقرار اولیه"
+                RiskPhase.SETUP_CAPITALS -> "Pick Capitals" to "انتخاب پایتخت"
+                RiskPhase.REINFORCE -> "Reinforce" to "اعزام نیرو"
+                RiskPhase.STARTING_MANEUVER -> "Maneuver" to "جابجایی آغازین"
+                RiskPhase.ATTACK -> "Attack" to "حمله"
+                RiskPhase.OCCUPY -> "Occupy" to "اشغال"
+                RiskPhase.PLACE_AIRFIELD -> "Airfield" to "فرودگاه"
+                RiskPhase.FORTIFY -> "Fortify" to "تقویت"
+                RiskPhase.GAME_OVER -> "Victory" to "پایان نبرد"
+            }
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.RISK_ID,
+                sessionId = state.sessionId,
+                playMode = state.mode,
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Turn ${state.turnNumber} · $phaseEn",
+                progressFa = "نوبت ${toPersianDigits(state.turnNumber)} · $phaseFa",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildMarsSummary(
+            state: MarsMatchState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val (phaseEn, phaseFa) = when (state.phase) {
+                MarsPhase.MARS_CORP_SELECT -> "Corp Setup" to "انتخاب شرکت"
+                MarsPhase.MARS_RESEARCH_DRAFT -> "Draft" to "درفت کارت"
+                MarsPhase.MARS_RESEARCH_BUY -> "Research" to "خرید پروژه"
+                MarsPhase.MARS_ACTION -> "Actions" to "اقدامات"
+                MarsPhase.MARS_PRODUCTION -> "Production" to "تولید"
+                MarsPhase.MARS_FINAL_GREENERY -> "Final Greenery" to "فضای سبز پایانی"
+                MarsPhase.MARS_GAME_OVER -> "Final Standings" to "پایان ماموریت"
+            }
+            val soloSuffixEn = if (state.mode == MarsPlayMode.SOLO_14_GEN) " · Solo" else ""
+            val soloSuffixFa = if (state.mode == MarsPlayMode.SOLO_14_GEN) " · تک‌نفره" else ""
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.MARS_ID,
+                sessionId = state.matchId,
+                playMode = state.mode.name,
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Gen ${state.generation} · $phaseEn$soloSuffixEn",
+                progressFa = "نسل ${toPersianDigits(state.generation)} · $phaseFa$soloSuffixFa",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        private fun toPersianDigits(value: Int): String {
+            val str = value.toString()
+            val sb = StringBuilder(str.length)
+            for (ch in str) {
+                sb.append(
+                    when (ch) {
+                        '0' -> '۰'
+                        '1' -> '۱'
+                        '2' -> '۲'
+                        '3' -> '۳'
+                        '4' -> '۴'
+                        '5' -> '۵'
+                        '6' -> '۶'
+                        '7' -> '۷'
+                        '8' -> '۸'
+                        '9' -> '۹'
+                        else -> ch
+                    }
+                )
+            }
+            return sb.toString()
+        }
+    }
+}

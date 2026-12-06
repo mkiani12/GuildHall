@@ -79,6 +79,8 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRadioHelper
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.registry.GameCatalog
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
@@ -91,8 +93,11 @@ import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.PressableTabletopCard
+import com.example.core.ui.ResumeOrRestartMatchDialog
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
+import com.example.core.preparation.GamePreparationOverlay
+import com.example.core.preparation.GamePreparationToggleCard
 import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.ui.MarsStringBundle
@@ -293,11 +298,18 @@ fun MarsPassAndPlaySetupScreen(
     viewModel: MarsSessionViewModel,
     onStartMatch: () -> Unit,
     onBack: () -> Unit,
+    savedLocalMatch: SavedLocalMatchSummary? = uiState.savedLocalMatch,
+    onResumeSavedMatch: () -> Unit = {
+        if (viewModel.resumeSavedLocalMatch()) {
+            onStartMatch()
+        }
+    },
 ) {
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { MarsStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
     val isDark = LocalIsDarkTheme.current
+    var showResumeDialog by remember { mutableStateOf(false) }
     BackHandler { onBack() }
 
     val seatCountLabel = if (uiState.isSoloSelected) {
@@ -356,8 +368,14 @@ fun MarsPassAndPlaySetupScreen(
                     BeveledLacquerCtaButton(
                         onClick = {
                             haptics.cardTap()
-                            viewModel.startLocalMatch()
-                            onStartMatch()
+                            if (savedLocalMatch != null) {
+                                showResumeDialog = true
+                            } else {
+                                viewModel.startLocalMatch()
+                                if (viewModel.uiState.value.matchState != null) {
+                                    onStartMatch()
+                                }
+                            }
                         },
                         cornerRadius = 16.dp,
                         contentPaddingVertical = 12.dp,
@@ -530,6 +548,16 @@ fun MarsPassAndPlaySetupScreen(
                         }
                     }
 
+                    if (!uiState.isSoloSelected) {
+                        GamePreparationToggleCard(
+                            enabled = uiState.preparationStageEnabled,
+                            canEdit = true,
+                            isPersian = strings.isPersian,
+                            onToggle = viewModel::setPreparationStageEnabled,
+                            switchTestTag = "mars_prep_toggle_switch",
+                        )
+                    }
+
                     // Player Count & Roster (2-5 Players)
                     if (!uiState.isSoloSelected) {
                         MarsGuildSectionHeading(
@@ -647,6 +675,44 @@ fun MarsPassAndPlaySetupScreen(
                 }
             }
         }
+    }
+
+    if (showResumeDialog && savedLocalMatch != null) {
+        val marsTitle = remember(strings.isPersian) {
+            GameCatalog.gameById(GameCatalog.MARS_ID)?.title(strings.isPersian) ?: "Terraforming Mars"
+        }
+        ResumeOrRestartMatchDialog(
+            gameTitle = marsTitle,
+            summary = savedLocalMatch,
+            isPersian = strings.isPersian,
+            onResume = {
+                showResumeDialog = false
+                onResumeSavedMatch()
+            },
+            onRestart = {
+                showResumeDialog = false
+                viewModel.restartLocalMatch()
+                if (viewModel.uiState.value.matchState != null) {
+                    onStartMatch()
+                }
+            },
+            onDismiss = { showResumeDialog = false },
+        )
+    }
+
+    uiState.activePreparation?.let { prep ->
+        GamePreparationOverlay(
+            state = prep,
+            localSeatId = null,
+            isPassAndPlay = true,
+            isHostOrLocal = true,
+            isPersian = strings.isPersian,
+            onRollDie = viewModel::rollPreparationDie,
+            onRollAllRemaining = viewModel::rollAllPendingPreparationDice,
+            onPickColor = viewModel::pickPreparationColor,
+            onLaunchMatch = viewModel::launchPreparedMatch,
+            onCancel = viewModel::cancelPreparation,
+        )
     }
 }
 
@@ -970,6 +1036,16 @@ fun MarsNearbyLobbyScreen(
                             onToggleVoiceChat = { viewModel.toggleNearbyVoiceChat(it) },
                         )
 
+                        if (nearbyState.role == NearbyRole.HOST || nearbyState.role == NearbyRole.GUEST) {
+                            GamePreparationToggleCard(
+                                enabled = uiState.preparationStageEnabled,
+                                canEdit = nearbyState.role == NearbyRole.HOST,
+                                isPersian = strings.isPersian,
+                                onToggle = viewModel::setPreparationStageEnabled,
+                                switchTestTag = "mars_nearby_prep_toggle_switch",
+                            )
+                        }
+
                         if (nearbyState.role == NearbyRole.HOST) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                 OutlinedButton(
@@ -1031,6 +1107,21 @@ fun MarsNearbyLobbyScreen(
             },
             onLeaveKeepOpen = null,
             onStay = { showHostLeaveConfirm = false },
+        )
+    }
+
+    uiState.activePreparation?.let { prep ->
+        GamePreparationOverlay(
+            state = prep,
+            localSeatId = uiState.localPlayerId,
+            isPassAndPlay = false,
+            isHostOrLocal = nearbyState.role == NearbyRole.HOST,
+            isPersian = strings.isPersian,
+            onRollDie = viewModel::rollPreparationDie,
+            onRollAllRemaining = null,
+            onPickColor = viewModel::pickPreparationColor,
+            onLaunchMatch = viewModel::launchPreparedMatch,
+            onCancel = viewModel::cancelPreparation,
         )
     }
 }

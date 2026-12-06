@@ -64,6 +64,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.firebase.OnlineRoomInvitePlanner
+import com.example.core.preparation.GamePreparationToggleCard
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.registry.GameCatalog
 import com.example.core.registry.GameDescriptor
@@ -98,6 +99,7 @@ data class RoomCreationRequest(
     val riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     val marsCorporateEra: Boolean = true,
     val marsDraftEnabled: Boolean = true,
+    val preparationStageEnabled: Boolean = false,
 )
 
 /**
@@ -150,6 +152,7 @@ fun AdvanceCreateRoomDialog(
     initialRiskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     initialMarsCorporateEra: Boolean = true,
     initialMarsDraftEnabled: Boolean = true,
+    initialPreparationStageEnabled: Boolean = false,
     isSubmitting: Boolean = false,
     onConfirm: (RoomCreationRequest) -> Unit,
     onDismiss: () -> Unit,
@@ -174,6 +177,7 @@ fun AdvanceCreateRoomDialog(
     var riskBotDifficulty by remember(initialRiskBotDifficulty) { mutableStateOf(initialRiskBotDifficulty) }
     var marsCorporateEra by remember(initialMarsCorporateEra) { mutableStateOf(initialMarsCorporateEra) }
     var marsDraftEnabled by remember(initialMarsDraftEnabled) { mutableStateOf(initialMarsDraftEnabled) }
+    var preparationStageEnabled by remember(initialPreparationStageEnabled) { mutableStateOf(initialPreparationStageEnabled) }
     var hasSubmitted by remember { mutableStateOf(false) }
 
     val selectedGame: GameDescriptor? = remember(selectedGameId) {
@@ -448,6 +452,16 @@ fun AdvanceCreateRoomDialog(
                         }
                     }
 
+                    if (selectedGameId != null) {
+                        GamePreparationToggleCard(
+                            enabled = preparationStageEnabled,
+                            canEdit = true,
+                            isPersian = fa,
+                            onToggle = { preparationStageEnabled = it },
+                            switchTestTag = "advance_room_prep_toggle_switch",
+                        )
+                    }
+
                     if (sortedFriends.isNotEmpty()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 
@@ -622,6 +636,7 @@ fun AdvanceCreateRoomDialog(
                                         riskBotDifficulty = riskBotDifficulty,
                                         marsCorporateEra = marsCorporateEra,
                                         marsDraftEnabled = marsDraftEnabled,
+                                        preparationStageEnabled = preparationStageEnabled,
                                     )
                                 )
                             },

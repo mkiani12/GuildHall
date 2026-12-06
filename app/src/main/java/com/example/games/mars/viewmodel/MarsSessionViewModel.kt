@@ -12,8 +12,17 @@ import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionsManager
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.multiplayer.nearby.NearbySeatReconciler
+import com.example.core.preparation.GamePreparationAction
+import com.example.core.preparation.GamePreparationCodec
+import com.example.core.preparation.GamePreparationEngine
+import com.example.core.preparation.GamePreparationState
+import com.example.core.preparation.PreparationActionTypes
+import com.example.core.preparation.PreparationPhase
 import com.example.core.profile.UserPreferencesStore
 import com.example.core.registry.GameCatalog
+import com.example.core.storage.ActiveMatchPersistenceStore
+import com.example.core.storage.SavedLocalMatchRecord
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.mars.engine.MarsBotAi
 import com.example.games.mars.engine.MarsRulesEngine
@@ -31,6 +40,7 @@ import com.example.games.mars.model.MarsStandardProject
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -44,6 +54,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.util.UUID
@@ -88,6 +99,9 @@ data class MarsUiState(
     // Nearby Local Setup
     val nearbyRoster: List<LobbySeat> = emptyList(),
     val nearbyVoiceChatEnabled: Boolean = true,
+    // Toggleable Game Preparation Stage
+    val preparationStageEnabled: Boolean = false,
+    val activePreparation: GamePreparationState? = null,
     // Active Match State
     val matchState: MarsMatchState? = null,
     val viewingPlayerId: String? = null,
@@ -103,6 +117,7 @@ data class MarsUiState(
     val showOpponentsSheet: Boolean = false,
     val isBotThinking: Boolean = false,
     val bannerMessage: String? = null,
+    val savedLocalMatch: SavedLocalMatchSummary? = null,
 )
 
 object MarsStateCodec {
@@ -131,6 +146,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private val prefs = UserPreferencesStore(application)
+    private val matchStore = ActiveMatchPersistenceStore(application)
     val nearbyManager = NearbyConnectionsManager.shared(application)
     private var cachedFirestoreRepo: FirestoreOnlineRepository? = null
     private var sharedSoundManager: GuildSoundManager? = null
@@ -157,6 +173,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     val matchCompletions: SharedFlow<MarsMatchCompletionSummary> = _matchCompletions.asSharedFlow()
 
     private var botTurnJob: Job? = null
+    private var prepBotJob: Job? = null
     private var onlineActionsJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private val processedOnlineActionIds = mutableSetOf<String>()
@@ -168,8 +185,14 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     init {
         viewModelScope.launch {
             val persistentId = prefs.getOrCreateDevicePlayerId()
+            val savedSummary = withContext(Dispatchers.IO) {
+                matchStore.loadLocalMatchSummary(GameCatalog.MARS_ID)
+            }
             _uiState.update { cur ->
-                if (cur.matchState == null) cur.copy(localPlayerId = persistentId) else cur
+                cur.copy(
+                    localPlayerId = if (cur.matchState == null) persistentId else cur.localPlayerId,
+                    savedLocalMatch = cur.savedLocalMatch ?: savedSummary,
+                )
             }
         }
         observeNearbyEvents()
@@ -207,6 +230,148 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setDraftEnabled(enabled: Boolean) {
         _uiState.update { it.copy(draftEnabled = enabled) }
+    }
+
+    fun setPreparationStageEnabled(enabled: Boolean) {
+        val ui = _uiState.value
+        _uiState.update { it.copy(preparationStageEnabled = enabled) }
+        if (nearbyManager.state.value.role == NearbyRole.HOST && ui.matchState == null && ui.activePreparation == null) {
+            val reconciled = nearbyRawSeats.distinctBy { it.id }.take(5).ifEmpty { ui.nearbyRoster }
+            nearbyManager.broadcastRoster(
+                roster = reconciled,
+                voiceChatEnabled = ui.nearbyVoiceChatEnabled,
+                prepEnabled = enabled,
+            )
+        }
+    }
+
+    private fun beginLocalPreparation(seats: List<LobbySeat>, mode: MarsPlayMode) {
+        prepBotJob?.cancel()
+        val initial = GamePreparationEngine.createPreparation(
+            gameId = GameCatalog.MARS_ID,
+            mode = mode.name,
+            seats = seats,
+        )
+        _uiState.update { it.copy(activePreparation = initial, bannerMessage = null) }
+        if (mode == MarsPlayMode.NEARBY_LOCAL && nearbyManager.state.value.role == NearbyRole.HOST) {
+            nearbyManager.broadcastPreparationState(
+                gameId = GameCatalog.MARS_ID,
+                prepStateJson = GamePreparationCodec.encodeState(initial),
+                voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+            )
+        }
+        schedulePrepBotIfNeeded(initial)
+    }
+
+    private fun applyAuthoritativePreparation(nextPrep: GamePreparationState) {
+        _uiState.update { it.copy(activePreparation = nextPrep, bannerMessage = null) }
+        if (nextPrep.mode == MarsPlayMode.NEARBY_LOCAL.name && nearbyManager.state.value.role == NearbyRole.HOST) {
+            nearbyManager.broadcastPreparationState(
+                gameId = GameCatalog.MARS_ID,
+                prepStateJson = GamePreparationCodec.encodeState(nextPrep),
+                voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+            )
+        }
+        schedulePrepBotIfNeeded(nextPrep)
+    }
+
+    private fun schedulePrepBotIfNeeded(prep: GamePreparationState) {
+        val isHostOrPnp = prep.mode == MarsPlayMode.PASS_AND_PLAY.name ||
+            (prep.mode == MarsPlayMode.NEARBY_LOCAL.name && nearbyManager.state.value.role == NearbyRole.HOST)
+        if (!isHostOrPnp) return
+        val botAction = GamePreparationEngine.nextBotAction(prep) ?: return
+        prepBotJob?.cancel()
+        prepBotJob = viewModelScope.launch {
+            delay(360L)
+            val latest = _uiState.value.activePreparation ?: return@launch
+            if (latest.prepId != prep.prepId || latest.revision != prep.revision) return@launch
+            GamePreparationEngine.applyAction(latest, botAction)
+                .onSuccess { updated ->
+                    sharedSoundManager?.play(BoardSfx.BUTTON_CLICK)
+                    applyAuthoritativePreparation(updated)
+                }
+        }
+    }
+
+    fun rollPreparationDie(seatId: String) {
+        val prep = _uiState.value.activePreparation ?: return
+        val action = GamePreparationAction(
+            seatId = seatId,
+            type = PreparationActionTypes.ROLL_DIE,
+            expectedRound = prep.roundNumber,
+        )
+        if (prep.mode == MarsPlayMode.NEARBY_LOCAL.name && nearbyManager.state.value.role != NearbyRole.HOST) {
+            if (seatId != _uiState.value.localPlayerId) return
+            nearbyManager.sendPreparationActionToHost(GameCatalog.MARS_ID, GamePreparationCodec.encodeAction(action))
+            sharedSoundManager?.play(BoardSfx.DICE_ROLL)
+            return
+        }
+        GamePreparationEngine.applyAction(prep, action)
+            .onSuccess { updated ->
+                sharedSoundManager?.play(BoardSfx.DICE_ROLL)
+                applyAuthoritativePreparation(updated)
+            }
+            .onFailure { err -> _uiState.update { it.copy(bannerMessage = err.message ?: "Unable to roll die.") } }
+    }
+
+    fun rollAllPendingPreparationDice() {
+        val prep = _uiState.value.activePreparation ?: return
+        if (prep.mode != MarsPlayMode.PASS_AND_PLAY.name) return
+        GamePreparationEngine.rollAllPendingInRound(prep)
+            .onSuccess { updated ->
+                sharedSoundManager?.play(BoardSfx.DICE_ROLL)
+                applyAuthoritativePreparation(updated)
+            }
+            .onFailure { err -> _uiState.update { it.copy(bannerMessage = err.message ?: "Unable to roll remaining dice.") } }
+    }
+
+    fun pickPreparationColor(seatId: String, colorIndex: Int) {
+        val prep = _uiState.value.activePreparation ?: return
+        val action = GamePreparationAction(
+            seatId = seatId,
+            type = PreparationActionTypes.PICK_COLOR,
+            colorIndex = colorIndex,
+        )
+        if (prep.mode == MarsPlayMode.NEARBY_LOCAL.name && nearbyManager.state.value.role != NearbyRole.HOST) {
+            if (seatId != _uiState.value.localPlayerId) return
+            nearbyManager.sendPreparationActionToHost(GameCatalog.MARS_ID, GamePreparationCodec.encodeAction(action))
+            sharedSoundManager?.play(BoardSfx.BUTTON_CLICK)
+            return
+        }
+        GamePreparationEngine.applyAction(prep, action)
+            .onSuccess { updated ->
+                sharedSoundManager?.play(BoardSfx.BUTTON_CLICK)
+                applyAuthoritativePreparation(updated)
+            }
+            .onFailure { err -> _uiState.update { it.copy(bannerMessage = err.message ?: "Unable to pick color.") } }
+    }
+
+    fun cancelPreparation() {
+        prepBotJob?.cancel()
+        val prev = _uiState.value.activePreparation
+        _uiState.update { it.copy(activePreparation = null) }
+        if (prev?.mode == MarsPlayMode.NEARBY_LOCAL.name && nearbyManager.state.value.role == NearbyRole.HOST) {
+            nearbyManager.broadcastPreparationState(
+                gameId = GameCatalog.MARS_ID,
+                prepStateJson = null,
+                voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+            )
+        }
+    }
+
+    fun launchPreparedMatch() {
+        val prep = _uiState.value.activePreparation ?: return
+        if (prep.phaseEnum() != PreparationPhase.ORDER_REVEAL) return
+        val finalSeats = GamePreparationEngine.buildFinalOrderedSeats(prep)
+        prepBotJob?.cancel()
+        when (prep.mode) {
+            MarsPlayMode.PASS_AND_PLAY.name -> startLocalMatch(overrideSeats = finalSeats)
+            MarsPlayMode.NEARBY_LOCAL.name -> {
+                if (nearbyManager.state.value.role == NearbyRole.HOST) {
+                    startNearbyMatch(overrideSeats = finalSeats)
+                }
+            }
+        }
     }
 
     fun setPassAndPlayPlayerCount(count: Int) {
@@ -250,8 +415,18 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun startLocalMatch() {
+    fun startLocalMatch(overrideSeats: List<LobbySeat>? = null) {
         val ui = _uiState.value
+        if (!ui.isSoloSelected && overrideSeats == null && ui.preparationStageEnabled && ui.passAndPlaySeats.size >= 2) {
+            val prepSeats = ui.passAndPlaySeats.mapIndexed { idx, seat ->
+                seat.copy(
+                    id = if (idx == 0 && !seat.isBot) ui.localPlayerId else seat.id,
+                    name = seat.name.ifBlank { "Corp ${idx + 1}" },
+                )
+            }
+            beginLocalPreparation(prepSeats, MarsPlayMode.PASS_AND_PLAY)
+            return
+        }
         val seats = if (ui.isSoloSelected) {
             listOf(
                 MarsSeatConfig(
@@ -262,13 +437,23 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                     isBot = false,
                 ),
             )
+        } else if (overrideSeats != null) {
+            overrideSeats.map { seat ->
+                MarsSeatConfig(
+                    id = seat.id,
+                    name = seat.name.ifBlank { "Corp" },
+                    avatarId = seat.avatarId,
+                    colorHex = SEAT_COLORS[seat.colorIndex.coerceIn(0, SEAT_COLORS.lastIndex)],
+                    isBot = seat.isBot,
+                )
+            }
         } else {
             ui.passAndPlaySeats.mapIndexed { idx, seat ->
                 MarsSeatConfig(
                     id = if (idx == 0) ui.localPlayerId else seat.id,
                     name = seat.name.ifBlank { "Corp ${idx + 1}" },
                     avatarId = seat.avatarId,
-                    colorHex = SEAT_COLORS[idx % SEAT_COLORS.size],
+                    colorHex = SEAT_COLORS[seat.colorIndex.coerceIn(0, SEAT_COLORS.lastIndex)],
                     isBot = seat.isBot,
                 )
             }
@@ -281,11 +466,13 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             corporateEra = ui.corporateEraEnabled,
             draftEnabled = ui.draftEnabled,
         )
+        val initialViewId = seats.firstOrNull { !it.isBot }?.id ?: seats.first().id
         sharedSoundManager?.play(BoardSfx.MILESTONE_FANFARE)
         _uiState.update {
             it.copy(
+                activePreparation = null,
                 matchState = match,
-                viewingPlayerId = seats.first().id,
+                viewingPlayerId = initialViewId,
                 privacyCurtainForPlayerId = null,
                 activeOnlineRoomCode = null,
                 activeOnlineHostUid = null,
@@ -293,6 +480,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                 bannerMessage = null,
             )
         }
+        syncLocalPersistence(match, initialViewId)
         scheduleBotsIfNeeded(match)
     }
 
@@ -348,6 +536,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             nearbyManager.broadcastRoster(
                 roster = _uiState.value.nearbyRoster,
                 voiceChatEnabled = enabled,
+                prepEnabled = _uiState.value.preparationStageEnabled,
             )
         }
     }
@@ -375,20 +564,24 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         syncNearbyRosterHost()
     }
 
-    fun startNearbyMatch() {
+    fun startNearbyMatch(overrideSeats: List<LobbySeat>? = null) {
         if (nearbyManager.state.value.role != NearbyRole.HOST) return
         val ui = _uiState.value
-        val roster = ui.nearbyRoster
+        val roster = overrideSeats ?: ui.nearbyRoster
         if (roster.size < 2) {
             _uiState.update { it.copy(bannerMessage = "Need at least 2 players (or add an AI bot).") }
             return
         }
-        val seats = roster.mapIndexed { idx, s ->
+        if (overrideSeats == null && ui.preparationStageEnabled) {
+            beginLocalPreparation(roster, MarsPlayMode.NEARBY_LOCAL)
+            return
+        }
+        val seats = roster.map { s ->
             MarsSeatConfig(
                 id = s.id,
                 name = s.name,
                 avatarId = s.avatarId,
-                colorHex = SEAT_COLORS[idx % SEAT_COLORS.size],
+                colorHex = SEAT_COLORS[s.colorIndex.coerceIn(0, SEAT_COLORS.lastIndex)],
                 isBot = s.isBot,
                 onlineUid = s.onlineUid,
             )
@@ -403,6 +596,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         nearbyManager.updateHostMatchStatus(inMatch = true)
         _uiState.update {
             it.copy(
+                activePreparation = null,
                 matchState = match,
                 viewingPlayerId = ui.localPlayerId,
                 privacyCurtainForPlayerId = null,
@@ -414,10 +608,11 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun stopNearbySession() {
+        prepBotJob?.cancel()
         nearbyManager.stopAll()
         nearbyRawSeats.clear()
         nearbyEndpointToPlayerId.clear()
-        _uiState.update { it.copy(nearbyRoster = emptyList()) }
+        _uiState.update { it.copy(nearbyRoster = emptyList(), activePreparation = null) }
     }
 
     private fun syncNearbyRosterHost() {
@@ -427,6 +622,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         nearbyManager.broadcastRoster(
             roster = reconciled,
             voiceChatEnabled = ui.nearbyVoiceChatEnabled,
+            prepEnabled = ui.preparationStageEnabled,
         )
     }
 
@@ -468,6 +664,24 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 nearbyEndpointToPlayerId[endpointId] = pid
                                 nearbyManager.sendSeatAssigned(endpointId, GameCatalog.MARS_ID, pid)
                                 syncNearbyRosterHost()
+                                _uiState.value.activePreparation?.let { currentPrep ->
+                                    val valid = currentPrep.seats.any { it.seatId == pid }
+                                    if (!valid) {
+                                        _uiState.update { it.copy(activePreparation = null) }
+                                        nearbyManager.broadcastPreparationState(
+                                            GameCatalog.MARS_ID,
+                                            null,
+                                            _uiState.value.nearbyVoiceChatEnabled,
+                                        )
+                                    } else {
+                                        nearbyManager.sendPreparationStateToEndpoint(
+                                            endpointId = endpointId,
+                                            gameId = GameCatalog.MARS_ID,
+                                            prepStateJson = GamePreparationCodec.encodeState(currentPrep),
+                                            voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -477,7 +691,36 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                             it.copy(
                                 nearbyRoster = roster,
                                 nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: it.nearbyVoiceChatEnabled,
+                                preparationStageEnabled = packet.prepEnabled ?: it.preparationStageEnabled,
                             )
+                        }
+                    }
+                    "PREP_SYNC" -> {
+                        if (nearbyManager.state.value.role != NearbyRole.HOST) {
+                            val decodedPrep = packet.prepStateJson
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { GamePreparationCodec.decodeState(it) }
+                            _uiState.update {
+                                it.copy(
+                                    activePreparation = decodedPrep,
+                                    nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: it.nearbyVoiceChatEnabled,
+                                )
+                            }
+                        }
+                    }
+                    "PREP_ACTION" -> {
+                        if (nearbyManager.state.value.role == NearbyRole.HOST) {
+                            val raw = packet.prepActionJson ?: return@collect
+                            val action = GamePreparationCodec.decodeAction(raw) ?: return@collect
+                            if (!packet.senderPlayerId.isNullOrBlank() && packet.senderPlayerId != action.seatId) {
+                                return@collect
+                            }
+                            val currentPrep = _uiState.value.activePreparation ?: return@collect
+                            GamePreparationEngine.applyAction(currentPrep, action)
+                                .onSuccess { updated ->
+                                    sharedSoundManager?.play(BoardSfx.BUTTON_CLICK)
+                                    applyAuthoritativePreparation(updated)
+                                }
                         }
                     }
                     "SEAT_ASSIGNED" -> {
@@ -489,6 +732,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                         val decoded = MarsStateCodec.decodeState(raw) ?: return@collect
                         _uiState.update {
                             it.copy(
+                                activePreparation = null,
                                 matchState = decoded,
                                 viewingPlayerId = it.localPlayerId,
                                 nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: it.nearbyVoiceChatEnabled,
@@ -581,23 +825,27 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         // If host, observe incoming online actions subcollection
-        if (room.hostUid == uid && room.status == "IN_PROGRESS" && onlineActionsJob == null) {
+        if (room.hostUid == uid && room.status == "IN_PROGRESS" && onlineActionsJob?.isActive != true) {
             startHostOnlineActionObserver(room.roomCode)
         }
     }
 
-    fun startOnlineMatchAsHost(room: OnlineRoomSummary) {
+    fun startOnlineMatchAsHost(
+        room: OnlineRoomSummary,
+        overrideSeats: List<LobbySeat>? = null,
+    ) {
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         if (room.hostUid != uid || room.gameId != GameCatalog.MARS_ID || room.status != "LOBBY") return
         if (!isStartingOnlineMatch.compareAndSet(false, true)) return
         val ui = _uiState.value
-        val seats = room.roster.mapIndexed { idx, seat ->
+        val sourceRoster = overrideSeats ?: room.roster
+        val seats = sourceRoster.map { seat ->
             MarsSeatConfig(
                 id = seat.id,
                 name = seat.name,
                 avatarId = seat.avatarId,
-                colorHex = SEAT_COLORS[idx % SEAT_COLORS.size],
+                colorHex = SEAT_COLORS[seat.colorIndex.coerceIn(0, SEAT_COLORS.lastIndex)],
                 isBot = seat.isBot,
                 onlineUid = seat.id.takeIf { !seat.isBot },
             )
@@ -624,6 +872,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                     phase = match.phase.name,
                     revision = match.revision,
                     boardMap = mapOf("marsStateJson" to MarsStateCodec.encodeState(match)),
+                    updatedRoster = sourceRoster.ifEmpty { null },
                 ).onSuccess {
                     _uiState.update {
                         it.copy(
@@ -747,6 +996,8 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                     nearbyManager.broadcastMarsState(MarsStateCodec.encodeState(next), _uiState.value.nearbyVoiceChatEnabled)
                 } else if (next.mode == MarsPlayMode.ONLINE) {
                     _uiState.value.activeOnlineRoomCode?.let { code -> commitOnlineStateToFirestore(code, next) }
+                } else if (next.mode == MarsPlayMode.PASS_AND_PLAY || next.mode == MarsPlayMode.SOLO_14_GEN) {
+                    syncLocalPersistence(next, _uiState.value.viewingPlayerId)
                 }
 
                 maybeEmitMatchCompletion(next)
@@ -1004,6 +1255,15 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun leaveMatch() {
+        val current = _uiState.value.matchState
+        if (current != null && (current.mode == MarsPlayMode.PASS_AND_PLAY || current.mode == MarsPlayMode.SOLO_14_GEN)) {
+            if (current.phase == MarsPhase.MARS_GAME_OVER) {
+                matchStore.clearLocalMatch(GameCatalog.MARS_ID)
+                _uiState.update { it.copy(savedLocalMatch = null) }
+            } else {
+                persistActiveMatchOnBackground()
+            }
+        }
         botTurnJob?.cancel()
         onlineActionsJob?.cancel()
         onlineActionsJob = null
@@ -1017,5 +1277,114 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                 bannerMessage = null,
             )
         }
+    }
+
+    private fun syncLocalPersistence(state: MarsMatchState, viewingId: String?) {
+        if (state.mode != MarsPlayMode.PASS_AND_PLAY && state.mode != MarsPlayMode.SOLO_14_GEN) return
+        if (state.phase == MarsPhase.MARS_GAME_OVER) {
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            viewModelScope.launch(Dispatchers.IO) {
+                matchStore.clearLocalMatch(GameCatalog.MARS_ID)
+            }
+            return
+        }
+        val summary = ActiveMatchPersistenceStore.buildMarsSummary(state, viewingId)
+        _uiState.update { it.copy(savedLocalMatch = summary) }
+        val encoded = MarsStateCodec.encodeState(state)
+        viewModelScope.launch(Dispatchers.IO) {
+            matchStore.saveLocalMatch(SavedLocalMatchRecord(summary = summary, stateJson = encoded))
+        }
+    }
+
+    fun persistActiveMatchOnBackground() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        if (state.mode != MarsPlayMode.PASS_AND_PLAY && state.mode != MarsPlayMode.SOLO_14_GEN) return
+        if (state.phase == MarsPhase.MARS_GAME_OVER) {
+            matchStore.clearLocalMatch(GameCatalog.MARS_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return
+        }
+        val summary = ActiveMatchPersistenceStore.buildMarsSummary(state, ui.viewingPlayerId)
+        matchStore.saveLocalMatch(SavedLocalMatchRecord(summary = summary, stateJson = MarsStateCodec.encodeState(state)))
+        _uiState.update { it.copy(savedLocalMatch = summary) }
+    }
+
+    fun resumeSavedLocalMatch(): Boolean {
+        val record = matchStore.loadLocalMatch(GameCatalog.MARS_ID)
+        if (record == null) {
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
+        val decoded = MarsStateCodec.decodeState(record.stateJson)
+        if (decoded == null ||
+            decoded.phase == MarsPhase.MARS_GAME_OVER ||
+            (decoded.mode != MarsPlayMode.PASS_AND_PLAY && decoded.mode != MarsPlayMode.SOLO_14_GEN)
+        ) {
+            matchStore.clearLocalMatch(GameCatalog.MARS_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
+        botTurnJob?.cancel()
+        val resolvedViewing = record.summary.viewingPlayerId
+            ?.takeIf { id -> decoded.players.any { it.id == id && !it.isBot } }
+            ?: resolveViewingPlayerId(decoded, decoded)
+            ?: decoded.players.firstOrNull { !it.isBot }?.id
+            ?: decoded.players.firstOrNull()?.id
+        val showCurtain = decoded.mode == MarsPlayMode.PASS_AND_PLAY &&
+            decoded.players.count { !it.isBot } >= 2 &&
+            resolvedViewing != null
+        _uiState.update {
+            it.copy(
+                matchState = decoded,
+                viewingPlayerId = resolvedViewing,
+                isSoloSelected = decoded.mode == MarsPlayMode.SOLO_14_GEN,
+                privacyCurtainForPlayerId = if (showCurtain) resolvedViewing else null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
+                inspectedCardId = null,
+                paymentDialogCardId = null,
+                showRulesSheet = false,
+                showLogSheet = false,
+                showOpponentsSheet = false,
+                isBotThinking = false,
+                bannerMessage = null,
+                savedLocalMatch = record.summary,
+            )
+        }
+        scheduleBotsIfNeeded(decoded)
+        return true
+    }
+
+    fun discardSavedLocalMatch() {
+        matchStore.clearLocalMatch(GameCatalog.MARS_ID)
+        _uiState.update { it.copy(savedLocalMatch = null) }
+    }
+
+    fun restartLocalMatch() {
+        discardSavedLocalMatch()
+        startLocalMatch()
+    }
+
+    fun onAppForegrounded() {
+        val cur = _uiState.value
+        val state = cur.matchState ?: return
+        if (state.phase == MarsPhase.MARS_GAME_OVER) return
+        if (botTurnJob?.isActive != true) {
+            scheduleBotsIfNeeded(state)
+        }
+        if (state.mode == MarsPlayMode.ONLINE) {
+            val uid = currentOnlineUser()?.uid
+            val code = cur.activeOnlineRoomCode
+            if (uid != null && cur.activeOnlineHostUid == uid && !code.isNullOrBlank() && onlineActionsJob?.isActive != true) {
+                startHostOnlineActionObserver(code)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        botTurnJob?.cancel()
+        prepBotJob?.cancel()
     }
 }

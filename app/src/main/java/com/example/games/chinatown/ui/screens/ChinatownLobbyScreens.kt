@@ -74,9 +74,14 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.preparation.GamePreparationOverlay
+import com.example.core.preparation.GamePreparationState
+import com.example.core.preparation.GamePreparationToggleCard
 import com.example.core.profile.BotChipTag
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.profile.SeatAvatarPickerDialog
+import com.example.core.registry.GameCatalog
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
@@ -86,6 +91,7 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.core.theme.clanColor
+import com.example.core.ui.ResumeOrRestartMatchDialog
 import com.example.games.chinatown.model.LobbySeat
 
 // ==================== 1. PASS-AND-PLAY LOBBY ====================
@@ -102,10 +108,21 @@ fun PassAndPlayLobbyScreen(
     onRemoveSeat: (Int) -> Unit,
     onStartMatch: () -> Unit,
     onBack: () -> Unit,
+    savedLocalMatch: SavedLocalMatchSummary? = null,
+    onResumeSavedMatch: () -> Unit = {},
+    preparationStageEnabled: Boolean = false,
+    activePreparation: GamePreparationState? = null,
+    onTogglePreparationStage: (Boolean) -> Unit = {},
+    onRollPrepDie: (String) -> Unit = {},
+    onRollAllPrepDice: () -> Unit = {},
+    onPickPrepColor: (String, Int) -> Unit = { _, _ -> },
+    onLaunchPreparedMatch: () -> Unit = {},
+    onCancelPreparation: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
     var avatarPickerSeatIdx by remember { mutableStateOf<Int?>(null) }
+    var showResumeDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -278,10 +295,24 @@ fun PassAndPlayLobbyScreen(
                     }
                 }
 
+                GamePreparationToggleCard(
+                    enabled = preparationStageEnabled,
+                    canEdit = true,
+                    isPersian = strings.isPersian,
+                    onToggle = onTogglePreparationStage,
+                    switchTestTag = "chinatown_prep_toggle_switch",
+                )
+
                 Spacer(Modifier.height(8.dp))
 
                 Button(
-                    onClick = onStartMatch,
+                    onClick = {
+                        if (savedLocalMatch != null) {
+                            showResumeDialog = true
+                        } else {
+                            onStartMatch()
+                        }
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -313,6 +344,41 @@ fun PassAndPlayLobbyScreen(
             onDismiss = { avatarPickerSeatIdx = null },
         )
     }
+
+    if (showResumeDialog && savedLocalMatch != null) {
+        val chinatownTitle = remember(strings.isPersian) {
+            GameCatalog.gameById(GameCatalog.CHINATOWN_ID)?.title(strings.isPersian) ?: "Chinatown 1965"
+        }
+        ResumeOrRestartMatchDialog(
+            gameTitle = chinatownTitle,
+            summary = savedLocalMatch,
+            isPersian = strings.isPersian,
+            onResume = {
+                showResumeDialog = false
+                onResumeSavedMatch()
+            },
+            onRestart = {
+                showResumeDialog = false
+                onStartMatch()
+            },
+            onDismiss = { showResumeDialog = false },
+        )
+    }
+
+    if (activePreparation != null) {
+        GamePreparationOverlay(
+            state = activePreparation,
+            localSeatId = null,
+            isPassAndPlay = true,
+            isHostOrLocal = true,
+            isPersian = strings.isPersian,
+            onRollDie = onRollPrepDie,
+            onRollAllRemaining = onRollAllPrepDice,
+            onPickColor = onPickPrepColor,
+            onLaunchMatch = onLaunchPreparedMatch,
+            onCancel = onCancelPreparation,
+        )
+    }
 }
 
 // ==================== 2. NEARBY LOCAL (WI-FI / BLUETOOTH) LOBBY ====================
@@ -333,6 +399,14 @@ fun NearbyLocalLobbyScreen(
     onConnectToTable: (String, String) -> Unit,
     onStartMatchAsHost: () -> Unit,
     onStopAndBack: () -> Unit,
+    localPlayerId: String = "",
+    preparationStageEnabled: Boolean = false,
+    activePreparation: GamePreparationState? = null,
+    onTogglePreparationStage: (Boolean) -> Unit = {},
+    onRollPrepDie: (String) -> Unit = {},
+    onPickPrepColor: (String, Int) -> Unit = { _, _ -> },
+    onLaunchPreparedMatch: () -> Unit = {},
+    onCancelPreparation: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -530,6 +604,16 @@ fun NearbyLocalLobbyScreen(
                     onToggleVoiceChat = onToggleVoiceChat,
                 )
 
+                if (nearbyState.role == NearbyRole.HOST || nearbyState.role == NearbyRole.GUEST) {
+                    GamePreparationToggleCard(
+                        enabled = preparationStageEnabled,
+                        canEdit = nearbyState.role == NearbyRole.HOST,
+                        isPersian = strings.isPersian,
+                        onToggle = onTogglePreparationStage,
+                        switchTestTag = "chinatown_nearby_prep_toggle_switch",
+                    )
+                }
+
                 // Discovered tables list (for Guests)
                 if (nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId == null) {
                     Text(strings.nearbyTablesFound, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -627,6 +711,21 @@ fun NearbyLocalLobbyScreen(
                 }
             }
         }
+    }
+
+    if (activePreparation != null) {
+        GamePreparationOverlay(
+            state = activePreparation,
+            localSeatId = localPlayerId,
+            isPassAndPlay = false,
+            isHostOrLocal = nearbyState.role == NearbyRole.HOST,
+            isPersian = strings.isPersian,
+            onRollDie = onRollPrepDie,
+            onRollAllRemaining = null,
+            onPickColor = onPickPrepColor,
+            onLaunchMatch = onLaunchPreparedMatch,
+            onCancel = onCancelPreparation,
+        )
     }
 }
 

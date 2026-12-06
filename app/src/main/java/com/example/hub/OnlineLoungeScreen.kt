@@ -68,6 +68,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.example.core.preparation.GamePreparationOverlay
+import com.example.core.preparation.GamePreparationToggleCard
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -129,6 +131,11 @@ fun OnlineLoungeScreen(
     onLeaveLobby: () -> Unit,
     onTerminateLobby: () -> Unit = onLeaveLobby,
     onToggleOnlineVoiceChat: (Boolean) -> Unit = {},
+    onToggleOnlinePreparation: (Boolean) -> Unit = {},
+    onRollOnlinePrepDie: (String) -> Unit = {},
+    onPickOnlinePrepColor: (String, Int) -> Unit = { _, _ -> },
+    onLaunchOnlinePreparedMatch: () -> Unit = {},
+    onCancelOnlinePreparation: () -> Unit = {},
     onInviteFriendToActiveRoom: (friendUid: String, friendName: String) -> Unit = { _, _ -> },
     onSendRoomChat: (String) -> Unit = {},
     onSetRoomChatOpen: (Boolean) -> Unit = {},
@@ -366,6 +373,7 @@ fun OnlineLoungeScreen(
                             roomChatState = uiState.roomChatState,
                             onlineVoiceChatEnabled = uiState.onlineVoiceChatEnabled,
                             onToggleOnlineVoiceChat = onToggleOnlineVoiceChat,
+                            onToggleOnlinePreparation = onToggleOnlinePreparation,
                             riskVictoryMode = riskVictoryMode,
                             onSelectRiskVictoryMode = onSelectRiskVictoryMode,
                             riskBotDifficulty = riskBotDifficulty,
@@ -808,6 +816,26 @@ fun OnlineLoungeScreen(
             },
         )
     }
+
+    val activeOnlineRoom = uiState.activeOnlineRoom
+    val activeOnlinePrep = if (activeOnlineRoom?.status == "LOBBY") {
+        activeOnlineRoom.decodedPreparationState()
+    } else null
+    if (activeOnlineRoom != null && activeOnlinePrep != null) {
+        GamePreparationOverlay(
+            state = activeOnlinePrep,
+            localSeatId = effectiveUid,
+            isPassAndPlay = false,
+            isHostOrLocal = activeOnlineRoom.hostUid == effectiveUid,
+            isPersian = strings.isPersian,
+            isBusy = uiState.isOnlineBusy,
+            onRollDie = onRollOnlinePrepDie,
+            onRollAllRemaining = null,
+            onPickColor = onPickOnlinePrepColor,
+            onLaunchMatch = onLaunchOnlinePreparedMatch,
+            onCancel = onCancelOnlinePreparation,
+        )
+    }
 }
 
 @Composable
@@ -819,6 +847,7 @@ private fun OnlineWaitingRoomCard(
     roomChatState: RoomChatUiState,
     onlineVoiceChatEnabled: Boolean,
     onToggleOnlineVoiceChat: (Boolean) -> Unit,
+    onToggleOnlinePreparation: (Boolean) -> Unit = {},
     riskVictoryMode: RiskVictoryMode,
     onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit,
     riskBotDifficulty: RiskBotDifficulty,
@@ -1088,6 +1117,14 @@ private fun OnlineWaitingRoomCard(
                     )
                 }
             }
+
+            GamePreparationToggleCard(
+                enabled = room.isPreparationEnabled,
+                canEdit = isHost && !isOnlineBusy,
+                isPersian = strings.isPersian,
+                onToggle = onToggleOnlinePreparation,
+                switchTestTag = "online_prep_toggle_switch",
+            )
 
             // Real-Time Room Chat Panel inside Waiting Room
             InlineRoomChatPanel(

@@ -300,6 +300,80 @@ test("1:30 Empty Online Room Auto-Destruction: rejects premature delete & backda
   await assertSucceeds(bobDb.collection("onlineRooms").doc(ROOM_CODE).delete());
 });
 
+test("1-Hour Inactive Online Room Auto-Deletion: rejects backdating updatedAt, premature delete & joining expired lobby, allows member delete after >= 1h inactivity", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(ROOM_CODE).set(makeRoomPayload())
+  );
+
+  // Host Alice cannot backdate updatedAt by 70 minutes to fake inactivity
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "DEAL_LOTS",
+      revision: 1,
+      boardState: { started: true },
+      updatedAt: nowPast(70 * 60 * 1000),
+    })
+  );
+
+  // Start match normally and add Bob so two active members remain
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(2000),
+    })
+  );
+
+  // Simulate LOBBY inactive for 65 minutes -> outsider Carol cannot join, member Bob can delete
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(ROOM_CODE).update({
+      updatedAt: nowPast(65 * 60 * 1000),
+    });
+  });
+
+  await assertFails(
+    carolDb.collection("onlineRooms").doc(ROOM_CODE).update({
+      memberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+        { uid: CAROL_UID, name: "Carol", colorIndex: 2, ready: true },
+      ],
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Move room into IN_PROGRESS while inactive (65m old, even with activeMemberUids non-empty!)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(ROOM_CODE).update({
+      status: "IN_PROGRESS",
+      year: 2,
+      phase: "DEAL_LOTS",
+      revision: 3,
+      updatedAt: nowPast(65 * 60 * 1000),
+    });
+  });
+
+  // Outsider Carol still cannot delete the zombie room
+  await assertFails(carolDb.collection("onlineRooms").doc(ROOM_CODE).delete());
+
+  // Member Bob can auto-delete the zombie IN_PROGRESS match after >= 1h inactivity even if activeMemberUids wasn't cleared
+  await assertSucceeds(bobDb.collection("onlineRooms").doc(ROOM_CODE).delete());
+});
+
 test("Online Voice Packets: room members send & list bounded packets, spoofing & outsiders denied", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();

@@ -88,6 +88,8 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.registry.GameCatalog
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.profile.BotChipTag
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
@@ -104,6 +106,7 @@ import com.example.core.theme.clanColor
 import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
+import com.example.core.ui.MatchRecoveryOverlay
 import com.example.games.chinatown.engine.ChinatownBoardLayout
 import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.model.BusinessType
@@ -163,6 +166,10 @@ fun MatchWorkspaceScreen(
     blockedUids: Set<String> = emptySet(),
     onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
     onViewPlayerProfile: (String) -> Unit = {},
+    savedLocalMatch: SavedLocalMatchSummary? = uiState.savedLocalMatch,
+    isReconnectingOnline: Boolean = uiState.isReconnectingOnlineMatch,
+    onResumeSavedMatch: () -> Unit = {},
+    onRestartLocalMatch: () -> Unit = onRematchPassAndPlay,
     onExitToHub: () -> Unit,
     onTerminateMatchAsHost: () -> Unit = onExitToHub,
 ) {
@@ -171,7 +178,24 @@ fun MatchWorkspaceScreen(
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
     val soundManager = LocalSoundManager.current
-    val gameState = uiState.gameState ?: return
+    val gameState = uiState.gameState
+    if (gameState == null) {
+        BackHandler { onExitToHub() }
+        val chinatownTitle = remember(strings.isPersian) {
+            GameCatalog.gameById(GameCatalog.CHINATOWN_ID)?.title(strings.isPersian) ?: "Chinatown 1965"
+        }
+        MatchRecoveryOverlay(
+            gameId = GameCatalog.CHINATOWN_ID,
+            gameTitle = chinatownTitle,
+            savedLocalMatch = savedLocalMatch,
+            isReconnectingOnline = isReconnectingOnline,
+            isPersian = strings.isPersian,
+            onResumeSavedMatch = onResumeSavedMatch,
+            onRestartNewMatch = onRestartLocalMatch,
+            onExitToHub = onExitToHub,
+        )
+        return
+    }
     val viewingPlayer = gameState.playerById(uiState.viewingPlayerId ?: "") ?: gameState.players.first()
     val phase = gameState.phaseEnum()
     val hasOnlineRoomChat = gameState.modeEnum() == GameMode.ONLINE && !uiState.activeOnlineRoomCode.isNullOrBlank()
@@ -777,17 +801,37 @@ fun MatchWorkspaceScreen(
                 onLeaveKeepOpen = null,
                 onStay = { showExitConfirm = false },
             )
-            else -> LeaveTableConfirmDialog(
-                title = strings.leaveTableTitle,
-                body = strings.leaveTableBody,
-                leaveLabel = strings.leaveButton,
-                stayLabel = strings.stayButton,
-                onLeave = {
-                    showExitConfirm = false
-                    onExitToHub()
-                },
-                onStay = { showExitConfirm = false },
-            )
+            else -> {
+                val isLocalResumable = gameState.modeEnum() == GameMode.PASS_AND_PLAY
+                LeaveTableConfirmDialog(
+                    title = strings.leaveTableTitle,
+                    body = if (isLocalResumable) {
+                        if (strings.isPersian) {
+                            "پیشرفت فعلی شما به‌صورت خودکار ذخیره می‌شود تا بعداً بتوانید بازی را ادامه دهید."
+                        } else {
+                            "Your current local match progress is saved automatically so you can resume anytime."
+                        }
+                    } else {
+                        strings.leaveTableBody
+                    },
+                    leaveLabel = strings.leaveButton,
+                    stayLabel = strings.stayButton,
+                    onLeave = {
+                        showExitConfirm = false
+                        onExitToHub()
+                    },
+                    onStay = { showExitConfirm = false },
+                    restartLabel = if (isLocalResumable) {
+                        if (strings.isPersian) "شروع مجدد بازی" else "Restart Match"
+                    } else null,
+                    onRestart = if (isLocalResumable) {
+                        {
+                            showExitConfirm = false
+                            onRestartLocalMatch()
+                        }
+                    } else null,
+                )
+            }
         }
     }
 }

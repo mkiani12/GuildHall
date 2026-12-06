@@ -303,7 +303,9 @@ fun MarsTelemetryHud(
             }
 
             // 3. Individual Progress & Planetary Completion Strip (GuildHall Gilded Telemetry Plate)
+            val playedCount = viewingPlayer.playedCardIds.size + viewingPlayer.playedEventIds.size
             Surface(
+                onClick = onOpenOpponents,
                 shape = RoundedCornerShape(9.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, MarsTokens.uiGoldBorder),
@@ -369,9 +371,9 @@ fun MarsTelemetryHud(
                         )
                         Text(
                             text = if (strings.isPersian) {
-                                "$ownedTileCount کاشی · ${viewingPlayer.playedCardIds.size} پروژه"
+                                "$ownedTileCount کاشی · $playedCount کارت"
                             } else {
-                                "$ownedTileCount tiles · ${viewingPlayer.playedCardIds.size} projects"
+                                "$ownedTileCount tiles · $playedCount played"
                             },
                             fontFamily = MarsTokens.TelemetryMono,
                             fontSize = 8.5.sp,

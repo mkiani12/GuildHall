@@ -58,6 +58,8 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.registry.GameCatalog
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
@@ -67,6 +69,7 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
+import com.example.core.ui.MatchRecoveryOverlay
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.risk.engine.RiskEngine
@@ -159,6 +162,10 @@ fun RiskMatchWorkspaceScreen(
     blockedUids: Set<String> = emptySet(),
     onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
     onViewPlayerProfile: (String) -> Unit = {},
+    savedLocalMatch: SavedLocalMatchSummary? = uiState.savedLocalMatch,
+    isReconnectingOnline: Boolean = false,
+    onResumeSavedMatch: () -> Unit = {},
+    onRestartLocalMatch: () -> Unit = onRematchPassAndPlay,
     onExitToHub: () -> Unit,
     onTerminateMatchAsHost: () -> Unit = onExitToHub,
 ) {
@@ -191,14 +198,19 @@ fun RiskMatchWorkspaceScreen(
     }
 
     if (state == null) {
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                Text(strings.waitingForCommander, style = MaterialTheme.typography.titleMedium)
-            }
+        val riskTitle = remember(strings.isPersian) {
+            GameCatalog.gameById(GameCatalog.RISK_ID)?.title(strings.isPersian) ?: "Risk: Global Conquest"
         }
+        MatchRecoveryOverlay(
+            gameId = GameCatalog.RISK_ID,
+            gameTitle = riskTitle,
+            savedLocalMatch = savedLocalMatch,
+            isReconnectingOnline = isReconnectingOnline,
+            isPersian = strings.isPersian,
+            onResumeSavedMatch = onResumeSavedMatch,
+            onRestartNewMatch = onRestartLocalMatch,
+            onExitToHub = onExitToHub,
+        )
         return
     }
 
@@ -717,17 +729,37 @@ fun RiskMatchWorkspaceScreen(
                 onLeaveKeepOpen = null,
                 onStay = { showExitConfirm = false },
             )
-            else -> LeaveTableConfirmDialog(
-                title = appStrings.leaveTableTitle,
-                body = appStrings.leaveTableBody,
-                leaveLabel = appStrings.leaveButton,
-                stayLabel = appStrings.stayButton,
-                onLeave = {
-                    showExitConfirm = false
-                    onExitToHub()
-                },
-                onStay = { showExitConfirm = false },
-            )
+            else -> {
+                val isLocalResumable = state.modeEnum() == GameMode.PASS_AND_PLAY
+                LeaveTableConfirmDialog(
+                    title = appStrings.leaveTableTitle,
+                    body = if (isLocalResumable) {
+                        if (appStrings.isPersian) {
+                            "پیشرفت فعلی شما به‌صورت خودکار ذخیره می‌شود تا بعداً بتوانید بازی را ادامه دهید."
+                        } else {
+                            "Your current local match progress is saved automatically so you can resume anytime."
+                        }
+                    } else {
+                        appStrings.leaveTableBody
+                    },
+                    leaveLabel = appStrings.leaveButton,
+                    stayLabel = appStrings.stayButton,
+                    onLeave = {
+                        showExitConfirm = false
+                        onExitToHub()
+                    },
+                    onStay = { showExitConfirm = false },
+                    restartLabel = if (isLocalResumable) {
+                        if (appStrings.isPersian) "شروع مجدد بازی" else "Restart Match"
+                    } else null,
+                    onRestart = if (isLocalResumable) {
+                        {
+                            showExitConfirm = false
+                            onRestartLocalMatch()
+                        }
+                    } else null,
+                )
+            }
         }
     }
 }

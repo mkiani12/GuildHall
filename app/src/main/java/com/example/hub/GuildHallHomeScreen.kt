@@ -114,6 +114,7 @@ import com.example.core.registry.GameCatalog
 import com.example.core.registry.GameCategory
 import com.example.core.registry.GameDescriptor
 import com.example.core.registry.GuildPlayMode
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.storage.room.LocalMatchHistoryEntity
 import com.example.core.storage.room.LocalProfileEntity
 import com.example.core.theme.AppThemeMode
@@ -129,6 +130,7 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
+import com.example.core.ui.HomeResumeLocalMatchesBanner
 import com.example.core.ui.LiveBeaconDot
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.TabletopAtmosphereBackground
@@ -172,6 +174,7 @@ fun GuildHallHomeScreen(
     friendsState: FriendsUiSnapshot,
     activeOnlineRoom: OnlineRoomSummary?,
     unfinishedOnlineRooms: List<OnlineRoomSummary> = emptyList(),
+    savedLocalMatches: List<SavedLocalMatchSummary> = emptyList(),
     roomChatUnreadCount: Int = 0,
     hasUpdateAvailable: Boolean = false,
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
@@ -187,6 +190,8 @@ fun GuildHallHomeScreen(
     onSelectLeaderboardFilter: (LeaderboardGameFilter) -> Unit = {},
     onRefreshLeaderboard: () -> Unit = {},
     onResumeUnfinishedRoom: (OnlineRoomSummary) -> Unit = {},
+    onResumeLocalMatch: (String) -> Unit = {},
+    onRestartLocalMatch: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenGame: (String) -> Unit,
     onOpenOnlineLounge: () -> Unit,
@@ -418,6 +423,16 @@ fun GuildHallHomeScreen(
                                             haptics.cardTap()
                                             onResumeUnfinishedRoom(room)
                                         },
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+
+                                // 1b-local. Pinned Home Resume Banner for Unfinished Saved Local Matches
+                                if (savedLocalMatches.isNotEmpty()) {
+                                    HomeResumeLocalMatchesBanner(
+                                        matches = savedLocalMatches,
+                                        onResumeMatch = onResumeLocalMatch,
+                                        onRestartMatch = onRestartLocalMatch,
                                         modifier = Modifier.padding(horizontal = 16.dp),
                                     )
                                 }
@@ -1423,6 +1438,7 @@ fun HomeResumeUnfinishedMatchesBanner(
             rooms.take(3).forEach { room ->
                 val gameDesc = GameCatalog.gameById(room.gameId) ?: GameCatalog.defaultGame()
                 val remainingEmptySec = room.remainingEmptySeconds(nowMs)
+                val remainingIdleSec = room.remainingInactivitySeconds(nowMs)
                 val statusSubtitle = when {
                     remainingEmptySec != null -> {
                         val m = remainingEmptySec / 60
@@ -1432,6 +1448,14 @@ fun HomeResumeUnfinishedMatchesBanner(
                             "اتاق خالی است · حذف خودکار تا ${strings.digits(timerText)}"
                         } else {
                             "Room empty · Closes in $timerText"
+                        }
+                    }
+                    remainingIdleSec != null && remainingIdleSec <= 15 * 60L -> {
+                        val mins = ((remainingIdleSec + 59L) / 60L).coerceAtLeast(1L)
+                        if (strings.isPersian) {
+                            "غیرفعال · حذف خودکار تا ${strings.digits(mins)} دقیقه"
+                        } else {
+                            "Idle · Auto-deletes in ${mins}m"
                         }
                     }
                     room.status == "IN_PROGRESS" -> {

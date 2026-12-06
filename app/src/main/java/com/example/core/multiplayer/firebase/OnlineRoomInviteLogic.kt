@@ -13,6 +13,15 @@ enum class PostInviteJoinDestination {
 }
 
 /**
+ * Partition result separating active displayable rooms from zombie or empty rooms ready for deletion.
+ */
+data class OnlineRoomsCleanupPartition(
+    val activeRooms: List<OnlineRoomSummary>,
+    val unfinishedActiveRooms: List<OnlineRoomSummary>,
+    val roomsToAutoDelete: List<OnlineRoomSummary>,
+)
+
+/**
  * Thread-safe single-flight gate preventing duplicate room creation, room joining, match launch,
  * or duplicate room invite dispatches from double-taps or concurrent screen mounts.
  */
@@ -144,6 +153,26 @@ object OnlineRoomInvitePlanner {
         }
     }
 
+    fun partitionRoomsForDisplayAndCleanup(
+        rooms: List<OnlineRoomSummary>,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): OnlineRoomsCleanupPartition {
+        val roomsToDelete = ArrayList<OnlineRoomSummary>()
+        val active = ArrayList<OnlineRoomSummary>(rooms.size)
+        for (room in rooms) {
+            if (room.isReadyForAutoDestruction(nowEpochMs)) {
+                roomsToDelete.add(room)
+            } else {
+                active.add(room)
+            }
+        }
+        return OnlineRoomsCleanupPartition(
+            activeRooms = active,
+            unfinishedActiveRooms = active.filter { it.isUnfinished },
+            roomsToAutoDelete = roomsToDelete,
+        )
+    }
+
     /**
      * Returns true when an invite-accept failure indicates the target room no longer exists
      * or can never be joined via an older lobby invite, so stale invite cards can auto-close.
@@ -152,7 +181,8 @@ object OnlineRoomInvitePlanner {
         val msg = error?.message?.lowercase() ?: return false
         return "not found" in msg ||
             "already started" in msg ||
-            "already finished" in msg
+            "already finished" in msg ||
+            "expired" in msg
     }
 
     /**

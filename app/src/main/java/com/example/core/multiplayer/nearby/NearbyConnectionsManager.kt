@@ -76,6 +76,9 @@ data class NearbyWirePacket(
     val marsActionJson: String? = null,
     val voiceSignal: VoiceSignalPacket? = null,
     val voiceChatEnabled: Boolean? = null,
+    val prepEnabled: Boolean? = null,
+    val prepStateJson: String? = null,
+    val prepActionJson: String? = null,
 )
 
 data class DiscoveredTable(
@@ -1249,7 +1252,11 @@ class NearbyConnectionsManager(context: Context) {
             }
     }
 
-    fun broadcastRoster(roster: List<LobbySeat>, voiceChatEnabled: Boolean = true) {
+    fun broadcastRoster(
+        roster: List<LobbySeat>,
+        voiceChatEnabled: Boolean = true,
+        prepEnabled: Boolean? = null,
+    ) {
         val endpoints = _state.value.connectedEndpoints.keys.toList()
         if (endpoints.isEmpty()) return
         sendPacketToMany(
@@ -1259,6 +1266,55 @@ class NearbyConnectionsManager(context: Context) {
                 gameId = activeGameId,
                 roster = roster,
                 voiceChatEnabled = voiceChatEnabled,
+                prepEnabled = prepEnabled,
+            ),
+        )
+    }
+
+    fun broadcastPreparationState(
+        gameId: String,
+        prepStateJson: String?,
+        voiceChatEnabled: Boolean? = null,
+    ) {
+        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        sendPacketToMany(
+            endpoints,
+            NearbyWirePacket(
+                type = "PREP_SYNC",
+                gameId = gameId,
+                prepStateJson = prepStateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    fun sendPreparationStateToEndpoint(
+        endpointId: String,
+        gameId: String,
+        prepStateJson: String,
+        voiceChatEnabled: Boolean? = null,
+    ) {
+        sendPacket(
+            endpointId,
+            NearbyWirePacket(
+                type = "PREP_SYNC",
+                gameId = gameId,
+                prepStateJson = prepStateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    fun sendPreparationActionToHost(gameId: String, prepActionJson: String) {
+        val hostId = _state.value.hostEndpointId ?: return
+        sendPacket(
+            hostId,
+            NearbyWirePacket(
+                type = "PREP_ACTION",
+                gameId = gameId,
+                senderPlayerId = localPlayerId,
+                prepActionJson = prepActionJson,
             ),
         )
     }

@@ -39,6 +39,9 @@ import com.example.core.audio.LocalSoundManager
 import com.example.core.i18n.AppLanguage
 import com.example.core.missions.MissionRewardCelebrationOverlay
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.preparation.GamePreparationEngine
+import com.example.core.preparation.GamePreparationOverlay
+import com.example.core.preparation.PreparationPhase
 import com.example.core.registry.GameCatalog
 import com.example.core.registry.GuildPlayMode
 import com.example.core.theme.GuildHallTheme
@@ -81,6 +84,7 @@ import com.example.hub.SettingsScreen
 import com.example.hub.UpdateAvailableDialog
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 object GuildHallRoutes {
@@ -308,6 +312,89 @@ fun GuildHallApp(
             else -> ""
         }
         viewModel.setActiveMatchPresence(activeGame)
+    }
+
+    // Automatically re-attach persisted online match room if background process kill restored directly onto a match route
+    LaunchedEffect(
+        currentRoute,
+        signedInUid,
+        uiState.gameState == null,
+        riskUiState.gameState == null,
+        marsUiState.matchState == null,
+        uiState.activeOnlineRoom == null,
+    ) {
+        if (signedInUid == null || uiState.activeOnlineRoom != null) return@LaunchedEffect
+        val recoveryGameId = when {
+            currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState == null -> GameCatalog.CHINATOWN_ID
+            currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState == null -> GameCatalog.RISK_ID
+            currentRoute == GuildHallRoutes.MARS_MATCH && marsUiState.matchState == null -> GameCatalog.MARS_ID
+            else -> null
+        }
+        if (recoveryGameId != null) {
+            viewModel.tryRestorePersistedOnlineRoomForGame(recoveryGameId)
+        }
+    }
+
+    LaunchedEffect(uiState.isReconnectingOnlineMatch) {
+        if (uiState.isReconnectingOnlineMatch) {
+            delay(8_000L)
+            viewModel.clearReconnectingOnlineMatchFlag()
+        }
+    }
+
+    val savedLocalMatches = remember(
+        marsUiState.savedLocalMatch,
+        riskUiState.savedLocalMatch,
+        uiState.savedLocalMatch,
+    ) {
+        listOfNotNull(
+            marsUiState.savedLocalMatch,
+            riskUiState.savedLocalMatch,
+            uiState.savedLocalMatch,
+        ).sortedByDescending { it.savedAtEpochMs }
+    }
+
+    val resumeSavedLocalMatchAndOpen: (String) -> Unit = { targetGameId ->
+        when (targetGameId) {
+            GameCatalog.MARS_ID -> {
+                if (marsViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.MARS_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.MARS_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
+            GameCatalog.RISK_ID -> {
+                if (riskViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.RISK_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.RISK_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
+            else -> {
+                if (viewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.CHINATOWN_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
+        }
+    }
+
+    val restartSavedLocalMatchSetup: (String) -> Unit = { targetGameId ->
+        when (targetGameId) {
+            GameCatalog.MARS_ID -> {
+                marsViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.MARS_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.RISK_ID -> {
+                riskViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.RISK_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            else -> {
+                viewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.CHINATOWN_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+        }
     }
 
     val friendshipsList = (uiState.friendsState.friendshipsState as? OnlineUiState.Success)?.data.orEmpty()
@@ -672,6 +759,7 @@ fun GuildHallApp(
         viewModel.createRoomAndInviteFriends(
             gameId = request.gameId,
             recipients = request.inviteeUidsAndNames,
+            preparationStageEnabled = request.preparationStageEnabled,
         ) { targetGameId, roomCode ->
             if (navigateToLounge) {
                 navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
@@ -681,12 +769,15 @@ fun GuildHallApp(
         }
     }
 
-    // Pause background soundtrack, release mic, and sync online room presence on app background/foreground
+    // Persist active local/online match state, pause background soundtrack, release mic, and sync presence on app background/foreground
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, viewModel.soundManager, walkieController) {
+    DisposableEffect(lifecycleOwner, viewModel, riskViewModel, marsViewModel, walkieController) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.persistActiveMatchOnBackground()
+                    riskViewModel.persistActiveMatchOnBackground()
+                    marsViewModel.persistActiveMatchOnBackground()
                     viewModel.soundManager.pauseMusic()
                     walkieController.pauseForLifecycleBackground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = false)
@@ -700,6 +791,8 @@ fun GuildHallApp(
                     walkieController.resumeFromLifecycleForeground(hasMic)
                     viewModel.refreshOnlinePresenceOnForeground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = true)
+                    riskViewModel.onAppForegrounded()
+                    marsViewModel.onAppForegrounded()
                 }
                 else -> Unit
             }
@@ -746,6 +839,7 @@ fun GuildHallApp(
                         friendsState = uiState.friendsState,
                         activeOnlineRoom = uiState.activeOnlineRoom,
                         unfinishedOnlineRooms = uiState.unfinishedOnlineRooms,
+                        savedLocalMatches = savedLocalMatches,
                         roomChatUnreadCount = uiState.roomChatState.unreadCount,
                         hasUpdateAvailable = uiState.updateCheckState is UpdateCheckState.UpdateAvailable,
                         onSelectThemeMode = viewModel::setThemeMode,
@@ -771,6 +865,8 @@ fun GuildHallApp(
                                 }
                             }
                         },
+                        onResumeLocalMatch = resumeSavedLocalMatchAndOpen,
+                        onRestartLocalMatch = restartSavedLocalMatchSetup,
                         onOpenSettings = {
                             navController.navigate(GuildHallRoutes.SETTINGS) {
                                 launchSingleTop = true
@@ -900,11 +996,19 @@ fun GuildHallApp(
                 ) { backStackEntry ->
                     val gameId = backStackEntry.arguments?.getString("gameId")
                     val game = GameCatalog.gameById(gameId) ?: GameCatalog.defaultGame()
+                    val savedForGame = when (game.gameId) {
+                        GameCatalog.MARS_ID -> marsUiState.savedLocalMatch
+                        GameCatalog.RISK_ID -> riskUiState.savedLocalMatch
+                        else -> uiState.savedLocalMatch
+                    }
                     GameLauncherScreen(
                         game = game,
                         displayName = uiState.localDisplayName,
                         avatarId = uiState.localAvatarId,
                         achievementState = uiState.achievementState,
+                        savedLocalMatch = savedForGame,
+                        onResumeSavedMatch = { resumeSavedLocalMatchAndOpen(game.gameId) },
+                        onRestartSavedMatch = { restartSavedLocalMatchSetup(game.gameId) },
                         onSaveProfile = viewModel::updateProfile,
                         onSelectPlayMode = { mode ->
                             when (game.gameId) {
@@ -975,10 +1079,14 @@ fun GuildHallApp(
                         onOpenRoom = viewModel::openOnlineRoom,
                         onStartOnlineMatch = {
                             val activeRoom = uiState.activeOnlineRoom
-                            when (activeRoom?.gameId) {
-                                GameCatalog.RISK_ID -> riskViewModel.startOnlineRiskMatchAsHost(activeRoom)
-                                GameCatalog.MARS_ID -> marsViewModel.startOnlineMatchAsHost(activeRoom)
-                                else -> viewModel.startOnlineMatchAsHost()
+                            if (activeRoom?.isPreparationEnabled == true) {
+                                viewModel.startOnlinePreparationAsHost(activeRoom)
+                            } else {
+                                when (activeRoom?.gameId) {
+                                    GameCatalog.RISK_ID -> riskViewModel.startOnlineRiskMatchAsHost(activeRoom)
+                                    GameCatalog.MARS_ID -> marsViewModel.startOnlineMatchAsHost(activeRoom)
+                                    else -> viewModel.startOnlineMatchAsHost()
+                                }
                             }
                         },
                         onEnterActiveMatch = {
@@ -997,6 +1105,29 @@ fun GuildHallApp(
                         onLeaveLobby = { viewModel.leaveActiveOnlineLobby(terminateIfHost = false) },
                         onTerminateLobby = { viewModel.leaveActiveOnlineLobby(terminateIfHost = true) },
                         onToggleOnlineVoiceChat = viewModel::setOnlineVoiceChatEnabled,
+                        onToggleOnlinePreparation = viewModel::setOnlinePreparationEnabled,
+                        onRollOnlinePrepDie = viewModel::submitOnlinePreparationRoll,
+                        onPickOnlinePrepColor = viewModel::submitOnlinePreparationColor,
+                        onLaunchOnlinePreparedMatch = {
+                            val activeRoom = uiState.activeOnlineRoom
+                            val prep = activeRoom?.decodedPreparationState()
+                            if (activeRoom != null && prep != null && prep.phaseEnum() == PreparationPhase.ORDER_REVEAL) {
+                                val finalSeats = GamePreparationEngine.buildFinalOrderedSeats(prep)
+                                when (activeRoom.gameId) {
+                                    GameCatalog.RISK_ID -> riskViewModel.startOnlineRiskMatchAsHost(
+                                        room = activeRoom,
+                                        victoryMode = riskUiState.selectedVictoryMode,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.MARS_ID -> marsViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    else -> viewModel.startOnlineMatchAsHost(overrideSeats = finalSeats)
+                                }
+                            }
+                        },
+                        onCancelOnlinePreparation = viewModel::cancelOnlinePreparationAsHost,
                         onInviteFriendToActiveRoom = viewModel::inviteFriendToActiveRoom,
                         onSendRoomChat = viewModel::sendRoomChatMessage,
                         onSetRoomChatOpen = viewModel::setRoomChatOpen,
@@ -1023,6 +1154,8 @@ fun GuildHallApp(
                 composable(GuildHallRoutes.CHINATOWN_PASS_AND_PLAY) {
                     PassAndPlayLobbyScreen(
                         seats = uiState.passAndPlaySeats,
+                        savedLocalMatch = uiState.savedLocalMatch,
+                        onResumeSavedMatch = { resumeSavedLocalMatchAndOpen(GameCatalog.CHINATOWN_ID) },
                         onUpdateSeatName = { idx, name ->
                             uiState.passAndPlaySeats.getOrNull(idx)?.let { seat ->
                                 viewModel.updatePassAndPlaySeatName(seat.id, name)
@@ -1050,12 +1183,22 @@ fun GuildHallApp(
                             }
                         },
                         onStartMatch = {
-                            viewModel.startPassAndPlayMatch()
-                            navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) {
-                                launchSingleTop = true
+                            viewModel.restartLocalMatch()
+                            if (viewModel.uiState.value.gameState != null) {
+                                navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) {
+                                    launchSingleTop = true
+                                }
                             }
                         },
                         onBack = { navController.popBackStack() },
+                        preparationStageEnabled = uiState.preparationStageEnabled,
+                        activePreparation = uiState.activePreparation,
+                        onTogglePreparationStage = viewModel::setPreparationStageEnabled,
+                        onRollPrepDie = viewModel::rollPreparationDie,
+                        onRollAllPrepDice = viewModel::rollAllPendingPreparationDice,
+                        onPickPrepColor = viewModel::pickPreparationColor,
+                        onLaunchPreparedMatch = viewModel::launchPreparedMatch,
+                        onCancelPreparation = viewModel::cancelPreparation,
                     )
                 }
 
@@ -1069,11 +1212,19 @@ fun GuildHallApp(
                         onStartHosting = viewModel::startNearbyHost,
                         onStartScanning = viewModel::startNearbyScan,
                         onConnectToTable = viewModel::connectToNearbyTable,
-                        onStartMatchAsHost = viewModel::startNearbyMatchAsHost,
+                        onStartMatchAsHost = { viewModel.startNearbyMatchAsHost() },
                         onStopAndBack = {
                             viewModel.stopNearbySession()
                             navController.popBackStack()
                         },
+                        localPlayerId = uiState.localPlayerId,
+                        preparationStageEnabled = uiState.preparationStageEnabled,
+                        activePreparation = uiState.activePreparation,
+                        onTogglePreparationStage = viewModel::setPreparationStageEnabled,
+                        onRollPrepDie = viewModel::rollPreparationDie,
+                        onPickPrepColor = viewModel::pickPreparationColor,
+                        onLaunchPreparedMatch = viewModel::launchPreparedMatch,
+                        onCancelPreparation = viewModel::cancelPreparation,
                     )
                 }
 
@@ -1104,7 +1255,7 @@ fun GuildHallApp(
                         onDismissEndGameAwards = viewModel::dismissEndGameAwards,
                         onReplayEndGameAwards = viewModel::replayEndGameAwards,
                         onClearBanner = viewModel::clearBanner,
-                        onRematchPassAndPlay = viewModel::startPassAndPlayMatch,
+                        onRematchPassAndPlay = { viewModel.startPassAndPlayMatch() },
                         onSendRoomChat = viewModel::sendRoomChatMessage,
                         onSetRoomChatOpen = viewModel::setRoomChatOpen,
                         onClearRoomChatError = viewModel::clearRoomChatError,
@@ -1119,6 +1270,10 @@ fun GuildHallApp(
                                 launchSingleTop = true
                             }
                         },
+                        savedLocalMatch = uiState.savedLocalMatch,
+                        isReconnectingOnline = uiState.isReconnectingOnlineMatch,
+                        onResumeSavedMatch = { viewModel.resumeSavedLocalMatch() },
+                        onRestartLocalMatch = { viewModel.restartLocalMatch() },
                         onExitToHub = {
                             viewModel.exitMatchToHub(terminateOnlineIfHost = false)
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
@@ -1128,6 +1283,21 @@ fun GuildHallApp(
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
                         },
                     )
+                    uiState.activePreparation?.let { prep ->
+                        val isPassPlay = prep.mode == GameMode.PASS_AND_PLAY.name
+                        GamePreparationOverlay(
+                            state = prep,
+                            localSeatId = if (isPassPlay) null else uiState.localPlayerId,
+                            isPassAndPlay = isPassPlay,
+                            isHostOrLocal = isPassPlay || nearbyState.role == NearbyRole.HOST,
+                            isPersian = isPersian,
+                            onRollDie = viewModel::rollPreparationDie,
+                            onRollAllRemaining = if (isPassPlay) viewModel::rollAllPendingPreparationDice else null,
+                            onPickColor = viewModel::pickPreparationColor,
+                            onLaunchMatch = viewModel::launchPreparedMatch,
+                            onCancel = viewModel::cancelPreparation,
+                        )
+                    }
                 }
 
                 composable(GuildHallRoutes.RISK_TUTORIAL) {
@@ -1147,6 +1317,8 @@ fun GuildHallApp(
                         setupStyle = riskUiState.selectedSetupStyle,
                         botDifficulty = riskUiState.selectedBotDifficulty,
                         bannerMessage = riskUiState.bannerMessage,
+                        savedLocalMatch = riskUiState.savedLocalMatch,
+                        onResumeSavedMatch = { resumeSavedLocalMatchAndOpen(GameCatalog.RISK_ID) },
                         onSelectVictoryMode = riskViewModel::setVictoryMode,
                         onSelectSetupStyle = riskViewModel::setSetupStyle,
                         onSelectBotDifficulty = riskViewModel::setGlobalBotDifficulty,
@@ -1158,12 +1330,22 @@ fun GuildHallApp(
                         onAddSeat = riskViewModel::addPassAndPlaySeat,
                         onRemoveSeat = riskViewModel::removePassAndPlaySeat,
                         onStartMatch = {
-                            riskViewModel.startPassAndPlayMatch()
-                            navController.navigate(GuildHallRoutes.RISK_MATCH) {
-                                launchSingleTop = true
+                            riskViewModel.restartLocalMatch()
+                            if (riskViewModel.uiState.value.gameState != null) {
+                                navController.navigate(GuildHallRoutes.RISK_MATCH) {
+                                    launchSingleTop = true
+                                }
                             }
                         },
                         onBack = { navController.popBackStack() },
+                        preparationStageEnabled = riskUiState.preparationStageEnabled,
+                        activePreparation = riskUiState.activePreparation,
+                        onTogglePreparationStage = riskViewModel::setPreparationStageEnabled,
+                        onRollPrepDie = riskViewModel::rollPreparationDie,
+                        onRollAllPrepDice = riskViewModel::rollAllPendingPreparationDice,
+                        onPickPrepColor = riskViewModel::pickPreparationColor,
+                        onLaunchPreparedMatch = riskViewModel::launchPreparedMatch,
+                        onCancelPreparation = riskViewModel::cancelPreparation,
                     )
                 }
 
@@ -1183,11 +1365,19 @@ fun GuildHallApp(
                         onStartHosting = riskViewModel::startNearbyHost,
                         onStartScanning = riskViewModel::startNearbyScan,
                         onConnectToTable = riskViewModel::connectToNearbyTable,
-                        onStartMatchAsHost = riskViewModel::startNearbyMatchAsHost,
+                        onStartMatchAsHost = { riskViewModel.startNearbyMatchAsHost() },
                         onStopAndBack = {
                             riskViewModel.stopNearbySession()
                             navController.popBackStack()
                         },
+                        localPlayerId = riskUiState.localPlayerId,
+                        preparationStageEnabled = riskUiState.preparationStageEnabled,
+                        activePreparation = riskUiState.activePreparation,
+                        onTogglePreparationStage = riskViewModel::setPreparationStageEnabled,
+                        onRollPrepDie = riskViewModel::rollPreparationDie,
+                        onPickPrepColor = riskViewModel::pickPreparationColor,
+                        onLaunchPreparedMatch = riskViewModel::launchPreparedMatch,
+                        onCancelPreparation = riskViewModel::cancelPreparation,
                     )
                 }
 
@@ -1233,7 +1423,7 @@ fun GuildHallApp(
                         onSendRoomChat = viewModel::sendRoomChatMessage,
                         onSetRoomChatOpen = viewModel::setRoomChatOpen,
                         onClearRoomChatError = viewModel::clearRoomChatError,
-                        onRematchPassAndPlay = riskViewModel::startPassAndPlayMatch,
+                        onRematchPassAndPlay = { riskViewModel.startPassAndPlayMatch() },
                         nearbyState = riskNearbyState,
                         onReconnectNearby = riskViewModel::reconnectToNearbyMatch,
                         friendUids = friendUids,
@@ -1245,8 +1435,13 @@ fun GuildHallApp(
                                 launchSingleTop = true
                             }
                         },
+                        savedLocalMatch = riskUiState.savedLocalMatch,
+                        isReconnectingOnline = uiState.isReconnectingOnlineMatch,
+                        onResumeSavedMatch = { riskViewModel.resumeSavedLocalMatch() },
+                        onRestartLocalMatch = { riskViewModel.restartLocalMatch() },
                         onExitToHub = {
                             riskViewModel.exitMatchToHub()
+                            viewModel.clearOnlineRecoveryPointer()
                             val room = uiState.activeOnlineRoom
                             if (room?.gameId == GameCatalog.RISK_ID) {
                                 if (room.status == "IN_PROGRESS") {
@@ -1263,6 +1458,21 @@ fun GuildHallApp(
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
                         },
                     )
+                    riskUiState.activePreparation?.let { prep ->
+                        val isPassPlay = prep.mode == GameMode.PASS_AND_PLAY.name
+                        GamePreparationOverlay(
+                            state = prep,
+                            localSeatId = if (isPassPlay) null else riskUiState.localPlayerId,
+                            isPassAndPlay = isPassPlay,
+                            isHostOrLocal = isPassPlay || riskNearbyState.role == NearbyRole.HOST,
+                            isPersian = isPersian,
+                            onRollDie = riskViewModel::rollPreparationDie,
+                            onRollAllRemaining = if (isPassPlay) riskViewModel::rollAllPendingPreparationDice else null,
+                            onPickColor = riskViewModel::pickPreparationColor,
+                            onLaunchMatch = riskViewModel::launchPreparedMatch,
+                            onCancel = riskViewModel::cancelPreparation,
+                        )
+                    }
                 }
 
                 composable(GuildHallRoutes.MARS_TUTORIAL) {
@@ -1279,6 +1489,10 @@ fun GuildHallApp(
                     MarsPassAndPlaySetupScreen(
                         uiState = marsUiState,
                         viewModel = marsViewModel,
+                        savedLocalMatch = marsUiState.savedLocalMatch,
+                        onResumeSavedMatch = {
+                            resumeSavedLocalMatchAndOpen(GameCatalog.MARS_ID)
+                        },
                         onStartMatch = {
                             navController.navigate(GuildHallRoutes.MARS_MATCH) {
                                 launchSingleTop = true
@@ -1306,8 +1520,13 @@ fun GuildHallApp(
                         nearbyState = marsNearbyState,
                         activeOnlineHostUid = marsRoom?.hostUid,
                         currentOnlineUid = currentUid,
+                        savedLocalMatch = marsUiState.savedLocalMatch,
+                        isReconnectingOnline = uiState.isReconnectingOnlineMatch,
+                        onResumeSavedMatch = { marsViewModel.resumeSavedLocalMatch() },
+                        onRestartLocalMatch = { marsViewModel.restartLocalMatch() },
                         onExitToHub = {
                             marsViewModel.leaveMatch()
+                            viewModel.clearOnlineRecoveryPointer()
                             val room = uiState.activeOnlineRoom
                             if (room?.gameId == GameCatalog.MARS_ID) {
                                 if (room.status == "IN_PROGRESS") {
@@ -1324,6 +1543,21 @@ fun GuildHallApp(
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
                         },
                     )
+                    marsUiState.activePreparation?.let { prep ->
+                        val isPassPlay = prep.mode == MarsPlayMode.PASS_AND_PLAY.name
+                        GamePreparationOverlay(
+                            state = prep,
+                            localSeatId = if (isPassPlay) null else marsUiState.localPlayerId,
+                            isPassAndPlay = isPassPlay,
+                            isHostOrLocal = isPassPlay || marsNearbyState.role == NearbyRole.HOST,
+                            isPersian = isPersian,
+                            onRollDie = marsViewModel::rollPreparationDie,
+                            onRollAllRemaining = if (isPassPlay) marsViewModel::rollAllPendingPreparationDice else null,
+                            onPickColor = marsViewModel::pickPreparationColor,
+                            onLaunchMatch = marsViewModel::launchPreparedMatch,
+                            onCancel = marsViewModel::cancelPreparation,
+                        )
+                    }
                 }
             }
 

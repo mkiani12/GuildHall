@@ -23,7 +23,7 @@ class MarsStringBundle(val isPersian: Boolean) {
 
     // Command Dock Tabs
     val tabHand: String get() = if (isPersian) "دست" else "Hand"
-    val tabTableau: String get() = if (isPersian) "اقدام‌ها" else "Actions"
+    val tabTableau: String get() = if (isPersian) "بازی‌شده" else "Played"
     val tabProjects: String get() = if (isPersian) "پروژه‌ها" else "Projects"
     val tabMilestones: String get() = if (isPersian) "افتخارات" else "Awards"
 
@@ -158,6 +158,41 @@ class MarsStringBundle(val isPersian: Boolean) {
     val logPassivePrefix: String get() = if (isPersian) "تأثیر:" else "Effect:"
     fun logEventsCount(n: Int): String = if (isPersian) "$n رویداد" else if (n == 1) "1 event" else "$n events"
     fun logCardsCount(n: Int): String = if (isPersian) "$n کارت" else if (n == 1) "1 card" else "$n cards"
+
+    // Draft Rival State & Resource Intel
+    fun draftRivalsBtn(count: Int): String = if (isPersian) "رقبا ($count)" else "Rivals ($count)"
+    val draftPassToBadge: String get() = if (isPersian) "پاس به ←" else "PASS TO →"
+    val draftTapRivalHint: String get() = if (isPersian) "لمس برای جزئیات" else "Tap for full intel"
+    val draftHandShort: String get() = if (isPersian) "دست" else "Hand"
+    val draftTilesShort: String get() = if (isPersian) "کاشی" else "Tiles"
+    val draftPlayedShort: String get() = if (isPersian) "بازی‌شده" else "Played"
+    val draftTagsLabel: String get() = if (isPersian) "نشان‌ها" else "Tags"
+    val draftNoTagsYet: String get() = if (isPersian) "هنوز نشانی نیست" else "No tags yet"
+    val draftPickingStatus: String get() = if (isPersian) "در حال انتخاب" else "Picking"
+    val draftReadyStatus: String get() = if (isPersian) "انتخاب شد" else "Locked"
+
+    // Played Cards, Tags Breakdown & Draft/Research History
+    val cardsAndTagsBtn: String get() = if (isPersian) "کارت‌ها و نشان‌ها" else "Cards & Tags"
+    val historyLogBtn: String get() = if (isPersian) "تاریخچه" else "History"
+    val allPlayersFilter: String get() = if (isPersian) "همه" else "All"
+    val showAllTagsLabel: String get() = if (isPersian) "همه ۱۱" else "All 11"
+    val activeTagsOnlyLabel: String get() = if (isPersian) "فعال" else "Active"
+    val playedCardsSectionTitle: String get() = if (isPersian) "کارت‌های بازی‌شده و تاریخچه" else "Played Cards & History"
+    val noPlayedCardsYet: String get() = if (isPersian) "هنوز کارتی بازی نشده است." else "No project cards played yet."
+    val eventsCountShort: String get() = if (isPersian) "رویداد" else "Events"
+    val eventFaceDownNote: String get() = if (isPersian) "رویداد" else "Event"
+    val activeActionsSectionTitle: String get() = if (isPersian) "اقدام‌های آبی فعال" else "Active Blue Actions"
+    val filterAllCards: String get() = if (isPersian) "همه" else "All"
+    val filterActiveBlue: String get() = if (isPersian) "آبی" else "Blue"
+    val filterAutomatedGreen: String get() = if (isPersian) "سبز" else "Green"
+    val filterEventsRed: String get() = if (isPersian) "رویداد" else "Events"
+    val corpTagSourceNote: String get() = if (isPersian) "شامل نشان شرکت" else "Included from Corporation"
+    val draftShelfHandTab: String get() = if (isPersian) "دست و درفت" else "Hand & Draft"
+    val draftShelfPlayedTab: String get() = if (isPersian) "بازی‌شده و نشان‌ها" else "Played & Tags"
+    val myTagsLabel: String get() = if (isPersian) "نشان‌های من" else "My Tags"
+    val tableTotalTagsLabel: String get() = if (isPersian) "مجموع میز" else "Table Tags"
+    val clearTagFilterLabel: String get() = if (isPersian) "پاک کردن فیلتر" else "Clear filter"
+    val rivalsDialogTitle: String get() = if (isPersian) "بازیکنان · کارت‌ها و نشان‌ها" else "Players · Cards & Tags"
 
     fun phaseLabel(phase: MarsPhase): String = when (phase) {
         MarsPhase.MARS_CORP_SELECT -> if (isPersian) "انتخاب شرکت" else "Corp Setup"

@@ -473,6 +473,26 @@ object MarsRulesEngine {
     fun hasActionsRemaining(state: MarsMatchState, player: MarsPlayerState): Boolean =
         state.mode == MarsPlayMode.SOLO_14_GEN || player.actionsTakenThisTurn < 2
 
+    fun draftPassTargetPlayer(state: MarsMatchState, playerId: String): MarsPlayerState? {
+        val count = state.players.size
+        if (count < 2) return null
+        val idx = state.players.indexOfFirst { it.id == playerId }
+        if (idx < 0) return null
+        val passDir = if (state.generation % 2 == 0) 1 else -1
+        return state.players[(idx + passDir + count) % count]
+    }
+
+    fun orderedRivalsForDraft(state: MarsMatchState, viewingPlayerId: String): List<MarsPlayerState> {
+        val count = state.players.size
+        if (count < 2) return emptyList()
+        val idx = state.players.indexOfFirst { it.id == viewingPlayerId }
+        if (idx < 0) return state.players.filter { it.id != viewingPlayerId }
+        val passDir = if (state.generation % 2 == 0) 1 else -1
+        return (1 until count).map { step ->
+            state.players[(idx + passDir * step + count * 2) % count]
+        }
+    }
+
     fun canFundAward(state: MarsMatchState, player: MarsPlayerState, award: MarsAward): Boolean {
         if (state.mode == MarsPlayMode.SOLO_14_GEN) return false
         if (award in state.fundedAwards) return false

@@ -3,6 +3,8 @@ package com.example.core.multiplayer.firebase
 import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
+import com.example.core.preparation.GamePreparationCodec
+import com.example.core.preparation.GamePreparationState
 import com.example.core.registry.GameCatalog
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
@@ -38,6 +40,14 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+data class OnlinePrepSeatRequest(
+    val seatUid: String,
+    val nonce: String,
+    val type: String,
+    val round: Int? = null,
+    val colorIndex: Int? = null,
+)
+
 @Keep
 @IgnoreExtraProperties
 data class OnlineRoomSummary(
@@ -55,9 +65,17 @@ data class OnlineRoomSummary(
     val roster: List<LobbySeat> = emptyList(),
     val gameState: GameState? = null,
     val rawBoardState: Map<String, Any?> = emptyMap(),
+    val prepRequests: Map<String, OnlinePrepSeatRequest> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
+    val isPreparationEnabled: Boolean
+        get() = (rawBoardState["prepEnabled"] as? Boolean) == true
+
+    fun decodedPreparationState(): GamePreparationState? =
+        (rawBoardState["prepJson"] as? String)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { GamePreparationCodec.decodeState(it) }
     val isUnfinished: Boolean
         get() = status == "LOBBY" || status == "IN_PROGRESS"
 
@@ -74,9 +92,29 @@ data class OnlineRoomSummary(
         return (nowEpochMs - sinceMs) >= EMPTY_ROOM_AUTO_DESTROY_MS
     }
 
+    fun lastActivityEpochMs(): Long? =
+        updatedAt?.toDate()?.time ?: createdAt?.toDate()?.time
+
+    fun isInactiveExpired(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+        val lastMs = lastActivityEpochMs() ?: return false
+        return (nowEpochMs - lastMs) >= INACTIVE_ROOM_AUTO_DESTROY_MS
+    }
+
+    fun isReadyForAutoDestruction(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
+        isReadyForEmptyDestruction(nowEpochMs) || isInactiveExpired(nowEpochMs)
+
+    fun remainingInactivitySeconds(nowEpochMs: Long = System.currentTimeMillis()): Long? {
+        if (!isUnfinished) return null
+        val lastMs = lastActivityEpochMs() ?: return null
+        val elapsedSec = ((nowEpochMs - lastMs) / 1000L).coerceAtLeast(0L)
+        return (INACTIVE_ROOM_AUTO_DESTROY_SECONDS - elapsedSec).coerceAtLeast(0L)
+    }
+
     companion object {
         const val EMPTY_ROOM_AUTO_DESTROY_SECONDS = 90L
         const val EMPTY_ROOM_AUTO_DESTROY_MS = EMPTY_ROOM_AUTO_DESTROY_SECONDS * 1000L
+        const val INACTIVE_ROOM_AUTO_DESTROY_SECONDS = 60L * 60L
+        const val INACTIVE_ROOM_AUTO_DESTROY_MS = INACTIVE_ROOM_AUTO_DESTROY_SECONDS * 1000L
     }
 }
 
@@ -168,6 +206,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         avatarId: Int = 0,
         colorIndex: Int = 0,
         gameId: String = GameCatalog.CHINATOWN_ID,
+        preparationStageEnabled: Boolean = false,
     ): OnlineRoomSummary {
         val code = roomCode.trim().uppercase()
         val resolvedGameId = if (gameId in GameCatalog.registeredGameIds) gameId else GameCatalog.CHINATOWN_ID
@@ -195,7 +234,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             revision = 0,
             roster = listOf(hostSeat),
             gameState = null,
-            rawBoardState = emptyMap(),
+            rawBoardState = if (preparationStageEnabled) mapOf("prepEnabled" to true) else emptyMap(),
         )
     }
 
@@ -204,6 +243,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         colorIndex: Int = 0,
         avatarId: Int = 0,
         gameId: String = GameCatalog.CHINATOWN_ID,
+        preparationStageEnabled: Boolean = false,
     ): Result<String> {
         val code = generateRoomCode()
         val path = "onlineRooms/$code"
@@ -220,6 +260,11 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "ready" to true,
             )
             val initialPhase = initialPhaseForGame(resolvedGameId)
+            val initialBoardState: Map<String, Any> = if (preparationStageEnabled) {
+                mapOf("prepEnabled" to true)
+            } else {
+                emptyMap()
+            }
             val payload = mapOf<String, Any?>(
                 "gameId" to resolvedGameId,
                 "roomCode" to code,
@@ -232,7 +277,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "year" to 1,
                 "phase" to initialPhase,
                 "revision" to 0,
-                "boardState" to emptyMap<String, Any>(),
+                "boardState" to initialBoardState,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
@@ -278,6 +323,9 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
 
                 if (room.status == "FINISHED") {
                     throw IllegalStateException("Room $code has already finished.")
+                }
+                if (room.isInactiveExpired()) {
+                    throw IllegalStateException("Room $code expired after 1 hour of inactivity.")
                 }
 
                 if (uid in room.memberUids) {
@@ -355,6 +403,9 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         } catch (e: IllegalArgumentException) {
             Result.failure(e)
         } catch (e: IllegalStateException) {
+            if (e.message?.contains("expired", ignoreCase = true) == true) {
+                runCatching { destroyRoomIfExpired(code) }
+            }
             Result.failure(e)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
@@ -473,6 +524,10 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             if (!snap.exists()) return Result.success(Unit)
             val room = parseRoomSnapshot(snap) ?: return Result.success(Unit)
             if (uid !in room.memberUids || room.status == "FINISHED") return Result.success(Unit)
+            if (room.isInactiveExpired()) {
+                destroyRoomIfExpired(code)
+                return Result.success(Unit)
+            }
             val nextActive = (room.activeMemberUids + uid).filter { it in room.memberUids }.distinct()
             if (uid in room.activeMemberUids && room.emptySince == null) return Result.success(Unit)
             docRef.update(
@@ -531,26 +586,154 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
 
     /**
      * Destroys an online room ONLY if zero active players remain AND at least 1:30 (90 seconds)
-     * have elapsed since `emptySince`. Firestore rules independently verify server `request.time`.
+     * have elapsed since `emptySince`, or once >= 1 hour of inactivity has elapsed.
      */
-    suspend fun destroyRoomIfEmptyFor90Seconds(roomCode: String): Result<Boolean> {
+    suspend fun destroyRoomIfEmptyFor90Seconds(roomCode: String): Result<Boolean> =
+        destroyRoomIfExpired(roomCode)
+
+    /**
+     * Auto-deletes an online room if it is empty for >= 90s OR inactive (`updatedAt`/`createdAt`)
+     * for >= 1 hour. Includes a safe transition fallback for legacy rooms if server rules on
+     * an existing Firebase project have not yet been re-deployed.
+     */
+    suspend fun destroyRoomIfExpired(roomCode: String): Result<Boolean> {
         val code = roomCode.trim().uppercase()
-        val path = "onlineRooms/$code"
         return try {
-            requireUserId()
+            val uid = requireUserId()
             val docRef = db.collection("onlineRooms").document(code)
             val snap = docRef.get().await()
             if (!snap.exists()) return Result.success(false)
             val room = parseRoomSnapshot(snap) ?: return Result.success(false)
-            if (!room.isReadyForEmptyDestruction()) {
+            if (!room.isReadyForAutoDestruction()) {
                 return Result.success(false)
             }
-            docRef.delete().await()
-            Result.success(true)
+            try {
+                docRef.delete().await()
+                Result.success(true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    return Result.failure(e)
+                }
+                when {
+                    room.isInactiveExpired() && room.status == "IN_PROGRESS" && room.hostUid == uid -> {
+                        docRef.update(
+                            mapOf(
+                                "status" to "FINISHED",
+                                "phase" to "GAME_OVER",
+                                "revision" to (room.revision + 1),
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            )
+                        ).await()
+                        Result.success(true)
+                    }
+                    room.isInactiveExpired() && uid in room.activeMemberUids && room.isUnfinished -> {
+                        markPresenceLeft(code)
+                    }
+                    else -> Result.failure(e)
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Expected PERMISSION_DENIED if another player rejoined or < 90 server seconds passed
+            // Expected PERMISSION_DENIED if another player rejoined or thresholds were not yet reached
+            Result.failure(e)
+        }
+    }
+
+    suspend fun publishHostLobbyPreparation(
+        roomCode: String,
+        roomRevision: Int,
+        prepEnabled: Boolean,
+        prepState: GamePreparationState?,
+        updatedRoster: List<LobbySeat>? = null,
+    ): Result<Unit> {
+        val path = "onlineRooms/$roomCode"
+        return try {
+            requireUserId()
+            val boardMap = mutableMapOf<String, Any>(
+                "prepEnabled" to prepEnabled,
+            )
+            if (prepState != null) {
+                boardMap["prepJson"] = GamePreparationCodec.encodeState(prepState)
+            }
+            val updates = mutableMapOf<String, Any>(
+                "revision" to (roomRevision + 1),
+                "boardState" to boardMap,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (updatedRoster != null) {
+                updates["roster"] = updatedRoster.map { seat ->
+                    mapOf(
+                        "uid" to seat.id,
+                        "name" to seat.name,
+                        "colorIndex" to seat.colorIndex,
+                        "avatarId" to seat.avatarId,
+                        "isBot" to seat.isBot,
+                        "ready" to seat.ready,
+                    )
+                }
+            }
+            db.collection("onlineRooms").document(roomCode).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    suspend fun submitGuestPreparationRequest(
+        roomCode: String,
+        type: String,
+        round: Int? = null,
+        colorIndex: Int? = null,
+    ): Result<Unit> {
+        val code = roomCode.trim().uppercase()
+        val path = "onlineRooms/$code"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("onlineRooms").document(code)
+            val nonce = UUID.randomUUID().toString()
+            db.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                val status = snap.getString("status") ?: "LOBBY"
+                if (status != "LOBBY") {
+                    throw IllegalStateException("Room is no longer in preparation lobby.")
+                }
+                val rosterRaw = snap.get("roster") as? List<*>
+                    ?: throw IllegalStateException("Room roster missing.")
+                var foundSelf = false
+                val updatedRoster = rosterRaw.mapNotNull { entry ->
+                    val m = (entry as? Map<String, Any?>)?.toMutableMap() ?: return@mapNotNull null
+                    if (m["uid"] == uid) {
+                        foundSelf = true
+                        m["prepReqNonce"] = nonce
+                        m["prepReqType"] = type
+                        if (round != null) m["prepReqRound"] = round else m.remove("prepReqRound")
+                        if (colorIndex != null) m["prepReqColor"] = colorIndex else m.remove("prepReqColor")
+                    }
+                    m.filterValues { it != null }
+                }
+                if (!foundSelf) {
+                    throw IllegalStateException("You are not seated in this room.")
+                }
+                tx.update(
+                    docRef,
+                    mapOf(
+                        "roster" to updatedRoster,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -559,21 +742,33 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         roomCode: String,
         state: GameState,
         status: String = if (state.phaseEnum() == GamePhase.GAME_OVER) "FINISHED" else "IN_PROGRESS",
+        updatedRoster: List<LobbySeat>? = null,
     ): Result<Unit> {
         val path = "onlineRooms/$roomCode"
         return try {
             requireUserId()
             val boardMap = encodeGameStateToMap(state)
-            db.collection("onlineRooms").document(roomCode).update(
-                mapOf(
-                    "status" to status,
-                    "year" to state.year,
-                    "phase" to state.phase,
-                    "revision" to state.revision,
-                    "boardState" to boardMap,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
+            val updates = mutableMapOf<String, Any>(
+                "status" to status,
+                "year" to state.year,
+                "phase" to state.phase,
+                "revision" to state.revision,
+                "boardState" to boardMap,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (updatedRoster != null) {
+                updates["roster"] = updatedRoster.map { seat ->
+                    mapOf(
+                        "uid" to seat.id,
+                        "name" to seat.name,
+                        "colorIndex" to seat.colorIndex,
+                        "avatarId" to seat.avatarId,
+                        "isBot" to seat.isBot,
+                        "ready" to seat.ready,
+                    )
+                }
+            }
+            db.collection("onlineRooms").document(roomCode).update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -590,20 +785,32 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         phase: String,
         revision: Int,
         boardMap: Map<String, Any>,
+        updatedRoster: List<LobbySeat>? = null,
     ): Result<Unit> {
         val path = "onlineRooms/$roomCode"
         return try {
             requireUserId()
-            db.collection("onlineRooms").document(roomCode).update(
-                mapOf(
-                    "status" to status,
-                    "year" to turnNumber.coerceIn(1, 500),
-                    "phase" to phase,
-                    "revision" to revision,
-                    "boardState" to boardMap,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
+            val updates = mutableMapOf<String, Any>(
+                "status" to status,
+                "year" to turnNumber.coerceIn(1, 500),
+                "phase" to phase,
+                "revision" to revision,
+                "boardState" to boardMap,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (updatedRoster != null) {
+                updates["roster"] = updatedRoster.map { seat ->
+                    mapOf(
+                        "uid" to seat.id,
+                        "name" to seat.name,
+                        "colorIndex" to seat.colorIndex,
+                        "avatarId" to seat.avatarId,
+                        "isBot" to seat.isBot,
+                        "ready" to seat.ready,
+                    )
+                }
+            }
+            db.collection("onlineRooms").document(roomCode).update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -957,9 +1164,21 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         val revision = (data["revision"] as? Number)?.toInt() ?: 0
 
         val rosterRaw = data["roster"] as? List<*> ?: emptyList<Any>()
+        val prepRequests = mutableMapOf<String, OnlinePrepSeatRequest>()
         val roster = rosterRaw.mapNotNull { entry ->
             val m = entry as? Map<String, Any?> ?: return@mapNotNull null
             val uid = m["uid"] as? String ?: return@mapNotNull null
+            val reqNonce = m["prepReqNonce"] as? String
+            val reqType = m["prepReqType"] as? String
+            if (!reqNonce.isNullOrBlank() && !reqType.isNullOrBlank()) {
+                prepRequests[uid] = OnlinePrepSeatRequest(
+                    seatUid = uid,
+                    nonce = reqNonce,
+                    type = reqType,
+                    round = (m["prepReqRound"] as? Number)?.toInt(),
+                    colorIndex = (m["prepReqColor"] as? Number)?.toInt(),
+                )
+            }
             LobbySeat(
                 id = uid,
                 name = m["name"] as? String ?: "Player",
@@ -972,7 +1191,12 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         }
 
         val boardStateMap = data["boardState"] as? Map<String, Any?>
-        val parsedGameState = if (gameId == GameCatalog.CHINATOWN_ID && boardStateMap != null && boardStateMap.isNotEmpty()) {
+        val parsedGameState = if (
+            gameId == GameCatalog.CHINATOWN_ID &&
+            status != "LOBBY" &&
+            boardStateMap != null &&
+            boardStateMap.isNotEmpty()
+        ) {
             decodeGameStateFromMap(roomCode, year, phase, revision, boardStateMap)
         } else null
 
@@ -991,6 +1215,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             roster = roster,
             gameState = parsedGameState,
             rawBoardState = boardStateMap ?: emptyMap(),
+            prepRequests = prepRequests,
             createdAt = data["createdAt"] as? Timestamp,
             updatedAt = data["updatedAt"] as? Timestamp,
         )

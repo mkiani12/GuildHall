@@ -61,9 +61,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,8 +95,11 @@ import com.example.core.theme.OnLacquerRed
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.mars.data.MarsCardCatalog
 import com.example.games.mars.data.MarsCorpCatalog
+import com.example.games.mars.engine.MarsPlayedCardHistoryItem
 import com.example.games.mars.engine.MarsRulesEngine
+import com.example.games.mars.engine.MarsTableauIntelHelper
 import com.example.games.mars.model.MarsAward
+import com.example.games.mars.model.MarsCardCategory
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsMilestone
 import com.example.games.mars.model.MarsPhase
@@ -101,6 +107,7 @@ import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.model.MarsPlayerState
 import com.example.games.mars.model.MarsResourceType
 import com.example.games.mars.model.MarsStandardProject
+import com.example.games.mars.model.MarsTag
 import com.example.games.mars.model.MarsTileType
 import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.theme.MarsTokens
@@ -609,7 +616,7 @@ private fun MarsConsoleHeaderBar(
         ) {
             val tabs = listOf(
                 MarsDeckTab.HAND to "${strings.tabHand} (${player.handCardIds.size})",
-                MarsDeckTab.TABLEAU to strings.tabTableau,
+                MarsDeckTab.TABLEAU to "${strings.tabTableau} (${player.playedCardIds.size + player.playedEventIds.size})",
                 MarsDeckTab.PROJECTS to strings.tabProjects,
                 MarsDeckTab.MILESTONES to strings.tabMilestones,
             )
@@ -736,17 +743,39 @@ private fun TableauActionsTabBody(
     }
     val corp = MarsCorpCatalog.get(player.corporationId)
     val corpAccent = Color(corp.accentHex)
+    val snapshot = remember(state, player) {
+        MarsTableauIntelHelper.buildPlayerSnapshot(state, player)
+    }
+    var selectedTag by remember(player.id) { mutableStateOf<MarsTag?>(null) }
+    var selectedCategoryFilter by remember(player.id) { mutableStateOf<MarsCardCategory?>(null) }
+    var inspectingItem by remember { mutableStateOf<MarsPlayedCardHistoryItem?>(null) }
+
+    val filteredPlayedCards = remember(snapshot, selectedTag, selectedCategoryFilter) {
+        snapshot.playedCardsHistory.filter { item ->
+            val tagOk = selectedTag == null || if (selectedTag == MarsTag.EVENT) {
+                item.isEvent
+            } else {
+                !item.isEvent && selectedTag in item.spec.tags
+            }
+            val catOk = selectedCategoryFilter == null || item.spec.category == selectedCategoryFilter
+            tagOk && catOk
+        }
+    }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("mars_self_tableau_list"),
     ) {
         item {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = corpAccent.copy(alpha = 0.16f),
                 border = BorderStroke(1.2.dp, corpAccent.copy(alpha = 0.75f)),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mars_self_corp_card"),
             ) {
                 Row(
                     modifier = Modifier.padding(10.dp),
@@ -762,14 +791,36 @@ private fun TableauActionsTabBody(
                     ) {
                         Icon(Icons.Default.Business, contentDescription = null, tint = corpAccent, modifier = Modifier.size(18.dp))
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = corp.name(strings.isPersian),
-                            fontFamily = MarsTokens.displayFont(strings.isPersian),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = corp.name(strings.isPersian),
+                                fontFamily = MarsTokens.displayFont(strings.isPersian),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (corp.tags.isNotEmpty()) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    corp.tags.forEach { corpTag ->
+                                        MarsOfficialTagMedallion(tag = corpTag, size = 16.dp)
+                                    }
+                                }
+                            }
+                        }
                         Text(
                             text = corp.ability(strings.isPersian),
                             fontFamily = MarsTokens.bodyFont(strings.isPersian),
@@ -782,13 +833,34 @@ private fun TableauActionsTabBody(
             }
         }
 
+        item {
+            MarsPlayerTagCounterSection(
+                snapshot = snapshot,
+                strings = strings,
+                selectedTag = selectedTag,
+                onSelectTag = { selectedTag = it },
+                tagPrefix = "mars_self_tableau",
+            )
+        }
+
+        item {
+            Text(
+                text = strings.activeActionsSectionTitle,
+                fontFamily = MarsTokens.displayFont(strings.isPersian),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp),
+            )
+        }
+
         if (actionCardIds.isEmpty()) {
             item {
                 Text(
                     text = if (strings.isPersian) "کارت آبی فعالی هنوز بازی نشده است." else "No blue active action cards played yet.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             }
         }
@@ -863,6 +935,172 @@ private fun TableauActionsTabBody(
                 }
             }
         }
+
+        item {
+            HorizontalDivider(color = MarsTokens.uiGoldBorder.copy(alpha = 0.45f), modifier = Modifier.padding(top = 4.dp))
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mars_self_played_cards_section"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${strings.playedCardsSectionTitle} (${filteredPlayedCards.size})",
+                        fontFamily = MarsTokens.displayFont(strings.isPersian),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (selectedTag != null) {
+                        Surface(
+                            onClick = { selectedTag = null },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MarsTokens.uiGoldBorder),
+                            modifier = Modifier.testTag("mars_self_clear_tag_filter"),
+                        ) {
+                            Text(
+                                text = "${strings.tagLabel(selectedTag!!)} · ${strings.clearTagFilterLabel}",
+                                fontFamily = MarsTokens.TelemetryMono,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MarsTokens.uiAccentGold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (selectedTag != null && snapshot.corporationProvidesTag(selectedTag!!)) {
+                    Text(
+                        text = "${strings.corpTagSourceNote}: ${corp.name(strings.isPersian)}",
+                        fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                        fontSize = 10.sp,
+                        color = MarsTokens.uiAccentGold,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SelfTableauFilterChip(
+                        label = "${strings.filterAllCards} (${snapshot.totalPlayedCards})",
+                        selected = selectedCategoryFilter == null,
+                        accent = MarsTokens.uiAccentGold,
+                        testTagName = "mars_self_filter_all",
+                        onClick = { selectedCategoryFilter = null },
+                    )
+                    SelfTableauFilterChip(
+                        label = strings.filterActiveBlue,
+                        selected = selectedCategoryFilter == MarsCardCategory.ACTIVE_BLUE,
+                        accent = MarsTokens.categoryColor(MarsCardCategory.ACTIVE_BLUE),
+                        testTagName = "mars_self_filter_blue",
+                        onClick = {
+                            selectedCategoryFilter =
+                                if (selectedCategoryFilter == MarsCardCategory.ACTIVE_BLUE) null else MarsCardCategory.ACTIVE_BLUE
+                        },
+                    )
+                    SelfTableauFilterChip(
+                        label = strings.filterAutomatedGreen,
+                        selected = selectedCategoryFilter == MarsCardCategory.AUTOMATED_GREEN,
+                        accent = MarsTokens.categoryColor(MarsCardCategory.AUTOMATED_GREEN),
+                        testTagName = "mars_self_filter_green",
+                        onClick = {
+                            selectedCategoryFilter =
+                                if (selectedCategoryFilter == MarsCardCategory.AUTOMATED_GREEN) null else MarsCardCategory.AUTOMATED_GREEN
+                        },
+                    )
+                    SelfTableauFilterChip(
+                        label = "${strings.filterEventsRed} (${snapshot.eventCount})",
+                        selected = selectedCategoryFilter == MarsCardCategory.EVENT_RED,
+                        accent = MarsTokens.categoryColor(MarsCardCategory.EVENT_RED),
+                        testTagName = "mars_self_filter_events",
+                        onClick = {
+                            selectedCategoryFilter =
+                                if (selectedCategoryFilter == MarsCardCategory.EVENT_RED) null else MarsCardCategory.EVENT_RED
+                        },
+                    )
+                }
+            }
+        }
+
+        if (filteredPlayedCards.isEmpty()) {
+            item {
+                Text(
+                    text = strings.noPlayedCardsYet,
+                    fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            }
+        } else {
+            items(
+                items = filteredPlayedCards.reversed(),
+                key = { "played_${it.sequenceOrder}_${it.cardId}" },
+            ) { item ->
+                MarsPlayedCardHistoryRow(
+                    item = item,
+                    ownerId = player.id,
+                    strings = strings,
+                    onInspect = { inspectingItem = it },
+                )
+            }
+        }
+    }
+
+    inspectingItem?.let { item ->
+        MarsProjectCardInspectDialog(
+            card = item.spec,
+            strings = strings,
+            onDismiss = { inspectingItem = null },
+            generationPlayed = item.generationPlayed,
+            ownerName = player.name,
+            storedResources = item.storedResources,
+        )
+    }
+}
+
+@Composable
+private fun SelfTableauFilterChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    testTagName: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = if (selected) accent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            width = if (selected) 1.3.dp else 0.8.dp,
+            color = if (selected) accent else MarsTokens.uiGoldBorder.copy(alpha = 0.6f),
+        ),
+        modifier = Modifier.testTag(testTagName),
+    ) {
+        Text(
+            text = label,
+            fontFamily = MarsTokens.TelemetryMono,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+        )
     }
 }
 

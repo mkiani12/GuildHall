@@ -292,7 +292,9 @@ service cloud.firestore {
         data.revision is int && data.revision >= 0 && data.revision <= 100000 &&
         data.boardState is map &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
-        data.updatedAt is timestamp && data.updatedAt <= request.time;
+        data.updatedAt is timestamp &&
+        data.updatedAt <= request.time &&
+        data.updatedAt >= request.time - duration.value(30, 's');
     }
 
     function isValidRoomAction(data) {
@@ -737,6 +739,7 @@ service cloud.firestore {
             inc.memberUids.size() == ext.memberUids.size() + 1 &&
             inc.memberUids.hasAll(ext.memberUids) &&
             changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt']) &&
+            request.time < ext.updatedAt + duration.value(1, 'h') &&
             !isBlockedBetween(uid, ext.hostUid)
           ) ||
           // Action 2: Leave an open LOBBY room (non-host removes only self)
@@ -780,7 +783,7 @@ service cloud.firestore {
         isValidOnlineRoom(request.resource.data) &&
         canApplyRoomUpdate(request.resource.data, resource.data, request.auth.uid);
 
-      // Delete allowed either by host while in LOBBY, OR by any member once room has been empty for >= 90 server seconds
+      // Delete allowed by host in LOBBY, by any member after >= 90s empty, OR by any member after >= 1h inactivity
       allow delete: if isSignedIn() &&
         isValidRoomCode(roomId) &&
         (
@@ -793,6 +796,15 @@ service cloud.firestore {
             'emptySince' in existing() &&
             existing().emptySince is timestamp &&
             request.time >= existing().emptySince + duration.value(90, 's')
+          ) ||
+          (
+            request.auth.uid in existing().memberUids &&
+            (
+              ('updatedAt' in existing() && existing().updatedAt is timestamp &&
+                request.time >= existing().updatedAt + duration.value(1, 'h')) ||
+              (!('updatedAt' in existing()) && 'createdAt' in existing() && existing().createdAt is timestamp &&
+                request.time >= existing().createdAt + duration.value(1, 'h'))
+            )
           )
         );
 

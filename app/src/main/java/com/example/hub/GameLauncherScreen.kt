@@ -74,6 +74,7 @@ import com.example.core.profile.ProfileAvatarPickerDialog
 import com.example.core.registry.GameCatalog
 import com.example.core.registry.GameDescriptor
 import com.example.core.registry.GuildPlayMode
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
@@ -87,6 +88,8 @@ import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.core.ui.LiveBeaconDot
 import com.example.core.ui.PressableTabletopCard
+import com.example.core.ui.ResumeOrRestartMatchDialog
+import com.example.core.ui.SavedLocalMatchBannerCard
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
 import com.example.games.chinatown.ui.components.RulesReferenceBottomSheet
@@ -112,6 +115,9 @@ fun GameLauncherScreen(
     onSelectPlayMode: (GuildPlayMode) -> Unit,
     onOpenTutorial: () -> Unit,
     onBack: () -> Unit,
+    savedLocalMatch: SavedLocalMatchSummary? = null,
+    onResumeSavedMatch: () -> Unit = {},
+    onRestartSavedMatch: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
@@ -119,6 +125,7 @@ fun GameLauncherScreen(
     var showRulesSheet by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var showTrophyDialog by remember { mutableStateOf(false) }
+    var showResumeOrRestartDialog by remember { mutableStateOf(false) }
 
     val gameBadges = remember(game.gameId) { AchievementCatalog.byGame(game.gameId) }
     val unlockedForGame = gameBadges.count { achievementState.isUnlocked(it.id) }
@@ -480,6 +487,16 @@ fun GameLauncherScreen(
                             BrassOrnamentDivider(modifier = Modifier.weight(1f))
                         }
 
+                        if (savedLocalMatch != null) {
+                            SavedLocalMatchBannerCard(
+                                summary = savedLocalMatch,
+                                gameTitle = game.title(strings.isPersian),
+                                isPersian = strings.isPersian,
+                                onResume = onResumeSavedMatch,
+                                onRestart = onRestartSavedMatch,
+                            )
+                        }
+
                         // Hero Full-Width Card: Live Online Arena
                         if (hasOnline) {
                             HeroOnlinePlayModeCard(
@@ -535,7 +552,11 @@ fun GameLauncherScreen(
                                         isPersian = strings.isPersian,
                                         onClick = {
                                             haptics.cardTap()
-                                            onSelectPlayMode(GuildPlayMode.PASS_AND_PLAY)
+                                            if (savedLocalMatch != null) {
+                                                showResumeOrRestartDialog = true
+                                            } else {
+                                                onSelectPlayMode(GuildPlayMode.PASS_AND_PLAY)
+                                            }
                                         },
                                         modifier = Modifier
                                             .weight(1f)
@@ -696,6 +717,23 @@ fun GameLauncherScreen(
             state = achievementState,
             initialGameId = game.gameId,
             onDismiss = { showTrophyDialog = false },
+        )
+    }
+
+    if (showResumeOrRestartDialog && savedLocalMatch != null) {
+        ResumeOrRestartMatchDialog(
+            gameTitle = game.title(strings.isPersian),
+            summary = savedLocalMatch,
+            isPersian = strings.isPersian,
+            onResume = {
+                showResumeOrRestartDialog = false
+                onResumeSavedMatch()
+            },
+            onRestart = {
+                showResumeOrRestartDialog = false
+                onRestartSavedMatch()
+            },
+            onDismiss = { showResumeOrRestartDialog = false },
         )
     }
 }

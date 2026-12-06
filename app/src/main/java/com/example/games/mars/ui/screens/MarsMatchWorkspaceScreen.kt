@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -77,6 +76,8 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.registry.GameCatalog
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
@@ -84,9 +85,9 @@ import com.example.core.theme.LacquerRed
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
+import com.example.core.ui.MatchRecoveryOverlay
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.games.mars.data.MarsCardCatalog
-import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.engine.MarsRulesEngine
 import com.example.games.mars.model.MarsHexSpace
 import com.example.games.mars.model.MarsMatchState
@@ -108,6 +109,7 @@ import com.example.games.mars.ui.components.MarsPrivacyCurtainOverlay
 import com.example.games.mars.ui.components.MarsProjectDeckDialog
 import com.example.games.mars.ui.components.MarsResearchPhaseOverlay
 import com.example.games.mars.ui.components.MarsResourceLegendDialog
+import com.example.games.mars.ui.components.MarsRivalsDetailDialog
 import com.example.games.mars.ui.components.MarsSpaceTabletopBackdrop
 import com.example.games.mars.ui.components.MarsTabletopDeckStack
 import com.example.games.mars.ui.components.MarsTelemetryHud
@@ -131,6 +133,10 @@ fun MarsMatchWorkspaceScreen(
     nearbyState: NearbyConnectionUiState = NearbyConnectionUiState(),
     activeOnlineHostUid: String? = null,
     currentOnlineUid: String? = null,
+    savedLocalMatch: SavedLocalMatchSummary? = uiState.savedLocalMatch,
+    isReconnectingOnline: Boolean = false,
+    onResumeSavedMatch: () -> Unit = { viewModel.resumeSavedLocalMatch() },
+    onRestartLocalMatch: () -> Unit = { viewModel.restartLocalMatch() },
     onExitToHub: () -> Unit,
     onTerminateMatchAsHost: () -> Unit = onExitToHub,
 ) {
@@ -172,6 +178,7 @@ fun MarsMatchWorkspaceScreen(
 
     BackHandler {
         when {
+            state == null || state.phase == MarsPhase.MARS_GAME_OVER -> onExitToHub()
             consoleDetent == MarsConsoleDetent.EXPANDED -> {
                 haptics.cardTap()
                 consoleDetent = MarsConsoleDetent.SPLIT
@@ -185,18 +192,19 @@ fun MarsMatchWorkspaceScreen(
     }
 
     if (state == null) {
-        TabletopAtmosphereBackground(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (strings.isPersian) "در حال بارگذاری اطلس تارسیس..." else "Initializing Tharsis Telemetry...",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+        val marsTitle = remember(strings.isPersian) {
+            GameCatalog.gameById(GameCatalog.MARS_ID)?.title(strings.isPersian) ?: "Terraforming Mars"
         }
+        MatchRecoveryOverlay(
+            gameId = GameCatalog.MARS_ID,
+            gameTitle = marsTitle,
+            savedLocalMatch = savedLocalMatch,
+            isReconnectingOnline = isReconnectingOnline,
+            isPersian = strings.isPersian,
+            onResumeSavedMatch = onResumeSavedMatch,
+            onRestartNewMatch = onRestartLocalMatch,
+            onExitToHub = onExitToHub,
+        )
         return
     }
 
@@ -603,8 +611,9 @@ fun MarsMatchWorkspaceScreen(
     }
 
     if (uiState.showOpponentsSheet) {
-        MarsRivalsDialog(
+        MarsRivalsDetailDialog(
             state = state,
+            viewingPlayerId = viewingPlayer.id,
             strings = strings,
             onDismiss = { viewModel.setOpponentsSheetVisible(false) },
         )
@@ -665,17 +674,37 @@ fun MarsMatchWorkspaceScreen(
                 onLeaveKeepOpen = null,
                 onStay = { showLeaveConfirm = false },
             )
-            else -> LeaveTableConfirmDialog(
-                title = appStrings.leaveTableTitle,
-                body = appStrings.leaveTableBody,
-                leaveLabel = appStrings.leaveButton,
-                stayLabel = appStrings.stayButton,
-                onLeave = {
-                    showLeaveConfirm = false
-                    onExitToHub()
-                },
-                onStay = { showLeaveConfirm = false },
-            )
+            else -> {
+                val isLocalResumable = state.mode == MarsPlayMode.PASS_AND_PLAY || state.mode == MarsPlayMode.SOLO_14_GEN
+                LeaveTableConfirmDialog(
+                    title = appStrings.leaveTableTitle,
+                    body = if (isLocalResumable) {
+                        if (appStrings.isPersian) {
+                            "پیشرفت فعلی شما به‌صورت خودکار ذخیره می‌شود تا بعداً بتوانید بازی را ادامه دهید."
+                        } else {
+                            "Your current local match progress is saved automatically so you can resume anytime."
+                        }
+                    } else {
+                        appStrings.leaveTableBody
+                    },
+                    leaveLabel = appStrings.leaveButton,
+                    stayLabel = appStrings.stayButton,
+                    onLeave = {
+                        showLeaveConfirm = false
+                        onExitToHub()
+                    },
+                    onStay = { showLeaveConfirm = false },
+                    restartLabel = if (isLocalResumable) {
+                        if (appStrings.isPersian) "شروع مجدد بازی" else "Restart Match"
+                    } else null,
+                    onRestart = if (isLocalResumable) {
+                        {
+                            showLeaveConfirm = false
+                            onRestartLocalMatch()
+                        }
+                    } else null,
+                )
+            }
         }
     }
 }
@@ -933,113 +962,6 @@ private fun MarsNonHexPromptDialog(
                     ) {
                         Text(strings.skipBtn, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MarsRivalsDialog(
-    state: MarsMatchState,
-    strings: MarsStringBundle,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.5.dp, BurnishedGold),
-            shadowElevation = 10.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = strings.rivalsTitle,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                LazyColumn(
-                    modifier = Modifier.height(330.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.players) { p ->
-                        val corp = MarsCorpCatalog.get(p.corporationId)
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.2.dp, Color(p.colorHex).copy(alpha = 0.8f)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(p.colorHex)),
-                                        )
-                                        Text(
-                                            text = "${p.name} · ${corp.name(strings.isPersian)}",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(7.dp),
-                                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                                        border = BorderStroke(0.8.dp, BurnishedGold),
-                                    ) {
-                                        Text(
-                                            text = "TR ${p.tr}",
-                                            fontFamily = MarsTokens.TelemetryMono,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = MarsTokens.uiAccentGold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "M€ ${p.resources.mc} (${p.production.mc}) · Steel ${p.resources.steel} (+${p.production.steel}) · Ti ${p.resources.titanium} (+${p.production.titanium})",
-                                    fontFamily = MarsTokens.TelemetryMono,
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = "Plants ${p.resources.plants} (+${p.production.plants}) · Power ${p.resources.energy} (+${p.production.energy}) · Heat ${p.resources.heat} (+${p.production.heat}) · Hand ${p.handCardIds.size}",
-                                    fontFamily = MarsTokens.TelemetryMono,
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-                BeveledLacquerCtaButton(
-                    onClick = onDismiss,
-                    shimmer = false,
-                    cornerRadius = 14.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = if (strings.isPersian) "بستن" else "Close",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = IvoryCardSurface,
-                    )
                 }
             }
         }

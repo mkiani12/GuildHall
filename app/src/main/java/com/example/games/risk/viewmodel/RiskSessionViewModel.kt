@@ -13,8 +13,17 @@ import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionsManager
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.multiplayer.nearby.NearbySeatReconciler
+import com.example.core.preparation.GamePreparationAction
+import com.example.core.preparation.GamePreparationCodec
+import com.example.core.preparation.GamePreparationEngine
+import com.example.core.preparation.GamePreparationState
+import com.example.core.preparation.PreparationActionTypes
+import com.example.core.preparation.PreparationPhase
 import com.example.core.profile.UserPreferencesStore
 import com.example.core.registry.GameCatalog
+import com.example.core.storage.ActiveMatchPersistenceStore
+import com.example.core.storage.SavedLocalMatchRecord
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.risk.engine.RiskBotAi
@@ -37,6 +46,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,6 +60,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -87,6 +98,9 @@ data class RiskUiState(
     // Nearby Local Setup
     val nearbyRoster: List<LobbySeat> = emptyList(),
     val nearbyVoiceChatEnabled: Boolean = true,
+    // Toggleable Game Preparation Stage
+    val preparationStageEnabled: Boolean = false,
+    val activePreparation: GamePreparationState? = null,
     // Active Match State
     val gameState: RiskGameState? = null,
     val viewingPlayerId: String? = null,
@@ -114,11 +128,13 @@ data class RiskUiState(
     val showOtherPlayersDiceRolls: Boolean = true,
     val isBotThinking: Boolean = false,
     val bannerMessage: String? = null,
+    val savedLocalMatch: SavedLocalMatchSummary? = null,
 )
 
 class RiskSessionViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = UserPreferencesStore(application)
+    private val matchStore = ActiveMatchPersistenceStore(application)
     val nearbyManager = NearbyConnectionsManager.shared(application)
     private var cachedFirestoreRepo: FirestoreOnlineRepository? = null
     private var sharedSoundManager: GuildSoundManager? = null
@@ -145,6 +161,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     val matchCompletions: SharedFlow<RiskMatchCompletionSummary> = _matchCompletions.asSharedFlow()
 
     private var botTurnJob: Job? = null
+    private var prepBotJob: Job? = null
     private var chargeClearJob: Job? = null
     private var onlineActionsJob: Job? = null
     private var disconnectWatchdogJob: Job? = null
@@ -167,12 +184,14 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     init {
         viewModelScope.launch {
             val persistentId = prefs.getOrCreateDevicePlayerId()
+            val savedSummary = withContext(Dispatchers.IO) {
+                matchStore.loadLocalMatchSummary(GameCatalog.RISK_ID)
+            }
             _uiState.update { current ->
-                if (current.gameState == null) {
-                    current.copy(localPlayerId = persistentId)
-                } else {
-                    current
-                }
+                current.copy(
+                    localPlayerId = if (current.gameState == null) persistentId else current.localPlayerId,
+                    savedLocalMatch = current.savedLocalMatch ?: savedSummary,
+                )
             }
         }
         observeNearbyPackets()
@@ -213,6 +232,148 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setSetupStyle(style: RiskSetupStyle) {
         _uiState.update { it.copy(selectedSetupStyle = style) }
+    }
+
+    fun setPreparationStageEnabled(enabled: Boolean) {
+        val cur = _uiState.value
+        _uiState.update { it.copy(preparationStageEnabled = enabled) }
+        if (nearbyState.value.role == NearbyRole.HOST && cur.gameState == null && cur.activePreparation == null) {
+            val snapshot = nearbyRawSeats.toList().ifEmpty { cur.nearbyRoster }
+            nearbyManager.broadcastRoster(
+                roster = snapshot,
+                voiceChatEnabled = cur.nearbyVoiceChatEnabled,
+                prepEnabled = enabled,
+            )
+        }
+    }
+
+    private fun beginLocalPreparation(seats: List<LobbySeat>, mode: GameMode) {
+        prepBotJob?.cancel()
+        val initial = GamePreparationEngine.createPreparation(
+            gameId = GameCatalog.RISK_ID,
+            mode = mode.name,
+            seats = seats,
+        )
+        _uiState.update { it.copy(activePreparation = initial, bannerMessage = null) }
+        if (mode == GameMode.NEARBY_LOCAL && nearbyState.value.role == NearbyRole.HOST) {
+            nearbyManager.broadcastPreparationState(
+                gameId = GameCatalog.RISK_ID,
+                prepStateJson = GamePreparationCodec.encodeState(initial),
+                voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+            )
+        }
+        schedulePrepBotIfNeeded(initial)
+    }
+
+    private fun applyAuthoritativePreparation(nextPrep: GamePreparationState) {
+        _uiState.update { it.copy(activePreparation = nextPrep, bannerMessage = null) }
+        if (nextPrep.mode == GameMode.NEARBY_LOCAL.name && nearbyState.value.role == NearbyRole.HOST) {
+            nearbyManager.broadcastPreparationState(
+                gameId = GameCatalog.RISK_ID,
+                prepStateJson = GamePreparationCodec.encodeState(nextPrep),
+                voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+            )
+        }
+        schedulePrepBotIfNeeded(nextPrep)
+    }
+
+    private fun schedulePrepBotIfNeeded(prep: GamePreparationState) {
+        val isHostOrPnp = prep.mode == GameMode.PASS_AND_PLAY.name ||
+            (prep.mode == GameMode.NEARBY_LOCAL.name && nearbyState.value.role == NearbyRole.HOST)
+        if (!isHostOrPnp) return
+        val botAction = GamePreparationEngine.nextBotAction(prep) ?: return
+        prepBotJob?.cancel()
+        prepBotJob = viewModelScope.launch {
+            delay(360L)
+            val latest = _uiState.value.activePreparation ?: return@launch
+            if (latest.prepId != prep.prepId || latest.revision != prep.revision) return@launch
+            GamePreparationEngine.applyAction(latest, botAction)
+                .onSuccess { updated ->
+                    playSfx(BoardSfx.BUTTON_CLICK)
+                    applyAuthoritativePreparation(updated)
+                }
+        }
+    }
+
+    fun rollPreparationDie(seatId: String) {
+        val prep = _uiState.value.activePreparation ?: return
+        val action = GamePreparationAction(
+            seatId = seatId,
+            type = PreparationActionTypes.ROLL_DIE,
+            expectedRound = prep.roundNumber,
+        )
+        if (prep.mode == GameMode.NEARBY_LOCAL.name && nearbyState.value.role != NearbyRole.HOST) {
+            if (seatId != _uiState.value.localPlayerId) return
+            nearbyManager.sendPreparationActionToHost(GameCatalog.RISK_ID, GamePreparationCodec.encodeAction(action))
+            playSfx(BoardSfx.DICE_ROLL)
+            return
+        }
+        GamePreparationEngine.applyAction(prep, action)
+            .onSuccess { updated ->
+                playSfx(BoardSfx.DICE_ROLL)
+                applyAuthoritativePreparation(updated)
+            }
+            .onFailure { err -> postBanner(err.message ?: "Unable to roll preparation die.") }
+    }
+
+    fun rollAllPendingPreparationDice() {
+        val prep = _uiState.value.activePreparation ?: return
+        if (prep.mode != GameMode.PASS_AND_PLAY.name) return
+        GamePreparationEngine.rollAllPendingInRound(prep)
+            .onSuccess { updated ->
+                playSfx(BoardSfx.DICE_ROLL)
+                applyAuthoritativePreparation(updated)
+            }
+            .onFailure { err -> postBanner(err.message ?: "Unable to roll remaining dice.") }
+    }
+
+    fun pickPreparationColor(seatId: String, colorIndex: Int) {
+        val prep = _uiState.value.activePreparation ?: return
+        val action = GamePreparationAction(
+            seatId = seatId,
+            type = PreparationActionTypes.PICK_COLOR,
+            colorIndex = colorIndex,
+        )
+        if (prep.mode == GameMode.NEARBY_LOCAL.name && nearbyState.value.role != NearbyRole.HOST) {
+            if (seatId != _uiState.value.localPlayerId) return
+            nearbyManager.sendPreparationActionToHost(GameCatalog.RISK_ID, GamePreparationCodec.encodeAction(action))
+            playSfx(BoardSfx.BUTTON_CLICK)
+            return
+        }
+        GamePreparationEngine.applyAction(prep, action)
+            .onSuccess { updated ->
+                playSfx(BoardSfx.BUTTON_CLICK)
+                applyAuthoritativePreparation(updated)
+            }
+            .onFailure { err -> postBanner(err.message ?: "Unable to pick color.") }
+    }
+
+    fun cancelPreparation() {
+        prepBotJob?.cancel()
+        val prev = _uiState.value.activePreparation
+        _uiState.update { it.copy(activePreparation = null) }
+        if (prev?.mode == GameMode.NEARBY_LOCAL.name && nearbyState.value.role == NearbyRole.HOST) {
+            nearbyManager.broadcastPreparationState(
+                gameId = GameCatalog.RISK_ID,
+                prepStateJson = null,
+                voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+            )
+        }
+    }
+
+    fun launchPreparedMatch() {
+        val prep = _uiState.value.activePreparation ?: return
+        if (prep.phaseEnum() != PreparationPhase.ORDER_REVEAL) return
+        val finalSeats = GamePreparationEngine.buildFinalOrderedSeats(prep)
+        prepBotJob?.cancel()
+        when (prep.mode) {
+            GameMode.PASS_AND_PLAY.name -> startPassAndPlayMatch(overrideSeats = finalSeats)
+            GameMode.NEARBY_LOCAL.name -> {
+                if (nearbyState.value.role == NearbyRole.HOST) {
+                    startNearbyMatchAsHost(overrideSeats = finalSeats)
+                }
+            }
+        }
     }
 
     fun setGlobalBotDifficulty(difficulty: RiskBotDifficulty) {
@@ -322,10 +483,14 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun startPassAndPlayMatch() {
+    fun startPassAndPlayMatch(overrideSeats: List<LobbySeat>? = null) {
         val cur = _uiState.value
-        val seats = cur.passAndPlaySeats.take(6)
+        val seats = (overrideSeats ?: cur.passAndPlaySeats).take(6)
         if (seats.size < 2) return
+        if (overrideSeats == null && cur.preparationStageEnabled) {
+            beginLocalPreparation(seats, GameMode.PASS_AND_PLAY)
+            return
+        }
         val match = RiskEngine.createNewMatch(
             seats = seats,
             mode = GameMode.PASS_AND_PLAY,
@@ -336,11 +501,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val humanCount = match.players.count { !it.isBot }
         val firstPlayer = match.activePlayer()
         val showCurtain = humanCount > 1 && firstPlayer != null && !firstPlayer.isBot
+        val initialViewId = match.players.firstOrNull { !it.isBot }?.id ?: firstPlayer?.id ?: seats.first().id
         playSfx(BoardSfx.MILESTONE_FANFARE)
         _uiState.update {
             it.copy(
+                activePreparation = null,
                 gameState = match,
-                viewingPlayerId = firstPlayer?.id ?: seats.first().id,
+                viewingPlayerId = initialViewId,
                 privacyCurtainForPlayerId = if (showCurtain) firstPlayer.id else null,
                 activeOnlineRoomCode = null,
                 activeOnlineHostUid = null,
@@ -354,6 +521,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 bannerMessage = null,
             )
         }
+        syncLocalPersistence(match, initialViewId)
         maybeScheduleBotTurn()
     }
 
@@ -441,19 +609,27 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (nearbyState.value.role != NearbyRole.HOST || _uiState.value.gameState != null) return
         _uiState.update { it.copy(nearbyVoiceChatEnabled = enabled) }
         val snapshot = nearbyRawSeats.toList().ifEmpty { _uiState.value.nearbyRoster }
-        nearbyManager.broadcastRoster(snapshot, voiceChatEnabled = enabled)
+        nearbyManager.broadcastRoster(
+            roster = snapshot,
+            voiceChatEnabled = enabled,
+            prepEnabled = _uiState.value.preparationStageEnabled,
+        )
     }
 
     fun connectToNearbyTable(endpointId: String, tableName: String) {
         nearbyManager.connectToTable(endpointId, tableName)
     }
 
-    fun startNearbyMatchAsHost() {
+    fun startNearbyMatchAsHost(overrideSeats: List<LobbySeat>? = null) {
         val cur = _uiState.value
         if (nearbyState.value.role != NearbyRole.HOST) return
-        val seats = cur.nearbyRoster.ifEmpty { nearbyRawSeats.toList() }
+        val seats = overrideSeats ?: cur.nearbyRoster.ifEmpty { nearbyRawSeats.toList() }
         if (seats.size !in 2..6) {
             postBanner("Need 2 to 6 commanders connected to launch Risk.")
+            return
+        }
+        if (overrideSeats == null && cur.preparationStageEnabled) {
+            beginLocalPreparation(seats, GameMode.NEARBY_LOCAL)
             return
         }
         val state = RiskEngine.createNewMatch(
@@ -466,6 +642,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         playSfx(BoardSfx.MILESTONE_FANFARE)
         _uiState.update {
             it.copy(
+                activePreparation = null,
                 gameState = state,
                 viewingPlayerId = cur.localPlayerId,
                 privacyCurtainForPlayerId = null,
@@ -481,10 +658,17 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun stopNearbySession() {
+        prepBotJob?.cancel()
         nearbyManager.stopAll()
         nearbyEndpointToPlayerId.clear()
         nearbyRawSeats.clear()
-        _uiState.update { it.copy(nearbyRoster = emptyList(), nearbyVoiceChatEnabled = true) }
+        _uiState.update {
+            it.copy(
+                nearbyRoster = emptyList(),
+                nearbyVoiceChatEnabled = true,
+                activePreparation = null,
+            )
+        }
     }
 
     private fun observeNearbyPackets() {
@@ -578,7 +762,25 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                             nearbyRawSeats.clear()
                             nearbyRawSeats.addAll(updatedSeats)
                             _uiState.update { it.copy(nearbyRoster = updatedSeats) }
-                            nearbyManager.broadcastRoster(updatedSeats, voiceChatEnabled = voiceEnabled)
+                            nearbyManager.broadcastRoster(
+                                roster = updatedSeats,
+                                voiceChatEnabled = voiceEnabled,
+                                prepEnabled = _uiState.value.preparationStageEnabled,
+                            )
+                            _uiState.value.activePreparation?.let { currentPrep ->
+                                val valid = currentPrep.seats.any { it.seatId == incomingPid }
+                                if (!valid) {
+                                    _uiState.update { it.copy(activePreparation = null) }
+                                    nearbyManager.broadcastPreparationState(GameCatalog.RISK_ID, null, voiceEnabled)
+                                } else {
+                                    nearbyManager.sendPreparationStateToEndpoint(
+                                        endpointId = endpointId,
+                                        gameId = GameCatalog.RISK_ID,
+                                        prepStateJson = GamePreparationCodec.encodeState(currentPrep),
+                                        voiceChatEnabled = voiceEnabled,
+                                    )
+                                }
+                            }
                         }
                     }
                     "SEAT_ASSIGNED" -> {
@@ -600,7 +802,36 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                             current.copy(
                                 nearbyRoster = packet.roster ?: current.nearbyRoster,
                                 nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: current.nearbyVoiceChatEnabled,
+                                preparationStageEnabled = packet.prepEnabled ?: current.preparationStageEnabled,
                             )
+                        }
+                    }
+                    "PREP_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.HOST) {
+                            val decodedPrep = packet.prepStateJson
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { GamePreparationCodec.decodeState(it) }
+                            _uiState.update { current ->
+                                current.copy(
+                                    activePreparation = decodedPrep,
+                                    nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: current.nearbyVoiceChatEnabled,
+                                )
+                            }
+                        }
+                    }
+                    "PREP_ACTION" -> {
+                        if (nearbyState.value.role == NearbyRole.HOST) {
+                            val raw = packet.prepActionJson ?: return@collect
+                            val action = GamePreparationCodec.decodeAction(raw) ?: return@collect
+                            if (!packet.senderPlayerId.isNullOrBlank() && packet.senderPlayerId != action.seatId) {
+                                return@collect
+                            }
+                            val currentPrep = _uiState.value.activePreparation ?: return@collect
+                            GamePreparationEngine.applyAction(currentPrep, action)
+                                .onSuccess { updated ->
+                                    playSfx(BoardSfx.BUTTON_CLICK)
+                                    applyAuthoritativePreparation(updated)
+                                }
                         }
                     }
                     "STATE_SYNC" -> {
@@ -611,8 +842,11 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         if (prev != null && remoteState.revision < prev.revision && remoteState.sessionId == prev.sessionId) {
                             return@collect
                         }
-                        packet.voiceChatEnabled?.let { enabled ->
-                            _uiState.update { it.copy(nearbyVoiceChatEnabled = enabled) }
+                        _uiState.update {
+                            it.copy(
+                                activePreparation = null,
+                                nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: it.nearbyVoiceChatEnabled,
+                            )
                         }
                         applySyncedState(remoteState, viewingId = cur.localPlayerId)
                     }
@@ -669,8 +903,20 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     // Still in lobby: remove disconnected guest cleanly so no ghost seat remains
                     nearbyRawSeats.removeAll { it.id == disconnectedPlayerId && !it.host }
                     val snapshot = nearbyRawSeats.toList()
-                    _uiState.update { it.copy(nearbyRoster = snapshot) }
-                    nearbyManager.broadcastRoster(snapshot, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                    val hadPrep = _uiState.value.activePreparation != null
+                    _uiState.update { it.copy(nearbyRoster = snapshot, activePreparation = null) }
+                    nearbyManager.broadcastRoster(
+                        roster = snapshot,
+                        voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+                        prepEnabled = _uiState.value.preparationStageEnabled,
+                    )
+                    if (hadPrep) {
+                        nearbyManager.broadcastPreparationState(
+                            gameId = GameCatalog.RISK_ID,
+                            prepStateJson = null,
+                            voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+                        )
+                    }
                 }
             }
         }
@@ -742,7 +988,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 decoded?.players
                     ?.filter { !it.isBot && !it.isEliminated && it.id != uid && it.disconnectedAtEpochMs == null }
                     ?.forEach { p -> onlineMemberLastSeenMs.putIfAbsent(p.id, nowMs) }
-                if (onlineActionsJob == null) {
+                if (onlineActionsJob?.isActive != true) {
                     startHostOnlineActionProcessor(room.roomCode)
                 }
                 ensureDisconnectWatchdogRunning()
@@ -755,17 +1001,19 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun startOnlineRiskMatchAsHost(
         room: OnlineRoomSummary,
         victoryMode: RiskVictoryMode = _uiState.value.selectedVictoryMode,
+        overrideSeats: List<LobbySeat>? = null,
     ) {
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         if (room.hostUid != uid || room.gameId != GameCatalog.RISK_ID || room.status != "LOBBY") return
-        if (room.roster.size !in 2..6) {
+        val seats = overrideSeats ?: room.roster
+        if (seats.size !in 2..6) {
             postBanner("Need 2 to 6 commanders in the online lobby to start Risk.")
             return
         }
         if (!isStartingOnlineMatch.compareAndSet(false, true)) return
         val state = RiskEngine.createNewMatch(
-            seats = room.roster,
+            seats = seats,
             mode = GameMode.ONLINE,
             victoryMode = victoryMode,
             setupStyle = RiskSetupStyle.AUTO_DEAL,
@@ -786,6 +1034,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     phase = state.phase,
                     revision = state.revision,
                     boardMap = rawMap,
+                    updatedRoster = seats,
                 ).onSuccess {
                     playSfx(BoardSfx.MILESTONE_FANFARE)
                     _uiState.update {
@@ -1556,6 +1805,14 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
+        if (activeState?.modeEnum() == GameMode.PASS_AND_PLAY) {
+            if (activeState.phaseEnum() == RiskPhase.GAME_OVER) {
+                matchStore.clearLocalMatch(GameCatalog.RISK_ID)
+                _uiState.update { it.copy(savedLocalMatch = null) }
+            } else {
+                persistActiveMatchOnBackground()
+            }
+        }
         botTurnJob?.cancel()
         botTurnJob = null
         chargeClearJob?.cancel()
@@ -1816,6 +2073,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
+        if (next.modeEnum() == GameMode.PASS_AND_PLAY) {
+            syncLocalPersistence(next, nextViewingId)
+        }
+
         if (next.phaseEnum() == RiskPhase.GAME_OVER) {
             maybeEmitMatchCompletion(next)
         } else {
@@ -1829,6 +2090,9 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         onlineRoomCode: String?,
     ) {
         _uiState.update { it.copy(gameState = nextState) }
+        if (nextState.modeEnum() == GameMode.PASS_AND_PLAY) {
+            syncLocalPersistence(nextState, _uiState.value.viewingPlayerId)
+        }
         if (broadcastNearby) {
             nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(nextState))
         }
@@ -2113,9 +2377,147 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(bannerMessage = message) }
     }
 
+    private fun syncLocalPersistence(state: RiskGameState, viewingId: String?) {
+        if (state.modeEnum() != GameMode.PASS_AND_PLAY) return
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) {
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            viewModelScope.launch(Dispatchers.IO) {
+                matchStore.clearLocalMatch(GameCatalog.RISK_ID)
+            }
+            return
+        }
+        val summary = ActiveMatchPersistenceStore.buildRiskSummary(state, viewingId)
+        _uiState.update { it.copy(savedLocalMatch = summary) }
+        val encoded = RiskStateCodec.stateToJson(state)
+        viewModelScope.launch(Dispatchers.IO) {
+            matchStore.saveLocalMatch(SavedLocalMatchRecord(summary = summary, stateJson = encoded))
+        }
+    }
+
+    fun persistActiveMatchOnBackground() {
+        val ui = _uiState.value
+        val state = ui.gameState ?: return
+        if (state.modeEnum() != GameMode.PASS_AND_PLAY) return
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) {
+            matchStore.clearLocalMatch(GameCatalog.RISK_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return
+        }
+        val summary = ActiveMatchPersistenceStore.buildRiskSummary(state, ui.viewingPlayerId)
+        matchStore.saveLocalMatch(
+            SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = RiskStateCodec.stateToJson(state),
+            ),
+        )
+        _uiState.update { it.copy(savedLocalMatch = summary) }
+    }
+
+    fun resumeSavedLocalMatch(): Boolean {
+        val record = matchStore.loadLocalMatch(GameCatalog.RISK_ID)
+        if (record == null) {
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
+        val decoded = RiskStateCodec.stateFromJson(record.stateJson)
+        if (decoded == null ||
+            decoded.phaseEnum() == RiskPhase.GAME_OVER ||
+            decoded.modeEnum() != GameMode.PASS_AND_PLAY
+        ) {
+            matchStore.clearLocalMatch(GameCatalog.RISK_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
+        botTurnJob?.cancel()
+        botTurnJob = null
+        chargeClearJob?.cancel()
+        chargeClearJob = null
+        val activePlayer = decoded.activePlayer()
+        val resolvedViewing = activePlayer?.id
+            ?: record.summary.viewingPlayerId?.takeIf { id -> decoded.playerById(id) != null }
+            ?: decoded.players.firstOrNull { !it.isBot }?.id
+            ?: decoded.players.firstOrNull()?.id
+        val activeHumanCount = decoded.players.count { !it.isBot && !it.isEliminated }
+        val showCurtain = activeHumanCount > 1 && activePlayer != null && !activePlayer.isBot
+        _uiState.update {
+            it.copy(
+                gameState = decoded,
+                viewingPlayerId = resolvedViewing,
+                privacyCurtainForPlayerId = if (showCurtain) activePlayer.id else null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
+                selectedOriginId = null,
+                selectedTargetId = null,
+                selectedCardIds = emptySet(),
+                showCardsSheet = false,
+                showMissionDialog = false,
+                showObjectivesSheet = false,
+                showRulesDialog = false,
+                showBattleLogSheet = false,
+                showCommandersSheet = false,
+                newlyRevealedObjective = null,
+                lastConqueredTerritoryId = null,
+                activeBattleAnimation = null,
+                activeTerritoryCharge = null,
+                activeEnemyTurnCharges = emptyMap(),
+                isBotThinking = false,
+                bannerMessage = null,
+                savedLocalMatch = record.summary,
+            )
+        }
+        maybeScheduleBotTurn()
+        return true
+    }
+
+    fun discardSavedLocalMatch() {
+        matchStore.clearLocalMatch(GameCatalog.RISK_ID)
+        _uiState.update { it.copy(savedLocalMatch = null) }
+    }
+
+    fun restartLocalMatch() {
+        discardSavedLocalMatch()
+        startPassAndPlayMatch()
+    }
+
+    fun onAppForegrounded() {
+        val cur = _uiState.value
+        val state = cur.gameState ?: return
+        if (state.phaseEnum() == RiskPhase.GAME_OVER) return
+        if (cur.activeBattleAnimation != null) {
+            dismissBattleAnimation()
+        }
+        if (botTurnJob?.isActive != true) {
+            maybeScheduleBotTurn()
+        }
+        if (state.modeEnum() == GameMode.ONLINE) {
+            val uid = currentOnlineUser()?.uid ?: return
+            val roomCode = cur.activeOnlineRoomCode
+            val room = latestOnlineRoom
+            if (cur.activeOnlineHostUid == uid && !roomCode.isNullOrBlank()) {
+                if (onlineActionsJob?.isActive != true) {
+                    startHostOnlineActionProcessor(roomCode)
+                }
+                ensureDisconnectWatchdogRunning()
+            } else if (room != null) {
+                startOnlineClientHeartbeat(room)
+                val repo = getFirestoreRepo()
+                if (repo != null) {
+                    viewModelScope.launch {
+                        repo.submitRawRoomAction(
+                            room = room,
+                            actionType = RiskActionTypes.HEARTBEAT,
+                            payloadMap = mapOf("ts" to System.currentTimeMillis()),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         botTurnJob?.cancel()
+        prepBotJob?.cancel()
         chargeClearJob?.cancel()
         onlineActionsJob?.cancel()
         disconnectWatchdogJob?.cancel()

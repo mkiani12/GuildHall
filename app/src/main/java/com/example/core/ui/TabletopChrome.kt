@@ -687,6 +687,8 @@ fun LeaveTableConfirmDialog(
     stayLabel: String,
     onLeave: () -> Unit,
     onStay: () -> Unit,
+    restartLabel: String? = null,
+    onRestart: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onStay,
@@ -700,11 +702,32 @@ fun LeaveTableConfirmDialog(
             )
         },
         text = {
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (onRestart != null && !restartLabel.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = onRestart,
+                        border = BorderStroke(1.2.dp, BurnishedGold),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("leave_table_restart_btn"),
+                    ) {
+                        Text(
+                            text = restartLabel,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         },
         confirmButton = {
             TextButton(

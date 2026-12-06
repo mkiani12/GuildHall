@@ -1,10 +1,10 @@
 package com.example.games.mars.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,25 +21,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,15 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.OnLacquerRed
@@ -65,12 +64,15 @@ import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.games.mars.data.MarsCardCatalog
 import com.example.games.mars.data.MarsCardSpec
 import com.example.games.mars.data.MarsCorpCatalog
+import com.example.games.mars.engine.MarsPlayedCardHistoryItem
 import com.example.games.mars.engine.MarsRulesEngine
+import com.example.games.mars.engine.MarsTableauIntelHelper
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsPhase
 import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.model.MarsPlayerState
 import com.example.games.mars.model.MarsResourceType
+import com.example.games.mars.model.MarsTag
 import com.example.games.mars.model.MarsTileType
 import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.theme.MarsTokens
@@ -391,7 +393,31 @@ fun MarsResearchPhaseOverlay(
     var pickedSingle by remember(player.id, player.draftPackIds) { mutableStateOf<String?>(null) }
     var buySelection by remember(player.id, player.offeredCardIds) { mutableStateOf(setOf<String>()) }
     var isHandTrayExpanded by remember { mutableStateOf(true) }
+    var selectedShelfTab by remember(player.id) { mutableIntStateOf(0) } // 0 = Hand & Draft, 1 = Played & Tags
     var inspectingCard by remember { mutableStateOf<MarsCardSpec?>(null) }
+    var inspectingPlayedItem by remember { mutableStateOf<MarsPlayedCardHistoryItem?>(null) }
+    val rivals = remember(state.players, state.generation, player.id) {
+        MarsRulesEngine.orderedRivalsForDraft(state, player.id)
+    }
+    val passTarget = remember(state.players, state.generation, player.id) {
+        MarsRulesEngine.draftPassTargetPlayer(state, player.id)
+    }
+    val selfSnapshot = remember(
+        state.structuredLog.size,
+        player.playedCardIds,
+        player.playedEventIds,
+        player.corporationId,
+        player.cardResources,
+    ) {
+        MarsTableauIntelHelper.buildPlayerSnapshot(state, player)
+    }
+    var isRivalsStripExpanded by remember(state.phase, rivals.size) {
+        mutableStateOf(isDraft && rivals.isNotEmpty())
+    }
+    var showRivalsDetailDialog by remember { mutableStateOf(false) }
+    var detailFocusPlayerId by remember { mutableStateOf<String?>(null) }
+    var detailInitialTag by remember { mutableStateOf<MarsTag?>(null) }
+    var showHistoryLogDialog by remember { mutableStateOf(false) }
 
     val buyCost = buySelection.size * 3
     val canAffordBuy = MarsRulesEngine.maxBuyingPower(player, false, false) >= buyCost
@@ -460,10 +486,11 @@ fun MarsResearchPhaseOverlay(
                                     } else {
                                         if (strings.isPersian) "→ پادساعتگرد" else "← Counter-Clockwise"
                                     }
+                                    val targetSuffix = passTarget?.name?.let { " $it" }.orEmpty()
                                     if (strings.isPersian) {
-                                        "${player.name}: ۱ کارت برای درفت انتخاب کنید · پاس $dir (${player.draftPickedIds.size}/۴)"
+                                        "${player.name}: ۱ کارت برای درفت انتخاب کنید · پاس $dir$targetSuffix (${player.draftPickedIds.size}/۴)"
                                     } else {
-                                        "${player.name}: Pick 1 draft target · Pass $dir (${player.draftPickedIds.size}/4 drafted)"
+                                        "${player.name}: Pick 1 draft target · Pass $dir$targetSuffix (${player.draftPickedIds.size}/4 drafted)"
                                     }
                                 } else {
                                     if (strings.isPersian) {
@@ -505,9 +532,11 @@ fun MarsResearchPhaseOverlay(
                         }
                     }
 
-                    // Mini Mars Global Telemetry Context Strip (so players can verify card requirements while drafting!)
+                    // Mini Mars Global Telemetry Context Strip + Rival State Toggle
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -527,6 +556,112 @@ fun MarsResearchPhaseOverlay(
                             icon = { MarsTrGlobeIcon(size = 13.dp) },
                             value = "TR ${player.tr}",
                         )
+                        if (rivals.isNotEmpty()) {
+                            Surface(
+                                onClick = { isRivalsStripExpanded = !isRivalsStripExpanded },
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (isRivalsStripExpanded) MarsTokens.TrackCopperMid else MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(
+                                    0.9.dp,
+                                    if (isRivalsStripExpanded) BurnishedGold else MarsTokens.uiGoldBorder,
+                                ),
+                                modifier = Modifier.testTag("mars_draft_rivals_toggle_btn"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Groups,
+                                        contentDescription = strings.rivalsTitle,
+                                        tint = if (isRivalsStripExpanded) MarsTokens.ParchmentEdgeHighlight else MarsTokens.uiAccentGold,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = strings.draftRivalsBtn(rivals.size),
+                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isRivalsStripExpanded) MarsTokens.ParchmentEdgeHighlight else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    Icon(
+                                        imageVector = if (isRivalsStripExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                        tint = if (isRivalsStripExpanded) MarsTokens.ParchmentEdgeHighlight else MarsTokens.uiAccentGold,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Always-accessible Cards & Tags Inspector (Own + Rivals) during Draft & Research Buy
+                        Surface(
+                            onClick = {
+                                detailFocusPlayerId = if (rivals.isEmpty()) player.id else null
+                                detailInitialTag = null
+                                showRivalsDetailDialog = true
+                            },
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(0.9.dp, BurnishedGold),
+                            modifier = Modifier.testTag("mars_draft_cards_tags_btn"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Style,
+                                    contentDescription = strings.cardsAndTagsBtn,
+                                    tint = MarsTokens.uiAccentGold,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "${strings.cardsAndTagsBtn} (${selfSnapshot.totalPlayedCards})",
+                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+
+                        // Always-accessible Full Generation & Played-Cards Telemetry History during Draft & Research Buy
+                        Surface(
+                            onClick = { showHistoryLogDialog = true },
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(0.9.dp, MarsTokens.uiGoldBorder),
+                            modifier = Modifier.testTag("mars_draft_history_log_btn"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.History,
+                                    contentDescription = strings.historyLogBtn,
+                                    tint = MarsTokens.uiAccentGold,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = strings.historyLogBtn,
+                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                     MarsCopperTurnPhaseTracker(
                         state = state,
@@ -535,10 +670,44 @@ fun MarsResearchPhaseOverlay(
                         compact = true,
                     )
                 }
+                MarsCompactSelfTagStrip(
+                    snapshot = selfSnapshot,
+                    strings = strings,
+                    onTapTag = { tag ->
+                        detailFocusPlayerId = player.id
+                        detailInitialTag = tag
+                        showRivalsDetailDialog = true
+                    },
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.2.dp)
+                        .background(copperBorderBrush),
+                )
+            }
+
+            // 1B. Collapsible Rival State & Resource Strip for Informed Drafting
+            if (rivals.isNotEmpty() && isRivalsStripExpanded) {
+                MarsDraftRivalsIntelStrip(
+                    state = state,
+                    viewingPlayer = player,
+                    strings = strings,
+                    onOpenFullIntel = {
+                        detailFocusPlayerId = null
+                        detailInitialTag = null
+                        showRivalsDetailDialog = true
+                    },
+                    onOpenPlayerIntel = { rivalId ->
+                        detailFocusPlayerId = rivalId
+                        detailInitialTag = null
+                        showRivalsDetailDialog = true
+                    },
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
                         .background(copperBorderBrush),
                 )
             }
@@ -703,7 +872,7 @@ fun MarsResearchPhaseOverlay(
                     }
                 }
 
-                // Tactile Gold-Bordered Hand Card Reference Shelf
+                // Tactile Gold-Bordered Reference Shelf (Switchable: Hand & Draft vs Played Cards & Tags)
                 if (isHandTrayExpanded) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -714,37 +883,143 @@ fun MarsResearchPhaseOverlay(
                             .padding(horizontal = 10.dp)
                             .padding(bottom = 8.dp),
                     ) {
-                        if (synergyCards.isEmpty()) {
-                            Box(
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Mode Switcher Bar inside Zone 2
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 12.dp, horizontal = 12.dp),
-                                contentAlignment = Alignment.Center,
+                                    .padding(start = 8.dp, end = 8.dp, top = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = if (strings.isPersian) {
-                                        "هنوز کارتی در دست یا درفت ندارید — کارت‌های انتخابی اینجا برای بررسی هم‌افزایی نمایش داده می‌شوند"
-                                    } else {
-                                        "No cards in hand yet — drafted & kept cards appear here for tag synergy reference"
-                                    },
-                                    fontFamily = MarsTokens.bodyFont(strings.isPersian),
-                                    fontSize = 10.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        } else {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                items(synergyCards, key = { (cid, drafted) -> "${if (drafted) "d" else "h"}_$cid" }) { (cid, isDrafted) ->
-                                    val spec = MarsCardCatalog.get(cid) ?: return@items
-                                    CompactDraftHandCard(
-                                        card = spec,
-                                        isNewlyDrafted = isDrafted,
-                                        isPersian = strings.isPersian,
-                                        onClick = { inspectingCard = spec },
+                                Surface(
+                                    onClick = { selectedShelfTab = 0 },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selectedShelfTab == 0) BurnishedGold.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, if (selectedShelfTab == 0) BurnishedGoldBright else MarsTokens.uiBorder.copy(alpha = 0.45f)),
+                                    modifier = Modifier.testTag("mars_draft_shelf_tab_hand"),
+                                ) {
+                                    Text(
+                                        text = "${strings.draftShelfHandTab} (${synergyCards.size})",
+                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
+                                }
+                                Surface(
+                                    onClick = { selectedShelfTab = 1 },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selectedShelfTab == 1) BurnishedGold.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, if (selectedShelfTab == 1) BurnishedGoldBright else MarsTokens.uiBorder.copy(alpha = 0.45f)),
+                                    modifier = Modifier.testTag("mars_draft_shelf_tab_played"),
+                                ) {
+                                    Text(
+                                        text = "${strings.draftShelfPlayedTab} (${selfSnapshot.totalPlayedCards})",
+                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.weight(1f))
+                                Surface(
+                                    onClick = {
+                                        detailFocusPlayerId = null
+                                        detailInitialTag = null
+                                        showRivalsDetailDialog = true
+                                    },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(0.8.dp, MarsTokens.uiGoldBorder),
+                                    modifier = Modifier.testTag("mars_draft_shelf_all_players_btn"),
+                                ) {
+                                    Text(
+                                        text = strings.allPlayersFilter,
+                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MarsTokens.uiAccentGold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+
+                            if (selectedShelfTab == 0) {
+                                if (synergyCards.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp, horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (strings.isPersian) {
+                                                "هنوز کارتی در دست یا درفت ندارید — کارت‌های انتخابی اینجا برای بررسی هم‌افزایی نمایش داده می‌شوند"
+                                            } else {
+                                                "No cards in hand yet — drafted & kept cards appear here for tag synergy reference"
+                                            },
+                                            fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                                            fontSize = 10.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        items(synergyCards, key = { (cid, drafted) -> "${if (drafted) "d" else "h"}_$cid" }) { (cid, isDrafted) ->
+                                            val spec = MarsCardCatalog.get(cid) ?: return@items
+                                            CompactDraftHandCard(
+                                                card = spec,
+                                                isNewlyDrafted = isDrafted,
+                                                isPersian = strings.isPersian,
+                                                onClick = { inspectingCard = spec },
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                if (selfSnapshot.playedCardsHistory.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp, horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = strings.noPlayedCardsYet,
+                                            fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                                            fontSize = 10.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.testTag("mars_draft_played_shelf_list"),
+                                    ) {
+                                        items(
+                                            items = selfSnapshot.playedCardsHistory.reversed(),
+                                            key = { "${it.sequenceOrder}_${it.cardId}" },
+                                        ) { playedItem ->
+                                            MarsPlayedCardShelfTile(
+                                                item = playedItem,
+                                                strings = strings,
+                                                onClick = { inspectingPlayedItem = playedItem },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -786,12 +1061,45 @@ fun MarsResearchPhaseOverlay(
         }
     }
 
-    // Tap-to-Inspect Hand Card Modal during Drafting
+    // Tap-to-Inspect Hand or Played Card Modal during Drafting
     inspectingCard?.let { card ->
-        DraftHandCardInspectDialog(
+        MarsProjectCardInspectDialog(
             card = card,
-            isPersian = strings.isPersian,
+            strings = strings,
             onDismiss = { inspectingCard = null },
+        )
+    }
+
+    inspectingPlayedItem?.let { playedItem ->
+        MarsProjectCardInspectDialog(
+            card = playedItem.spec,
+            strings = strings,
+            ownerName = player.name,
+            generationPlayed = playedItem.generationPlayed,
+            storedResources = playedItem.storedResources,
+            onDismiss = { inspectingPlayedItem = null },
+        )
+    }
+
+    // Full Players, Played Cards, Tags, Resources & Productions Modal during Drafting / Buying
+    if (showRivalsDetailDialog) {
+        MarsRivalsDetailDialog(
+            state = state,
+            viewingPlayerId = player.id,
+            strings = strings,
+            initialFocusPlayerId = detailFocusPlayerId,
+            initialSelectedTag = detailInitialTag,
+            onDismiss = { showRivalsDetailDialog = false },
+        )
+    }
+
+    // Full Generation-Grouped Card & Action History Modal during Drafting / Buying
+    if (showHistoryLogDialog) {
+        MarsTelemetryLogDialog(
+            state = state,
+            viewingPlayerId = player.id,
+            strings = strings,
+            onDismiss = { showHistoryLogDialog = false },
         )
     }
 }
@@ -916,135 +1224,6 @@ private fun CompactDraftHandCard(
                     if (vp.isNotEmpty()) {
                         MarsOfficialVpMedallion(vpText = vp, compact = true)
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DraftHandCardInspectDialog(
-    card: MarsCardSpec,
-    isPersian: Boolean,
-    onDismiss: () -> Unit,
-) {
-    val catColor = MarsTokens.categoryColor(card.category)
-    val vpText = formatVpBadge(card.vpFormula)
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF1E222B),
-            border = BorderStroke(2.dp, MarsTokens.CopperBright),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFFF2ECE0), Color(0xFFDDD3C2)))),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(catColor)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        MarsOfficialCostBadge(cost = card.cost, size = 30.dp)
-                        Text(
-                            text = card.name(isPersian).uppercase(),
-                            fontFamily = MarsTokens.displayFont(isPersian),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
-                    }
-                }
-                // Authentic Board-Game Framed Artwork Window
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(104.dp)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(1.2.dp, Color(0xFF3E352B), RoundedCornerShape(8.dp)),
-                ) {
-                    Image(
-                        painter = painterResource(id = cardArtworkRes(card)),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (card.tags.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            card.tags.forEach { tag -> MarsOfficialTagMedallion(tag = tag, size = 24.dp) }
-                        }
-                    }
-                    if (vpText.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(6.dp),
-                        ) {
-                            MarsOfficialVpMedallion(vpText = vpText, compact = false)
-                        }
-                    }
-                }
-                Column(
-                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val req = formatRequirementLabel(card.requirement, isPersian)
-                    if (req.isNotEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(5.dp),
-                            color = Color(0xFFF6C84C),
-                            border = BorderStroke(1.dp, Color(0xFF3A1E08)),
-                        ) {
-                            Text(
-                                text = req,
-                                fontFamily = MarsTokens.TelemetryMono,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF1C1005),
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                    CardIconographyStrip(card = card, compact = false)
-                    Text(
-                        text = card.summary(isPersian),
-                        fontFamily = MarsTokens.bodyFont(isPersian),
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF181A1E),
-                    )
-                    Text(
-                        text = cardStoryQuote(card.id, card.tags, isPersian),
-                        fontFamily = MarsTokens.bodyFont(isPersian),
-                        fontSize = 11.sp,
-                        fontStyle = FontStyle.Italic,
-                        color = Color(0xFF474B54),
-                    )
                 }
             }
         }

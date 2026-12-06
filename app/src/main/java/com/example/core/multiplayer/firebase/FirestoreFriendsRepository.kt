@@ -94,7 +94,12 @@ data class RoomInviteRecord(
     val status: String = "PENDING",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
-)
+) {
+    fun isExpired(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+        val tsMs = (updatedAt ?: createdAt)?.toDate()?.time ?: return false
+        return (nowEpochMs - tsMs) >= OnlineRoomSummary.INACTIVE_ROOM_AUTO_DESTROY_MS
+    }
+}
 
 /**
  * Firestore repository for GuildHall's Friends Hub:
@@ -493,6 +498,18 @@ class FirestoreFriendsRepository(private val db: FirebaseFirestore) {
                         throw error
                     }
             )
+        }
+    }
+
+    suspend fun deleteExpiredInvite(inviteId: String): Result<Unit> {
+        return try {
+            requireUserId()
+            db.collection("roomInvites").document(inviteId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
