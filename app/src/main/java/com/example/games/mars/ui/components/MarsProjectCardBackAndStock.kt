@@ -513,7 +513,7 @@ fun MarsParchmentDeckCardFace(
                     MarsOfficialCostBadge(cost = card.cost, size = 30.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "#${card.number.toString().padStart(3, '0')}",
+                            text = MarsTokens.cardNumberTag(card),
                             fontFamily = MarsTokens.TelemetryMono,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
@@ -646,11 +646,7 @@ fun MarsParchmentDeckCardFace(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = if (card.corporateEra) {
-                            if (isPersian) "عصر شرکت‌ها" else "CORPORATE ERA"
-                        } else {
-                            if (isPersian) "مجموعه پایه" else "BASE GAME"
-                        },
+                        text = MarsTokens.expansionBadgeLabel(card, isPersian),
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.ExtraBold,

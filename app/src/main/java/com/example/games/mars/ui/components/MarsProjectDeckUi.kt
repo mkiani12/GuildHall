@@ -95,6 +95,7 @@ enum class MarsDeckCategoryFilter {
     ACTIVE_BLUE,
     AUTOMATED_GREEN,
     EVENT_RED,
+    PRELUDE_PINK,
 }
 
 /**
@@ -115,7 +116,11 @@ object MarsProjectDeckHelper {
                 if (state.deckIds.isNotEmpty()) {
                     state.deckIds.mapNotNull { MarsCardCatalog.get(it) }.sortedBy { it.number }
                 } else {
-                    MarsCardCatalog.deckForRuleset(state.corporateEra).sortedBy { it.number }
+                    MarsCardCatalog.deckForRuleset(
+                        state.corporateEra,
+                        state.preludeEnabled,
+                        state.bonusExpansionsEnabled,
+                    ).sortedBy { it.number }
                 }
             }
             MarsDeckPileSource.DISCARD_PILE -> {
@@ -132,6 +137,7 @@ object MarsProjectDeckHelper {
             MarsDeckCategoryFilter.ACTIVE_BLUE -> raw.filter { it.category == MarsCardCategory.ACTIVE_BLUE }
             MarsDeckCategoryFilter.AUTOMATED_GREEN -> raw.filter { it.category == MarsCardCategory.AUTOMATED_GREEN }
             MarsDeckCategoryFilter.EVENT_RED -> raw.filter { it.category == MarsCardCategory.EVENT_RED }
+            MarsDeckCategoryFilter.PRELUDE_PINK -> raw.filter { it.category == MarsCardCategory.PRELUDE_PINK }
         }
     }
 }
@@ -170,14 +176,17 @@ fun MarsProjectDeckDialog(
         viewingPlayer.playedCardIds,
         viewingPlayer.playedEventIds,
         state.corporateEra,
+        state.preludeEnabled,
+        state.bonusExpansionsEnabled,
         source,
         categoryFilter,
     ) {
         MarsProjectDeckHelper.resolveCards(state, viewingPlayer, source, categoryFilter)
     }
 
-    val drawCount = remember(state.deckIds, state.corporateEra) {
-        if (state.deckIds.isNotEmpty()) state.deckIds.size else MarsCardCatalog.deckForRuleset(state.corporateEra).size
+    val drawCount = remember(state.deckIds, state.corporateEra, state.preludeEnabled, state.bonusExpansionsEnabled) {
+        if (state.deckIds.isNotEmpty()) state.deckIds.size
+        else MarsCardCatalog.deckForRuleset(state.corporateEra, state.preludeEnabled, state.bonusExpansionsEnabled).size
     }
     val discardCount = state.discardIds.size
     val myCardsCount = remember(viewingPlayer.handCardIds, viewingPlayer.playedCardIds, viewingPlayer.playedEventIds) {
@@ -456,6 +465,7 @@ fun MarsProjectDeckDialog(
                             MarsDeckCategoryFilter.ACTIVE_BLUE to MarsTokens.categoryLabel(MarsCardCategory.ACTIVE_BLUE, strings.isPersian),
                             MarsDeckCategoryFilter.AUTOMATED_GREEN to MarsTokens.categoryLabel(MarsCardCategory.AUTOMATED_GREEN, strings.isPersian),
                             MarsDeckCategoryFilter.EVENT_RED to MarsTokens.categoryLabel(MarsCardCategory.EVENT_RED, strings.isPersian),
+                            MarsDeckCategoryFilter.PRELUDE_PINK to MarsTokens.categoryLabel(MarsCardCategory.PRELUDE_PINK, strings.isPersian),
                         )
                         filters.forEach { (filter, label) ->
                             val selected = categoryFilter == filter
@@ -464,6 +474,7 @@ fun MarsProjectDeckDialog(
                                 MarsDeckCategoryFilter.ACTIVE_BLUE -> MarsTokens.CardActiveBlue
                                 MarsDeckCategoryFilter.AUTOMATED_GREEN -> MarsTokens.CardAutomatedGreen
                                 MarsDeckCategoryFilter.EVENT_RED -> MarsTokens.CardEventRed
+                                MarsDeckCategoryFilter.PRELUDE_PINK -> MarsTokens.CardPreludePink
                             }
                             Surface(
                                 onClick = {

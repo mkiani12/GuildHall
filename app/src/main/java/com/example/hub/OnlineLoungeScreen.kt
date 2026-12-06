@@ -146,6 +146,8 @@ fun OnlineLoungeScreen(
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit = {},
     marsCorporateEra: Boolean = true,
     marsDraftEnabled: Boolean = true,
+    marsPreludeEnabled: Boolean = false,
+    marsBonusExpansionsEnabled: Boolean = false,
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -772,6 +774,8 @@ fun OnlineLoungeScreen(
             initialRiskBotDifficulty = riskBotDifficulty,
             initialMarsCorporateEra = marsCorporateEra,
             initialMarsDraftEnabled = marsDraftEnabled,
+            initialMarsPreludeEnabled = marsPreludeEnabled,
+            initialMarsBonusExpansionsEnabled = marsBonusExpansionsEnabled,
             isSubmitting = uiState.isOnlineBusy,
             onConfirm = { request ->
                 showAdvanceCreateDialog = false

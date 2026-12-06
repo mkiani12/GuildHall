@@ -263,12 +263,21 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         ): SavedLocalMatchSummary {
             val (phaseEn, phaseFa) = when (state.phase) {
                 MarsPhase.MARS_CORP_SELECT -> "Corp Setup" to "انتخاب شرکت"
+                MarsPhase.MARS_PRELUDE -> "Prelude" to "پیش‌درآمد"
                 MarsPhase.MARS_RESEARCH_DRAFT -> "Draft" to "درفت کارت"
                 MarsPhase.MARS_RESEARCH_BUY -> "Research" to "خرید پروژه"
                 MarsPhase.MARS_ACTION -> "Actions" to "اقدامات"
                 MarsPhase.MARS_PRODUCTION -> "Production" to "تولید"
                 MarsPhase.MARS_FINAL_GREENERY -> "Final Greenery" to "فضای سبز پایانی"
                 MarsPhase.MARS_GAME_OVER -> "Final Standings" to "پایان ماموریت"
+            }
+            val preludeSuffixEn = buildString {
+                if (state.preludeEnabled) append(" · Prelude")
+                if (state.bonusExpansionsEnabled) append(" · Expansions")
+            }
+            val preludeSuffixFa = buildString {
+                if (state.preludeEnabled) append(" · پیش‌درآمد")
+                if (state.bonusExpansionsEnabled) append(" · الحاقی")
             }
             val soloSuffixEn = if (state.mode == MarsPlayMode.SOLO_14_GEN) " · Solo" else ""
             val soloSuffixFa = if (state.mode == MarsPlayMode.SOLO_14_GEN) " · تک‌نفره" else ""
@@ -279,8 +288,8 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
                 viewingPlayerId = viewingPlayerId,
                 playerNames = state.players.map { it.name },
                 playerCount = state.players.size,
-                progressEn = "Gen ${state.generation} · $phaseEn$soloSuffixEn",
-                progressFa = "نسل ${toPersianDigits(state.generation)} · $phaseFa$soloSuffixFa",
+                progressEn = "Gen ${state.generation} · $phaseEn$preludeSuffixEn$soloSuffixEn",
+                progressFa = "نسل ${toPersianDigits(state.generation)} · $phaseFa$preludeSuffixFa$soloSuffixFa",
                 savedAtEpochMs = savedAtEpochMs,
             )
         }

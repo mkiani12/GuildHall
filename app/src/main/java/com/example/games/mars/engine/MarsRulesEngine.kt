@@ -3,6 +3,7 @@ package com.example.games.mars.engine
 import com.example.games.mars.data.MarsCardCatalog
 import com.example.games.mars.data.MarsCardSpec
 import com.example.games.mars.data.MarsCorpCatalog
+import com.example.games.mars.data.MarsPromptOptionCatalog
 import com.example.games.mars.data.MarsVpFormula
 import com.example.games.mars.model.CardResourceType
 import com.example.games.mars.model.HexBonus
@@ -30,6 +31,37 @@ import com.example.games.mars.model.MarsTag
 import com.example.games.mars.model.MarsTileType
 import com.example.games.mars.model.MarsVpBreakdown
 import java.util.Random
+
+/**
+ * Individual funded award placement contributing VP to a player.
+ */
+data class MarsAwardVpItem(
+    val award: MarsAward,
+    val placement: Int,
+    val metricValue: Int,
+    val vp: Int,
+)
+
+/**
+ * Individual played project card / red event contributing positive or negative VP.
+ */
+data class MarsCardVpItem(
+    val cardId: String,
+    val titleEn: String,
+    val titleFa: String,
+    val vp: Int,
+)
+
+/**
+ * Rich breakdown backing both live in-match VP displays and the endgame ceremony scoreboard.
+ */
+data class MarsDetailedVpBreakdown(
+    val summary: MarsVpBreakdown,
+    val claimedMilestones: List<MarsMilestone>,
+    val awardItems: List<MarsAwardVpItem>,
+    val ownedCityCount: Int,
+    val cardVpItems: List<MarsCardVpItem>,
+)
 
 /**
  * Pure, deterministic official Terraforming Mars rules engine (Base Game + Corporate Era + Draft + 14-Gen Solo).
@@ -63,6 +95,8 @@ object MarsRulesEngine {
         seats: List<MarsSeatConfig>,
         corporateEra: Boolean = true,
         draftEnabled: Boolean = true,
+        preludeEnabled: Boolean = false,
+        bonusExpansionsEnabled: Boolean = false,
         seed: Long = System.currentTimeMillis(),
     ): MarsMatchState {
         require(seats.isNotEmpty() && seats.size <= 5) { "Terraforming Mars supports 1 to 5 players." }
@@ -71,19 +105,30 @@ object MarsRulesEngine {
         val effectiveDraft = if (isSolo) false else draftEnabled
         val rng = Random(seed)
 
-        // Shuffle full 208-card deck (or 137 base cards when Corporate Era is off)
-        val deck = MarsCardCatalog.deckForRuleset(effectiveCorpEra)
+        // Shuffle full project deck (Base + Corporate Era + optional Prelude + optional Bonus Expansions)
+        val deck = MarsCardCatalog.deckForRuleset(effectiveCorpEra, preludeEnabled, bonusExpansionsEnabled)
             .map { it.id }
             .shuffled(rng)
             .toMutableList()
 
-        // Shuffle playable corporations (2 offered per seat + Beginner Corp always selectable)
-        val corpsPool = MarsCorpCatalog.playableCorps(effectiveCorpEra)
+        // Shuffle playable corporations (Base/CorpEra + optional Prelude + optional Bonus Expansions)
+        val corpsPool = MarsCorpCatalog.playableCorps(effectiveCorpEra, preludeEnabled, bonusExpansionsEnabled)
             .map { it.id }
             .shuffled(rng)
             .toMutableList()
+
+        // Shuffle Prelude cards separately if Prelude Expansion is active (35 + 5 when Expansions enabled)
+        val preludePool = if (preludeEnabled) {
+            MarsCardCatalog.preludeDeckForRuleset(bonusExpansionsEnabled)
+                .map { it.id }
+                .shuffled(rng)
+                .toMutableList()
+        } else {
+            mutableListOf()
+        }
 
         val initialTr = if (isSolo) 14 else 20
+        val maxSoloGens = if (isSolo && preludeEnabled) 12 else 14
         val baseProd = if (effectiveCorpEra) MarsResourceBundle() else MarsResourceBundle(1, 1, 1, 1, 1, 1)
 
         val players = seats.mapIndexed { idx, seat ->
@@ -98,6 +143,13 @@ object MarsRulesEngine {
                     if (deck.isNotEmpty()) add(deck.removeAt(0))
                 }
             }
+            val offeredPreludes = buildList {
+                if (preludeEnabled) {
+                    repeat(4) {
+                        if (preludePool.isNotEmpty()) add(preludePool.removeAt(0))
+                    }
+                }
+            }
             MarsPlayerState(
                 seatIndex = idx,
                 id = seat.id,
@@ -110,16 +162,25 @@ object MarsRulesEngine {
                 production = baseProd,
                 offeredCorpIds = offeredCorps,
                 offeredCardIds = offeredCards,
+                offeredPreludeIds = offeredPreludes,
             )
         }
 
         val baseHexes = TharsisAtlas.createInitialHexes()
         val hexes = if (isSolo) TharsisAtlas.placeSoloNeutralTiles(baseHexes, seed) else baseHexes
 
+        val preludeSuffixEn = buildString {
+            if (preludeEnabled) append(" + Prelude")
+            if (bonusExpansionsEnabled) append(" + Expansions")
+        }
+        val preludeSuffixFa = buildString {
+            if (preludeEnabled) append(" + پیش‌درآمد")
+            if (bonusExpansionsEnabled) append(" + الحاقی")
+        }
         val startLog = if (isSolo) {
-            "Gen 1 · 14-Gen Solo Terraforming initialized (TR 14, 2 neutral cities & greeneries placed)."
+            "Gen 1 · ${maxSoloGens}-Gen Solo$preludeSuffixEn Terraforming initialized (TR 14, 2 neutral cities & greeneries placed)."
         } else {
-            "Gen 1 · ${players.size} megacorporations entering Tharsis (${if (effectiveCorpEra) "Corporate Era" else "Standard"}${if (effectiveDraft) " + Draft" else ""})."
+            "Gen 1 · ${players.size} megacorporations entering Tharsis (${if (effectiveCorpEra) "Corporate Era" else "Standard"}$preludeSuffixEn${if (effectiveDraft) " + Draft" else ""})."
         }
         val startEntry = MarsLogEntry(
             id = 1,
@@ -129,9 +190,9 @@ object MarsRulesEngine {
             titleFa = "نسل ۱ · آغاز ماموریت مریخ",
             detailEn = startLog,
             detailFa = if (isSolo) {
-                "ماموریت تک‌نفره ۱۴ نسلی (TR ۱۴، ۲ شهر و ۲ فضای سبز بی‌طرف)"
+                "ماموریت تک‌نفره ${maxSoloGens} نسلی$preludeSuffixFa (TR ۱۴، ۲ شهر و ۲ فضای سبز بی‌طرف)"
             } else {
-                "${players.size} شرکت وارد تارسیس شدند (${if (effectiveCorpEra) "عصر شرکت‌ها" else "استاندارد"}${if (effectiveDraft) " + درفت" else ""})"
+                "${players.size} شرکت وارد تارسیس شدند (${if (effectiveCorpEra) "عصر شرکت‌ها" else "استاندارد"}$preludeSuffixFa${if (effectiveDraft) " + درفت" else ""})"
             },
         )
 
@@ -139,9 +200,11 @@ object MarsRulesEngine {
             matchId = matchId,
             mode = if (isSolo) MarsPlayMode.SOLO_14_GEN else mode,
             corporateEra = effectiveCorpEra,
+            preludeEnabled = preludeEnabled,
+            bonusExpansionsEnabled = bonusExpansionsEnabled,
             draftEnabled = effectiveDraft,
             generation = 1,
-            maxSoloGenerations = 14,
+            maxSoloGenerations = maxSoloGens,
             temperature = MIN_TEMP,
             oxygen = 0,
             oceansPlaced = 0,
@@ -151,6 +214,8 @@ object MarsRulesEngine {
             hexes = hexes,
             deckIds = deck,
             discardIds = emptyList(),
+            preludeDeckIds = preludePool,
+            preludeDiscardIds = emptyList(),
             players = players,
             turnLog = listOf(startLog),
             structuredLog = listOf(startEntry),
@@ -163,7 +228,12 @@ object MarsRulesEngine {
     // 2. Queries: Tags, Values, Discounts, Requirements, Milestones, Awards
     // -------------------------------------------------------------------------
 
-    fun countPlayerTags(player: MarsPlayerState, tag: MarsTag, includeEvents: Boolean = false): Int {
+    fun countPlayerTags(
+        player: MarsPlayerState,
+        tag: MarsTag,
+        includeEvents: Boolean = false,
+        includeWild: Boolean = false,
+    ): Int {
         var count = MarsCorpCatalog.get(player.corporationId).tags.count { it == tag }
         for (cid in player.playedCardIds) {
             val spec = MarsCardCatalog.get(cid) ?: continue
@@ -175,6 +245,9 @@ object MarsRulesEngine {
                 val spec = MarsCardCatalog.get(cid) ?: continue
                 count += spec.tags.count { it == tag }
             }
+        }
+        if (includeWild && tag != MarsTag.WILD && tag != MarsTag.EVENT) {
+            count += countPlayerTags(player, MarsTag.WILD, includeEvents = false, includeWild = false)
         }
         return count
     }
@@ -220,12 +293,25 @@ object MarsRulesEngine {
         if (player.corporationId == MarsCorpCatalog.THORGATE && MarsTag.POWER in card.tags) {
             cost -= 3
         }
+        if (player.corporationId == MarsCorpCatalog.CHEUNG_SHING_MARS) {
+            cost -= 2 * card.tags.count { it == MarsTag.BUILDING }
+        }
+        if (player.corporationId == MarsCorpCatalog.VALLEY_TRUST) {
+            cost -= 2 * card.tags.count { it == MarsTag.SCIENCE }
+        }
         // Played passive discounts
         for (cid in player.playedCardIds) {
             val p = MarsCardCatalog.get(cid)?.passive ?: continue
             cost -= p.discountAllCards
             if (p.discountTag != null && p.discountTagAmount > 0) {
                 cost -= p.discountTagAmount * card.tags.count { it == p.discountTag }
+            }
+            if (p.discountCardsWithReq > 0 && card.requirement.hasAnyRequirement()) {
+                cost -= p.discountCardsWithReq
+            }
+            if (p.discountEarthOrJovian > 0) {
+                val ejCount = card.tags.count { it == MarsTag.EARTH || it == MarsTag.JOVIAN }
+                cost -= p.discountEarthOrJovian * ejCount
             }
         }
         // Indentured Workers one-shot discount
@@ -241,15 +327,22 @@ object MarsRulesEngine {
         return cost.coerceAtLeast(0)
     }
 
+    fun psychrophilesAvailable(player: MarsPlayerState, allowPsychrophiles: Boolean): Int =
+        if (allowPsychrophiles && "p39_psychrophiles" in player.playedCardIds) {
+            (player.cardResources["p39_psychrophiles"] ?: 0).coerceAtLeast(0)
+        } else 0
+
     fun maxBuyingPower(
         player: MarsPlayerState,
         allowSteel: Boolean,
         allowTitanium: Boolean,
+        allowPsychrophiles: Boolean = false,
     ): Int {
         var power = player.resources.mc
         if (player.corporationId == MarsCorpCatalog.HELION) power += player.resources.heat
         if (allowSteel) power += player.resources.steel * steelValue(player)
         if (allowTitanium) power += player.resources.titanium * titaniumValue(player)
+        power += psychrophilesAvailable(player, allowPsychrophiles) * 2
         return power
     }
 
@@ -258,13 +351,20 @@ object MarsRulesEngine {
         cost: Int,
         allowSteel: Boolean,
         allowTitanium: Boolean,
+        allowPsychrophiles: Boolean = false,
     ): MarsPayment {
         var remaining = cost.coerceAtLeast(0)
+        var microbesUsed = 0
         var tiUsed = 0
         var stUsed = 0
         var mcUsed = 0
         var htUsed = 0
 
+        val availMicrobes = psychrophilesAvailable(player, allowPsychrophiles)
+        if (availMicrobes > 0 && remaining > 0) {
+            microbesUsed = minOf(availMicrobes, remaining / 2)
+            remaining -= microbesUsed * 2
+        }
         if (allowTitanium && remaining > 0 && player.resources.titanium > 0) {
             val tv = titaniumValue(player)
             tiUsed = minOf(player.resources.titanium, remaining / tv)
@@ -283,7 +383,11 @@ object MarsRulesEngine {
             htUsed = minOf(player.resources.heat, remaining)
             remaining -= htUsed
         }
-        // If still short, allow slight overpayment with 1 Steel or 1 Titanium
+        // If still short, allow slight overpayment with 1 Microbe, Steel, or Titanium
+        if (remaining > 0 && microbesUsed < availMicrobes) {
+            microbesUsed++
+            remaining = (remaining - 2).coerceAtLeast(0)
+        }
         if (remaining > 0 && allowSteel && stUsed < player.resources.steel) {
             stUsed++
             remaining = (remaining - steelValue(player)).coerceAtLeast(0)
@@ -292,7 +396,13 @@ object MarsRulesEngine {
             tiUsed++
             remaining = (remaining - titaniumValue(player)).coerceAtLeast(0)
         }
-        return MarsPayment(mc = mcUsed, steel = stUsed, titanium = tiUsed, heat = htUsed)
+        return MarsPayment(
+            mc = mcUsed,
+            steel = stUsed,
+            titanium = tiUsed,
+            heat = htUsed,
+            psychrophilesMicrobes = microbesUsed,
+        )
     }
 
     fun paymentCoversCost(
@@ -301,60 +411,89 @@ object MarsRulesEngine {
         cost: Int,
         allowSteel: Boolean,
         allowTitanium: Boolean,
+        allowPsychrophiles: Boolean = false,
     ): Boolean {
-        if (payment.mc < 0 || payment.steel < 0 || payment.titanium < 0 || payment.heat < 0) return false
+        if (payment.mc < 0 || payment.steel < 0 || payment.titanium < 0 || payment.heat < 0 || payment.psychrophilesMicrobes < 0) {
+            return false
+        }
         if (payment.mc > player.resources.mc) return false
         if (payment.steel > 0 && (!allowSteel || payment.steel > player.resources.steel)) return false
         if (payment.titanium > 0 && (!allowTitanium || payment.titanium > player.resources.titanium)) return false
         if (payment.heat > 0 && (player.corporationId != MarsCorpCatalog.HELION || payment.heat > player.resources.heat)) return false
+        val availMicrobes = psychrophilesAvailable(player, allowPsychrophiles)
+        if (payment.psychrophilesMicrobes > 0 && payment.psychrophilesMicrobes > availMicrobes) return false
         val total = payment.mc +
             payment.steel * steelValue(player) +
             payment.titanium * titaniumValue(player) +
-            payment.heat
+            payment.heat +
+            payment.psychrophilesMicrobes * 2
         return total >= cost
     }
 
-    fun evaluateCardPlayability(state: MarsMatchState, player: MarsPlayerState, card: MarsCardSpec): CardPlayability {
+    fun hasNonNegativeVpIcon(card: MarsCardSpec): Boolean =
+        card.vpFormula != null && !(card.vpFormula is MarsVpFormula.Fixed && card.vpFormula.vp < 0)
+
+    fun lowestProductionTracks(player: MarsPlayerState): List<MarsResourceType> {
+        val minVal = MarsResourceType.entries.minOf { player.production[it] }
+        return MarsResourceType.entries.filter { player.production[it] == minVal }
+    }
+
+    fun evaluateCardPlayability(
+        state: MarsMatchState,
+        player: MarsPlayerState,
+        card: MarsCardSpec,
+        ignoreGlobalRequirements: Boolean = false,
+        extraDiscount: Int = 0,
+    ): CardPlayability {
         val tol = globalRequirementTolerance(player)
         val req = card.requirement
-        val effCost = effectiveCardCost(player, card)
+        val effCost = (effectiveCardCost(player, card) - extraDiscount).coerceAtLeast(0)
 
-        // 1. Global parameters
-        req.minTemp?.let { minT ->
-            if (state.temperature < minT - tol * 2) {
-                return CardPlayability(false, effCost, "Needs ${minT}°C", "نیاز به دمای ${minT}°C")
+        // 1. Global parameters (skipped under Ecology Experts)
+        if (!ignoreGlobalRequirements) {
+            req.minTemp?.let { minT ->
+                if (state.temperature < minT - tol * 2) {
+                    return CardPlayability(false, effCost, "Needs ${minT}°C", "نیاز به دمای ${minT}°C")
+                }
             }
-        }
-        req.maxTemp?.let { maxT ->
-            if (state.temperature > maxT + tol * 2) {
-                return CardPlayability(false, effCost, "Max ${maxT}°C exceeded", "دما از ${maxT}°C گذشته")
+            req.maxTemp?.let { maxT ->
+                if (state.temperature > maxT + tol * 2) {
+                    return CardPlayability(false, effCost, "Max ${maxT}°C exceeded", "دما از ${maxT}°C گذشته")
+                }
             }
-        }
-        req.minOxygen?.let { minO ->
-            if (state.oxygen < minO - tol) {
-                return CardPlayability(false, effCost, "Needs $minO% O₂", "نیاز به $minO٪ اکسیژن")
+            req.minOxygen?.let { minO ->
+                if (state.oxygen < minO - tol) {
+                    return CardPlayability(false, effCost, "Needs $minO% O₂", "نیاز به $minO٪ اکسیژن")
+                }
             }
-        }
-        req.maxOxygen?.let { maxO ->
-            if (state.oxygen > maxO + tol) {
-                return CardPlayability(false, effCost, "Max $maxO% O₂ exceeded", "اکسیژن از $maxO٪ گذشته")
+            req.maxOxygen?.let { maxO ->
+                if (state.oxygen > maxO + tol) {
+                    return CardPlayability(false, effCost, "Max $maxO% O₂ exceeded", "اکسیژن از $maxO٪ گذشته")
+                }
             }
-        }
-        req.minOceans?.let { minOc ->
-            if (state.oceansPlaced < minOc - tol) {
-                return CardPlayability(false, effCost, "Needs $minOc Oceans", "نیاز به $minOc اقیانوس")
+            req.minOceans?.let { minOc ->
+                if (state.oceansPlaced < minOc - tol) {
+                    return CardPlayability(false, effCost, "Needs $minOc Oceans", "نیاز به $minOc اقیانوس")
+                }
             }
-        }
-        req.maxOceans?.let { maxOc ->
-            if (state.oceansPlaced > maxOc + tol) {
-                return CardPlayability(false, effCost, "Max $maxOc Oceans exceeded", "اقیانوس‌ها از $maxOc گذشته")
+            req.maxOceans?.let { maxOc ->
+                if (state.oceansPlaced > maxOc + tol) {
+                    return CardPlayability(false, effCost, "Max $maxOc Oceans exceeded", "اقیانوس‌ها از $maxOc گذشته")
+                }
             }
         }
 
-        // 2. Tag requirements
+        // 2. Tag requirements (Wild tags substitute 1-for-1 when checking your requirements)
+        var remainingWild = countPlayerTags(player, MarsTag.WILD)
         for ((tag, needed) in req.requiredTags) {
-            if (countPlayerTags(player, tag) < needed) {
-                return CardPlayability(false, effCost, "Needs $needed ${tag.name.lowercase()} tags", "نیاز به $needed نشان ${tag.name}")
+            val have = countPlayerTags(player, tag)
+            if (have < needed) {
+                val deficit = needed - have
+                if (deficit <= remainingWild) {
+                    remainingWild -= deficit
+                } else {
+                    return CardPlayability(false, effCost, "Needs $needed ${tag.name.lowercase()} tags", "نیاز به $needed نشان ${tag.name}")
+                }
             }
         }
 
@@ -414,11 +553,37 @@ object MarsRulesEngine {
                     return CardPlayability(false, effCost, "No card with resources", "هیچ کارتی منبع ندارد")
                 }
             }
+            "SOIL_ENRICHMENT" -> {
+                val hasMicrobe = player.cardResources.any { (cid, count) ->
+                    count >= 1 && (cid == MarsCorpCatalog.RECYCLON || MarsCardCatalog.get(cid)?.cardResourceType == CardResourceType.MICROBE)
+                }
+                if (!hasMicrobe) {
+                    return CardPlayability(false, effCost, "Needs 1 Microbe on a card", "نیاز به ۱ میکروب روی کارت")
+                }
+            }
+            "PROJECT_INSPECTION" -> {
+                if (usableActionCardsForRefresh(state, player).isEmpty()) {
+                    return CardPlayability(false, effCost, "No used blue action to repeat", "اقدام آبی استفاده‌شده‌ای نیست")
+                }
+            }
         }
 
         // 6. Board & tile placement availability
         if (req.requiresAnyCityOnMars && state.hexes.none { !it.isOffBoard && it.isCityTile }) {
             return CardPlayability(false, effCost, "Needs a City on Mars", "نیاز به یک شهر روی مریخ")
+        }
+        req.minCitiesInPlay?.let { minC ->
+            if (state.hexes.count { it.isCityTile } < minC) {
+                return CardPlayability(false, effCost, "Needs $minC Cities in play", "نیاز به $minC شهر در بازی")
+            }
+        }
+        req.minOwnGreeneries?.let { minG ->
+            if (state.hexes.count { !it.isOffBoard && it.isGreeneryTile && it.ownerId == player.id } < minG) {
+                return CardPlayability(false, effCost, "Needs $minG of your Greeneries", "نیاز به $minG فضای سبز خودتان")
+            }
+        }
+        if (req.requiresCityAdjacentToOcean && !TharsisAtlas.hasCityAdjacentToOcean(state.hexes)) {
+            return CardPlayability(false, effCost, "Needs a City next to Ocean", "نیاز به شهر همجوار اقیانوس")
         }
         if (req.requiresGreeneryOwned && state.hexes.none { !it.isOffBoard && it.isGreeneryTile }) {
             return CardPlayability(false, effCost, "Needs a Greenery on Mars", "نیاز به فضای سبز روی مریخ")
@@ -433,11 +598,12 @@ object MarsRulesEngine {
         // 7. Affordability
         val allowSteel = MarsTag.BUILDING in card.tags
         val allowTitanium = MarsTag.SPACE in card.tags
-        if (maxBuyingPower(player, allowSteel, allowTitanium) < effCost) {
+        val allowPsychrophiles = MarsTag.PLANT in card.tags
+        if (maxBuyingPower(player, allowSteel, allowTitanium, allowPsychrophiles) < effCost) {
             return CardPlayability(false, effCost, "Needs $effCost M€", "نیاز به $effCost M€")
         }
 
-        val optimal = computeOptimalPayment(player, effCost, allowSteel, allowTitanium)
+        val optimal = computeOptimalPayment(player, effCost, allowSteel, allowTitanium, allowPsychrophiles)
         return CardPlayability(true, effCost, suggestedPayment = optimal)
     }
 
@@ -454,7 +620,7 @@ object MarsRulesEngine {
             MarsMilestone.TERRAFORMER -> player.tr to 35
             MarsMilestone.MAYOR -> state.hexes.count { !it.isOffBoard && it.isCityTile && it.ownerId == player.id } to 3
             MarsMilestone.GARDENER -> state.hexes.count { !it.isOffBoard && it.isGreeneryTile && it.ownerId == player.id } to 3
-            MarsMilestone.BUILDER -> countPlayerTags(player, MarsTag.BUILDING) to 8
+            MarsMilestone.BUILDER -> countPlayerTags(player, MarsTag.BUILDING, includeWild = true) to 8
             MarsMilestone.PLANNER -> player.handCardIds.size to 16
         }
 
@@ -509,12 +675,33 @@ object MarsRulesEngine {
             MarsAward.MINER -> player.resources.steel + player.resources.titanium
         }
 
+    private fun usableActionCardsForRefresh(state: MarsMatchState, player: MarsPlayerState): List<String> {
+        val cleared = player.copy(usedActionCardIds = emptySet())
+        return player.usedActionCardIds.filter { cid ->
+            cid != MarsCorpCatalog.VIRON &&
+                MarsCardCatalog.get(cid)?.action != null &&
+                canActivateCardAction(state, cleared, cid)
+        }
+    }
+
     fun canActivateCardAction(state: MarsMatchState, player: MarsPlayerState, cardId: String): Boolean {
         if (cardId in player.usedActionCardIds) return false
         if (cardId == MarsCorpCatalog.UNMI) {
             return player.corporationId == MarsCorpCatalog.UNMI &&
                 player.trRaisedThisGeneration &&
                 maxBuyingPower(player, false, false) >= 3
+        }
+        if (cardId == MarsCorpCatalog.ROBINSON_INDUSTRIES) {
+            return player.corporationId == MarsCorpCatalog.ROBINSON_INDUSTRIES &&
+                maxBuyingPower(player, false, false) >= 4
+        }
+        if (cardId == MarsCorpCatalog.FACTORUM) {
+            return player.corporationId == MarsCorpCatalog.FACTORUM &&
+                (player.resources.energy == 0 || maxBuyingPower(player, false, false) >= 3)
+        }
+        if (cardId == MarsCorpCatalog.VIRON) {
+            return player.corporationId == MarsCorpCatalog.VIRON &&
+                usableActionCardsForRefresh(state, player).isNotEmpty()
         }
         val spec = MarsCardCatalog.get(cardId) ?: return false
         val act = spec.action ?: return false
@@ -533,6 +720,25 @@ object MarsRulesEngine {
             "ELECTRO_CATAPULT" -> if (player.resources.plants < 1 && player.resources.steel < 1) return false
             "POWER_INFRASTRUCTURE" -> if (player.resources.energy < 1) return false
             "PLACE_OCEAN_STEEL", "PLACE_OCEAN_TI" -> if (state.oceansPlaced >= MAX_OCEANS) return false
+            "COMET_AIMING_ACT" -> {
+                val ast = player.cardResources[cardId] ?: 0
+                val canAdd = player.resources.titanium >= 1
+                val canSpend = ast >= 1 && state.oceansPlaced < MAX_OCEANS
+                if (!canAdd && !canSpend) return false
+            }
+            "DIRECTED_IMPACTORS_ACT" -> {
+                val ast = player.cardResources[cardId] ?: 0
+                val canAdd = maxBuyingPower(player, false, true) >= 6
+                val canSpend = ast >= 1 && state.temperature < MAX_TEMP
+                if (!canAdd && !canSpend) return false
+            }
+            "MOHOLE_LAKE_ACT" -> {
+                val hasTarget = player.playedCardIds.any { cid ->
+                    cid != cardId && MarsCardCatalog.get(cid)?.cardResourceType in setOf(CardResourceType.MICROBE, CardResourceType.ANIMAL)
+                }
+                if (!hasTarget) return false
+            }
+            "MARTIAN_ZOO_ACT" -> if ((player.cardResources[cardId] ?: 0) < 1) return false
         }
         if (act.addTargetCardResourceType != CardResourceType.NONE) {
             val hasTarget = player.playedCardIds.any { cid ->
@@ -553,6 +759,7 @@ object MarsRulesEngine {
         }
         val next = when (action.kind) {
             MarsActionKind.CONFIRM_CORP_AND_CARDS -> handleCorpAndCardsConfirm(state, action)
+            MarsActionKind.PLAY_PRELUDE_CARD -> handlePlayPreludeCard(state, action)
             MarsActionKind.PICK_DRAFT_CARD -> handleDraftPick(state, action)
             MarsActionKind.CONFIRM_RESEARCH_BUY -> handleResearchBuy(state, action)
             MarsActionKind.PLAY_PROJECT_CARD -> handlePlayProjectCard(state, action)
@@ -566,6 +773,11 @@ object MarsRulesEngine {
             MarsActionKind.RESOLVE_HEX_PROMPT -> handleResolveHexPrompt(state, action)
             MarsActionKind.RESOLVE_TARGET_PLAYER_PROMPT -> handleResolveTargetPlayerPrompt(state, action)
             MarsActionKind.RESOLVE_CARD_PROMPT -> handleResolveCardPrompt(state, action)
+            MarsActionKind.RESOLVE_AWARD_PROMPT -> handleResolveAwardPrompt(state, action)
+            MarsActionKind.RESOLVE_PRODUCTION_PROMPT -> handleResolveProductionPrompt(state, action)
+            MarsActionKind.RESOLVE_OPTION_PROMPT -> handleResolveOptionPrompt(state, action)
+            MarsActionKind.RESOLVE_KEEP_CARDS_PROMPT -> handleResolveKeepCardsPrompt(state, action)
+            MarsActionKind.RESOLVE_REFRESH_ACTION_PROMPT -> handleResolveRefreshActionPrompt(state, action)
             MarsActionKind.RESOLVE_SELL_PATENTS -> handleResolveSellPatents(state, action)
             MarsActionKind.RESOLVE_ELECTRO_CATAPULT -> handleResolveElectroCatapult(state, action)
             MarsActionKind.SKIP_OPTIONAL_PROMPT -> handleSkipOptionalPrompt(state, action)
@@ -606,6 +818,13 @@ object MarsRulesEngine {
         }
 
         val discarded = player.offeredCardIds.filterNot { it in keptCards }
+        val expectedPreludes = minOf(2, player.offeredPreludeIds.size)
+        val chosenPreludes = action.preludeIds.filter { it in player.offeredPreludeIds }.distinct()
+        if (expectedPreludes > 0 && chosenPreludes.size != expectedPreludes) {
+            return Result.failure(IllegalArgumentException("Choose exactly $expectedPreludes Prelude cards."))
+        }
+        val discardedPreludes = player.offeredPreludeIds.filterNot { it in chosenPreludes }
+
         var updatedPlayer = player.copy(
             corporationId = corp.id,
             resources = corp.startingResources.copy(mc = corp.startingMc - cardCost),
@@ -613,6 +832,8 @@ object MarsRulesEngine {
             handCardIds = keptCards,
             offeredCorpIds = emptyList(),
             offeredCardIds = emptyList(),
+            offeredPreludeIds = emptyList(),
+            pendingPreludeIds = chosenPreludes,
             setupConfirmed = true,
         )
 
@@ -622,24 +843,50 @@ object MarsRulesEngine {
                 production = updatedPlayer.production.add(MarsResourceType.MC, 1, minVal = -5),
             )
         }
+        // Manutech gains +1 Steel immediately for its own +1 Steel production
+        if (corp.id == MarsCorpCatalog.MANUTECH) {
+            updatedPlayer = updatedPlayer.copy(
+                resources = updatedPlayer.resources.add(MarsResourceType.STEEL, 1),
+            )
+        }
+        // Arklight starts with 1 Animal on itself; Recyclon starts with 1 Microbe on itself
+        if (corp.id == MarsCorpCatalog.ARKLIGHT || corp.id == MarsCorpCatalog.RECYCLON) {
+            updatedPlayer = updatedPlayer.copy(
+                cardResources = updatedPlayer.cardResources + (corp.id to 1),
+            )
+        }
+        // Splice's own Microbe tag grants +4 M€ (+2 as player + 2 as Splice)
+        if (corp.id == MarsCorpCatalog.SPLICE) {
+            updatedPlayer = updatedPlayer.copy(
+                resources = updatedPlayer.resources.add(MarsResourceType.MC, 4),
+            )
+        }
 
         var working = state.copy(
             players = state.players.toMutableList().also { it[pIdx] = updatedPlayer },
             discardIds = state.discardIds + discarded,
+            preludeDiscardIds = state.preludeDiscardIds + discardedPreludes,
         )
 
-        // Check if Inventrix draws 3 cards immediately
+        // Inventrix draws 3 cards immediately; Point Luna draws 1 card for its own Earth tag
         if (corp.firstActionKey == "DRAW_3") {
             working = drawCardsForPlayer(working, player.id, 3)
+        }
+        if (corp.id == MarsCorpCatalog.POINT_LUNA) {
+            working = drawCardsForPlayer(working, player.id, 1)
         }
 
         val finalStarting = working.playerById(player.id) ?: updatedPlayer
         val extraEn = buildList {
+            if (chosenPreludes.isNotEmpty()) add("Picked ${chosenPreludes.size} Preludes")
             if (corp.firstActionKey == "DRAW_3") add("Inventrix drew 3 cards")
+            if (corp.id == MarsCorpCatalog.POINT_LUNA) add("Point Luna drew 1 card (Earth)")
             if (corp.id == MarsCorpCatalog.SATURN_SYSTEMS) add("+1 M€ prod (Jovian)")
         }.joinToString(" · ")
         val extraFa = buildList {
+            if (chosenPreludes.isNotEmpty()) add("${chosenPreludes.size} کارت پیش‌درآمد")
             if (corp.firstActionKey == "DRAW_3") add("اینونتریکس ۳ کارت کشید")
+            if (corp.id == MarsCorpCatalog.POINT_LUNA) add("پوینت لونا ۱ کارت کشید")
             if (corp.id == MarsCorpCatalog.SATURN_SYSTEMS) add("+۱ تولید M€")
         }.joinToString(" · ")
 
@@ -668,15 +915,36 @@ object MarsRulesEngine {
             plainLine = "${player.name} leads ${corp.nameEn} (${keptCards.size} cards kept).",
         )
 
-        // If all players have confirmed their corporations, enter Action Phase!
+        // If all players have confirmed their corporations, enter Prelude Phase (if any) or Action Phase!
         if (working.players.all { it.setupConfirmed }) {
-            // Check Saturn Systems triggers for other players' Jovian corps
-            working = working.copy(
-                phase = MarsPhase.MARS_ACTION,
-                activePlayerIndex = working.firstPlayerIndex,
-            )
-            // If active player is Tharsis Republic, queue mandatory first-action City placement!
-            working = checkTharsisOpeningCity(working)
+            working = if (working.preludeEnabled && working.players.any { it.pendingPreludeIds.isNotEmpty() }) {
+                val firstPlayerIdx = (0 until working.players.size)
+                    .map { (working.firstPlayerIndex + it) % working.players.size }
+                    .firstOrNull { working.players[it].pendingPreludeIds.isNotEmpty() }
+                    ?: working.firstPlayerIndex
+                MarsTelemetryLogFormatter.appendLog(
+                    working.copy(
+                        phase = MarsPhase.MARS_PRELUDE,
+                        activePlayerIndex = firstPlayerIdx,
+                    ),
+                    MarsLogEntry(
+                        generation = working.generation,
+                        category = MarsLogCategory.GENERATION,
+                        titleEn = "Prelude Phase Begins",
+                        titleFa = "آغاز فاز پیش‌درآمد",
+                        detailEn = "Players play their 2 Prelude cards in turn order.",
+                        detailFa = "بازیکنان ۲ کارت پیش‌درآمد خود را به ترتیب نوبت بازی می‌کنند.",
+                    ),
+                    plainLine = "Prelude Phase begins — play 2 Prelude cards in turn order.",
+                )
+            } else {
+                checkOpeningCorpAction(
+                    working.copy(
+                        phase = MarsPhase.MARS_ACTION,
+                        activePlayerIndex = working.firstPlayerIndex,
+                    ),
+                )
+            }
         } else {
             // Advance focus to next unconfirmed player (helpful for Pass & Play)
             val nextUnconfirmed = working.players.indexOfFirst { !it.setupConfirmed }
@@ -687,27 +955,374 @@ object MarsRulesEngine {
         return Result.success(working)
     }
 
-    private fun checkTharsisOpeningCity(state: MarsMatchState): MarsMatchState {
-        val active = state.activePlayer ?: return state
-        if (state.generation == 1 &&
-            active.corporationId == MarsCorpCatalog.THARSIS_REPUBLIC &&
-            state.hexes.none { it.isCityTile && it.ownerId == active.id } &&
-            state.pendingPrompt == null
+    private fun handlePlayPreludeCard(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
+        if (state.phase != MarsPhase.MARS_PRELUDE || state.pendingPrompt != null) {
+            return Result.failure(IllegalStateException("Not ready to play a Prelude card right now."))
+        }
+        val active = state.activePlayer ?: return Result.failure(IllegalStateException("No active player."))
+        if (active.id != action.playerId) {
+            return Result.failure(IllegalStateException("It is ${active.name}'s turn to play Preludes."))
+        }
+        val cardId = action.cardId ?: return Result.failure(IllegalArgumentException("Missing Prelude cardId."))
+        if (cardId !in active.pendingPreludeIds) {
+            return Result.failure(IllegalArgumentException("Prelude card is not in your pending hand."))
+        }
+
+        val withoutCard = updatePlayer(state, active.id) {
+            it.copy(pendingPreludeIds = it.pendingPreludeIds.filterNot { pid -> pid == cardId })
+        }
+        val resolved = resolvePreludeCard(withoutCard, active.id, cardId)
+        return Result.success(advanceAfterPromptResolved(resolved))
+    }
+
+    private fun resolvePreludeCard(
+        state: MarsMatchState,
+        playerId: String,
+        preludeId: String,
+    ): MarsMatchState {
+        val player = state.playerById(playerId) ?: return state
+        val prelude = MarsCardCatalog.get(preludeId) ?: return state
+
+        // Official Prelude fallback: if a paid Prelude (e.g., Aquifer Turbines, Business Empire, Galilean Mining, Huge Asteroid)
+        // cannot be afforded or produces invalid negative prod, discard it and gain +15 M€.
+        if ((prelude.cost > 0 && maxBuyingPower(player, false, false) < prelude.cost) ||
+            (prelude.productionDelta.mc < 0 && player.production.mc + prelude.productionDelta.mc < -5)
         ) {
-            val validHexes = TharsisAtlas.validHexIdsForTile(MarsTileType.CITY, active.id, state.hexes)
+            val fallbackState = updatePlayer(state, playerId) {
+                it.copy(resources = it.resources.add(MarsResourceType.MC, 15))
+            }.copy(preludeDiscardIds = state.preludeDiscardIds + preludeId)
+            return MarsTelemetryLogFormatter.appendLog(
+                fallbackState,
+                MarsLogEntry(
+                    generation = fallbackState.generation,
+                    category = MarsLogCategory.CARD_PLAYED,
+                    actorPlayerId = player.id,
+                    actorName = player.name,
+                    actorColorHex = player.colorHex,
+                    cardId = prelude.id,
+                    deltasSummary = "+15 M€ (Prelude discarded)",
+                    titleEn = "${player.name} discarded Prelude ${prelude.nameEn}",
+                    titleFa = "${player.name} پیش‌درآمد ${prelude.nameFa} را دور انداخت",
+                    detailEn = "Unaffordable (${prelude.cost} M€ needed) → gained +15 M€ fallback",
+                    detailFa = "عدم امکان پرداخت ← دریافت ۱۵ M€ جایگزین",
+                ),
+                plainLine = "${player.name} discarded ${prelude.nameEn} for +15 M€.",
+            )
+        }
+
+        val pay = if (prelude.cost > 0) computeOptimalPayment(player, prelude.cost, allowSteel = false, allowTitanium = false) else MarsPayment()
+        var working = updatePlayer(state, playerId) { p ->
+            p.copy(
+                resources = spendPayment(p.resources, pay),
+                playedCardIds = p.playedCardIds + prelude.id,
+            )
+        }
+        val stateAfterPayment = working
+        val structStartIdx = stateAfterPayment.structuredLog.size
+        val plainStartIdx = stateAfterPayment.turnLog.size
+
+        // Tag triggers (e.g. Point Luna on Earth Preludes, Saturn Systems on Jovian Preludes)
+        working = applyTagPlayTriggers(working, playerId, prelude)
+
+        if (prelude.productionDelta != MarsResourceBundle()) {
+            working = updatePlayer(working, playerId) {
+                it.copy(production = it.production.plus(prelude.productionDelta, mcMin = -5, otherMin = 0))
+            }
+        }
+        if (prelude.resourceDelta != MarsResourceBundle()) {
+            working = updatePlayer(working, playerId) {
+                it.copy(resources = it.resources.plus(prelude.resourceDelta, mcMin = 0, otherMin = 0))
+            }
+        }
+        if (prelude.trDelta != 0) working = raisePlayerTr(working, playerId, prelude.trDelta)
+        if (prelude.tempSteps > 0) working = raiseTemperature(working, playerId, prelude.tempSteps)
+        if (prelude.oxygenSteps > 0) working = raiseOxygen(working, playerId, prelude.oxygenSteps)
+        if (prelude.drawCards > 0) working = drawCardsForPlayer(working, playerId, prelude.drawCards)
+
+        // Special Prelude deck reveals & choices
+        when (prelude.specialKey) {
+            "REVEAL_2_PLANT_CARDS" -> {
+                working = revealTwoCardsWithTagForPlayer(working, playerId, MarsTag.PLANT)
+            }
+            "REVEAL_2_SPACE_CARDS" -> {
+                working = revealTwoCardsWithTagForPlayer(working, playerId, MarsTag.SPACE)
+            }
+            "REVEAL_2_MICROBE_CARDS" -> {
+                working = revealTwoCardsWithTagForPlayer(working, playerId, MarsTag.MICROBE)
+            }
+            "REVEAL_2_REQ_CARDS" -> {
+                working = revealCardsMatching(working, playerId, 2) { it.requirement.hasAnyRequirement() }
+            }
+            "PRELUDE_CORPORATE_ARCHIVES" -> {
+                val drawn = mutableListOf<String>()
+                repeat(7) {
+                    val (nextState, cid) = popTopCard(working)
+                    working = nextState
+                    if (cid != null) drawn += cid
+                }
+                if (drawn.size <= 2) {
+                    working = updatePlayer(working, playerId) { it.copy(handCardIds = it.handCardIds + drawn) }
+                } else {
+                    working = working.copy(
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_KEEP_CARDS,
+                            playerId = playerId,
+                            sourceCardId = prelude.id,
+                            remainingCount = 2,
+                            candidateCardIds = drawn,
+                            titleEn = "Corporate Archives: Pick 2 of 7 cards to keep",
+                            titleFa = "بایگانی شرکت: ۲ کارت از ۷ کارت را نگه دارید",
+                        ),
+                    )
+                }
+            }
+            "PRELUDE_NEW_PARTNER" -> {
+                if (working.preludeDeckIds.isNotEmpty()) {
+                    val drawn = working.preludeDeckIds.take(2)
+                    val remaining = working.preludeDeckIds.drop(drawn.size)
+                    working = working.copy(
+                        preludeDeckIds = remaining,
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_VALLEY_TRUST_PRELUDE,
+                            playerId = playerId,
+                            sourceCardId = prelude.id,
+                            candidateCardIds = drawn,
+                            titleEn = "New Partner: Choose 1 of 2 Preludes to play",
+                            titleFa = "شریک جدید: ۱ پیش‌درآمد از ۲ کارت انتخاب و بازی کنید",
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Prelude board placements
+        if (prelude.placeTile != null) {
+            val validHexes = validHexesForCardTile(working, playerId, prelude)
             if (validHexes.isNotEmpty()) {
-                return state.copy(
-                    mandatoryFirstActionPending = true,
+                working = working.copy(
                     pendingPrompt = MarsPendingPrompt(
                         kind = MarsPromptKind.PLACE_TILE,
-                        playerId = active.id,
-                        sourceCardId = MarsCorpCatalog.THARSIS_REPUBLIC,
-                        tileType = MarsTileType.CITY,
+                        playerId = playerId,
+                        sourceCardId = prelude.id,
+                        tileType = prelude.placeTile,
                         validHexIds = validHexes,
-                        titleEn = "Tharsis Republic First Action: Place your starting City",
-                        titleFa = "اقدام اول جمهوری تارسیس: شهر آغازین خود را بسازید",
+                        titleEn = "${prelude.nameEn}: Place ${MarsTelemetryLogFormatter.formatTileName(prelude.placeTile, false)}",
+                        titleFa = "${prelude.nameFa}: مکان ${MarsTelemetryLogFormatter.formatTileName(prelude.placeTile, true)} را انتخاب کنید",
                     ),
                 )
+            }
+        }
+        if (prelude.oceanCount > 0 && working.oceansPlaced < MAX_OCEANS) {
+            val oceansToPlace = minOf(prelude.oceanCount, MAX_OCEANS - working.oceansPlaced)
+            val validOceans = TharsisAtlas.validHexIdsForTile(MarsTileType.OCEAN, playerId, working.hexes)
+            if (validOceans.isNotEmpty()) {
+                working = working.copy(
+                    pendingPrompt = MarsPendingPrompt(
+                        kind = MarsPromptKind.PLACE_OCEAN,
+                        playerId = playerId,
+                        sourceCardId = prelude.id,
+                        tileType = MarsTileType.OCEAN,
+                        remainingCount = oceansToPlace,
+                        validHexIds = validOceans,
+                        titleEn = "${prelude.nameEn}: Place $oceansToPlace Ocean tile(s)",
+                        titleFa = "${prelude.nameFa}: مکان $oceansToPlace اقیانوس را انتخاب کنید",
+                    ),
+                )
+            }
+        }
+
+        // Special Prelude immediate card play (Ecology Experts / Eccentric Sponsor)
+        if (prelude.specialKey == "PRELUDE_ECOLOGY_EXPERTS" || prelude.specialKey == "PRELUDE_ECCENTRIC_SPONSOR") {
+            val curPlayer = working.playerById(playerId)
+            val ignoreGlobal = prelude.specialKey == "PRELUDE_ECOLOGY_EXPERTS"
+            val extraDisc = if (prelude.specialKey == "PRELUDE_ECCENTRIC_SPONSOR") 25 else 0
+            val candidateIds = curPlayer?.handCardIds?.filter { cid ->
+                val spec = MarsCardCatalog.get(cid) ?: return@filter false
+                evaluateCardPlayability(
+                    working,
+                    curPlayer,
+                    spec,
+                    ignoreGlobalRequirements = ignoreGlobal,
+                    extraDiscount = extraDisc,
+                ).canPlay
+            }.orEmpty()
+            if (candidateIds.isNotEmpty() && working.pendingPrompt == null) {
+                working = working.copy(
+                    pendingPrompt = MarsPendingPrompt(
+                        kind = MarsPromptKind.PLAY_CARD_FROM_PRELUDE,
+                        playerId = playerId,
+                        sourceCardId = prelude.id,
+                        candidateCardIds = candidateIds,
+                        titleEn = if (ignoreGlobal) {
+                            "Ecology Experts: Play 1 card ignoring global requirements"
+                        } else {
+                            "Eccentric Sponsor: Play 1 card (-25 M€)"
+                        },
+                        titleFa = if (ignoreGlobal) {
+                            "متخصصان بوم‌شناسی: ۱ کارت بدون شرط جهانی بازی کنید"
+                        } else {
+                            "حامی غیرعادی: ۱ کارت با ۲۵ M€ تخفیف بازی کنید"
+                        },
+                        optional = true,
+                    ),
+                )
+            }
+        }
+
+        val payEn = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, false)
+        val payFa = MarsTelemetryLogFormatter.formatPaymentBreakdown(pay, 0, 0, true)
+        val diffEn = MarsTelemetryLogFormatter.summarizeStateDiff(stateAfterPayment, working, playerId, false)
+        val diffFa = MarsTelemetryLogFormatter.summarizeStateDiff(stateAfterPayment, working, playerId, true)
+        val pendingNoteEn = working.pendingPrompt?.takeIf { it.playerId == playerId }?.let { "Pending: ${it.titleEn}" }
+        val pendingNoteFa = working.pendingPrompt?.takeIf { it.playerId == playerId }?.let { "در انتظار: ${it.titleFa}" }
+        working = MarsTelemetryLogFormatter.insertLogBeforeSubEvents(
+            state = working,
+            structuredStartIndex = structStartIdx,
+            plainStartIndex = plainStartIdx,
+            entry = MarsLogEntry(
+                generation = working.generation,
+                category = MarsLogCategory.CARD_PLAYED,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                cardId = prelude.id,
+                paidCostMc = prelude.cost.takeIf { it > 0 },
+                paymentSummary = payEn,
+                deltasSummary = diffEn,
+                titleEn = "${player.name} played Prelude: ${prelude.nameEn}",
+                titleFa = "${player.name} پیش‌درآمد ${prelude.nameFa} را بازی کرد",
+                detailEn = listOfNotNull(if (prelude.cost > 0) "Paid: $payEn" else null, diffEn.ifBlank { null }, pendingNoteEn).joinToString(" · "),
+                detailFa = listOfNotNull(if (prelude.cost > 0) "پرداخت: $payFa" else null, diffFa.ifBlank { null }, pendingNoteFa).joinToString(" · "),
+            ),
+            plainLine = "${player.name} played Prelude ${prelude.nameEn}${if (diffEn.isNotBlank()) " [$diffEn]" else ""}.",
+        )
+        return working
+    }
+
+    private fun revealTwoCardsWithTagForPlayer(
+        state: MarsMatchState,
+        playerId: String,
+        targetTag: MarsTag,
+    ): MarsMatchState = revealCardsMatching(state, playerId, 2) { targetTag in it.tags }
+
+    private fun revealCardsMatching(
+        state: MarsMatchState,
+        playerId: String,
+        targetCount: Int,
+        predicate: (MarsCardSpec) -> Boolean,
+    ): MarsMatchState {
+        var working = state
+        val matched = mutableListOf<String>()
+        val nonMatching = mutableListOf<String>()
+        val maxIterations = working.deckIds.size + working.discardIds.size
+        var count = 0
+        while (matched.size < targetCount && count <= maxIterations) {
+            count++
+            val (nextState, cid) = popTopCard(working)
+            working = nextState
+            if (cid == null) break
+            val spec = MarsCardCatalog.get(cid)
+            if (spec != null && predicate(spec)) {
+                matched += cid
+            } else {
+                nonMatching += cid
+            }
+        }
+        return updatePlayer(
+            working.copy(discardIds = working.discardIds + nonMatching),
+            playerId,
+        ) { p ->
+            p.copy(handCardIds = p.handCardIds + matched)
+        }
+    }
+
+    private fun checkOpeningCorpAction(state: MarsMatchState): MarsMatchState {
+        val active = state.activePlayer ?: return state
+        if (state.phase != MarsPhase.MARS_ACTION ||
+            state.generation != 1 ||
+            state.pendingPrompt != null ||
+            active.corpFirstActionDone
+        ) {
+            return state
+        }
+        when (active.corporationId) {
+            MarsCorpCatalog.THARSIS_REPUBLIC -> {
+                val validHexes = TharsisAtlas.validHexIdsForTile(MarsTileType.CITY, active.id, state.hexes)
+                if (validHexes.isNotEmpty()) {
+                    return updatePlayer(state, active.id) { it.copy(corpFirstActionDone = true) }.copy(
+                        mandatoryFirstActionPending = true,
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.PLACE_TILE,
+                            playerId = active.id,
+                            sourceCardId = MarsCorpCatalog.THARSIS_REPUBLIC,
+                            tileType = MarsTileType.CITY,
+                            validHexIds = validHexes,
+                            titleEn = "Tharsis Republic First Action: Place your starting City",
+                            titleFa = "اقدام اول جمهوری تارسیس: شهر آغازین خود را بسازید",
+                        ),
+                    )
+                }
+            }
+            MarsCorpCatalog.VALLEY_TRUST -> {
+                if (state.preludeDeckIds.isNotEmpty()) {
+                    val drawnPreludes = state.preludeDeckIds.take(3)
+                    val remainingDeck = state.preludeDeckIds.drop(drawnPreludes.size)
+                    return updatePlayer(state, active.id) { it.copy(corpFirstActionDone = true) }.copy(
+                        preludeDeckIds = remainingDeck,
+                        mandatoryFirstActionPending = true,
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_VALLEY_TRUST_PRELUDE,
+                            playerId = active.id,
+                            sourceCardId = MarsCorpCatalog.VALLEY_TRUST,
+                            candidateCardIds = drawnPreludes,
+                            titleEn = "Valley Trust First Action: Choose 1 of 3 Preludes to play",
+                            titleFa = "اقدام اول تراست ولی: ۱ پیش‌درآمد از ۳ کارت انتخاب و بازی کنید",
+                        ),
+                    )
+                }
+            }
+            MarsCorpCatalog.VITOR -> {
+                if (state.mode != MarsPlayMode.SOLO_14_GEN && state.fundedAwards.size < MAX_AWARDS) {
+                    return updatePlayer(state, active.id) { it.copy(corpFirstActionDone = true) }.copy(
+                        mandatoryFirstActionPending = true,
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_FREE_AWARD,
+                            playerId = active.id,
+                            sourceCardId = MarsCorpCatalog.VITOR,
+                            titleEn = "Vitor First Action: Fund an Award for free (0 M€)",
+                            titleFa = "اقدام اول ویتور: یک جایزه را رایگان حمایت مالی کنید (۰ M€)",
+                        ),
+                    )
+                }
+            }
+            MarsCorpCatalog.SPLICE -> {
+                val beforeHand = active.handCardIds.size
+                var nextState = revealCardsMatching(
+                    updatePlayer(state, active.id) {
+                        it.copy(corpFirstActionDone = true, actionsTakenThisTurn = it.actionsTakenThisTurn + 1)
+                    },
+                    active.id,
+                    1,
+                ) { MarsTag.MICROBE in it.tags }
+                val drawn = (nextState.playerById(active.id)?.handCardIds?.size ?: 0) - beforeHand
+                nextState = MarsTelemetryLogFormatter.appendLog(
+                    nextState,
+                    MarsLogEntry(
+                        generation = nextState.generation,
+                        category = MarsLogCategory.CARD_ACTION,
+                        actorPlayerId = active.id,
+                        actorName = active.name,
+                        actorColorHex = active.colorHex,
+                        corporationId = MarsCorpCatalog.SPLICE,
+                        deltasSummary = "+$drawn Microbe card",
+                        titleEn = "${active.name} revealed a Microbe card (Splice)",
+                        titleFa = "${active.name} یک کارت میکروب کشید (اسپلایس)",
+                        detailEn = "Splice First Action: Revealed until a Microbe tag card",
+                        detailFa = "اقدام اول اسپلایس: کشیدن تا اولین کارت با نشان میکروب",
+                    ),
+                    plainLine = "${active.name} (Splice) first action drew a Microbe card.",
+                )
+                return maybeAutoAdvanceTurn(nextState)
             }
         }
         return state
@@ -874,16 +1489,38 @@ object MarsRulesEngine {
     private fun handlePlayProjectCard(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
         val player = requireActiveActionTurn(state, action.playerId).getOrElse { return Result.failure(it) }
         val cardId = action.cardId ?: return Result.failure(IllegalArgumentException("Missing cardId."))
+        return playProjectCardCore(
+            state = state,
+            playerId = player.id,
+            cardId = cardId,
+            paymentOverride = action.payment,
+            ignoreGlobalRequirements = false,
+            extraDiscount = 0,
+            consumeActionSlot = true,
+        )
+    }
+
+    private fun playProjectCardCore(
+        state: MarsMatchState,
+        playerId: String,
+        cardId: String,
+        paymentOverride: MarsPayment? = null,
+        ignoreGlobalRequirements: Boolean = false,
+        extraDiscount: Int = 0,
+        consumeActionSlot: Boolean = true,
+    ): Result<MarsMatchState> {
+        val player = state.playerById(playerId) ?: return Result.failure(IllegalArgumentException("Unknown player."))
         if (cardId !in player.handCardIds) return Result.failure(IllegalArgumentException("Card not in hand."))
         val card = MarsCardCatalog.get(cardId) ?: return Result.failure(IllegalArgumentException("Unknown card."))
 
-        val playability = evaluateCardPlayability(state, player, card)
+        val playability = evaluateCardPlayability(state, player, card, ignoreGlobalRequirements, extraDiscount)
         if (!playability.canPlay) return Result.failure(IllegalStateException(playability.reasonEn))
 
         val allowSteel = MarsTag.BUILDING in card.tags
         val allowTitanium = MarsTag.SPACE in card.tags
-        val payment = action.payment ?: playability.suggestedPayment
-        if (!paymentCoversCost(player, payment, playability.effectiveCost, allowSteel, allowTitanium)) {
+        val allowPsychrophiles = MarsTag.PLANT in card.tags
+        val payment = paymentOverride ?: playability.suggestedPayment
+        if (!paymentCoversCost(player, payment, playability.effectiveCost, allowSteel, allowTitanium, allowPsychrophiles)) {
             return Result.failure(IllegalArgumentException("Payment does not cover ${playability.effectiveCost} M€."))
         }
 
@@ -891,9 +1528,13 @@ object MarsRulesEngine {
             val newHand = p.handCardIds.filterNot { it == cardId }
             val newPlayed = if (card.category != MarsCardCategory.EVENT_RED) p.playedCardIds + cardId else p.playedCardIds
             val newEvents = if (card.category == MarsCardCategory.EVENT_RED) p.playedEventIds + cardId else p.playedEventIds
-            val newCardRes = if (card.initialCardResources > 0) {
+            var newCardRes = if (card.initialCardResources > 0) {
                 p.cardResources + (cardId to ((p.cardResources[cardId] ?: 0) + card.initialCardResources))
             } else p.cardResources
+            if (payment.psychrophilesMicrobes > 0) {
+                val curPsychro = newCardRes["p39_psychrophiles"] ?: 0
+                newCardRes = newCardRes + ("p39_psychrophiles" to (curPsychro - payment.psychrophilesMicrobes).coerceAtLeast(0))
+            }
             p.copy(
                 resources = spendPayment(p.resources, payment),
                 handCardIds = newHand,
@@ -902,7 +1543,7 @@ object MarsRulesEngine {
                 cardResources = newCardRes,
                 specialDesignNextBonus = 0,
                 indenturedWorkersDiscount = 0,
-                actionsTakenThisTurn = p.actionsTakenThisTurn + 1,
+                actionsTakenThisTurn = if (consumeActionSlot) p.actionsTakenThisTurn + 1 else p.actionsTakenThisTurn,
             )
         }
         val stateAfterPayment = working
@@ -912,6 +1553,11 @@ object MarsRulesEngine {
         // Credicor +4 M€ rebate on basic cost >= 20
         if (player.corporationId == MarsCorpCatalog.CREDICOR && card.cost >= 20) {
             working = updatePlayer(working, player.id) { it.copy(resources = it.resources.add(MarsResourceType.MC, 4)) }
+        }
+
+        // Vitor +3 M€ rebate on non-negative VP icon
+        if (player.corporationId == MarsCorpCatalog.VITOR && hasNonNegativeVpIcon(card)) {
+            working = updatePlayer(working, player.id) { it.copy(resources = it.resources.add(MarsResourceType.MC, 3)) }
         }
 
         // Event rebates (Interplanetary Cinematics, Media Group, Optimal Aerobraking)
@@ -1070,7 +1716,7 @@ object MarsRulesEngine {
             plainLine = "${player.name} played ${card.nameEn} (${playability.effectiveCost} M€)${if (diffEn.isNotBlank()) " [$diffEn]" else ""}.",
         )
 
-        return Result.success(maybeAutoAdvanceTurn(working))
+        return Result.success(advanceAfterPromptResolved(working))
     }
 
     private fun handleActivateCardAction(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
@@ -1081,6 +1727,57 @@ object MarsRulesEngine {
         }
 
         var working = state
+
+        // Special case: Robinson Industries Corporation Action (-4 M€ -> +1 lowest production track)
+        if (cardId == MarsCorpCatalog.ROBINSON_INDUSTRIES) {
+            val pay = computeOptimalPayment(player, 4, allowSteel = false, allowTitanium = false)
+            working = updatePlayer(working, player.id) {
+                it.copy(
+                    resources = spendPayment(it.resources, pay),
+                    usedActionCardIds = it.usedActionCardIds + cardId,
+                    actionsTakenThisTurn = it.actionsTakenThisTurn + 1,
+                )
+            }
+            val lowest = lowestProductionTracks(working.playerById(player.id)!!)
+            if (lowest.size == 1) {
+                val chosenTrack = lowest.first()
+                working = updatePlayer(working, player.id) {
+                    it.copy(production = it.production.add(chosenTrack, 1, minVal = -5))
+                }
+                val trackEn = MarsTelemetryLogFormatter.formatResourceName(chosenTrack, false)
+                val trackFa = MarsTelemetryLogFormatter.formatResourceName(chosenTrack, true)
+                working = MarsTelemetryLogFormatter.appendLog(
+                    working,
+                    MarsLogEntry(
+                        generation = working.generation,
+                        category = MarsLogCategory.CARD_ACTION,
+                        actorPlayerId = player.id,
+                        actorName = player.name,
+                        actorColorHex = player.colorHex,
+                        corporationId = MarsCorpCatalog.ROBINSON_INDUSTRIES,
+                        paidCostMc = 4,
+                        paymentSummary = "4 M€",
+                        deltasSummary = "+1 $trackEn prod",
+                        titleEn = "${player.name} activated Robinson Industries",
+                        titleFa = "${player.name} اقدام صنایع رابینسون را فعال کرد",
+                        detailEn = "Paid 4 M€ → +1 $trackEn production (lowest track)",
+                        detailFa = "پرداخت ۴ M€ ← +۱ تولید $trackFa",
+                    ),
+                    plainLine = "${player.name} activated Robinson Industries (-4 M€ → +1 $trackEn prod).",
+                )
+                return Result.success(maybeAutoAdvanceTurn(working))
+            }
+            working = working.copy(
+                pendingPrompt = MarsPendingPrompt(
+                    kind = MarsPromptKind.CHOOSE_ROBINSON_PRODUCTION,
+                    playerId = player.id,
+                    sourceCardId = MarsCorpCatalog.ROBINSON_INDUSTRIES,
+                    titleEn = "Robinson Industries: Increase one of your lowest production tracks",
+                    titleFa = "صنایع رابینسون: یکی از کمترین خطوط تولید را ۱ پله افزایش دهید",
+                ),
+            )
+            return Result.success(working)
+        }
 
         // Special case: UNMI Corporation Action
         if (cardId == MarsCorpCatalog.UNMI) {
@@ -1116,6 +1813,78 @@ object MarsRulesEngine {
             return Result.success(maybeAutoAdvanceTurn(working))
         }
 
+        // Special case: Factorum Corporation Action
+        if (cardId == MarsCorpCatalog.FACTORUM) {
+            working = updatePlayer(working, player.id) {
+                it.copy(
+                    usedActionCardIds = it.usedActionCardIds + cardId,
+                    actionsTakenThisTurn = it.actionsTakenThisTurn + 1,
+                )
+            }
+            val options = buildList {
+                if (player.resources.energy == 0) add("FACTORUM_ENERGY_PROD")
+                if (maxBuyingPower(player, false, false) >= 3) add("FACTORUM_DRAW_BUILDING")
+            }
+            return if (options.size == 1) {
+                Result.success(maybeAutoAdvanceTurn(applyOptionChoice(working, player.id, MarsCorpCatalog.FACTORUM, options.first())))
+            } else {
+                Result.success(
+                    working.copy(
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_OPTION,
+                            playerId = player.id,
+                            sourceCardId = MarsCorpCatalog.FACTORUM,
+                            candidateCardIds = options,
+                            titleEn = "Factorum: Choose corporate action",
+                            titleFa = "فکتوروم: یک اقدام شرکتی انتخاب کنید",
+                        ),
+                    ),
+                )
+            }
+        }
+
+        // Special case: Viron Corporation Action (repeat used blue card action)
+        if (cardId == MarsCorpCatalog.VIRON) {
+            val candidates = usableActionCardsForRefresh(working, player)
+            working = updatePlayer(working, player.id) {
+                it.copy(
+                    usedActionCardIds = it.usedActionCardIds + cardId,
+                    actionsTakenThisTurn = it.actionsTakenThisTurn + 1,
+                )
+            }
+            return if (candidates.size == 1) {
+                val targetCid = candidates.first()
+                val refreshed = updatePlayer(working, player.id) {
+                    it.copy(usedActionCardIds = it.usedActionCardIds - targetCid)
+                }
+                executeBlueCardAction(refreshed, refreshed.playerById(player.id)!!, targetCid, paymentOverride = null, consumeActionSlot = false)
+            } else {
+                Result.success(
+                    working.copy(
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_REFRESH_ACTION_CARD,
+                            playerId = player.id,
+                            sourceCardId = MarsCorpCatalog.VIRON,
+                            candidateCardIds = candidates,
+                            titleEn = "Viron: Choose a used blue action card to repeat",
+                            titleFa = "ویرون: یک کارت آبی استفاده‌شده برای تکرار انتخاب کنید",
+                        ),
+                    ),
+                )
+            }
+        }
+
+        return executeBlueCardAction(working, player, cardId, action.payment, consumeActionSlot = true)
+    }
+
+    private fun executeBlueCardAction(
+        state: MarsMatchState,
+        player: MarsPlayerState,
+        cardId: String,
+        paymentOverride: MarsPayment?,
+        consumeActionSlot: Boolean,
+    ): Result<MarsMatchState> {
+        var working = state
         val spec = MarsCardCatalog.get(cardId) ?: return Result.failure(IllegalArgumentException("Unknown card."))
         val act = spec.action ?: return Result.failure(IllegalArgumentException("Card has no action."))
         val beforeActionState = working
@@ -1128,7 +1897,7 @@ object MarsRulesEngine {
         val allowSteel = act.specialKey == "PLACE_OCEAN_STEEL"
         val allowTi = act.specialKey == "PLACE_OCEAN_TI"
         val pay = if (act.mcCost > 0) {
-            action.payment ?: computeOptimalPayment(player, act.mcCost, allowSteel, allowTi)
+            paymentOverride ?: computeOptimalPayment(player, act.mcCost, allowSteel, allowTi)
         } else MarsPayment()
 
         working = updatePlayer(working, player.id) { p ->
@@ -1148,7 +1917,7 @@ object MarsRulesEngine {
                 resources = r,
                 cardResources = cr,
                 usedActionCardIds = p.usedActionCardIds + cardId,
-                actionsTakenThisTurn = p.actionsTakenThisTurn + 1,
+                actionsTakenThisTurn = if (consumeActionSlot) p.actionsTakenThisTurn + 1 else p.actionsTakenThisTurn,
             )
         }
 
@@ -1277,6 +2046,111 @@ object MarsRulesEngine {
                             titleFa = "${spec.nameFa}: مکان ۱ اقیانوس را انتخاب کنید",
                         ),
                     )
+                }
+            }
+            "ORBITAL_CLEANUP_ACT" -> {
+                val cur = working.playerById(player.id)!!
+                val sci = countPlayerTags(cur, MarsTag.SCIENCE, includeWild = true)
+                if (sci > 0) {
+                    working = updatePlayer(working, player.id) { it.copy(resources = it.resources.add(MarsResourceType.MC, sci)) }
+                }
+            }
+            "ASTEROID_HOLLOWING_ACT" -> {
+                working = updatePlayer(working, player.id) { p ->
+                    p.copy(
+                        cardResources = p.cardResources + (cardId to ((p.cardResources[cardId] ?: 0) + 1)),
+                        production = p.production.add(MarsResourceType.MC, 1, minVal = -5),
+                    )
+                }
+            }
+            "COMET_AIMING_ACT" -> {
+                val cur = working.playerById(player.id)!!
+                val options = buildList {
+                    if (cur.resources.titanium >= 1) add("COMET_ADD_ASTEROID")
+                    if ((cur.cardResources[cardId] ?: 0) >= 1 && working.oceansPlaced < MAX_OCEANS) add("COMET_PLACE_OCEAN")
+                }
+                if (options.size == 1) {
+                    working = applyOptionChoice(working, player.id, cardId, options.first())
+                } else if (options.isNotEmpty()) {
+                    working = working.copy(
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_OPTION,
+                            playerId = player.id,
+                            sourceCardId = cardId,
+                            candidateCardIds = options,
+                            titleEn = "${spec.nameEn}: Choose action option",
+                            titleFa = "${spec.nameFa}: یک گزینه انتخاب کنید",
+                        ),
+                    )
+                }
+            }
+            "DIRECTED_IMPACTORS_ACT" -> {
+                val cur = working.playerById(player.id)!!
+                val options = buildList {
+                    if (maxBuyingPower(cur, false, true) >= 6) add("IMPACTOR_ADD_ASTEROID")
+                    if ((cur.cardResources[cardId] ?: 0) >= 1 && working.temperature < MAX_TEMP) add("IMPACTOR_RAISE_TEMP")
+                }
+                if (options.size == 1) {
+                    working = applyOptionChoice(working, player.id, cardId, options.first())
+                } else if (options.isNotEmpty()) {
+                    working = working.copy(
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_OPTION,
+                            playerId = player.id,
+                            sourceCardId = cardId,
+                            candidateCardIds = options,
+                            titleEn = "${spec.nameEn}: Choose action option",
+                            titleFa = "${spec.nameFa}: یک گزینه انتخاب کنید",
+                        ),
+                    )
+                }
+            }
+            "MOHOLE_LAKE_ACT" -> {
+                working = grantCardResourcesAcrossTypes(
+                    state = working,
+                    playerId = player.id,
+                    types = setOf(CardResourceType.MICROBE, CardResourceType.ANIMAL),
+                    count = 1,
+                    excludeCardId = cardId,
+                    sourceCardId = cardId,
+                )
+            }
+            "BIO_PRINTING_ACT" -> {
+                val cur = working.playerById(player.id)!!
+                val hasAnimalTarget = cur.playedCardIds.any { cid ->
+                    cid != cardId && MarsCardCatalog.get(cid)?.cardResourceType == CardResourceType.ANIMAL
+                }
+                if (hasAnimalTarget) {
+                    working = working.copy(
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_OPTION,
+                            playerId = player.id,
+                            sourceCardId = cardId,
+                            candidateCardIds = listOf("BIOPRINT_PLANTS", "BIOPRINT_ANIMAL"),
+                            titleEn = "${spec.nameEn}: Choose 2 Plants or +1 Animal",
+                            titleFa = "${spec.nameFa}: ۲ گیاه یا +۱ حیوان را انتخاب کنید",
+                        ),
+                    )
+                } else {
+                    working = applyOptionChoice(working, player.id, cardId, "BIOPRINT_PLANTS")
+                }
+            }
+            "DIRECTED_HEAT_ACT" -> {
+                working = working.copy(
+                    pendingPrompt = MarsPendingPrompt(
+                        kind = MarsPromptKind.CHOOSE_OPTION,
+                        playerId = player.id,
+                        sourceCardId = cardId,
+                        candidateCardIds = listOf("HEAT_TO_MC", "HEAT_TO_PLANTS"),
+                        titleEn = "${spec.nameEn}: Gain 4 M€ or 2 Plants",
+                        titleFa = "${spec.nameFa}: ۴ M€ یا ۲ گیاه را انتخاب کنید",
+                    ),
+                )
+            }
+            "MARTIAN_ZOO_ACT" -> {
+                val animals = working.playerById(player.id)?.cardResources?.get(cardId) ?: 0
+                if (animals > 0) {
+                    working = updatePlayer(working, player.id) { it.copy(resources = it.resources.add(MarsResourceType.MC, animals)) }
                 }
             }
         }
@@ -1834,14 +2708,14 @@ object MarsRulesEngine {
                 ),
                 plainLine = "${actor?.name ?: "Player"} placed Land Claim marker on $hexLabel.",
             )
-            return Result.success(maybeAutoAdvanceTurn(working))
+            return Result.success(advanceAfterPromptResolved(working))
         }
 
         val tileType = prompt.tileType ?: MarsTileType.OCEAN
         val wasTharsisOpening = working.mandatoryFirstActionPending && prompt.sourceCardId == MarsCorpCatalog.THARSIS_REPUBLIC
         working = placeTileOnHex(working, prompt.playerId, hexId, tileType, prompt.sourceCardId)
 
-        // Handle multi-ocean placements (e.g., Lake Marineris / Ice Asteroid / Giant Ice Asteroid)
+        // Handle multi-ocean placements (e.g., Lake Marineris / Ice Asteroid / Giant Ice Asteroid / Great Aquifer)
         val remaining = prompt.remainingCount - 1
         if (prompt.kind == MarsPromptKind.PLACE_OCEAN && remaining > 0 && working.oceansPlaced < MAX_OCEANS) {
             val nextValid = TharsisAtlas.validHexIdsForTile(MarsTileType.OCEAN, prompt.playerId, working.hexes)
@@ -1860,12 +2734,7 @@ object MarsRulesEngine {
             working = updatePlayer(working, prompt.playerId) { it.copy(actionsTakenThisTurn = it.actionsTakenThisTurn + 1) }
         }
 
-        // If we are in Final Greenery phase, check if player can place another or advance
-        if (working.phase == MarsPhase.MARS_FINAL_GREENERY) {
-            return Result.success(advanceFinalGreeneryIfNeeded(working))
-        }
-
-        return Result.success(maybeAutoAdvanceTurn(working))
+        return Result.success(advanceAfterPromptResolved(working))
     }
 
     private fun handleResolveTargetPlayerPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
@@ -1933,7 +2802,7 @@ object MarsRulesEngine {
             }
         }
         working = working.copy(pendingPrompt = null)
-        return Result.success(maybeAutoAdvanceTurn(working))
+        return Result.success(advanceAfterPromptResolved(working))
     }
 
     private fun handleResolveCardPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
@@ -1945,6 +2814,33 @@ object MarsRulesEngine {
         var working = state
         val actor = working.playerById(prompt.playerId)
         when (prompt.kind) {
+            MarsPromptKind.PLAY_CARD_FROM_PRELUDE -> {
+                val ignoreGlobal = prompt.sourceCardId == "p10_ecology_experts"
+                val extraDiscount = if (prompt.sourceCardId == "p11_eccentric_sponsor") 25 else 0
+                return playProjectCardCore(
+                    state = working.copy(pendingPrompt = null),
+                    playerId = prompt.playerId,
+                    cardId = chosenCardId,
+                    paymentOverride = action.payment,
+                    ignoreGlobalRequirements = ignoreGlobal,
+                    extraDiscount = extraDiscount,
+                    consumeActionSlot = false,
+                )
+            }
+            MarsPromptKind.CHOOSE_VALLEY_TRUST_PRELUDE -> {
+                val discardedPreludes = prompt.candidateCardIds.filterNot { it == chosenCardId }
+                val inActionPhase = working.phase == MarsPhase.MARS_ACTION
+                working = updatePlayer(
+                    working.copy(
+                        pendingPrompt = null,
+                        mandatoryFirstActionPending = false,
+                        preludeDiscardIds = working.preludeDiscardIds + discardedPreludes,
+                    ),
+                    prompt.playerId,
+                ) { if (inActionPhase) it.copy(actionsTakenThisTurn = it.actionsTakenThisTurn + 1) else it }
+                working = resolvePreludeCard(working, prompt.playerId, chosenCardId)
+                return Result.success(advanceAfterPromptResolved(working))
+            }
             MarsPromptKind.COPY_BUILDING_PRODUCTION -> {
                 val spec = MarsCardCatalog.get(chosenCardId)
                 if (spec != null) {
@@ -2034,7 +2930,292 @@ object MarsRulesEngine {
             else -> Unit
         }
         working = working.copy(pendingPrompt = null)
-        return Result.success(maybeAutoAdvanceTurn(working))
+        return Result.success(advanceAfterPromptResolved(working))
+    }
+
+    private fun handleResolveAwardPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
+        val prompt = state.pendingPrompt ?: return Result.failure(IllegalStateException("No active prompt."))
+        if (prompt.kind != MarsPromptKind.CHOOSE_FREE_AWARD) {
+            return Result.failure(IllegalStateException("No free award prompt active."))
+        }
+        if (prompt.playerId != action.playerId) {
+            return Result.failure(IllegalStateException("Prompt belongs to another player."))
+        }
+        val award = action.award ?: return Result.failure(IllegalArgumentException("Missing award."))
+        if (award in state.fundedAwards || state.fundedAwards.size >= MAX_AWARDS) {
+            return Result.failure(IllegalStateException("Award cannot be funded."))
+        }
+        val actor = state.playerById(prompt.playerId)
+        val awEn = MarsTelemetryLogFormatter.formatAwardName(award, false)
+        val awFa = MarsTelemetryLogFormatter.formatAwardName(award, true)
+        var working = updatePlayer(
+            state.copy(
+                fundedAwards = state.fundedAwards + award,
+                pendingPrompt = null,
+                mandatoryFirstActionPending = false,
+            ),
+            prompt.playerId,
+        ) { it.copy(actionsTakenThisTurn = it.actionsTakenThisTurn + 1) }
+
+        working = MarsTelemetryLogFormatter.appendLog(
+            working,
+            MarsLogEntry(
+                generation = working.generation,
+                category = MarsLogCategory.MILESTONE_AWARD,
+                actorPlayerId = actor?.id ?: prompt.playerId,
+                actorName = actor?.name.orEmpty(),
+                actorColorHex = actor?.colorHex ?: 0xFFC23685L,
+                corporationId = MarsCorpCatalog.VITOR,
+                paidCostMc = 0,
+                paymentSummary = "0 M€ (Vitor Free Action)",
+                deltasSummary = "Funded $awEn free",
+                titleEn = "${actor?.name ?: "Player"} funded $awEn for free (Vitor)",
+                titleFa = "${actor?.name ?: "بازیکن"} جایزه $awFa را رایگان حمایت کرد (ویتور)",
+                detailEn = "Vitor First Action: Funded $awEn at 0 M€ cost",
+                detailFa = "اقدام اول ویتور: حمایت رایگان جایزه $awFa",
+            ),
+            plainLine = "${actor?.name ?: "Player"} (Vitor) funded Award: $awEn for free!",
+        )
+        return Result.success(advanceAfterPromptResolved(working))
+    }
+
+    private fun handleResolveProductionPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
+        val prompt = state.pendingPrompt ?: return Result.failure(IllegalStateException("No active prompt."))
+        if (prompt.kind != MarsPromptKind.CHOOSE_ROBINSON_PRODUCTION) {
+            return Result.failure(IllegalStateException("No production prompt active."))
+        }
+        if (prompt.playerId != action.playerId) {
+            return Result.failure(IllegalStateException("Prompt belongs to another player."))
+        }
+        val player = state.playerById(prompt.playerId) ?: return Result.failure(IllegalArgumentException("Unknown player."))
+        val choice = action.resourceChoice ?: return Result.failure(IllegalArgumentException("Missing resourceChoice."))
+        val lowest = lowestProductionTracks(player)
+        if (choice !in lowest) {
+            return Result.failure(IllegalArgumentException("Choose one of your lowest production tracks."))
+        }
+
+        var working = updatePlayer(state.copy(pendingPrompt = null), player.id) {
+            it.copy(production = it.production.add(choice, 1, minVal = -5))
+        }
+        val trackEn = MarsTelemetryLogFormatter.formatResourceName(choice, false)
+        val trackFa = MarsTelemetryLogFormatter.formatResourceName(choice, true)
+        working = MarsTelemetryLogFormatter.appendLog(
+            working,
+            MarsLogEntry(
+                generation = working.generation,
+                category = MarsLogCategory.CARD_ACTION,
+                actorPlayerId = player.id,
+                actorName = player.name,
+                actorColorHex = player.colorHex,
+                corporationId = MarsCorpCatalog.ROBINSON_INDUSTRIES,
+                paidCostMc = 4,
+                paymentSummary = "4 M€",
+                deltasSummary = "+1 $trackEn prod",
+                titleEn = "${player.name} activated Robinson Industries",
+                titleFa = "${player.name} اقدام صنایع رابینسون را فعال کرد",
+                detailEn = "Paid 4 M€ → +1 $trackEn production (lowest track)",
+                detailFa = "پرداخت ۴ M€ ← +۱ تولید $trackFa",
+            ),
+            plainLine = "${player.name} activated Robinson Industries (-4 M€ → +1 $trackEn prod).",
+        )
+        return Result.success(advanceAfterPromptResolved(working))
+    }
+
+    private fun handleResolveOptionPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
+        val prompt = state.pendingPrompt ?: return Result.failure(IllegalStateException("No active prompt."))
+        if (prompt.kind != MarsPromptKind.CHOOSE_OPTION) {
+            return Result.failure(IllegalStateException("No option prompt active."))
+        }
+        if (prompt.playerId != action.playerId) {
+            return Result.failure(IllegalStateException("Prompt belongs to another player."))
+        }
+        val optionKey = action.cardId ?: return Result.failure(IllegalArgumentException("Missing option key."))
+        if (optionKey !in prompt.candidateCardIds) {
+            return Result.failure(IllegalArgumentException("Invalid option choice: $optionKey"))
+        }
+        val cleared = state.copy(pendingPrompt = null)
+        val working = applyOptionChoice(cleared, prompt.playerId, prompt.sourceCardId, optionKey)
+        return Result.success(advanceAfterPromptResolved(working))
+    }
+
+    private fun applyOptionChoice(
+        state: MarsMatchState,
+        playerId: String,
+        sourceCardId: String,
+        optionKey: String,
+    ): MarsMatchState {
+        var working = state
+        when (optionKey) {
+            "LUNAR_PLANTS" -> {
+                working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.PLANTS, 2)) }
+            }
+            "LUNAR_MC" -> {
+                working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.MC, 5, minVal = -5)) }
+            }
+            "RECYCLON_ADD_MICROBE" -> {
+                working = updatePlayer(working, playerId) { p ->
+                    p.copy(cardResources = p.cardResources + (MarsCorpCatalog.RECYCLON to ((p.cardResources[MarsCorpCatalog.RECYCLON] ?: 0) + 1)))
+                }
+            }
+            "RECYCLON_SPEND_2_PLANT_PROD" -> {
+                working = updatePlayer(working, playerId) { p ->
+                    val cur = p.cardResources[MarsCorpCatalog.RECYCLON] ?: 0
+                    p.copy(
+                        cardResources = p.cardResources + (MarsCorpCatalog.RECYCLON to (cur - 2).coerceAtLeast(0)),
+                        production = p.production.add(MarsResourceType.PLANTS, 1),
+                    )
+                }
+            }
+            "FACTORUM_ENERGY_PROD" -> {
+                working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.ENERGY, 1)) }
+            }
+            "FACTORUM_DRAW_BUILDING" -> {
+                val p = working.playerById(playerId) ?: return working
+                val pay = computeOptimalPayment(p, 3, allowSteel = false, allowTitanium = false)
+                working = updatePlayer(working, playerId) { it.copy(resources = spendPayment(it.resources, pay)) }
+                working = revealCardsMatching(working, playerId, 1) { MarsTag.BUILDING in it.tags }
+            }
+            "COMET_ADD_ASTEROID" -> {
+                working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.TITANIUM, -1)) }
+                working = grantCardResources(working, playerId, CardResourceType.ASTEROID, 1)
+            }
+            "COMET_PLACE_OCEAN" -> {
+                working = updatePlayer(working, playerId) { p ->
+                    p.copy(cardResources = p.cardResources + (sourceCardId to ((p.cardResources[sourceCardId] ?: 1) - 1).coerceAtLeast(0)))
+                }
+                if (working.oceansPlaced < MAX_OCEANS) {
+                    val validOceans = TharsisAtlas.validHexIdsForTile(MarsTileType.OCEAN, playerId, working.hexes)
+                    if (validOceans.isNotEmpty()) {
+                        val cardNameEn = MarsCardCatalog.get(sourceCardId)?.nameEn ?: "Comet Aiming"
+                        val cardNameFa = MarsCardCatalog.get(sourceCardId)?.nameFa ?: "هدایت دنباله‌دار"
+                        working = working.copy(
+                            pendingPrompt = MarsPendingPrompt(
+                                kind = MarsPromptKind.PLACE_OCEAN,
+                                playerId = playerId,
+                                sourceCardId = sourceCardId,
+                                tileType = MarsTileType.OCEAN,
+                                validHexIds = validOceans,
+                                titleEn = "$cardNameEn: Place 1 Ocean",
+                                titleFa = "$cardNameFa: مکان ۱ اقیانوس را انتخاب کنید",
+                            ),
+                        )
+                    }
+                }
+            }
+            "IMPACTOR_ADD_ASTEROID" -> {
+                val p = working.playerById(playerId) ?: return working
+                val pay = computeOptimalPayment(p, 6, allowSteel = false, allowTitanium = true)
+                working = updatePlayer(working, playerId) { it.copy(resources = spendPayment(it.resources, pay)) }
+                working = grantCardResources(working, playerId, CardResourceType.ASTEROID, 1)
+            }
+            "IMPACTOR_RAISE_TEMP" -> {
+                working = updatePlayer(working, playerId) { p ->
+                    p.copy(cardResources = p.cardResources + (sourceCardId to ((p.cardResources[sourceCardId] ?: 1) - 1).coerceAtLeast(0)))
+                }
+                working = raiseTemperature(working, playerId, 1)
+            }
+            "BIOPRINT_PLANTS" -> {
+                working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.PLANTS, 2)) }
+            }
+            "BIOPRINT_ANIMAL" -> {
+                working = grantCardResourcesAcrossTypes(
+                    state = working,
+                    playerId = playerId,
+                    types = setOf(CardResourceType.ANIMAL),
+                    count = 1,
+                    excludeCardId = sourceCardId,
+                    sourceCardId = sourceCardId,
+                )
+            }
+            "HEAT_TO_MC" -> {
+                working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.MC, 4)) }
+            }
+            "HEAT_TO_PLANTS" -> {
+                working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.PLANTS, 2)) }
+            }
+        }
+        val actor = working.playerById(playerId)
+        val optEn = MarsPromptOptionCatalog.label(optionKey, false)
+        val optFa = MarsPromptOptionCatalog.label(optionKey, true)
+        val srcSpec = MarsCardCatalog.get(sourceCardId)
+        val corpSpec = MarsCorpCatalog.byId[sourceCardId]
+        return MarsTelemetryLogFormatter.appendLog(
+            working,
+            MarsLogEntry(
+                generation = working.generation,
+                category = MarsLogCategory.CARD_ACTION,
+                actorPlayerId = playerId,
+                actorName = actor?.name.orEmpty(),
+                actorColorHex = actor?.colorHex ?: 0xFF2B82C9L,
+                cardId = srcSpec?.id,
+                corporationId = corpSpec?.id,
+                deltasSummary = optEn,
+                titleEn = "${actor?.name ?: "Player"} chose $optEn",
+                titleFa = "${actor?.name ?: "بازیکن"} گزینه $optFa را انتخاب کرد",
+                detailEn = srcSpec?.nameEn ?: corpSpec?.nameEn.orEmpty(),
+                detailFa = srcSpec?.nameFa ?: corpSpec?.nameFa.orEmpty(),
+            ),
+            plainLine = "${actor?.name ?: "Player"} (${srcSpec?.nameEn ?: corpSpec?.nameEn ?: sourceCardId}): $optEn.",
+        )
+    }
+
+    private fun handleResolveKeepCardsPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
+        val prompt = state.pendingPrompt ?: return Result.failure(IllegalStateException("No active prompt."))
+        if (prompt.kind != MarsPromptKind.CHOOSE_KEEP_CARDS) {
+            return Result.failure(IllegalStateException("No card keep prompt active."))
+        }
+        if (prompt.playerId != action.playerId) {
+            return Result.failure(IllegalStateException("Prompt belongs to another player."))
+        }
+        val chosen = action.cardIds.filter { it in prompt.candidateCardIds }.distinct()
+        if (chosen.size != prompt.remainingCount.coerceAtMost(prompt.candidateCardIds.size)) {
+            return Result.failure(IllegalArgumentException("Select exactly ${prompt.remainingCount} cards."))
+        }
+        val discarded = prompt.candidateCardIds.filterNot { it in chosen }
+        val actor = state.playerById(prompt.playerId)
+        var working = updatePlayer(
+            state.copy(pendingPrompt = null, discardIds = state.discardIds + discarded),
+            prompt.playerId,
+        ) { it.copy(handCardIds = it.handCardIds + chosen) }
+        val srcSpec = MarsCardCatalog.get(prompt.sourceCardId)
+        working = MarsTelemetryLogFormatter.appendLog(
+            working,
+            MarsLogEntry(
+                generation = working.generation,
+                category = MarsLogCategory.CARD_ACTION,
+                actorPlayerId = prompt.playerId,
+                actorName = actor?.name.orEmpty(),
+                actorColorHex = actor?.colorHex ?: 0xFFC23685L,
+                cardId = srcSpec?.id,
+                deltasSummary = "Kept ${chosen.size}, discarded ${discarded.size}",
+                titleEn = "${actor?.name ?: "Player"} kept ${chosen.size} cards (${srcSpec?.nameEn ?: "Prelude"})",
+                titleFa = "${actor?.name ?: "بازیکن"} ${chosen.size} کارت نگه داشت (${srcSpec?.nameFa ?: "پیش‌درآمد"})",
+                detailEn = "Kept ${chosen.size} of ${prompt.candidateCardIds.size} revealed cards",
+                detailFa = "${chosen.size} از ${prompt.candidateCardIds.size} کارت نگهداری شد",
+            ),
+            plainLine = "${actor?.name ?: "Player"} kept ${chosen.size} cards from ${srcSpec?.nameEn ?: prompt.sourceCardId}.",
+        )
+        return Result.success(advanceAfterPromptResolved(working))
+    }
+
+    private fun handleResolveRefreshActionPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
+        val prompt = state.pendingPrompt ?: return Result.failure(IllegalStateException("No active prompt."))
+        if (prompt.kind != MarsPromptKind.CHOOSE_REFRESH_ACTION_CARD) {
+            return Result.failure(IllegalStateException("No refresh action prompt active."))
+        }
+        if (prompt.playerId != action.playerId) {
+            return Result.failure(IllegalStateException("Prompt belongs to another player."))
+        }
+        val targetCardId = action.cardId ?: return Result.failure(IllegalArgumentException("Missing cardId."))
+        if (targetCardId !in prompt.candidateCardIds) {
+            return Result.failure(IllegalArgumentException("Card is not eligible for repeat."))
+        }
+        val refreshed = updatePlayer(state.copy(pendingPrompt = null), prompt.playerId) {
+            it.copy(usedActionCardIds = it.usedActionCardIds - targetCardId)
+        }
+        val updatedPlayer = refreshed.playerById(prompt.playerId)!!
+        return executeBlueCardAction(refreshed, updatedPlayer, targetCardId, action.payment, consumeActionSlot = false)
+            .map { advanceAfterPromptResolved(it) }
     }
 
     private fun handleResolveSellPatents(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
@@ -2078,7 +3259,7 @@ object MarsRulesEngine {
             ),
             plainLine = "${player.name} sold 1 ${choice.name} via Electro Catapult (+7 M€).",
         )
-        return Result.success(maybeAutoAdvanceTurn(working))
+        return Result.success(advanceAfterPromptResolved(working))
     }
 
     private fun handleSkipOptionalPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
@@ -2086,7 +3267,7 @@ object MarsRulesEngine {
         if (prompt.playerId != action.playerId || !prompt.optional) {
             return Result.failure(IllegalStateException("This prompt cannot be skipped."))
         }
-        return Result.success(maybeAutoAdvanceTurn(state.copy(pendingPrompt = null)))
+        return Result.success(advanceAfterPromptResolved(state.copy(pendingPrompt = null)))
     }
 
     // -------------------------------------------------------------------------
@@ -2130,6 +3311,45 @@ object MarsRulesEngine {
         return Result.success(advanceToNextActivePlayer(working))
     }
 
+    private fun advanceAfterPromptResolved(state: MarsMatchState): MarsMatchState {
+        if (state.pendingPrompt != null) return state
+        return when (state.phase) {
+            MarsPhase.MARS_PRELUDE -> {
+                val active = state.activePlayer
+                if (active != null && active.pendingPreludeIds.isNotEmpty()) {
+                    state
+                } else {
+                    val count = state.players.size
+                    val nextIdx = (0 until count)
+                        .map { (state.firstPlayerIndex + it) % count }
+                        .firstOrNull { state.players[it].pendingPreludeIds.isNotEmpty() }
+                    if (nextIdx != null) {
+                        state.copy(activePlayerIndex = nextIdx)
+                    } else {
+                        val actionStarted = MarsTelemetryLogFormatter.appendLog(
+                            state.copy(
+                                phase = MarsPhase.MARS_ACTION,
+                                activePlayerIndex = state.firstPlayerIndex,
+                            ),
+                            MarsLogEntry(
+                                generation = state.generation,
+                                category = MarsLogCategory.GENERATION,
+                                titleEn = "Generation 1 · Action Phase Begins",
+                                titleFa = "نسل ۱ · آغاز فاز اقدام",
+                                detailEn = "All Prelude cards resolved. First player begins Generation 1 actions.",
+                                detailFa = "همه پیش‌درآمدها اجرا شدند. بازیکن اول فاز اقدام را شروع می‌کند.",
+                            ),
+                            plainLine = "All Prelude cards resolved — Generation 1 Action Phase begins.",
+                        )
+                        checkOpeningCorpAction(actionStarted)
+                    }
+                }
+            }
+            MarsPhase.MARS_FINAL_GREENERY -> advanceFinalGreeneryIfNeeded(state)
+            else -> maybeAutoAdvanceTurn(state)
+        }
+    }
+
     private fun maybeAutoAdvanceTurn(state: MarsMatchState): MarsMatchState {
         if (state.phase != MarsPhase.MARS_ACTION || state.pendingPrompt != null) return state
         if (state.mode == MarsPlayMode.SOLO_14_GEN) return state // Solo takes unlimited actions until Pass
@@ -2150,7 +3370,7 @@ object MarsRulesEngine {
         for (offset in 1..count) {
             val idx = (resetCurrent.activePlayerIndex + offset) % count
             if (!resetCurrent.players[idx].passedThisGeneration) {
-                return checkTharsisOpeningCity(resetCurrent.copy(activePlayerIndex = idx))
+                return checkOpeningCorpAction(resetCurrent.copy(activePlayerIndex = idx))
             }
         }
         return runProductionPhase(resetCurrent)
@@ -2330,14 +3550,14 @@ object MarsRulesEngine {
         val summary = if (state.mode == MarsPlayMode.SOLO_14_GEN) {
             val won = state.soloVictory == true
             if (won) "SOLO VICTORY! Mars terraformed in ${state.generation} gens — Score: ${winner?.totalVp ?: 0} VP."
-            else "SOLO MISSION FAILED — Mars not fully terraformed by Gen 14 (${winner?.totalVp ?: 0} VP)."
+            else "SOLO MISSION FAILED — Mars not fully terraformed by Gen ${state.maxSoloGenerations} (${winner?.totalVp ?: 0} VP)."
         } else {
             "Terraforming Complete! Winner: ${winner?.playerName ?: ""} with ${winner?.totalVp ?: 0} VP."
         }
         val summaryFa = if (state.mode == MarsPlayMode.SOLO_14_GEN) {
             val won = state.soloVictory == true
             if (won) "پیروزی تک‌نفره در نسل ${state.generation} با امتیاز ${winner?.totalVp ?: 0} VP."
-            else "پایان نسل ۱۴ — ماموریت تک‌نفره ناتمام ماند (${winner?.totalVp ?: 0} VP)."
+            else "پایان نسل ${state.maxSoloGenerations} — ماموریت تک‌نفره ناتمام ماند (${winner?.totalVp ?: 0} VP)."
         } else {
             "زمینی‌سازی مریخ تکمیل شد! برنده: ${winner?.playerName ?: ""} با ${winner?.totalVp ?: 0} VP."
         }
@@ -2361,25 +3581,69 @@ object MarsRulesEngine {
         )
     }
 
-    fun calculateVpStandings(state: MarsMatchState): List<MarsVpBreakdown> {
+    fun calculateVpStandings(state: MarsMatchState): List<MarsVpBreakdown> =
+        calculateDetailedVpStandings(state).map { it.summary }
+
+    fun calculateCardVp(
+        state: MarsMatchState,
+        player: MarsPlayerState,
+        cardId: String,
+        totalCitiesOnMars: Int = state.hexes.count { !it.isOffBoard && it.isCityTile },
+        totalAllCities: Int = state.hexes.count { it.isCityTile },
+    ): Int {
+        val spec = MarsCardCatalog.get(cardId) ?: return 0
+        return when (val f = spec.vpFormula) {
+            null -> 0
+            is MarsVpFormula.Fixed -> f.vp
+            is MarsVpFormula.PerCardResource -> ((player.cardResources[cardId] ?: 0) / f.perResources) * f.vpEach
+            is MarsVpFormula.PerTag -> {
+                val tagCount = if (f.countAllPlayers) {
+                    state.players.sumOf { countPlayerTags(it, f.tag) }
+                } else {
+                    countPlayerTags(player, f.tag)
+                }
+                tagCount / f.perTags
+            }
+            is MarsVpFormula.PerCityOnMars -> {
+                val count = if (f.allPlayers) totalAllCities else totalCitiesOnMars
+                count / f.perCities
+            }
+            MarsVpFormula.CapitalOceans -> {
+                val capHex = state.hexes.firstOrNull { it.tileType == MarsTileType.CAPITAL && it.ownerId == player.id }
+                if (capHex != null) TharsisAtlas.countAdjacentOceans(capHex, state.hexes) else 0
+            }
+            MarsVpFormula.CommercialDistrictCities -> {
+                val cdHex = state.hexes.firstOrNull { it.tileType == MarsTileType.COMMERCIAL_DISTRICT && it.ownerId == player.id }
+                if (cdHex != null) TharsisAtlas.countAdjacentCities(cdHex, state.hexes) else 0
+            }
+            MarsVpFormula.SearchForLifeThreeVp -> if ((player.cardResources[cardId] ?: 0) >= 1) 3 else 0
+        }
+    }
+
+    fun calculateDetailedVpStandings(state: MarsMatchState): List<MarsDetailedVpBreakdown> {
         val awardVpByPlayer = mutableMapOf<String, Int>().withDefault { 0 }
+        val awardItemsByPlayer = mutableMapOf<String, MutableList<MarsAwardVpItem>>()
         if (state.mode != MarsPlayMode.SOLO_14_GEN) {
             for (award in state.fundedAwards) {
-                val scores = state.players.map { it.id to awardScoreForPlayer(state, it, award) }
+                val scores = state.players.map { it to awardScoreForPlayer(state, it, award) }
                     .sortedByDescending { it.second }
                 val topScore = scores.firstOrNull()?.second ?: continue
-                val firstPlaceIds = scores.filter { it.second == topScore }.map { it.first }
-                for (pid in firstPlaceIds) {
-                    awardVpByPlayer[pid] = awardVpByPlayer.getValue(pid) + 5
+                val firstPlace = scores.filter { it.second == topScore }
+                for ((p, sc) in firstPlace) {
+                    awardVpByPlayer[p.id] = awardVpByPlayer.getValue(p.id) + 5
+                    awardItemsByPlayer.getOrPut(p.id) { mutableListOf() }
+                        .add(MarsAwardVpItem(award = award, placement = 1, metricValue = sc, vp = 5))
                 }
                 // Official rule: in 3+ player games, if only 1 player took 1st, 2nd place gets 2 VP
-                if (state.players.size >= 3 && firstPlaceIds.size == 1) {
+                if (state.players.size >= 3 && firstPlace.size == 1) {
                     val remaining = scores.filter { it.second < topScore }
                     val secondScore = remaining.firstOrNull()?.second
                     if (secondScore != null) {
-                        for ((pid, sc) in remaining) {
+                        for ((p, sc) in remaining) {
                             if (sc == secondScore) {
-                                awardVpByPlayer[pid] = awardVpByPlayer.getValue(pid) + 2
+                                awardVpByPlayer[p.id] = awardVpByPlayer.getValue(p.id) + 2
+                                awardItemsByPlayer.getOrPut(p.id) { mutableListOf() }
+                                    .add(MarsAwardVpItem(award = award, placement = 2, metricValue = sc, vp = 2))
                             }
                         }
                     }
@@ -2392,44 +3656,51 @@ object MarsRulesEngine {
 
         val raw = state.players.map { p ->
             val trVp = p.tr
-            val milestoneVp = state.claimedMilestones.values.count { it == p.id } * 5
+            val playerMilestones = if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+                emptyList()
+            } else {
+                MarsMilestone.entries.filter { state.claimedMilestones[it] == p.id }
+            }
+            val milestoneVp = playerMilestones.size * 5
             val awardVp = awardVpByPlayer.getValue(p.id)
+            val playerAwardItems = awardItemsByPlayer[p.id]?.toList().orEmpty()
             val greeneryVp = state.hexes.count { !it.isOffBoard && it.isGreeneryTile && it.ownerId == p.id }
-            val cityVp = state.hexes
-                .filter { !it.isOffBoard && it.isCityTile && it.ownerId == p.id }
-                .sumOf { cityHex -> TharsisAtlas.countAdjacentGreeneries(cityHex, state.hexes) }
+            val ownedCities = state.hexes.filter { !it.isOffBoard && it.isCityTile && it.ownerId == p.id }
+            val cityVp = ownedCities.sumOf { cityHex -> TharsisAtlas.countAdjacentGreeneries(cityHex, state.hexes) }
 
             val allPlayedCards = p.playedCardIds + p.playedEventIds
-            val cardVp = allPlayedCards.sumOf { cid ->
-                val spec = MarsCardCatalog.get(cid) ?: return@sumOf 0
-                when (val f = spec.vpFormula) {
-                    null -> 0
-                    is MarsVpFormula.Fixed -> f.vp
-                    is MarsVpFormula.PerCardResource -> ((p.cardResources[cid] ?: 0) / f.perResources) * f.vpEach
-                    is MarsVpFormula.PerTag -> {
-                        val tagCount = if (f.countAllPlayers) {
-                            state.players.sumOf { countPlayerTags(it, f.tag) }
-                        } else countPlayerTags(p, f.tag)
-                        tagCount / f.perTags
-                    }
-                    is MarsVpFormula.PerCityOnMars -> {
-                        val count = if (f.allPlayers) totalAllCities else totalCitiesOnMars
-                        count / f.perCities
-                    }
-                    MarsVpFormula.CapitalOceans -> {
-                        val capHex = state.hexes.firstOrNull { it.tileType == MarsTileType.CAPITAL && it.ownerId == p.id }
-                        if (capHex != null) TharsisAtlas.countAdjacentOceans(capHex, state.hexes) else 0
-                    }
-                    MarsVpFormula.CommercialDistrictCities -> {
-                        val cdHex = state.hexes.firstOrNull { it.tileType == MarsTileType.COMMERCIAL_DISTRICT && it.ownerId == p.id }
-                        if (cdHex != null) TharsisAtlas.countAdjacentCities(cdHex, state.hexes) else 0
-                    }
-                    MarsVpFormula.SearchForLifeThreeVp -> if ((p.cardResources[cid] ?: 0) >= 1) 3 else 0
-                }
-            }
+            val cardItems = (allPlayedCards.mapNotNull { cid ->
+                val vp = calculateCardVp(state, p, cid, totalCitiesOnMars, totalAllCities)
+                if (vp == 0) return@mapNotNull null
+                val spec = MarsCardCatalog.get(cid)
+                MarsCardVpItem(
+                    cardId = cid,
+                    titleEn = spec?.nameEn ?: cid,
+                    titleFa = spec?.nameFa ?: spec?.nameEn ?: cid,
+                    vp = vp,
+                )
+            } + listOfNotNull(
+                if (p.corporationId == MarsCorpCatalog.ARKLIGHT) {
+                    val arkVp = (p.cardResources[MarsCorpCatalog.ARKLIGHT] ?: 0) / 2
+                    if (arkVp > 0) {
+                        val corp = MarsCorpCatalog.get(MarsCorpCatalog.ARKLIGHT)
+                        MarsCardVpItem(
+                            cardId = MarsCorpCatalog.ARKLIGHT,
+                            titleEn = corp.nameEn,
+                            titleFa = corp.nameFa,
+                            vp = arkVp,
+                        )
+                    } else null
+                } else null,
+            )).sortedWith(
+                compareByDescending<MarsCardVpItem> { kotlin.math.abs(it.vp) }
+                    .thenByDescending { it.vp }
+                    .thenBy { it.titleEn },
+            )
+            val cardVp = cardItems.sumOf { it.vp }
 
             val total = trVp + milestoneVp + awardVp + greeneryVp + cityVp + cardVp
-            MarsVpBreakdown(
+            val summary = MarsVpBreakdown(
                 playerId = p.id,
                 playerName = p.name,
                 corporationId = p.corporationId,
@@ -2444,11 +3715,18 @@ object MarsRulesEngine {
                 tieBreakerMc = p.resources.mc,
                 rank = 1,
             )
+            MarsDetailedVpBreakdown(
+                summary = summary,
+                claimedMilestones = playerMilestones,
+                awardItems = playerAwardItems,
+                ownedCityCount = ownedCities.size,
+                cardVpItems = cardItems,
+            )
         }
 
         return raw
-            .sortedWith(compareByDescending<MarsVpBreakdown> { it.totalVp }.thenByDescending { it.tieBreakerMc })
-            .mapIndexed { idx, item -> item.copy(rank = idx + 1) }
+            .sortedWith(compareByDescending<MarsDetailedVpBreakdown> { it.summary.totalVp }.thenByDescending { it.summary.tieBreakerMc })
+            .mapIndexed { idx, item -> item.copy(summary = item.summary.copy(rank = idx + 1)) }
     }
 
     // -------------------------------------------------------------------------
@@ -2497,10 +3775,11 @@ object MarsRulesEngine {
                 }
             }
 
-            // 2. Adjacent Ocean +2 M€ rebate
+            // 2. Adjacent Ocean +2 M€ rebate (+3 M€ for Lakefront Resorts)
             val adjOceans = TharsisAtlas.countAdjacentOceans(updatedHex, working.hexes)
             if (adjOceans > 0) {
-                working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.MC, adjOceans * 2)) }
+                val perOceanMc = if (working.playerById(playerId)?.corporationId == MarsCorpCatalog.LAKEFRONT_RESORTS) 3 else 2
+                working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.MC, adjOceans * perOceanMc)) }
             }
 
             // 3. Mining Guild: +1 Steel prod when gaining steel or titanium placement bonus
@@ -2521,11 +3800,14 @@ object MarsRulesEngine {
                 if (working.oceansPlaced < MAX_OCEANS) {
                     working = working.copy(oceansPlaced = working.oceansPlaced + 1)
                     working = raisePlayerTr(working, playerId, 1)
-                    // Arctic Algae triggers for ALL players who have it
+                    // Arctic Algae triggers for ALL players who have it; Lakefront Resorts gains +1 M€ prod
                     for (p in working.players) {
                         val algaePlants = p.playedCardIds.sumOf { MarsCardCatalog.get(it)?.passive?.oceanGainPlants ?: 0 }
                         if (algaePlants > 0) {
                             working = updatePlayer(working, p.id) { it.copy(resources = it.resources.add(MarsResourceType.PLANTS, algaePlants)) }
+                        }
+                        if (p.corporationId == MarsCorpCatalog.LAKEFRONT_RESORTS) {
+                            working = updatePlayer(working, p.id) { it.copy(production = it.production.add(MarsResourceType.MC, 1, minVal = -5)) }
                         }
                     }
                 }
@@ -2729,8 +4011,90 @@ object MarsRulesEngine {
                 }
             }
         }
+        // 1a. Splice: ANY player plays a Microbe tag -> actor gains 2 M€ & Splice gains 2 M€ per Microbe tag
+        val microbeTags = card.tags.count { it == MarsTag.MICROBE }
+        if (microbeTags > 0) {
+            val splicePlayers = working.players.filter { it.corporationId == MarsCorpCatalog.SPLICE }
+            if (splicePlayers.isNotEmpty()) {
+                working = updatePlayer(working, actorId) { it.copy(resources = it.resources.add(MarsResourceType.MC, microbeTags * 2)) }
+                for (sp in splicePlayers) {
+                    working = updatePlayer(working, sp.id) { it.copy(resources = it.resources.add(MarsResourceType.MC, microbeTags * 2)) }
+                }
+            }
+        }
 
         val actor = working.playerById(actorId) ?: return working
+        // 1b. Point Luna: whenever YOU play an Earth tag, draw 1 card
+        if (actor.corporationId == MarsCorpCatalog.POINT_LUNA) {
+            val earthTags = card.tags.count { it == MarsTag.EARTH }
+            if (earthTags > 0) {
+                working = drawCardsForPlayer(working, actorId, earthTags)
+            }
+        }
+        // 1c. Arklight: whenever YOU play a Plant or Animal tag, add 1 Animal to Arklight
+        if (actor.corporationId == MarsCorpCatalog.ARKLIGHT) {
+            val bioTags = card.tags.count { it == MarsTag.PLANT || it == MarsTag.ANIMAL }
+            if (bioTags > 0) {
+                working = updatePlayer(working, actorId) { p ->
+                    p.copy(cardResources = p.cardResources + (MarsCorpCatalog.ARKLIGHT to ((p.cardResources[MarsCorpCatalog.ARKLIGHT] ?: 0) + bioTags)))
+                }
+            }
+        }
+        // 1d. Recyclon: whenever YOU play a Building tag, add 1 Microbe to Recyclon or spend 2 for +1 Plant prod
+        if (actor.corporationId == MarsCorpCatalog.RECYCLON && MarsTag.BUILDING in card.tags) {
+            val curMicrobes = working.playerById(actorId)?.cardResources?.get(MarsCorpCatalog.RECYCLON) ?: 0
+            val cardHasOwnPrompt = card.placeTile != null || card.oceanCount > 0 ||
+                card.specialKey in setOf("ROBOTIC_WORKFORCE", "LAND_CLAIM", "LUNAR_EXPORTS", "PROJECT_INSPECTION") ||
+                card.removeOpponentResource != null || card.decreaseOpponentProduction != null
+            if (curMicrobes >= 2 && working.pendingPrompt == null && !cardHasOwnPrompt) {
+                working = working.copy(
+                    pendingPrompt = MarsPendingPrompt(
+                        kind = MarsPromptKind.CHOOSE_OPTION,
+                        playerId = actorId,
+                        sourceCardId = MarsCorpCatalog.RECYCLON,
+                        candidateCardIds = listOf("RECYCLON_ADD_MICROBE", "RECYCLON_SPEND_2_PLANT_PROD"),
+                        titleEn = "Recyclon: Add 1 Microbe or spend 2 Microbes for +1 Plant prod",
+                        titleFa = "ریسایکلون: افزودن ۱ میکروب یا پرداخت ۲ میکروب برای +۱ تولید گیاه",
+                    ),
+                )
+            } else {
+                working = updatePlayer(working, actorId) { p ->
+                    p.copy(cardResources = p.cardResources + (MarsCorpCatalog.RECYCLON to ((p.cardResources[MarsCorpCatalog.RECYCLON] ?: 0) + 1)))
+                }
+            }
+        }
+        // 1e. Advertising (+1 M€ prod) & Spin-off Department (Draw 1) when playing a 20+ M€ basic cost card
+        if (card.cost >= 20) {
+            val curActor = working.playerById(actorId) ?: actor
+            var prodBonus = 0
+            var drawBonus = 0
+            for (cid in curActor.playedCardIds) {
+                if (cid == card.id) continue
+                val p = MarsCardCatalog.get(cid)?.passive ?: continue
+                prodBonus += p.cost20PlusMcProd
+                drawBonus += p.cost20PlusDrawCards
+            }
+            if (prodBonus > 0) {
+                working = updatePlayer(working, actorId) { it.copy(production = it.production.add(MarsResourceType.MC, prodBonus, minVal = -5)) }
+            }
+            if (drawBonus > 0) {
+                working = drawCardsForPlayer(working, actorId, drawBonus)
+            }
+        }
+        // 1f. Martian Zoo (Earth tag -> +1 Animal) & Soil Bacteria (Plant or Microbe tag -> +1 Plant)
+        val earthTagCount = card.tags.count { it == MarsTag.EARTH }
+        val plantOrMicrobeTagCount = card.tags.count { it == MarsTag.PLANT || it == MarsTag.MICROBE }
+        for (cid in (working.playerById(actorId)?.playedCardIds ?: emptyList())) {
+            val p = MarsCardCatalog.get(cid)?.passive ?: continue
+            if (p.earthTagAddSelfAnimal && earthTagCount > 0 && cid != card.id) {
+                working = updatePlayer(working, actorId) { pl ->
+                    pl.copy(cardResources = pl.cardResources + (cid to ((pl.cardResources[cid] ?: 0) + earthTagCount)))
+                }
+            }
+            if (p.plantOrMicrobeTagGainPlant && plantOrMicrobeTagCount > 0) {
+                working = updatePlayer(working, actorId) { it.copy(resources = it.resources.add(MarsResourceType.PLANTS, plantOrMicrobeTagCount)) }
+            }
+        }
         // 2. Ecological Zone: +1 Animal per Animal/Plant tag played
         if ("c128_ecological_zone" in actor.playedCardIds) {
             val bioTags = card.tags.count { it == MarsTag.ANIMAL || it == MarsTag.PLANT }
@@ -2781,11 +4145,11 @@ object MarsRulesEngine {
         var working = state
         val player = working.playerById(playerId) ?: return working
         card.gainMcPerTag?.let { (tag, mult) ->
-            val amt = countPlayerTags(player, tag) * mult
+            val amt = countPlayerTags(player, tag, includeWild = true) * mult
             if (amt > 0) working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.MC, amt)) }
         }
         card.gainMcProdPerTag?.let { (tag, mult) ->
-            val amt = countPlayerTags(player, tag) * mult
+            val amt = countPlayerTags(player, tag, includeWild = true) * mult
             if (amt > 0) working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.MC, amt, minVal = -5)) }
         }
         if (card.gainMcProdPerAllCities) {
@@ -2793,11 +4157,11 @@ object MarsRulesEngine {
             if (cities > 0) working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.MC, cities, minVal = -5)) }
         }
         if (card.gainEnergyProdPerPowerTag) {
-            val tags = countPlayerTags(player, MarsTag.POWER)
+            val tags = countPlayerTags(player, MarsTag.POWER, includeWild = true)
             if (tags > 0) working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.ENERGY, tags)) }
         }
         if (card.gainPlantProdPerPlantTag) {
-            val tags = countPlayerTags(player, MarsTag.PLANT)
+            val tags = countPlayerTags(player, MarsTag.PLANT, includeWild = true)
             if (tags > 0) working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.PLANTS, tags)) }
         }
         return working
@@ -2808,7 +4172,7 @@ object MarsRulesEngine {
         val player = working.playerById(playerId) ?: return working
         when (card.specialKey) {
             "NITROGEN_RICH_ASTEROID" -> {
-                val plantProdGain = if (countPlayerTags(player, MarsTag.PLANT) >= 3) 4 else 1
+                val plantProdGain = if (countPlayerTags(player, MarsTag.PLANT, includeWild = true) >= 3) 4 else 1
                 working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.PLANTS, plantProdGain)) }
             }
             "GAIN_PLANTS_PER_CITY" -> {
@@ -2828,15 +4192,15 @@ object MarsRulesEngine {
                 if (events > 0) working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.MC, events)) }
             }
             "PLANT_PROD_PER_2_MICROBES" -> {
-                val gain = countPlayerTags(player, MarsTag.MICROBE) / 2
+                val gain = countPlayerTags(player, MarsTag.MICROBE, includeWild = true) / 2
                 if (gain > 0) working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.PLANTS, gain)) }
             }
             "MC_PROD_PER_2_BUILDINGS" -> {
-                val gain = countPlayerTags(player, MarsTag.BUILDING) / 2
+                val gain = countPlayerTags(player, MarsTag.BUILDING, includeWild = true) / 2
                 if (gain > 0) working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.MC, gain, minVal = -5)) }
             }
             "TR_PER_JOVIAN" -> {
-                val jovians = countPlayerTags(player, MarsTag.JOVIAN)
+                val jovians = countPlayerTags(player, MarsTag.JOVIAN, includeWild = true)
                 if (jovians > 0) working = raisePlayerTr(working, playerId, jovians)
             }
             "SPECIAL_DESIGN" -> {
@@ -2957,6 +4321,146 @@ object MarsRulesEngine {
                     )
                 }
             }
+            "INTERPLANETARY_TRADE" -> {
+                val distinctNonWild = buildSet {
+                    addAll(MarsCorpCatalog.get(player.corporationId).tags.filter { it != MarsTag.WILD && it != MarsTag.EVENT })
+                    for (cid in player.playedCardIds) {
+                        val sp = MarsCardCatalog.get(cid) ?: continue
+                        addAll(sp.tags.filter { it != MarsTag.WILD && it != MarsTag.EVENT })
+                    }
+                }.size
+                val wildCount = countPlayerTags(player, MarsTag.WILD)
+                val gain = (distinctNonWild + wildCount).coerceAtMost(10)
+                if (gain > 0) {
+                    working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.MC, gain, minVal = -5)) }
+                }
+            }
+            "STANFORD_TORUS" -> {
+                if (working.hexById(TharsisAtlas.STANFORD_HEX_ID) == null) {
+                    val stanfordHex = TharsisAtlas.createStanfordTorusHex(playerId)
+                    working = working.copy(hexes = working.hexes + stanfordHex)
+                    for (p in working.players) {
+                        if (p.corporationId == MarsCorpCatalog.THARSIS_REPUBLIC && p.id == playerId) {
+                            working = updatePlayer(working, p.id) { it.copy(resources = it.resources.add(MarsResourceType.MC, 3)) }
+                        }
+                        val roverMc = p.playedCardIds.sumOf { MarsCardCatalog.get(it)?.passive?.cityGainMc ?: 0 }
+                        if (roverMc > 0) {
+                            working = updatePlayer(working, p.id) { it.copy(resources = it.resources.add(MarsResourceType.MC, roverMc)) }
+                        }
+                        if ("c200_immigrant_city" in p.playedCardIds) {
+                            working = updatePlayer(working, p.id) { it.copy(production = it.production.add(MarsResourceType.MC, 1, minVal = -5)) }
+                        }
+                        if ("c172_pets" in p.playedCardIds) {
+                            working = updatePlayer(working, p.id) { pl ->
+                                pl.copy(cardResources = pl.cardResources + ("c172_pets" to ((pl.cardResources["c172_pets"] ?: 0) + 1)))
+                            }
+                        }
+                    }
+                    working = MarsTelemetryLogFormatter.appendLog(
+                        working,
+                        MarsLogEntry(
+                            generation = working.generation,
+                            category = MarsLogCategory.TILE_PLACED,
+                            actorPlayerId = player.id,
+                            actorName = player.name,
+                            actorColorHex = player.colorHex,
+                            cardId = card.id,
+                            hexLabel = "Stanford Torus",
+                            deltasSummary = "Orbital City placed",
+                            titleEn = "${player.name} placed Stanford Torus",
+                            titleFa = "${player.name} شهر مداری توروس استنفورد ساخت",
+                            detailEn = "Off-board orbital City tile",
+                            detailFa = "کاشی شهر مداری خارج از مریخ",
+                        ),
+                        plainLine = "${player.name} placed Stanford Torus orbital City.",
+                    )
+                }
+            }
+            "PROJECT_INSPECTION" -> {
+                val cur = working.playerById(playerId) ?: player
+                val candidates = usableActionCardsForRefresh(working, cur)
+                if (candidates.size == 1) {
+                    val targetCid = candidates.first()
+                    val refreshed = updatePlayer(working, playerId) { it.copy(usedActionCardIds = it.usedActionCardIds - targetCid) }
+                    working = executeBlueCardAction(refreshed, refreshed.playerById(playerId)!!, targetCid, paymentOverride = null, consumeActionSlot = false)
+                        .getOrDefault(working)
+                } else if (candidates.size > 1) {
+                    working = working.copy(
+                        pendingPrompt = MarsPendingPrompt(
+                            kind = MarsPromptKind.CHOOSE_REFRESH_ACTION_CARD,
+                            playerId = playerId,
+                            sourceCardId = card.id,
+                            candidateCardIds = candidates,
+                            titleEn = "Project Inspection: Choose a used blue action card to repeat",
+                            titleFa = "بازرسی پروژه: یک کارت آبی استفاده‌شده برای تکرار انتخاب کنید",
+                        ),
+                    )
+                }
+            }
+            "BACTOVIRAL_RESEARCH" -> {
+                val sci = countPlayerTags(working.playerById(playerId) ?: player, MarsTag.SCIENCE, includeWild = true)
+                if (sci > 0) {
+                    working = grantCardResources(working, playerId, CardResourceType.MICROBE, sci)
+                }
+            }
+            "ROBOT_POLLINATORS" -> {
+                val plants = countPlayerTags(working.playerById(playerId) ?: player, MarsTag.PLANT, includeWild = true)
+                if (plants > 0) {
+                    working = updatePlayer(working, playerId) { it.copy(resources = it.resources.add(MarsResourceType.PLANTS, plants)) }
+                }
+            }
+            "SOIL_ENRICHMENT" -> {
+                val cur = working.playerById(playerId) ?: player
+                val donor = cur.cardResources.entries.firstOrNull { (cid, cnt) ->
+                    cnt >= 1 && (cid == MarsCorpCatalog.RECYCLON || MarsCardCatalog.get(cid)?.cardResourceType == CardResourceType.MICROBE)
+                }?.key
+                if (donor != null) {
+                    working = updatePlayer(working, playerId) { p ->
+                        p.copy(
+                            cardResources = p.cardResources + (donor to ((p.cardResources[donor] ?: 1) - 1).coerceAtLeast(0)),
+                            resources = p.resources.add(MarsResourceType.PLANTS, 5),
+                        )
+                    }
+                }
+            }
+            "COMMUNITY_SERVICES" -> {
+                val cur = working.playerById(playerId) ?: player
+                val noTagCards = cur.playedCardIds.count { cid ->
+                    MarsCardCatalog.get(cid)?.tags?.isEmpty() == true
+                } + if (MarsCorpCatalog.get(cur.corporationId).tags.isEmpty()) 1 else 0
+                if (noTagCards > 0) {
+                    working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.MC, noTagCards, minVal = -5)) }
+                }
+            }
+            "CONSCRIPTION" -> {
+                working = updatePlayer(working, playerId) { it.copy(indenturedWorkersDiscount = it.indenturedWorkersDiscount + 16) }
+            }
+            "GALILEAN_WAYSTATION" -> {
+                val totalJovians = working.players.sumOf { countPlayerTags(it, MarsTag.JOVIAN) }
+                if (totalJovians > 0) {
+                    working = updatePlayer(working, playerId) { it.copy(production = it.production.add(MarsResourceType.MC, totalJovians, minVal = -5)) }
+                }
+            }
+            "LUNAR_EXPORTS" -> {
+                working = working.copy(
+                    pendingPrompt = MarsPendingPrompt(
+                        kind = MarsPromptKind.CHOOSE_OPTION,
+                        playerId = playerId,
+                        sourceCardId = card.id,
+                        candidateCardIds = listOf("LUNAR_PLANTS", "LUNAR_MC"),
+                        titleEn = "Lunar Exports: +2 Plant prod OR +5 M€ prod",
+                        titleFa = "صادرات قمری: +۲ تولید گیاه یا +۵ تولید M€",
+                    ),
+                )
+            }
+            "SOLAR_PROBE" -> {
+                val cur = working.playerById(playerId) ?: player
+                val sciIncludingThis = countPlayerTags(cur, MarsTag.SCIENCE, includeWild = true) + card.tags.count { it == MarsTag.SCIENCE }
+                val draws = sciIncludingThis / 3
+                if (draws > 0) {
+                    working = drawCardsForPlayer(working, playerId, draws)
+                }
+            }
         }
         return working
     }
@@ -2974,6 +4478,39 @@ object MarsRulesEngine {
         return updatePlayer(state, playerId) { p ->
             p.copy(cardResources = p.cardResources + (chosen to ((p.cardResources[chosen] ?: 0) + count)))
         }
+    }
+
+    private fun grantCardResourcesAcrossTypes(
+        state: MarsMatchState,
+        playerId: String,
+        types: Set<CardResourceType>,
+        count: Int,
+        excludeCardId: String = "",
+        sourceCardId: String = "",
+    ): MarsMatchState {
+        val player = state.playerById(playerId) ?: return state
+        val targets = player.playedCardIds.filter { cid ->
+            cid != excludeCardId && MarsCardCatalog.get(cid)?.cardResourceType in types
+        }
+        if (targets.isEmpty()) return state
+        if (targets.size == 1 || state.pendingPrompt != null) {
+            val chosen = targets.first()
+            return updatePlayer(state, playerId) { p ->
+                p.copy(cardResources = p.cardResources + (chosen to ((p.cardResources[chosen] ?: 0) + count)))
+            }
+        }
+        val srcSpec = MarsCardCatalog.get(sourceCardId)
+        return state.copy(
+            pendingPrompt = MarsPendingPrompt(
+                kind = MarsPromptKind.CHOOSE_CARD_FOR_RESOURCE,
+                playerId = playerId,
+                sourceCardId = sourceCardId,
+                targetAmount = count,
+                candidateCardIds = targets,
+                titleEn = "${srcSpec?.nameEn ?: "Action"}: Choose card to receive +$count resource",
+                titleFa = "${srcSpec?.nameFa ?: "اقدام"}: کارت دریافت‌کننده +$count منبع را انتخاب کنید",
+            ),
+        )
     }
 
     private fun triggerOpponentResourceRemoval(
@@ -3175,6 +4712,49 @@ object MarsRulesEngine {
         playerId: String,
         transform: (MarsPlayerState) -> MarsPlayerState,
     ): MarsMatchState = state.copy(
-        players = state.players.map { if (it.id == playerId) transform(it) else it },
+        players = state.players.map { before ->
+            if (before.id != playerId) {
+                before
+            } else {
+                var after = transform(before)
+                // Manutech: every production step increase grants that resource immediately
+                if (after.corporationId == MarsCorpCatalog.MANUTECH && after.production != before.production) {
+                    val gainBundle = MarsResourceBundle(
+                        mc = (after.production.mc - before.production.mc).coerceAtLeast(0),
+                        steel = (after.production.steel - before.production.steel).coerceAtLeast(0),
+                        titanium = (after.production.titanium - before.production.titanium).coerceAtLeast(0),
+                        plants = (after.production.plants - before.production.plants).coerceAtLeast(0),
+                        energy = (after.production.energy - before.production.energy).coerceAtLeast(0),
+                        heat = (after.production.heat - before.production.heat).coerceAtLeast(0),
+                    )
+                    if (gainBundle != MarsResourceBundle()) {
+                        after = after.copy(resources = after.resources.plus(gainBundle, mcMin = 0, otherMin = 0))
+                    }
+                }
+                // Topsoil Contract (Microbes -> +1 M€) & Meat Industry (Animals -> +2 M€)
+                if (after.cardResources != before.cardResources) {
+                    val mcPerMicrobe = after.playedCardIds.sumOf { MarsCardCatalog.get(it)?.passive?.microbeGainMc ?: 0 }
+                    val mcPerAnimal = after.playedCardIds.sumOf { MarsCardCatalog.get(it)?.passive?.animalGainMc ?: 0 }
+                    if (mcPerMicrobe > 0 || mcPerAnimal > 0) {
+                        var extraMc = 0
+                        for ((cid, newCount) in after.cardResources) {
+                            val diff = newCount - (before.cardResources[cid] ?: 0)
+                            if (diff <= 0) continue
+                            val rType = when (cid) {
+                                MarsCorpCatalog.RECYCLON -> CardResourceType.MICROBE
+                                MarsCorpCatalog.ARKLIGHT -> CardResourceType.ANIMAL
+                                else -> MarsCardCatalog.get(cid)?.cardResourceType ?: CardResourceType.NONE
+                            }
+                            if (rType == CardResourceType.MICROBE) extraMc += diff * mcPerMicrobe
+                            if (rType == CardResourceType.ANIMAL) extraMc += diff * mcPerAnimal
+                        }
+                        if (extraMc > 0) {
+                            after = after.copy(resources = after.resources.add(MarsResourceType.MC, extraMc))
+                        }
+                    }
+                }
+                after
+            }
+        },
     )
 }

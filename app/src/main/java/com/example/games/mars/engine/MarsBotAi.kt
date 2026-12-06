@@ -36,6 +36,7 @@ object MarsBotAi {
 
         return when (state.phase) {
             MarsPhase.MARS_CORP_SELECT -> chooseStartingCorpAndCards(bot)
+            MarsPhase.MARS_PRELUDE -> choosePreludeToPlay(state, bot)
             MarsPhase.MARS_RESEARCH_DRAFT -> chooseDraftCard(state, bot)
             MarsPhase.MARS_RESEARCH_BUY -> chooseResearchBuy(state, bot)
             MarsPhase.MARS_ACTION -> chooseActionPhaseMove(state, bot)
@@ -59,7 +60,19 @@ object MarsBotAi {
         } ?: MarsCorpCatalog.BEGINNER
 
         val corp = MarsCorpCatalog.get(chosenCorpId)
-        val maxKeep = ((corp.startingMc - 14) / 3).coerceIn(2, 6)
+        val chosenPreludes = if (bot.offeredPreludeIds.isNotEmpty()) {
+            bot.offeredPreludeIds
+                .mapNotNull { MarsCardCatalog.get(it) }
+                .sortedByDescending { scoreCardValue(it, generation = 1, corpId = chosenCorpId) - it.cost * 0.9 }
+                .take(minOf(2, bot.offeredPreludeIds.size))
+                .map { it.id }
+        } else emptyList()
+        val preludeCost = chosenPreludes.sumOf { MarsCardCatalog.get(it)?.cost ?: 0 }
+        val maxKeep = if (bot.offeredPreludeIds.isNotEmpty()) {
+            ((corp.startingMc - preludeCost - 10) / 3).coerceIn(1, 6)
+        } else {
+            ((corp.startingMc - 14) / 3).coerceIn(2, 6)
+        }
         val rankedCards = bot.offeredCardIds
             .mapNotNull { MarsCardCatalog.get(it) }
             .sortedByDescending { scoreCardValue(it, generation = 1, corpId = chosenCorpId) }
@@ -71,6 +84,24 @@ object MarsBotAi {
             playerId = bot.id,
             corporationId = chosenCorpId,
             cardIds = rankedCards,
+            preludeIds = chosenPreludes,
+        )
+    }
+
+    private fun choosePreludeToPlay(state: MarsMatchState, bot: MarsPlayerState): MarsPlayerAction? {
+        if (bot.pendingPreludeIds.isEmpty()) return null
+        val sorted = bot.pendingPreludeIds.sortedBy { pid ->
+            val sp = MarsCardCatalog.get(pid)
+            when {
+                sp?.specialKey == "PRELUDE_ECOLOGY_EXPERTS" || sp?.specialKey == "PRELUDE_ECCENTRIC_SPONSOR" -> 2
+                (sp?.cost ?: 0) > 0 -> 1
+                else -> 0
+            }
+        }
+        return MarsPlayerAction(
+            kind = MarsActionKind.PLAY_PRELUDE_CARD,
+            playerId = bot.id,
+            cardId = sorted.first(),
         )
     }
 
@@ -115,15 +146,24 @@ object MarsBotAi {
             return MarsPlayerAction(kind = MarsActionKind.CONVERT_HEAT_TO_TEMP, playerId = bot.id)
         }
 
-        // 4. Activate high-value Blue Card actions & UNMI
+        // 4. Activate high-value Blue Card actions, UNMI, Robinson, Factorum & Viron
         if (MarsRulesEngine.canActivateCardAction(state, bot, MarsCorpCatalog.UNMI)) {
             return MarsPlayerAction(kind = MarsActionKind.ACTIVATE_CARD_ACTION, playerId = bot.id, cardId = MarsCorpCatalog.UNMI)
+        }
+        if (MarsRulesEngine.canActivateCardAction(state, bot, MarsCorpCatalog.ROBINSON_INDUSTRIES)) {
+            return MarsPlayerAction(kind = MarsActionKind.ACTIVATE_CARD_ACTION, playerId = bot.id, cardId = MarsCorpCatalog.ROBINSON_INDUSTRIES)
+        }
+        if (MarsRulesEngine.canActivateCardAction(state, bot, MarsCorpCatalog.FACTORUM)) {
+            return MarsPlayerAction(kind = MarsActionKind.ACTIVATE_CARD_ACTION, playerId = bot.id, cardId = MarsCorpCatalog.FACTORUM)
         }
         val readyBlueAction = bot.playedCardIds.firstOrNull { cid ->
             MarsRulesEngine.canActivateCardAction(state, bot, cid)
         }
         if (readyBlueAction != null) {
             return MarsPlayerAction(kind = MarsActionKind.ACTIVATE_CARD_ACTION, playerId = bot.id, cardId = readyBlueAction)
+        }
+        if (MarsRulesEngine.canActivateCardAction(state, bot, MarsCorpCatalog.VIRON)) {
+            return MarsPlayerAction(kind = MarsActionKind.ACTIVATE_CARD_ACTION, playerId = bot.id, cardId = MarsCorpCatalog.VIRON)
         }
 
         // 5. Play best playable project card in hand
@@ -220,6 +260,59 @@ object MarsBotAi {
             MarsPromptKind.ELECTRO_CATAPULT_SELL -> {
                 val choice = if (bot.resources.steel >= 1) MarsResourceType.STEEL else MarsResourceType.PLANTS
                 MarsPlayerAction(kind = MarsActionKind.RESOLVE_ELECTRO_CATAPULT, playerId = bot.id, resourceChoice = choice)
+            }
+            MarsPromptKind.PLAY_CARD_FROM_PRELUDE, MarsPromptKind.CHOOSE_VALLEY_TRUST_PRELUDE -> {
+                val bestCard = prompt.candidateCardIds
+                    .mapNotNull { MarsCardCatalog.get(it) }
+                    .maxByOrNull { scoreCardValue(it, state.generation, bot.corporationId) - it.cost * 0.35 }
+                    ?.id ?: prompt.candidateCardIds.firstOrNull()
+                if (bestCard != null) {
+                    MarsPlayerAction(kind = MarsActionKind.RESOLVE_CARD_PROMPT, playerId = bot.id, cardId = bestCard)
+                } else {
+                    MarsPlayerAction(kind = MarsActionKind.SKIP_OPTIONAL_PROMPT, playerId = bot.id)
+                }
+            }
+            MarsPromptKind.CHOOSE_FREE_AWARD -> {
+                val unfunded = MarsAward.entries.filter { it !in state.fundedAwards }
+                val bestAward = unfunded.maxByOrNull { MarsRulesEngine.awardScoreForPlayer(state, bot, it) }
+                    ?: MarsAward.LANDLORD
+                MarsPlayerAction(kind = MarsActionKind.RESOLVE_AWARD_PROMPT, playerId = bot.id, award = bestAward)
+            }
+            MarsPromptKind.CHOOSE_ROBINSON_PRODUCTION -> {
+                val lowest = MarsRulesEngine.lowestProductionTracks(bot)
+                val priority = listOf(
+                    MarsResourceType.TITANIUM,
+                    MarsResourceType.PLANTS,
+                    MarsResourceType.STEEL,
+                    MarsResourceType.MC,
+                    MarsResourceType.ENERGY,
+                    MarsResourceType.HEAT,
+                )
+                val pick = priority.firstOrNull { it in lowest } ?: lowest.firstOrNull() ?: MarsResourceType.MC
+                MarsPlayerAction(kind = MarsActionKind.RESOLVE_PRODUCTION_PROMPT, playerId = bot.id, resourceChoice = pick)
+            }
+            MarsPromptKind.CHOOSE_OPTION -> {
+                val preferred = listOf(
+                    "RECYCLON_SPEND_2_PLANT_PROD",
+                    "LUNAR_MC",
+                    "FACTORUM_ENERGY_PROD",
+                    "COMET_PLACE_OCEAN",
+                    "IMPACTOR_RAISE_TEMP",
+                    "BIOPRINT_ANIMAL",
+                    "HEAT_TO_MC",
+                ).firstOrNull { it in prompt.candidateCardIds } ?: prompt.candidateCardIds.first()
+                MarsPlayerAction(kind = MarsActionKind.RESOLVE_OPTION_PROMPT, playerId = bot.id, cardId = preferred)
+            }
+            MarsPromptKind.CHOOSE_KEEP_CARDS -> {
+                val chosen = prompt.candidateCardIds
+                    .sortedByDescending { cid ->
+                        MarsCardCatalog.get(cid)?.let { scoreCardValue(it, state.generation, bot.corporationId) - it.cost * 0.35 } ?: 0.0
+                    }
+                    .take(prompt.remainingCount.coerceAtMost(prompt.candidateCardIds.size))
+                MarsPlayerAction(kind = MarsActionKind.RESOLVE_KEEP_CARDS_PROMPT, playerId = bot.id, cardIds = chosen)
+            }
+            MarsPromptKind.CHOOSE_REFRESH_ACTION_CARD -> {
+                MarsPlayerAction(kind = MarsActionKind.RESOLVE_REFRESH_ACTION_PROMPT, playerId = bot.id, cardId = prompt.candidateCardIds.first())
             }
         }
     }

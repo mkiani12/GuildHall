@@ -350,6 +350,15 @@ fun MarsOfficialTagMedallion(
                 }
                 drawPath(arrow, color = Color(0xFF281207))
             }
+
+            MarsTag.WILD -> {
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(Color(0xFF4CCBB8), Color(0xFF1E7B73)), center = Offset(c.x - innerR * 0.2f, c.y - innerR * 0.2f), radius = innerR * 1.3f),
+                    radius = innerR,
+                    center = c,
+                )
+                drawStarPath(center = c, outerR = innerR * 0.68f, innerR = innerR * 0.34f, points = 4, color = Color(0xFFF6EFE0))
+            }
         }
 
         // Crisp white inner gloss ring

@@ -754,6 +754,8 @@ fun GuildHallApp(
             GameCatalog.MARS_ID -> {
                 marsViewModel.setCorporateEra(request.marsCorporateEra)
                 marsViewModel.setDraftEnabled(request.marsDraftEnabled)
+                marsViewModel.setPreludeEnabled(request.marsPreludeEnabled)
+                marsViewModel.setBonusExpansionsEnabled(request.marsBonusExpansionsEnabled)
             }
         }
         viewModel.createRoomAndInviteFriends(
@@ -913,6 +915,8 @@ fun GuildHallApp(
                         riskBotDifficulty = riskUiState.selectedBotDifficulty,
                         marsCorporateEra = marsUiState.corporateEraEnabled,
                         marsDraftEnabled = marsUiState.draftEnabled,
+                        marsPreludeEnabled = marsUiState.preludeEnabled,
+                        marsBonusExpansionsEnabled = marsUiState.bonusExpansionsEnabled,
                         onAcceptRoomInvite = { invite ->
                             viewModel.acceptRoomInviteAndJoin(invite) { targetGameId, roomCode ->
                                 navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
@@ -1138,6 +1142,8 @@ fun GuildHallApp(
                         onSelectRiskBotDifficulty = riskViewModel::setGlobalBotDifficulty,
                         marsCorporateEra = marsUiState.corporateEraEnabled,
                         marsDraftEnabled = marsUiState.draftEnabled,
+                        marsPreludeEnabled = marsUiState.preludeEnabled,
+                        marsBonusExpansionsEnabled = marsUiState.bonusExpansionsEnabled,
                         onBack = { navController.popBackStack() },
                     )
                 }

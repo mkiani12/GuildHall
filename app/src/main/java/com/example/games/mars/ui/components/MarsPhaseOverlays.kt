@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -52,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,15 +89,20 @@ import com.example.games.mars.ui.theme.MarsTokens
 fun MarsCorpSelectionOverlay(
     player: MarsPlayerState,
     strings: MarsStringBundle,
-    onConfirm: (corpId: String, keptCardIds: List<String>) -> Unit,
+    onConfirm: (corpId: String, keptCardIds: List<String>, preludeIds: List<String>) -> Unit,
 ) {
     var selectedCorpId by remember(player.id) { mutableStateOf(player.offeredCorpIds.firstOrNull() ?: MarsCorpCatalog.BEGINNER) }
     var selectedCardIds by remember(player.id) { mutableStateOf(setOf<String>()) }
+    var selectedPreludeIds by remember(player.id) { mutableStateOf(setOf<String>()) }
 
     val corp = MarsCorpCatalog.get(selectedCorpId)
     val effectiveKept = if (corp.isBeginner) player.offeredCardIds.toSet() else selectedCardIds
     val totalCardCost = if (corp.isBeginner) 0 else effectiveKept.size * 3
     val remainingMc = corp.startingMc - totalCardCost
+    val hasPreludes = player.offeredPreludeIds.isNotEmpty()
+    val requiredPreludes = minOf(2, player.offeredPreludeIds.size)
+    val prelimReady = !hasPreludes || selectedPreludeIds.size == requiredPreludes
+    val canConfirm = remainingMc >= 0 && prelimReady
 
     TabletopAtmosphereBackground(
         modifier = Modifier
@@ -174,7 +181,9 @@ fun MarsCorpSelectionOverlay(
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("mars_corp_select_list"),
             ) {
                 item {
                     SectionStepHeader(
@@ -251,12 +260,17 @@ fun MarsCorpSelectionOverlay(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        val corpBadge = MarsTokens.corpExpansionBadge(c, strings.isPersian)
                                         Text(
-                                            text = if (strings.isPersian) "کارت شرکت" else "CORPORATION",
+                                            text = if (corpBadge != null) {
+                                                if (strings.isPersian) "شرکت $corpBadge" else "$corpBadge CORPORATION"
+                                            } else {
+                                                if (strings.isPersian) "کارت شرکت" else "CORPORATION"
+                                            },
                                             fontFamily = MarsTokens.TelemetryMono,
                                             fontSize = 8.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = MarsTokens.CopperBright,
+                                            color = if (corpBadge != null) MarsTokens.corpExpansionColor(c) else MarsTokens.CopperBright,
                                             maxLines = 1,
                                             softWrap = false,
                                         )
@@ -299,10 +313,56 @@ fun MarsCorpSelectionOverlay(
                     }
                 }
 
+                if (hasPreludes) {
+                    item {
+                        Spacer(Modifier.height(6.dp))
+                        SectionStepHeader(
+                            stepNumber = "2",
+                            title = if (strings.isPersian) {
+                                "انتخاب ۲ کارت پیش‌درآمد (${selectedPreludeIds.size}/$requiredPreludes رایگان)"
+                            } else {
+                                "Choose $requiredPreludes Prelude Cards (${selectedPreludeIds.size}/$requiredPreludes Free)"
+                            },
+                            subtitle = if (strings.isPersian) {
+                                "۲ کارت از ۴ کارت پیش‌درآمد را رایگان برای شروع قوی‌تر انتخاب کنید"
+                            } else {
+                                "Pick $requiredPreludes of 4 Prelude cards for free — played right after setup"
+                            },
+                            isPersian = strings.isPersian,
+                        )
+                    }
+
+                    items(player.offeredPreludeIds, key = { "pre_$it" }) { pid ->
+                        val spec = MarsCardCatalog.get(pid) ?: return@items
+                        val isPicked = pid in selectedPreludeIds
+                        MarsWideSelectableCard(
+                            card = spec,
+                            effectiveCost = spec.cost,
+                            isSelected = isPicked,
+                            isPersian = strings.isPersian,
+                            strings = strings,
+                            badgeText = when {
+                                isPicked -> if (strings.isPersian) "انتخاب شد (پیش‌درآمد)" else "PRELUDE PICKED"
+                                else -> if (strings.isPersian) "لمس برای انتخاب پیش‌درآمد" else "TAP TO PICK PRELUDE"
+                            },
+                            onClick = {
+                                selectedPreludeIds = if (isPicked) {
+                                    selectedPreludeIds - pid
+                                } else if (selectedPreludeIds.size < requiredPreludes) {
+                                    selectedPreludeIds + pid
+                                } else {
+                                    (selectedPreludeIds.drop(1) + pid).toSet()
+                                }
+                            },
+                            cardTestTag = "mars_prelude_option_$pid",
+                        )
+                    }
+                }
+
                 item {
                     Spacer(Modifier.height(6.dp))
                     SectionStepHeader(
-                        stepNumber = "2",
+                        stepNumber = if (hasPreludes) "3" else "2",
                         title = if (corp.isBeginner) {
                             if (strings.isPersian) "۱۰ کارت اولیه رایگان (شرکت آغازگر)" else "All 10 Starting Projects Included Free"
                         } else {
@@ -347,9 +407,9 @@ fun MarsCorpSelectionOverlay(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 BeveledLacquerCtaButton(
-                    onClick = { onConfirm(selectedCorpId, effectiveKept.toList()) },
-                    enabled = remainingMc >= 0,
-                    shimmer = remainingMc >= 0,
+                    onClick = { onConfirm(selectedCorpId, effectiveKept.toList(), selectedPreludeIds.toList()) },
+                    enabled = canConfirm,
+                    shimmer = canConfirm,
                     cornerRadius = 14.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -358,7 +418,15 @@ fun MarsCorpSelectionOverlay(
                 ) {
                     Icon(Icons.Default.RocketLaunch, contentDescription = null, tint = OnLacquerRed, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "${strings.confirmSelectionBtn} · $remainingMc M€",
+                        text = if (!prelimReady) {
+                            if (strings.isPersian) {
+                                "ابتدا $requiredPreludes پیش‌درآمد انتخاب کنید (${selectedPreludeIds.size}/$requiredPreludes)"
+                            } else {
+                                "Pick $requiredPreludes Preludes First (${selectedPreludeIds.size}/$requiredPreludes)"
+                            }
+                        } else {
+                            "${strings.confirmSelectionBtn} · $remainingMc M€"
+                        },
                         fontFamily = MarsTokens.displayFont(strings.isPersian),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -388,10 +456,22 @@ fun MarsResearchPhaseOverlay(
     onPickDraft: (String) -> Unit,
     onConfirmBuy: (List<String>) -> Unit,
     phaseOverrideStage: MarsTurnTrackerStage? = null,
+    onViewMap: (() -> Unit)? = null,
+    selectedDraftCardId: String? = null,
+    onSelectedDraftCardIdChange: ((String?) -> Unit)? = null,
+    selectedBuyCardIds: Set<String>? = null,
+    onSelectedBuyCardIdsChange: ((Set<String>) -> Unit)? = null,
 ) {
     val isDraft = state.phase == MarsPhase.MARS_RESEARCH_DRAFT
-    var pickedSingle by remember(player.id, player.draftPackIds) { mutableStateOf<String?>(null) }
-    var buySelection by remember(player.id, player.offeredCardIds) { mutableStateOf(setOf<String>()) }
+    var internalPickedSingle by remember(player.id, player.draftPackIds) { mutableStateOf<String?>(null) }
+    var internalBuySelection by remember(player.id, player.offeredCardIds) { mutableStateOf(setOf<String>()) }
+    val pickedSingle = if (onSelectedDraftCardIdChange != null) selectedDraftCardId else internalPickedSingle
+    val setPickedSingle: (String?) -> Unit = onSelectedDraftCardIdChange ?: { internalPickedSingle = it }
+    val buySelection = if (onSelectedBuyCardIdsChange != null) (selectedBuyCardIds ?: emptySet()) else internalBuySelection
+    val setBuySelection: (Set<String>) -> Unit = onSelectedBuyCardIdsChange ?: { internalBuySelection = it }
+    val selfDetailedVp = remember(state, player.id) {
+        MarsRulesEngine.calculateDetailedVpStandings(state).firstOrNull { it.summary.playerId == player.id }
+    }
     var isHandTrayExpanded by remember { mutableStateOf(true) }
     var selectedShelfTab by remember(player.id) { mutableIntStateOf(0) } // 0 = Hand & Draft, 1 = Played & Tags
     var inspectingCard by remember { mutableStateOf<MarsCardSpec?>(null) }
@@ -507,6 +587,38 @@ fun MarsResearchPhaseOverlay(
                             )
                         }
 
+                        if (onViewMap != null) {
+                            Surface(
+                                onClick = onViewMap,
+                                shape = RoundedCornerShape(9.dp),
+                                color = BurnishedGold.copy(alpha = 0.18f),
+                                border = BorderStroke(1.2.dp, BurnishedGoldBright),
+                                modifier = Modifier.testTag("mars_research_view_map_btn"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Map,
+                                        contentDescription = strings.viewMapBtn,
+                                        tint = MarsTokens.uiAccentGold,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = strings.viewMapBtn,
+                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = MarsTokens.uiAccentGold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+
                         // Official M€ Treasury Pill (Single-line non-wrapping badge)
                         Surface(
                             shape = RoundedCornerShape(9.dp),
@@ -556,6 +668,36 @@ fun MarsResearchPhaseOverlay(
                             icon = { MarsTrGlobeIcon(size = 13.dp) },
                             value = "TR ${player.tr}",
                         )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = BurnishedGold.copy(alpha = 0.20f),
+                            border = BorderStroke(0.9.dp, BurnishedGold),
+                            modifier = Modifier
+                                .semantics(mergeDescendants = true) {}
+                                .testTag("mars_draft_self_vp_badge"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = strings.vpSectionTitle,
+                                    tint = MarsTokens.uiAccentGold,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "${selfDetailedVp?.summary?.totalVp ?: player.tr} VP",
+                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = MarsTokens.uiAccentGold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                         if (rivals.isNotEmpty()) {
                             Surface(
                                 onClick = { isRivalsStripExpanded = !isRivalsStripExpanded },
@@ -761,7 +903,9 @@ fun MarsResearchPhaseOverlay(
                 LazyColumn(
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("mars_research_cards_list"),
                 ) {
                     items(cardsToShow, key = { it }) { cid ->
                         val spec = MarsCardCatalog.get(cid) ?: return@items
@@ -780,9 +924,9 @@ fun MarsResearchPhaseOverlay(
                             },
                             onClick = {
                                 if (isDraft) {
-                                    pickedSingle = cid
+                                    setPickedSingle(cid)
                                 } else {
-                                    buySelection = if (cid in buySelection) buySelection - cid else buySelection + cid
+                                    setBuySelection(if (cid in buySelection) buySelection - cid else buySelection + cid)
                                 }
                             },
                         )
@@ -1331,7 +1475,7 @@ fun MarsEndgameCeremonyOverlay(
     onPlayAgain: () -> Unit,
     onExitHub: () -> Unit,
 ) {
-    val standings = state.finalStandings.ifEmpty { MarsRulesEngine.calculateVpStandings(state) }
+    val detailedStandings = remember(state) { MarsRulesEngine.calculateDetailedVpStandings(state) }
     val headline = if (state.mode == MarsPlayMode.SOLO_14_GEN && state.soloVictory == false) {
         strings.soloDefeatTitle
     } else strings.victoryTitle
@@ -1382,7 +1526,8 @@ fun MarsEndgameCeremonyOverlay(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(standings) { row ->
+                items(detailedStandings, key = { it.summary.playerId }) { detailed ->
+                    val row = detailed.summary
                     val corp = MarsCorpCatalog.get(row.corporationId)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -1396,7 +1541,7 @@ fun MarsEndgameCeremonyOverlay(
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1444,28 +1589,36 @@ fun MarsEndgameCeremonyOverlay(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = "${row.totalVp} VP",
-                                    fontFamily = MarsTokens.TelemetryMono,
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MarsTokens.uiAccentGold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "${row.totalVp} VP",
+                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MarsTokens.uiAccentGold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    Text(
+                                        text = strings.vpTieBreakerMc(row.tieBreakerMc),
+                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                VpBreakdownPill("TR", row.trVp, MarsTokens.uiAccentGold, Modifier.weight(1f))
-                                VpBreakdownPill("MS", row.milestoneVp, MarsTokens.uiJadeAccent, Modifier.weight(1f))
-                                VpBreakdownPill("AW", row.awardVp, BurnishedGold, Modifier.weight(1f))
-                                VpBreakdownPill("GR", row.greeneryVp, MarsTokens.ResPlants, Modifier.weight(1f))
-                                VpBreakdownPill("CT", row.cityVp, MarsTokens.ResTitanium, Modifier.weight(1f))
-                                VpBreakdownPill("CD", row.cardVp, MarsTokens.CardActiveBlue, Modifier.weight(1f))
-                            }
+                            MarsVpBreakdownPanel(
+                                detailed = detailed,
+                                strings = strings,
+                                isLiveMidGame = false,
+                                isSoloMode = state.mode == MarsPlayMode.SOLO_14_GEN,
+                                defaultSourcesExpanded = row.rank == 1,
+                                modifier = Modifier.testTag("mars_endgame_vp_breakdown_${row.playerId}"),
+                            )
                         }
                     }
                 }
@@ -1494,24 +1647,6 @@ fun MarsEndgameCeremonyOverlay(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun VpBreakdownPill(label: String, value: Int, accent: Color, modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.50f)),
-        modifier = modifier,
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(label, fontFamily = MarsTokens.TelemetryMono, fontSize = 8.sp, color = accent)
-            Text("$value", fontFamily = MarsTokens.TelemetryMono, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }

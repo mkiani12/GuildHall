@@ -922,7 +922,7 @@ private fun MarsLogCompletePlayedCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "#${card.number.toString().padStart(3, '0')} · ${MarsTokens.categoryLabel(card.category, isPersian)}",
+                        text = "${MarsTokens.cardNumberTag(card)} · ${MarsTokens.categoryLabel(card.category, isPersian)}",
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Black,
@@ -1066,7 +1066,7 @@ private fun MarsLogCompletePlayedCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "${if (card.corporateEra) (if (isPersian) "عصر شرکت‌ها" else "CORPORATE") else (if (isPersian) "پایه" else "BASE")} · ${strings.logTapToInspectCard}",
+                    text = "${MarsTokens.expansionBadgeLabel(card, isPersian)} · ${strings.logTapToInspectCard}",
                     fontFamily = MarsTokens.TelemetryMono,
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,

@@ -110,6 +110,10 @@ object MarsTelemetryLogFormatter {
             val label = if (isPersian) "گرما" else "Heat"
             parts += "${payment.heat} $label"
         }
+        if (payment.psychrophilesMicrobes > 0) {
+            val label = if (isPersian) "میکروب" else "Microbe"
+            parts += "${payment.psychrophilesMicrobes} $label (${payment.psychrophilesMicrobes * 2} M€)"
+        }
         return if (parts.isEmpty()) "0 M€" else parts.joinToString(" + ")
     }
 
@@ -176,6 +180,7 @@ object MarsTelemetryLogFormatter {
             CardResourceType.ANIMAL -> if (isPersian) "حیوان" else if (count == 1) "Animal" else "Animals"
             CardResourceType.SCIENCE -> if (isPersian) "علم" else "Science"
             CardResourceType.FIGHTER -> if (isPersian) "جنگنده" else if (count == 1) "Fighter" else "Fighters"
+            CardResourceType.ASTEROID -> if (isPersian) "سیارک" else if (count == 1) "Asteroid" else "Asteroids"
             CardResourceType.NONE -> if (isPersian) "نشان" else "Token"
         }
         return "$count $label"
@@ -326,7 +331,7 @@ object MarsLogGroupingHelper {
                 val cardName = playedMatch.groupValues[2].trim()
                 val costMc = (playedMatch.groupValues[3].ifBlank { playedMatch.groupValues[4] }).toIntOrNull()
                 val actor = state.players.firstOrNull { it.name == actorName }
-                val spec = MarsCardCatalog.allCards.firstOrNull {
+                val spec = MarsCardCatalog.allCardsIncludingPrelude.firstOrNull {
                     it.nameEn.equals(cardName, ignoreCase = true) || it.nameFa == cardName
                 }
                 MarsLogEntry(

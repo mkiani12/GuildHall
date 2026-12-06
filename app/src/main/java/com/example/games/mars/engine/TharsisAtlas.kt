@@ -23,6 +23,7 @@ object TharsisAtlas {
     const val NOCTIS_HEX_ID = "hex_4_2"
     const val PHOBOS_HEX_ID = "offboard_phobos"
     const val GANYMEDE_HEX_ID = "offboard_ganymede"
+    const val STANFORD_HEX_ID = "offboard_stanford"
 
     private val AXIAL_DIRECTIONS = listOf(
         1 to 0,
@@ -278,6 +279,10 @@ object TharsisAtlas {
                             neighborsOf(h, allHexes).count { it.isCityTile } >= 2
                         }.map { it.id }
                     }
+                    "p37_lava_tube_settlement" -> {
+                        // Lava Tube Settlement (Prelude): volcanic area, ignoring adjacent city restrictions!
+                        availableLand().filter { it.isVolcanic }.map { it.id }
+                    }
                     else -> {
                         // Standard city rule: cannot be placed adjacent to another city
                         availableLand().filter { h ->
@@ -389,4 +394,19 @@ object TharsisAtlas {
 
         return mutable
     }
+
+    fun createStanfordTorusHex(ownerId: String): MarsHexSpace = MarsHexSpace(
+        id = STANFORD_HEX_ID,
+        q = 99,
+        r = -3,
+        row = -3,
+        col = 2,
+        name = "Stanford Torus",
+        isOffBoard = true,
+        tileType = MarsTileType.CITY,
+        ownerId = ownerId,
+    )
+
+    fun hasCityAdjacentToOcean(allHexes: List<MarsHexSpace>): Boolean =
+        allHexes.any { !it.isOffBoard && it.isCityTile && countAdjacentOceans(it, allHexes) > 0 }
 }

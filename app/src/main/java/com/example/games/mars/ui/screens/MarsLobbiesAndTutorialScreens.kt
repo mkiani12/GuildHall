@@ -417,43 +417,51 @@ fun MarsPassAndPlaySetupScreen(
                     .padding(bottom = innerPadding.calculateBottomPadding()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                MarsGuildLobbyHeader(
-                    title = strings.title,
-                    subtitle = if (strings.isPersian) "اطلس ۶۱ خانه‌ای · ۱۲ شرکت · ۲۰۸ کارت" else "61-HEX THARSIS ATLAS · 12 CORPS · 208 CARDS",
-                    badgeText = seatCountLabel,
-                    leadingIcon = Icons.Default.Public,
-                    backTestTag = "mars_setup_back_btn",
-                    onBack = onBack,
-                )
+                    val soloGenCount = if (uiState.preludeEnabled) 12 else 14
+                    val totalCorpsDisplay = 12 + (if (uiState.preludeEnabled) 5 else 0) + (if (uiState.bonusExpansionsEnabled) 7 else 0)
+                    val baseCards = if (uiState.corporateEraEnabled || uiState.isSoloSelected) 208 else 137
+                    val totalCardsDisplay = baseCards + (if (uiState.preludeEnabled) 42 else 0) + (if (uiState.bonusExpansionsEnabled) 55 else 0)
+                    MarsGuildLobbyHeader(
+                        title = strings.title,
+                        subtitle = if (strings.isPersian) {
+                            "اطلس ۶۱ خانه‌ای · $totalCorpsDisplay شرکت · $totalCardsDisplay کارت"
+                        } else {
+                            "61-HEX THARSIS ATLAS · $totalCorpsDisplay CORPS · $totalCardsDisplay CARDS"
+                        },
+                        badgeText = seatCountLabel,
+                        leadingIcon = Icons.Default.Public,
+                        backTestTag = "mars_setup_back_btn",
+                        onBack = onBack,
+                    )
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .widthIn(max = 620.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    // Mode Switcher: 14-Gen Solo vs 2-5 Players
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .widthIn(max = 620.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        ModeSelectionCard(
-                            icon = Icons.Default.Public,
-                            title = strings.soloLabel,
-                            subtitle = if (strings.isPersian) "شروع TR ۱۴ · ۱۴ نسل مهلت" else "TR 14 · 14-Gen Race",
-                            selected = uiState.isSoloSelected,
-                            accent = ImperialJade,
-                            onClick = {
-                                haptics.cardTap()
-                                viewModel.setSoloMode(true)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("mars_mode_solo_btn"),
-                        )
+                        // Mode Switcher: 14-Gen / 12-Gen Solo vs 2-5 Players
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ModeSelectionCard(
+                                icon = Icons.Default.Public,
+                                title = strings.soloModeTitle(uiState.preludeEnabled),
+                                subtitle = if (strings.isPersian) "شروع TR ۱۴ · $soloGenCount نسل مهلت" else "TR 14 · ${soloGenCount}-Gen Race",
+                                selected = uiState.isSoloSelected,
+                                accent = ImperialJade,
+                                onClick = {
+                                    haptics.cardTap()
+                                    viewModel.setSoloMode(true)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("mars_mode_solo_btn"),
+                            )
                         ModeSelectionCard(
                             icon = Icons.Default.Groups,
                             title = strings.multiplayerLabel,
@@ -544,6 +552,64 @@ fun MarsPassAndPlaySetupScreen(
                                         ),
                                     )
                                 }
+                            }
+
+                            BrassOrnamentDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strings.preludeToggleLabel,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = strings.preludeToggleSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.preludeEnabled,
+                                    onCheckedChange = { viewModel.setPreludeEnabled(it) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = IvoryCardSurface,
+                                        checkedTrackColor = MarsTokens.CardPreludePink,
+                                    ),
+                                    modifier = Modifier.testTag("mars_prelude_toggle_switch"),
+                                )
+                            }
+
+                            BrassOrnamentDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strings.expansionsToggleLabel,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = strings.expansionsToggleSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.bonusExpansionsEnabled,
+                                    onCheckedChange = { viewModel.setBonusExpansionsEnabled(it) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = IvoryCardSurface,
+                                        checkedTrackColor = MarsTokens.OceanCerulean,
+                                    ),
+                                    modifier = Modifier.testTag("mars_expansions_toggle_switch"),
+                                )
                             }
                         }
                     }
@@ -1037,6 +1103,73 @@ fun MarsNearbyLobbyScreen(
                         )
 
                         if (nearbyState.role == NearbyRole.HOST || nearbyState.role == NearbyRole.GUEST) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.2.dp, MarsTokens.CardPreludePink.copy(alpha = 0.65f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = strings.preludeToggleLabel,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = strings.preludeToggleSubtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Switch(
+                                            checked = uiState.preludeEnabled,
+                                            enabled = nearbyState.role == NearbyRole.HOST,
+                                            onCheckedChange = { viewModel.setPreludeEnabled(it) },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = IvoryCardSurface,
+                                                checkedTrackColor = MarsTokens.CardPreludePink,
+                                            ),
+                                            modifier = Modifier.testTag("mars_nearby_prelude_toggle_switch"),
+                                        )
+                                    }
+                                    BrassOrnamentDivider()
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = strings.expansionsToggleLabel,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = strings.expansionsToggleSubtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Switch(
+                                            checked = uiState.bonusExpansionsEnabled,
+                                            enabled = nearbyState.role == NearbyRole.HOST,
+                                            onCheckedChange = { viewModel.setBonusExpansionsEnabled(it) },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = IvoryCardSurface,
+                                                checkedTrackColor = MarsTokens.OceanCerulean,
+                                            ),
+                                            modifier = Modifier.testTag("mars_nearby_expansions_toggle_switch"),
+                                        )
+                                    }
+                                }
+                            }
                             GamePreparationToggleCard(
                                 enabled = uiState.preparationStageEnabled,
                                 canEdit = nearbyState.role == NearbyRole.HOST,
@@ -1136,9 +1269,9 @@ fun MarsRulesCodexDialog(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = if (strings.isPersian) {
-        listOf("اصول بازی", "پروژه و افتخار", "۱۲ شرکت")
+        listOf("اصول بازی", "پروژه و افتخار", "۱۷ شرکت")
     } else {
-        listOf("Core Rules", "Projects & VP", "12 Corps")
+        listOf("Core Rules", "Projects & VP", "17 Corps")
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1230,6 +1363,16 @@ fun MarsRulesCodexDialog(
                                     },
                                 )
                             }
+                            item {
+                                CodexSection(
+                                    title = if (strings.isPersian) "بسته پیش‌درآمد (Prelude)" else "Prelude Expansion Rules",
+                                    body = if (strings.isPersian) {
+                                        "۳۵ کارت پیش‌درآمد، ۵ شرکت جدید و ۷ کارت پروژه اضافه می‌شود. هر بازیکن ۴ پیش‌درآمد می‌گیرد و ۲ عدد را رایگان انتخاب و پیش از آغاز نسل اول بازی می‌کند. در حالت تک‌نفره مهلت بازی ۱۲ نسل است."
+                                    } else {
+                                        "Adds 35 Prelude cards, 5 Prelude corporations, and 7 project cards. During setup each player chooses 2 of 4 Preludes for free and plays them in turn order before Generation 1 actions. Solo limit is reduced to 12 Generations."
+                                    },
+                                )
+                            }
                         }
 
                         1 -> {
@@ -1270,11 +1413,36 @@ fun MarsRulesCodexDialog(
                                         modifier = Modifier.padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
-                                        Text(
-                                            text = corp.name(strings.isPersian),
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = corp.name(strings.isPersian),
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            val corpBadge = MarsTokens.corpExpansionBadge(corp, strings.isPersian)
+                                            if (corpBadge != null) {
+                                                val badgeCol = MarsTokens.corpExpansionColor(corp)
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = badgeCol.copy(alpha = 0.20f),
+                                                    border = BorderStroke(0.8.dp, badgeCol),
+                                                ) {
+                                                    Text(
+                                                        text = corpBadge,
+                                                        fontFamily = MarsTokens.TelemetryMono,
+                                                        fontSize = 8.5.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        color = badgeCol,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                         CorpStartingBundleChips(corp = corp, isPersian = strings.isPersian)
                                         Text(
                                             text = corp.ability(strings.isPersian),

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Style
@@ -44,11 +45,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.i18n.LocalAppStrings
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.LocalIsDarkTheme
@@ -110,6 +113,7 @@ fun MarsTelemetryHud(
     phaseOverrideStage: MarsTurnTrackerStage? = null,
     onOpenPhaseTracker: () -> Unit = {},
     onOpenProjectDeck: () -> Unit = {},
+    onOpenGlobalTracks: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -287,23 +291,36 @@ fun MarsTelemetryHud(
                     temperature = state.temperature,
                     progress = tempProgress,
                     isMaxed = state.temperature >= MarsRulesEngine.MAX_TEMP,
-                    modifier = Modifier.weight(1.08f),
+                    modifier = Modifier.weight(1.24f),
+                    isPersian = strings.isPersian,
+                    onClick = onOpenGlobalTracks,
                 )
                 CopperOxygenTracker(
                     oxygen = state.oxygen,
                     progress = o2Progress,
                     isMaxed = state.oxygen >= MarsRulesEngine.MAX_OXYGEN,
-                    modifier = Modifier.weight(1.0f),
+                    modifier = Modifier.weight(1.06f),
+                    isPersian = strings.isPersian,
+                    onClick = onOpenGlobalTracks,
                 )
                 CopperOceanTracker(
                     oceansPlaced = state.oceansPlaced,
                     isMaxed = state.oceansPlaced >= MarsRulesEngine.MAX_OCEANS,
-                    modifier = Modifier.weight(1.08f),
+                    modifier = Modifier.weight(0.84f),
+                    isPersian = strings.isPersian,
+                    lakefrontBonus = viewingPlayer.corporationId == MarsCorpCatalog.LAKEFRONT_RESORTS,
+                    onClick = onOpenGlobalTracks,
                 )
             }
 
             // 3. Individual Progress & Planetary Completion Strip (GuildHall Gilded Telemetry Plate)
             val playedCount = viewingPlayer.playedCardIds.size + viewingPlayer.playedEventIds.size
+            val liveSelfVp = remember(state, viewingPlayer.id) {
+                MarsRulesEngine.calculateDetailedVpStandings(state)
+                    .firstOrNull { it.summary.playerId == viewingPlayer.id }
+                    ?.summary
+                    ?.totalVp ?: viewingPlayer.tr
+            }
             Surface(
                 onClick = onOpenOpponents,
                 shape = RoundedCornerShape(9.dp),
@@ -333,6 +350,38 @@ fun MarsTelemetryHud(
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.uiAccentGold,
                         )
+                    }
+
+                    // Live Total Victory Points Badge (tapping row opens full per-source breakdown)
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = BurnishedGold.copy(alpha = if (isDark) 0.20f else 0.14f),
+                        border = BorderStroke(0.9.dp, BurnishedGold),
+                        modifier = Modifier
+                            .semantics(mergeDescendants = true) {}
+                            .testTag("mars_hud_live_vp_badge"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.EmojiEvents,
+                                contentDescription = strings.vpSectionTitle,
+                                tint = MarsTokens.uiAccentGold,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Text(
+                                text = "$liveSelfVp VP",
+                                fontFamily = MarsTokens.TelemetryMono,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = MarsTokens.uiAccentGold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
 
                     HudVerticalDivider()
@@ -423,25 +472,80 @@ fun MarsTelemetryHud(
     }
 }
 
+data class MarsTempBonusStatus(
+    val nextBonusTemp: Int?,
+    val stepsRemaining: Int,
+    val degreesRemaining: Int,
+    val isOceanBonus: Boolean,
+    val claimedCount: Int,
+    val stepsToMax: Int,
+)
+
+data class MarsOxygenBonusStatus(
+    val bonusClaimed: Boolean,
+    val stepsRemaining: Int,
+    val stepsToMax: Int,
+)
+
+fun computeTempBonusStatus(temperature: Int): MarsTempBonusStatus {
+    val thresholds = listOf(-24, -20, 0)
+    val next = thresholds.firstOrNull { temperature < it }
+    val stepsRem = if (next != null) ((next - temperature) / 2).coerceAtLeast(0) else 0
+    val degRem = stepsRem * 2
+    val claimed = thresholds.count { temperature >= it }
+    val stepsMax = ((MarsRulesEngine.MAX_TEMP - temperature) / 2).coerceAtLeast(0)
+    return MarsTempBonusStatus(
+        nextBonusTemp = next,
+        stepsRemaining = stepsRem,
+        degreesRemaining = degRem,
+        isOceanBonus = next == 0,
+        claimedCount = claimed,
+        stepsToMax = stepsMax,
+    )
+}
+
+fun computeOxygenBonusStatus(oxygen: Int): MarsOxygenBonusStatus {
+    val claimed = oxygen >= 8
+    val stepsRem = if (!claimed) (8 - oxygen).coerceAtLeast(0) else 0
+    val stepsMax = (MarsRulesEngine.MAX_OXYGEN - oxygen).coerceAtLeast(0)
+    return MarsOxygenBonusStatus(
+        bonusClaimed = claimed,
+        stepsRemaining = stepsRem,
+        stepsToMax = stepsMax,
+    )
+}
+
 @Composable
 fun CopperTemperatureTracker(
     temperature: Int,
     progress: Float,
     isMaxed: Boolean,
     modifier: Modifier = Modifier,
+    isPersian: Boolean = LocalAppStrings.current.isPersian,
+    onClick: (() -> Unit)? = null,
 ) {
-    val trackBg = if (LocalIsDarkTheme.current) Color(0xFF2B1E1A) else Color(0xFFD9CAB0)
+    val isDark = LocalIsDarkTheme.current
+    val trackBg = if (isDark) Color(0xFF2B1E1A) else Color(0xFFD9CAB0)
+    val bonus = remember(temperature) { computeTempBonusStatus(temperature) }
+    val nearBonus = !isMaxed && bonus.nextBonusTemp != null && bonus.stepsRemaining == 1
+
     Surface(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
         shape = RoundedCornerShape(9.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
-            width = if (isMaxed) 1.4.dp else 1.dp,
-            color = if (isMaxed) BurnishedGold else MarsTokens.uiGoldBorder,
+            width = if (isMaxed || nearBonus) 1.4.dp else 1.dp,
+            color = when {
+                isMaxed -> BurnishedGold
+                nearBonus -> BurnishedGoldBright
+                else -> MarsTokens.uiGoldBorder
+            },
         ),
-        modifier = modifier,
+        modifier = modifier.testTag("mars_temp_tracker"),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
@@ -453,7 +557,7 @@ fun CopperTemperatureTracker(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    MarsThermometerIcon(size = 15.dp)
+                    MarsThermometerIcon(size = 14.dp)
                     Text(
                         text = "${temperature}°C",
                         fontFamily = MarsTokens.TelemetryMono,
@@ -474,38 +578,175 @@ fun CopperTemperatureTracker(
                     )
                 }
             }
-            // Gold-Framed Thermometer Bar with Bonus Milestone Ticks (-24°C, -20°C, 0°C)
+
+            // 19-Step Graduated Thermal Track + Countdown Gap Highlight + 3 Milestone Markers (-24, -20, 0)
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp),
+                    .height(18.dp),
             ) {
-                val r = CornerRadius(size.height / 2f, size.height / 2f)
-                drawRoundRect(color = trackBg, cornerRadius = r)
-                val fillW = (size.width * progress).coerceAtLeast(if (progress > 0f) size.height else 0f)
+                val barTop = size.height * 0.22f
+                val barH = size.height * 0.56f
+                val r = CornerRadius(barH / 2f, barH / 2f)
+                drawRoundRect(
+                    color = trackBg,
+                    topLeft = Offset(0f, barTop),
+                    size = Size(size.width, barH),
+                    cornerRadius = r,
+                )
+
+                // Highlight exact remaining segment from current temperature to next unclaimed bonus
+                if (bonus.nextBonusTemp != null) {
+                    val curX = size.width * progress
+                    val targetX = size.width * ((bonus.nextBonusTemp - MarsRulesEngine.MIN_TEMP).toFloat() / 38f)
+                    if (targetX > curX) {
+                        drawRect(
+                            color = BurnishedGold.copy(alpha = if (nearBonus) 0.48f else 0.30f),
+                            topLeft = Offset(curX, barTop + 1f),
+                            size = Size(targetX - curX, barH - 2f),
+                        )
+                    }
+                }
+
+                // Current filled gradient bar
+                val fillW = (size.width * progress).coerceAtLeast(if (progress > 0f) barH else 0f)
                 if (fillW > 0f) {
                     drawRoundRect(
                         brush = Brush.horizontalGradient(
                             colors = listOf(MarsTokens.TempFrost, BurnishedGold, MarsTokens.TempCoral),
                         ),
-                        size = Size(fillW, size.height),
+                        topLeft = Offset(0f, barTop),
+                        size = Size(fillW, barH),
                         cornerRadius = r,
                     )
                 }
-                // Official board game bonus ticks: -24° (6/38), -20° (10/38), 0° Ocean (30/38)
-                listOf(6f / 38f to MarsTokens.ResHeat, 10f / 38f to MarsTokens.ResHeat, 30f / 38f to MarsTokens.OceanCerulean).forEach { (frac, col) ->
-                    val tx = size.width * frac
-                    drawCircle(
-                        color = col,
-                        radius = size.height * 0.28f,
-                        center = Offset(tx, size.height / 2f),
+
+                // Subtle 19-step tick marks across -30..+8
+                for (step in 1 until 19) {
+                    val tx = size.width * (step / 19f)
+                    drawLine(
+                        color = Color.Black.copy(alpha = 0.22f),
+                        start = Offset(tx, barTop + 1.5f),
+                        end = Offset(tx, barTop + barH - 1.5f),
+                        strokeWidth = 0.8.dp.toPx(),
                     )
                 }
+
+                // Bar frame
                 drawRoundRect(
                     color = BurnishedGold.copy(alpha = 0.75f),
+                    topLeft = Offset(0f, barTop),
+                    size = Size(size.width, barH),
                     cornerRadius = r,
                     style = Stroke(width = 1.dp.toPx()),
                 )
+
+                // Official Milestone Pins: -24° (6/38), -20° (10/38), 0° Ocean (30/38)
+                listOf(
+                    Triple(-24, 6f / 38f, MarsTokens.ResHeat),
+                    Triple(-20, 10f / 38f, MarsTokens.ResHeat),
+                    Triple(0, 30f / 38f, MarsTokens.OceanCerulean),
+                ).forEach { (thresh, frac, col) ->
+                    val cx = size.width * frac
+                    val cy = size.height / 2f
+                    val claimed = temperature >= thresh
+                    val isNext = bonus.nextBonusTemp == thresh
+                    if (isNext) {
+                        drawCircle(
+                            color = BurnishedGoldBright,
+                            radius = size.height * 0.42f,
+                            center = Offset(cx, cy),
+                        )
+                    }
+                    drawCircle(
+                        color = if (claimed) Color(0xFF28A866) else col,
+                        radius = if (isNext) size.height * 0.30f else size.height * 0.24f,
+                        center = Offset(cx, cy),
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = if (claimed) 0.55f else 0.9f),
+                        radius = if (isNext) size.height * 0.30f else size.height * 0.24f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+            }
+
+            // Explicit Remaining Steps & Bonus Reward Countdown Badge
+            Surface(
+                shape = RoundedCornerShape(5.dp),
+                color = when {
+                    isMaxed || bonus.nextBonusTemp == null -> MarsTokens.uiJadeAccent.copy(alpha = if (isDark) 0.16f else 0.12f)
+                    nearBonus -> BurnishedGold.copy(alpha = if (isDark) 0.24f else 0.22f)
+                    else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                },
+                border = BorderStroke(
+                    0.7.dp,
+                    when {
+                        isMaxed || bonus.nextBonusTemp == null -> MarsTokens.uiJadeAccent.copy(alpha = 0.55f)
+                        nearBonus -> BurnishedGoldBright
+                        else -> MaterialTheme.colorScheme.outlineVariant
+                    },
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("mars_temp_bonus_hint"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                ) {
+                    when {
+                        isMaxed -> {
+                            Text(
+                                text = if (isPersian) "حداکثر +۸°C ✓" else "MAX +8°C ✓",
+                                fontFamily = MarsTokens.TelemetryMono,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                                color = MarsTokens.uiJadeAccent,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        bonus.nextBonusTemp == null -> {
+                            Text(
+                                text = if (isPersian) "✓ پاداش‌ها · ${bonus.stepsToMax}→+۸°" else "✓ All · ${bonus.stepsToMax}→+8°",
+                                fontFamily = MarsTokens.TelemetryMono,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MarsTokens.uiJadeAccent,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        else -> {
+                            val labelText = if (isPersian) {
+                                "${bonus.stepsRemaining}گام (+${bonus.degreesRemaining}°) → ${bonus.nextBonusTemp}°"
+                            } else {
+                                "${bonus.stepsRemaining}× (+${bonus.degreesRemaining}°) → ${bonus.nextBonusTemp}°"
+                            }
+                            Text(
+                                text = labelText,
+                                fontFamily = MarsTokens.TelemetryMono,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (nearBonus) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (bonus.isOceanBonus) {
+                                MarsMiniHexTileIcon(tileType = MarsTileType.OCEAN, size = 10.dp)
+                            } else {
+                                MarsOfficialResourceCube(type = MarsResourceType.HEAT, size = 10.dp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -517,19 +758,31 @@ fun CopperOxygenTracker(
     progress: Float,
     isMaxed: Boolean,
     modifier: Modifier = Modifier,
+    isPersian: Boolean = LocalAppStrings.current.isPersian,
+    onClick: (() -> Unit)? = null,
 ) {
-    val trackBg = if (LocalIsDarkTheme.current) Color(0xFF1F2622) else Color(0xFFD6CEBC)
+    val isDark = LocalIsDarkTheme.current
+    val trackBg = if (isDark) Color(0xFF1F2622) else Color(0xFFD6CEBC)
+    val o2Bonus = remember(oxygen) { computeOxygenBonusStatus(oxygen) }
+    val nearBonus = !o2Bonus.bonusClaimed && o2Bonus.stepsRemaining == 1
+
     Surface(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
         shape = RoundedCornerShape(9.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
-            width = if (isMaxed) 1.4.dp else 1.dp,
-            color = if (isMaxed) MarsTokens.uiJadeAccent else MarsTokens.uiGoldBorder,
+            width = if (isMaxed || nearBonus) 1.4.dp else 1.dp,
+            color = when {
+                isMaxed -> MarsTokens.uiJadeAccent
+                nearBonus -> BurnishedGoldBright
+                else -> MarsTokens.uiGoldBorder
+            },
         ),
-        modifier = modifier,
+        modifier = modifier.testTag("mars_o2_tracker"),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
@@ -541,7 +794,7 @@ fun CopperOxygenTracker(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    MarsOxygenBadgeIcon(size = 15.dp)
+                    MarsOxygenBadgeIcon(size = 14.dp)
                     Text(
                         text = "$oxygen%",
                         fontFamily = MarsTokens.TelemetryMono,
@@ -562,36 +815,150 @@ fun CopperOxygenTracker(
                     )
                 }
             }
-            // Gold-Framed Oxygen Bar with 8% (+Temp) Milestone Tick
+
+            // 14-Cell Discrete Stepped Oxygen Gauge with Highlighted Remaining Gap to 8% Temp Bonus
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp),
+                    .height(18.dp),
             ) {
-                val r = CornerRadius(size.height / 2f, size.height / 2f)
-                drawRoundRect(color = trackBg, cornerRadius = r)
-                val fillW = (size.width * progress).coerceAtLeast(if (progress > 0f) size.height else 0f)
-                if (fillW > 0f) {
+                val barTop = size.height * 0.22f
+                val barH = size.height * 0.56f
+                val r = CornerRadius(barH / 2f, barH / 2f)
+                drawRoundRect(
+                    color = trackBg,
+                    topLeft = Offset(0f, barTop),
+                    size = Size(size.width, barH),
+                    cornerRadius = r,
+                )
+
+                val totalCells = MarsRulesEngine.MAX_OXYGEN
+                val gap = 1.5.dp.toPx()
+                val innerPad = 2.dp.toPx()
+                val cellW = ((size.width - innerPad * 2 - gap * (totalCells - 1)) / totalCells).coerceAtLeast(1f)
+                val cellTop = barTop + 2f
+                val cellH = (barH - 4f).coerceAtLeast(2f)
+
+                for (i in 1..totalCells) {
+                    val left = innerPad + (i - 1) * (cellW + gap)
+                    val cellColor = when {
+                        i <= oxygen -> MarsTokens.OxygenEmerald
+                        !o2Bonus.bonusClaimed && i <= 8 -> MarsTokens.TempCoral.copy(alpha = if (nearBonus) 0.58f else 0.36f)
+                        else -> if (isDark) Color(0xFF2D3832) else Color(0xFFC2B7A3)
+                    }
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color(0xFF28A866), MarsTokens.OxygenEmerald),
-                        ),
-                        size = Size(fillW, size.height),
-                        cornerRadius = r,
+                        color = cellColor,
+                        topLeft = Offset(left, cellTop),
+                        size = Size(cellW, cellH),
+                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
                     )
                 }
-                // Official 8% Oxygen (+1 Temp) bonus marker
-                val tickX = size.width * (8f / 14f)
-                drawCircle(
-                    color = MarsTokens.TempCoral,
-                    radius = size.height * 0.28f,
-                    center = Offset(tickX, size.height / 2f),
-                )
+
+                // Frame
                 drawRoundRect(
                     color = BurnishedGold.copy(alpha = 0.75f),
+                    topLeft = Offset(0f, barTop),
+                    size = Size(size.width, barH),
                     cornerRadius = r,
                     style = Stroke(width = 1.dp.toPx()),
                 )
+
+                // Crowned 8% Bonus Milestone Pin (+1 Temp step) at cell 8
+                val pinX = size.width * (8f / 14f)
+                val pinY = size.height / 2f
+                if (!o2Bonus.bonusClaimed) {
+                    drawCircle(
+                        color = BurnishedGoldBright,
+                        radius = size.height * 0.40f,
+                        center = Offset(pinX, pinY),
+                    )
+                }
+                drawCircle(
+                    color = if (o2Bonus.bonusClaimed) Color(0xFF28A866) else MarsTokens.TempCoral,
+                    radius = size.height * 0.28f,
+                    center = Offset(pinX, pinY),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.9f),
+                    radius = size.height * 0.28f,
+                    center = Offset(pinX, pinY),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+
+            // Explicit Oxygen Bonus Countdown Badge
+            Surface(
+                shape = RoundedCornerShape(5.dp),
+                color = when {
+                    o2Bonus.bonusClaimed -> MarsTokens.uiJadeAccent.copy(alpha = if (isDark) 0.16f else 0.12f)
+                    nearBonus -> BurnishedGold.copy(alpha = if (isDark) 0.24f else 0.22f)
+                    else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                },
+                border = BorderStroke(
+                    0.7.dp,
+                    when {
+                        o2Bonus.bonusClaimed -> MarsTokens.uiJadeAccent.copy(alpha = 0.55f)
+                        nearBonus -> BurnishedGoldBright
+                        else -> MaterialTheme.colorScheme.outlineVariant
+                    },
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("mars_o2_bonus_hint"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                ) {
+                    when {
+                        isMaxed -> {
+                            Text(
+                                text = if (isPersian) "حداکثر ۱۴٪ ✓" else "MAX 14% ✓",
+                                fontFamily = MarsTokens.TelemetryMono,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                                color = MarsTokens.uiJadeAccent,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        o2Bonus.bonusClaimed -> {
+                            Text(
+                                text = if (isPersian) "۸٪ ✓ · ${o2Bonus.stepsToMax}٪ باقی" else "8% ✓ · ${o2Bonus.stepsToMax}% left",
+                                fontFamily = MarsTokens.TelemetryMono,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MarsTokens.uiJadeAccent,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = if (isPersian) "${o2Bonus.stepsRemaining}٪ → ۸٪" else "${o2Bonus.stepsRemaining}% → 8%",
+                                fontFamily = MarsTokens.TelemetryMono,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (nearBonus) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            MarsThermometerIcon(size = 10.dp)
+                            Text(
+                                text = if (isPersian) "+۲°" else "+2°",
+                                fontFamily = MarsTokens.TelemetryMono,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                                color = MarsTokens.TempCoral,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -602,21 +969,29 @@ fun CopperOceanTracker(
     oceansPlaced: Int,
     isMaxed: Boolean,
     modifier: Modifier = Modifier,
+    isPersian: Boolean = LocalAppStrings.current.isPersian,
+    lakefrontBonus: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
     val trackBg = if (isDark) Color(0xFF1D222B) else Color(0xFFD5CAB5)
     val emptyPip = if (isDark) Color(0xFF333B49) else Color(0xFFBFB198)
+    val remaining = (MarsRulesEngine.MAX_OCEANS - oceansPlaced).coerceAtLeast(0)
+    val adjMc = if (lakefrontBonus) 3 else 2
+
     Surface(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
         shape = RoundedCornerShape(9.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
             width = if (isMaxed) 1.4.dp else 1.dp,
             color = if (isMaxed) MarsTokens.OceanCerulean else MarsTokens.uiGoldBorder,
         ),
-        modifier = modifier,
+        modifier = modifier.testTag("mars_ocean_tracker"),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
@@ -628,7 +1003,7 @@ fun CopperOceanTracker(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    MarsMiniHexTileIcon(tileType = MarsTileType.OCEAN, size = 15.dp)
+                    MarsMiniHexTileIcon(tileType = MarsTileType.OCEAN, size = 14.dp)
                     Text(
                         text = "$oceansPlaced/9",
                         fontFamily = MarsTokens.TelemetryMono,
@@ -642,30 +1017,70 @@ fun CopperOceanTracker(
                     Icon(Icons.Default.Check, contentDescription = "Max Oceans", tint = MarsTokens.uiJadeAccent, modifier = Modifier.size(12.dp))
                 }
             }
-            // 9 Discrete Gold-Framed Ocean Tile Pips
-            Row(
+            // 9 Discrete Gold-Framed Ocean Tile Pips aligned vertically with Temperature/Oxygen bars
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(trackBg)
-                    .border(0.9.dp, BurnishedGold.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 2.dp, vertical = 1.5.dp),
-                horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(18.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                for (i in 1..MarsRulesEngine.MAX_OCEANS) {
-                    val filled = i <= oceansPlaced
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(
-                                if (filled) MarsTokens.OceanCerulean else emptyPip,
-                            ),
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(trackBg)
+                        .border(0.9.dp, BurnishedGold.copy(alpha = 0.75f), RoundedCornerShape(5.dp))
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (i in 1..MarsRulesEngine.MAX_OCEANS) {
+                        val filled = i <= oceansPlaced
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .background(
+                                    if (filled) MarsTokens.OceanCerulean else emptyPip,
+                                ),
+                        )
+                    }
                 }
+            }
+            Surface(
+                shape = RoundedCornerShape(5.dp),
+                color = if (isMaxed) {
+                    MarsTokens.OceanCerulean.copy(alpha = if (isDark) 0.18f else 0.14f)
+                } else {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                },
+                border = BorderStroke(
+                    0.7.dp,
+                    if (isMaxed) MarsTokens.OceanCerulean.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("mars_ocean_bonus_hint"),
+            ) {
+                Text(
+                    text = when {
+                        isMaxed -> if (isPersian) "تکمیل ۹/۹ ✓" else "MAX 9/9 ✓"
+                        isPersian -> "$remaining مانده · +${adjMc}M€"
+                        else -> "$remaining left · +${adjMc}M€"
+                    },
+                    fontFamily = MarsTokens.TelemetryMono,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isMaxed) MarsTokens.OceanCerulean else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+                )
             }
         }
     }

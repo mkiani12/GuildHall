@@ -94,6 +94,7 @@ enum class MarsTurnTrackerStage(val stepIndex: Int) {
     companion object {
         fun fromMatchPhase(phase: MarsPhase): MarsTurnTrackerStage = when (phase) {
             MarsPhase.MARS_CORP_SELECT,
+            MarsPhase.MARS_PRELUDE,
             MarsPhase.MARS_RESEARCH_DRAFT,
             MarsPhase.MARS_RESEARCH_BUY -> RESEARCH
             MarsPhase.MARS_ACTION -> ACTION

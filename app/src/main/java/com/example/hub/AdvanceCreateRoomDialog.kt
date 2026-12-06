@@ -99,6 +99,8 @@ data class RoomCreationRequest(
     val riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     val marsCorporateEra: Boolean = true,
     val marsDraftEnabled: Boolean = true,
+    val marsPreludeEnabled: Boolean = false,
+    val marsBonusExpansionsEnabled: Boolean = false,
     val preparationStageEnabled: Boolean = false,
 )
 
@@ -152,6 +154,8 @@ fun AdvanceCreateRoomDialog(
     initialRiskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     initialMarsCorporateEra: Boolean = true,
     initialMarsDraftEnabled: Boolean = true,
+    initialMarsPreludeEnabled: Boolean = false,
+    initialMarsBonusExpansionsEnabled: Boolean = false,
     initialPreparationStageEnabled: Boolean = false,
     isSubmitting: Boolean = false,
     onConfirm: (RoomCreationRequest) -> Unit,
@@ -177,6 +181,8 @@ fun AdvanceCreateRoomDialog(
     var riskBotDifficulty by remember(initialRiskBotDifficulty) { mutableStateOf(initialRiskBotDifficulty) }
     var marsCorporateEra by remember(initialMarsCorporateEra) { mutableStateOf(initialMarsCorporateEra) }
     var marsDraftEnabled by remember(initialMarsDraftEnabled) { mutableStateOf(initialMarsDraftEnabled) }
+    var marsPreludeEnabled by remember(initialMarsPreludeEnabled) { mutableStateOf(initialMarsPreludeEnabled) }
+    var marsBonusExpansionsEnabled by remember(initialMarsBonusExpansionsEnabled) { mutableStateOf(initialMarsBonusExpansionsEnabled) }
     var preparationStageEnabled by remember(initialPreparationStageEnabled) { mutableStateOf(initialPreparationStageEnabled) }
     var hasSubmitted by remember { mutableStateOf(false) }
 
@@ -418,6 +424,8 @@ fun AdvanceCreateRoomDialog(
                             AdvanceMarsOptionsPanel(
                                 corporateEra = marsCorporateEra,
                                 draftEnabled = marsDraftEnabled,
+                                preludeEnabled = marsPreludeEnabled,
+                                bonusExpansionsEnabled = marsBonusExpansionsEnabled,
                                 enabled = !isSubmitting && !hasSubmitted,
                                 onToggleCorporateEra = {
                                     haptics.cardTap()
@@ -426,6 +434,14 @@ fun AdvanceCreateRoomDialog(
                                 onToggleDraftEnabled = {
                                     haptics.cardTap()
                                     marsDraftEnabled = it
+                                },
+                                onTogglePreludeEnabled = {
+                                    haptics.cardTap()
+                                    marsPreludeEnabled = it
+                                },
+                                onToggleBonusExpansionsEnabled = {
+                                    haptics.cardTap()
+                                    marsBonusExpansionsEnabled = it
                                 },
                             )
                         }
@@ -636,6 +652,8 @@ fun AdvanceCreateRoomDialog(
                                         riskBotDifficulty = riskBotDifficulty,
                                         marsCorporateEra = marsCorporateEra,
                                         marsDraftEnabled = marsDraftEnabled,
+                                        marsPreludeEnabled = marsPreludeEnabled,
+                                        marsBonusExpansionsEnabled = marsBonusExpansionsEnabled,
                                         preparationStageEnabled = preparationStageEnabled,
                                     )
                                 )
@@ -808,9 +826,13 @@ private fun AdvanceRiskOptionsPanel(
 private fun AdvanceMarsOptionsPanel(
     corporateEra: Boolean,
     draftEnabled: Boolean,
+    preludeEnabled: Boolean,
+    bonusExpansionsEnabled: Boolean,
     enabled: Boolean,
     onToggleCorporateEra: (Boolean) -> Unit,
     onToggleDraftEnabled: (Boolean) -> Unit,
+    onTogglePreludeEnabled: (Boolean) -> Unit,
+    onToggleBonusExpansionsEnabled: (Boolean) -> Unit,
 ) {
     val fa = LocalAppStrings.current.isPersian
     Surface(
@@ -874,6 +896,56 @@ private fun AdvanceMarsOptionsPanel(
                     enabled = enabled,
                     onCheckedChange = onToggleDraftEnabled,
                     modifier = Modifier.testTag("advance_mars_draft_switch"),
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (fa) "بسته الحاقی پیش‌درآمد (Prelude)" else "Prelude Expansion (+35 Preludes, +5 Corps)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (fa) "انتخاب ۲ پیش‌درآمد در شروع · ۵ شرکت و ۷ کارت جدید" else "Pick 2 free Prelude cards at setup · 5 Corps & 7 Projects",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = preludeEnabled,
+                    enabled = enabled,
+                    onCheckedChange = onTogglePreludeEnabled,
+                    modifier = Modifier.testTag("advance_mars_prelude_switch"),
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (fa) "کارت‌های تبلیغاتی و الحاقی (+۵۵ کارت، +۷ شرکت)" else "Promo & Expansion Cards (+55 Cards, +7 Corps)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (fa) "کارت‌های Promo، مستعمرات، تورمویل، ونوس و ۵ پیش‌درآمد اضافی" else "Promos, Colonies, Venus Next, Turmoil corps & 5 bonus Preludes",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = bonusExpansionsEnabled,
+                    enabled = enabled,
+                    onCheckedChange = onToggleBonusExpansionsEnabled,
+                    modifier = Modifier.testTag("advance_mars_expansions_switch"),
                 )
             }
         }

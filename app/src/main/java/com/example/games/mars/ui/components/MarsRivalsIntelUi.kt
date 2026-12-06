@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Groups
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,12 +62,14 @@ import com.example.core.theme.ImperialJade
 import com.example.core.theme.OnLacquerRed
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.mars.data.MarsCorpCatalog
+import com.example.games.mars.engine.MarsDetailedVpBreakdown
 import com.example.games.mars.engine.MarsPlayedCardHistoryItem
 import com.example.games.mars.engine.MarsRulesEngine
 import com.example.games.mars.engine.MarsTableauIntelHelper
 import com.example.games.mars.model.MarsCardCategory
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsPhase
+import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.model.MarsPlayerState
 import com.example.games.mars.model.MarsResourceType
 import com.example.games.mars.model.MarsTag
@@ -109,6 +113,9 @@ fun MarsDraftRivalsIntelStrip(
     val passTargetId = remember(state.players, state.generation, viewingPlayer.id) {
         MarsRulesEngine.draftPassTargetPlayer(state, viewingPlayer.id)?.id
     }
+    val vpByPlayer = remember(state) {
+        MarsRulesEngine.calculateDetailedVpStandings(state).associateBy { it.summary.playerId }
+    }
 
     Surface(
         color = MarsTokens.uiCopperTrackBg,
@@ -134,9 +141,11 @@ fun MarsDraftRivalsIntelStrip(
                     MarsTableauIntelHelper.buildPlayerSnapshot(state, rival)
                 }
                 val isPassTarget = state.phase == MarsPhase.MARS_RESEARCH_DRAFT && rival.id == passTargetId
+                val liveVp = vpByPlayer[rival.id]?.summary?.totalVp ?: rival.tr
                 DraftRivalSummaryCard(
                     rival = rival,
                     tileCount = tileCount,
+                    liveVp = liveVp,
                     playedCount = snapshot.totalPlayedCards,
                     topTags = snapshot.nonZeroTags().take(4),
                     isPassTarget = isPassTarget,
@@ -158,6 +167,7 @@ fun MarsDraftRivalsIntelStrip(
 private fun DraftRivalSummaryCard(
     rival: MarsPlayerState,
     tileCount: Int,
+    liveVp: Int,
     playedCount: Int,
     topTags: List<Pair<MarsTag, Int>>,
     isPassTarget: Boolean,
@@ -231,6 +241,23 @@ private fun DraftRivalSummaryCard(
                 ) {
                     Text(
                         text = "TR ${rival.tr}",
+                        fontFamily = MarsTokens.TelemetryMono,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        color = MarsTokens.uiAccentGold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = BurnishedGold.copy(alpha = 0.22f),
+                    border = BorderStroke(0.8.dp, BurnishedGold),
+                    modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("mars_draft_rival_vp_${rival.id}"),
+                ) {
+                    Text(
+                        text = "$liveVp VP",
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Black,
@@ -392,6 +419,9 @@ fun MarsRivalsDetailDialog(
     }
     val passTargetId = remember(state.players, state.generation, viewingPlayerId) {
         MarsRulesEngine.draftPassTargetPlayer(state, viewingPlayerId)?.id
+    }
+    val vpByPlayer = remember(state) {
+        MarsRulesEngine.calculateDetailedVpStandings(state).associateBy { it.summary.playerId }
     }
 
     var focusedPlayerId by remember(initialFocusPlayerId, orderedPlayers) {
@@ -572,6 +602,7 @@ fun MarsRivalsDetailDialog(
                         RivalDetailCard(
                             state = state,
                             player = p,
+                            vpBreakdown = vpByPlayer[p.id],
                             isSelf = p.id == viewingPlayerId,
                             isPassTarget = state.phase == MarsPhase.MARS_RESEARCH_DRAFT && p.id == passTargetId,
                             isFocusedSinglePlayer = focusedPlayerId == p.id,
@@ -655,6 +686,7 @@ private fun PlayerFocusChip(
 private fun RivalDetailCard(
     state: MarsMatchState,
     player: MarsPlayerState,
+    vpBreakdown: MarsDetailedVpBreakdown?,
     isSelf: Boolean,
     isPassTarget: Boolean,
     isFocusedSinglePlayer: Boolean,
@@ -785,6 +817,36 @@ private fun RivalDetailCard(
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
+                    }
+                    vpBreakdown?.let { vp ->
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = BurnishedGold.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, BurnishedGoldBright),
+                            modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("mars_player_vp_total_${player.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = MarsTokens.uiAccentGold,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = "#${vp.summary.rank} · ${vp.summary.totalVp} VP",
+                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = MarsTokens.uiAccentGold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -978,6 +1040,22 @@ private fun RivalDetailCard(
                             }
                         }
                     }
+                }
+
+                // Live Current Victory Points Breakdown by Source (placed below Tags/Played Cards to keep intel above fold)
+                vpBreakdown?.let { vp ->
+                    HorizontalDivider(
+                        color = MarsTokens.uiGoldBorder.copy(alpha = 0.45f),
+                        thickness = 0.8.dp,
+                    )
+                    MarsVpBreakdownPanel(
+                        detailed = vp,
+                        strings = strings,
+                        isLiveMidGame = state.phase != MarsPhase.MARS_GAME_OVER,
+                        isSoloMode = state.mode == MarsPlayMode.SOLO_14_GEN,
+                        defaultSourcesExpanded = isFocusedSinglePlayer,
+                        modifier = Modifier.testTag("mars_player_vp_breakdown_${player.id}"),
+                    )
                 }
             }
         }

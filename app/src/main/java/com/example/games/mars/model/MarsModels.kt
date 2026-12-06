@@ -15,12 +15,25 @@ enum class MarsTag {
     ANIMAL,
     CITY,
     EVENT,
+    WILD,
 }
 
 enum class MarsCardCategory {
     ACTIVE_BLUE,
     AUTOMATED_GREEN,
     EVENT_RED,
+    PRELUDE_PINK,
+}
+
+enum class MarsExpansionOrigin {
+    BASE,
+    CORPORATE_ERA,
+    PRELUDE,
+    PROMO,
+    COLONIES,
+    VENUS_NEXT,
+    TURMOIL,
+    PRELUDE_2,
 }
 
 enum class MarsResourceType {
@@ -41,6 +54,7 @@ enum class CardResourceType {
     ANIMAL,
     SCIENCE,
     FIGHTER,
+    ASTEROID,
 }
 
 /**
@@ -119,6 +133,7 @@ enum class MarsStandardProject(val baseCost: Int) {
 
 enum class MarsPhase {
     MARS_CORP_SELECT,
+    MARS_PRELUDE,
     MARS_RESEARCH_DRAFT,
     MARS_RESEARCH_BUY,
     MARS_ACTION,
@@ -214,6 +229,7 @@ data class MarsPayment(
     val steel: Int = 0,
     val titanium: Int = 0,
     val heat: Int = 0,
+    val psychrophilesMicrobes: Int = 0,
 )
 
 enum class MarsPromptKind {
@@ -227,6 +243,13 @@ enum class MarsPromptKind {
     SELECT_CARD_TO_DISCARD_FOR_DRAW,
     LAND_CLAIM,
     ELECTRO_CATAPULT_SELL,
+    PLAY_CARD_FROM_PRELUDE,
+    CHOOSE_VALLEY_TRUST_PRELUDE,
+    CHOOSE_FREE_AWARD,
+    CHOOSE_ROBINSON_PRODUCTION,
+    CHOOSE_OPTION,
+    CHOOSE_KEEP_CARDS,
+    CHOOSE_REFRESH_ACTION_CARD,
 }
 
 data class MarsPendingPrompt(
@@ -270,6 +293,9 @@ data class MarsPlayerState(
     // Setup & Research Draft buffers
     val offeredCorpIds: List<String> = emptyList(),
     val offeredCardIds: List<String> = emptyList(),
+    val offeredPreludeIds: List<String> = emptyList(),
+    val pendingPreludeIds: List<String> = emptyList(),
+    val corpFirstActionDone: Boolean = false,
     val draftPackIds: List<String> = emptyList(),
     val draftPickedIds: List<String> = emptyList(),
     val draftSubmittedPickId: String? = null,
@@ -307,6 +333,8 @@ data class MarsMatchState(
     val matchId: String = "",
     val mode: MarsPlayMode = MarsPlayMode.PASS_AND_PLAY,
     val corporateEra: Boolean = true,
+    val preludeEnabled: Boolean = false,
+    val bonusExpansionsEnabled: Boolean = false,
     val draftEnabled: Boolean = true,
     val generation: Int = 1,
     val maxSoloGenerations: Int = 14,
@@ -319,6 +347,8 @@ data class MarsMatchState(
     val hexes: List<MarsHexSpace> = emptyList(),
     val deckIds: List<String> = emptyList(),
     val discardIds: List<String> = emptyList(),
+    val preludeDeckIds: List<String> = emptyList(),
+    val preludeDiscardIds: List<String> = emptyList(),
     val players: List<MarsPlayerState> = emptyList(),
     val claimedMilestones: Map<MarsMilestone, String> = emptyMap(),
     val fundedAwards: List<MarsAward> = emptyList(),
@@ -344,6 +374,7 @@ data class MarsMatchState(
 
 enum class MarsActionKind {
     CONFIRM_CORP_AND_CARDS,
+    PLAY_PRELUDE_CARD,
     PICK_DRAFT_CARD,
     CONFIRM_RESEARCH_BUY,
     PLAY_PROJECT_CARD,
@@ -357,6 +388,11 @@ enum class MarsActionKind {
     RESOLVE_HEX_PROMPT,
     RESOLVE_TARGET_PLAYER_PROMPT,
     RESOLVE_CARD_PROMPT,
+    RESOLVE_AWARD_PROMPT,
+    RESOLVE_PRODUCTION_PROMPT,
+    RESOLVE_OPTION_PROMPT,
+    RESOLVE_KEEP_CARDS_PROMPT,
+    RESOLVE_REFRESH_ACTION_PROMPT,
     RESOLVE_SELL_PATENTS,
     RESOLVE_ELECTRO_CATAPULT,
     SKIP_OPTIONAL_PROMPT,
@@ -371,6 +407,7 @@ data class MarsPlayerAction(
     val corporationId: String? = null,
     val cardId: String? = null,
     val cardIds: List<String> = emptyList(),
+    val preludeIds: List<String> = emptyList(),
     val payment: MarsPayment? = null,
     val standardProject: MarsStandardProject? = null,
     val milestone: MarsMilestone? = null,

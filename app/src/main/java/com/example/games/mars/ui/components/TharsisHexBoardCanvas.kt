@@ -194,6 +194,7 @@ fun TharsisHexBoardCanvas(
     val latestOnHexTapped by rememberUpdatedState(onHexTapped)
     val phobosHex = remember(hexes) { hexes.firstOrNull { it.id == TharsisAtlas.PHOBOS_HEX_ID } }
     val ganymedeHex = remember(hexes) { hexes.firstOrNull { it.id == TharsisAtlas.GANYMEDE_HEX_ID } }
+    val stanfordHex = remember(hexes) { hexes.firstOrNull { it.id == TharsisAtlas.STANFORD_HEX_ID } }
 
     Box(
         modifier = modifier
@@ -399,6 +400,14 @@ fun TharsisHexBoardCanvas(
                     ownerColor = gany.ownerId?.let { playerColorById[it] },
                     highlighted = gany.id in validHighlightHexIds,
                     onClick = { onHexTapped(gany) },
+                )
+            }
+            stanfordHex?.let { stanford ->
+                OrbitalCityChip(
+                    label = if (isPersian) "استنفورد" else "Stanford",
+                    ownerColor = stanford.ownerId?.let { playerColorById[it] },
+                    highlighted = false,
+                    onClick = { onHexTapped(stanford) },
                 )
             }
         }

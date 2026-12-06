@@ -15,7 +15,15 @@ class MarsStringBundle(val isPersian: Boolean) {
     val subtitle: String get() = if (isPersian) "اطلس تارسیس · عصر شرکت‌ها" else "Tharsis Atlas · Corporate Era"
     val genShort: String get() = if (isPersian) "نسل" else "GEN"
     val soloLabel: String get() = if (isPersian) "تک‌نفره ۱۴ نسل" else "14-Gen Solo"
+    fun soloModeTitle(preludeEnabled: Boolean): String = if (preludeEnabled) {
+        if (isPersian) "تک‌نفره ۱۲ نسل" else "12-Gen Solo"
+    } else soloLabel
     val multiplayerLabel: String get() = if (isPersian) "چندنفره ۲–۵ نفر" else "2–5 Players"
+    val preludeToggleLabel: String get() = if (isPersian) "بسته پیش‌درآمد (Prelude)" else "Prelude Expansion"
+    val preludeToggleSubtitle: String get() = if (isPersian) "۳۵ کارت پیش‌درآمد (۲ انتخابی رایگان)، ۵ شرکت جدید و ۷ پروژه" else "35 Preludes (pick 2 free at start), 5 Corps & 7 Projects (12-Gen Solo)"
+    val expansionsToggleLabel: String get() = if (isPersian) "کارت‌های تبلیغاتی و الحاقی" else "Promo & Expansion Cards"
+    val expansionsToggleSubtitle: String get() = if (isPersian) "۳۶ کارت Promo، ۱۴ کارت مستعمرات، ۷ شرکت جدید و ۵ پیش‌درآمد" else "50 Promo & Colonies projects, 7 Corps (Manutech/Arklight/Viron/Splice...) & 5 Preludes"
+    val globalTracksTitle: String get() = if (isPersian) "پایشگرهای جهانی و پاداش‌ها" else "Global Terraforming Tracks"
     val corporateEraLabel: String get() = if (isPersian) "عصر شرکت‌ها (۲۰۸ کارت)" else "Corporate Era (208 Cards)"
     val standardRulesLabel: String get() = if (isPersian) "قوانین استاندارد (۱۳۷ کارت)" else "Standard (137 Cards)"
     val draftToggleLabel: String get() = if (isPersian) "درفت پژوهش (از نسل ۲)" else "Research Draft (Gen 2+)"
@@ -175,7 +183,7 @@ class MarsStringBundle(val isPersian: Boolean) {
     val cardsAndTagsBtn: String get() = if (isPersian) "کارت‌ها و نشان‌ها" else "Cards & Tags"
     val historyLogBtn: String get() = if (isPersian) "تاریخچه" else "History"
     val allPlayersFilter: String get() = if (isPersian) "همه" else "All"
-    val showAllTagsLabel: String get() = if (isPersian) "همه ۱۱" else "All 11"
+    val showAllTagsLabel: String get() = if (isPersian) "همه ۱۲" else "All 12"
     val activeTagsOnlyLabel: String get() = if (isPersian) "فعال" else "Active"
     val playedCardsSectionTitle: String get() = if (isPersian) "کارت‌های بازی‌شده و تاریخچه" else "Played Cards & History"
     val noPlayedCardsYet: String get() = if (isPersian) "هنوز کارتی بازی نشده است." else "No project cards played yet."
@@ -186,6 +194,7 @@ class MarsStringBundle(val isPersian: Boolean) {
     val filterActiveBlue: String get() = if (isPersian) "آبی" else "Blue"
     val filterAutomatedGreen: String get() = if (isPersian) "سبز" else "Green"
     val filterEventsRed: String get() = if (isPersian) "رویداد" else "Events"
+    val filterPreludePink: String get() = if (isPersian) "پیش‌درآمد" else "Prelude"
     val corpTagSourceNote: String get() = if (isPersian) "شامل نشان شرکت" else "Included from Corporation"
     val draftShelfHandTab: String get() = if (isPersian) "دست و درفت" else "Hand & Draft"
     val draftShelfPlayedTab: String get() = if (isPersian) "بازی‌شده و نشان‌ها" else "Played & Tags"
@@ -196,6 +205,7 @@ class MarsStringBundle(val isPersian: Boolean) {
 
     fun phaseLabel(phase: MarsPhase): String = when (phase) {
         MarsPhase.MARS_CORP_SELECT -> if (isPersian) "انتخاب شرکت" else "Corp Setup"
+        MarsPhase.MARS_PRELUDE -> if (isPersian) "فاز پیش‌درآمد" else "Prelude Phase"
         MarsPhase.MARS_RESEARCH_DRAFT -> if (isPersian) "درفت کارت" else "Drafting"
         MarsPhase.MARS_RESEARCH_BUY -> if (isPersian) "خرید پژوهش" else "Research Buy"
         MarsPhase.MARS_ACTION -> if (isPersian) "فاز اقدام" else "Action Phase"
@@ -241,5 +251,59 @@ class MarsStringBundle(val isPersian: Boolean) {
         MarsTag.ANIMAL -> if (isPersian) "حیوان" else "Animal"
         MarsTag.CITY -> if (isPersian) "شهر" else "City"
         MarsTag.EVENT -> if (isPersian) "رویداد" else "Event"
+        MarsTag.WILD -> if (isPersian) "آزاد" else "Wild"
     }
+
+    // Victory Points (VP) Breakdown & Score Sources (Live & Endgame)
+    val vpSectionTitle: String get() = if (isPersian) "تفکیک امتیازهای پیروزی (VP)" else "Victory Points Breakdown"
+    val vpLiveSectionTitle: String get() = if (isPersian) "امتیازهای فعلی (VP)" else "Current VP Breakdown"
+    val vpCategoryTr: String get() = if (isPersian) "امتیاز زمینی‌سازی (TR)" else "Terraforming Rating (TR)"
+    val vpCategoryMilestones: String get() = if (isPersian) "دستاوردها" else "Milestones"
+    val vpCategoryAwards: String get() = if (isPersian) "جوایز" else "Awards"
+    val vpCategoryGreeneries: String get() = if (isPersian) "فضای سبز" else "Greeneries"
+    val vpCategoryCities: String get() = if (isPersian) "شهرها" else "Cities"
+    val vpCategoryCards: String get() = if (isPersian) "کارت‌های پروژه" else "Project Cards"
+    fun vpSourcesDetailsToggle(show: Boolean): String = if (show) {
+        if (isPersian) "بستن جزئیات منابع امتیاز" else "Hide Score Sources"
+    } else {
+        if (isPersian) "نمایش جزئیات منابع امتیاز" else "Show Score Sources"
+    }
+    fun vpTieBreakerMc(mc: Int): String = if (isPersian) "امتیاز برابر: $mc M€" else "Tie-breaker: $mc M€"
+    val vpLiveAwardEstNote: String get() = if (isPersian) "تخمین فعلی" else "Live projected"
+    val vpNoPointsYet: String get() = if (isPersian) "ندارد" else "None"
+    fun vpPlaceLabel(place: Int): String = if (place == 1) {
+        if (isPersian) "اول" else "1st"
+    } else {
+        if (isPersian) "دوم" else "2nd"
+    }
+    fun vpTilesCount(n: Int): String = if (isPersian) "$n کاشی" else if (n == 1) "1 tile" else "$n tiles"
+    fun vpCitiesAdjSummary(cities: Int, adjGreeneries: Int): String = if (isPersian) {
+        "$cities شهر · $adjGreeneries همجوار"
+    } else {
+        "$cities cities · $adjGreeneries adj."
+    }
+    fun vpScoringCardsCount(n: Int): String = if (isPersian) "$n کارت" else if (n == 1) "1 VP card" else "$n VP cards"
+
+    // Research Phase Map Peek Controls
+    val viewMapBtn: String get() = if (isPersian) "مشاهده نقشه" else "View Map"
+    val returnToResearchDraftBtn: String get() = if (isPersian) "بازگشت به کارت‌های درفت" else "Return to Draft Cards"
+    fun returnToResearchBuyBtn(selectedCount: Int): String = if (isPersian) {
+        "بازگشت به خرید کارت‌ها ($selectedCount)"
+    } else {
+        "Return to Research Buy ($selectedCount)"
+    }
+    val peekingMapHint: String get() = if (isPersian) {
+        "مشاهده نقشه مریخ — برای بررسی روی هر خانه بزنید"
+    } else {
+        "Inspecting Mars Map — pinch/drag to explore, tap any hex"
+    }
+
+    // Prelude Phase Play Controls
+    val preludePhaseBanner: String get() = if (isPersian) {
+        "فاز پیش‌درآمد: کارت‌های پیش‌درآمد خود را بازی کنید"
+    } else {
+        "Prelude Phase — Play your chosen Prelude cards"
+    }
+    val playPreludeBtn: String get() = if (isPersian) "اجرای پیش‌درآمد" else "Play Prelude"
+    val discardPreludeFor15McBtn: String get() = if (isPersian) "دور انداختن (+۱۵ M€)" else "Discard (+15 M€)"
 }

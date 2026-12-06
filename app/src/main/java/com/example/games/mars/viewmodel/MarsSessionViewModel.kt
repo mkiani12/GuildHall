@@ -90,6 +90,8 @@ data class MarsUiState(
     // Pass & Play / Solo Setup
     val isSoloSelected: Boolean = false,
     val corporateEraEnabled: Boolean = true,
+    val preludeEnabled: Boolean = false,
+    val bonusExpansionsEnabled: Boolean = false,
     val draftEnabled: Boolean = true,
     val passAndPlaySeats: List<LobbySeat> = listOf(
         LobbySeat("mp1", "Director", 0, ready = true, host = true, avatarId = 0, isBot = false),
@@ -226,6 +228,14 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setCorporateEra(enabled: Boolean) {
         _uiState.update { it.copy(corporateEraEnabled = enabled) }
+    }
+
+    fun setPreludeEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(preludeEnabled = enabled) }
+    }
+
+    fun setBonusExpansionsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(bonusExpansionsEnabled = enabled) }
     }
 
     fun setDraftEnabled(enabled: Boolean) {
@@ -465,6 +475,8 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             seats = seats,
             corporateEra = ui.corporateEraEnabled,
             draftEnabled = ui.draftEnabled,
+            preludeEnabled = ui.preludeEnabled,
+            bonusExpansionsEnabled = ui.bonusExpansionsEnabled,
         )
         val initialViewId = seats.firstOrNull { !it.isBot }?.id ?: seats.first().id
         sharedSoundManager?.play(BoardSfx.MILESTONE_FANFARE)
@@ -592,6 +604,8 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             seats = seats,
             corporateEra = ui.corporateEraEnabled,
             draftEnabled = ui.draftEnabled,
+            preludeEnabled = ui.preludeEnabled,
+            bonusExpansionsEnabled = ui.bonusExpansionsEnabled,
         )
         nearbyManager.updateHostMatchStatus(inMatch = true)
         _uiState.update {
@@ -861,6 +875,8 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             seats = seats,
             corporateEra = ui.corporateEraEnabled,
             draftEnabled = ui.draftEnabled,
+            preludeEnabled = ui.preludeEnabled,
+            bonusExpansionsEnabled = ui.bonusExpansionsEnabled,
         )
         viewModelScope.launch {
             try {
@@ -1045,7 +1061,9 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             state.phase == MarsPhase.MARS_CORP_SELECT -> state.players.firstOrNull { it.isBot && !it.setupConfirmed }?.id
             state.phase == MarsPhase.MARS_RESEARCH_DRAFT -> state.players.firstOrNull { it.isBot && it.draftSubmittedPickId == null && it.draftPackIds.isNotEmpty() }?.id
             state.phase == MarsPhase.MARS_RESEARCH_BUY -> state.players.firstOrNull { it.isBot && !it.researchConfirmed }?.id
-            state.phase == MarsPhase.MARS_ACTION || state.phase == MarsPhase.MARS_FINAL_GREENERY -> {
+            state.phase == MarsPhase.MARS_PRELUDE ||
+                state.phase == MarsPhase.MARS_ACTION ||
+                state.phase == MarsPhase.MARS_FINAL_GREENERY -> {
                 val active = state.activePlayer
                 if (active?.isBot == true) active.id else null
             }
@@ -1076,7 +1094,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             next.temperature > prev.temperature || next.oxygen > prev.oxygen || next.oceansPlaced > prev.oceansPlaced -> BoardSfx.MILESTONE_FANFARE
             action.kind == MarsActionKind.CLAIM_MILESTONE || action.kind == MarsActionKind.FUND_AWARD -> BoardSfx.TRADE_ACCEPTED
             action.kind == MarsActionKind.RESOLVE_HEX_PROMPT -> BoardSfx.TILE_PLACE
-            action.kind == MarsActionKind.PLAY_PROJECT_CARD -> BoardSfx.DRAW_TILES
+            action.kind == MarsActionKind.PLAY_PROJECT_CARD || action.kind == MarsActionKind.PLAY_PRELUDE_CARD -> BoardSfx.DRAW_TILES
             next.generation > prev.generation -> BoardSfx.TRADE_ACCEPTED
             else -> BoardSfx.BUTTON_CLICK
         }
@@ -1156,15 +1174,25 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun clearBanner() = _uiState.update { it.copy(bannerMessage = null) }
     fun playDeckFlipSound() { sharedSoundManager?.play(BoardSfx.DRAW_TILES) }
 
-    fun confirmCorpSelection(playerId: String, corpId: String, cardIds: List<String>) {
+    fun confirmCorpSelection(
+        playerId: String,
+        corpId: String,
+        cardIds: List<String>,
+        preludeIds: List<String> = emptyList(),
+    ) {
         dispatchAction(
             MarsPlayerAction(
                 kind = MarsActionKind.CONFIRM_CORP_AND_CARDS,
                 playerId = playerId,
                 corporationId = corpId,
                 cardIds = cardIds,
+                preludeIds = preludeIds,
             ),
         )
+    }
+
+    fun playPreludeCard(playerId: String, cardId: String) {
+        dispatchAction(MarsPlayerAction(kind = MarsActionKind.PLAY_PRELUDE_CARD, playerId = playerId, cardId = cardId))
     }
 
     fun pickDraftCard(playerId: String, cardId: String) {
@@ -1228,6 +1256,26 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun selectCardForPrompt(playerId: String, cardId: String) {
         dispatchAction(MarsPlayerAction(kind = MarsActionKind.RESOLVE_CARD_PROMPT, playerId = playerId, cardId = cardId))
+    }
+
+    fun selectAwardForPrompt(playerId: String, award: MarsAward) {
+        dispatchAction(MarsPlayerAction(kind = MarsActionKind.RESOLVE_AWARD_PROMPT, playerId = playerId, award = award))
+    }
+
+    fun selectProductionForPrompt(playerId: String, resourceType: MarsResourceType) {
+        dispatchAction(MarsPlayerAction(kind = MarsActionKind.RESOLVE_PRODUCTION_PROMPT, playerId = playerId, resourceChoice = resourceType))
+    }
+
+    fun resolveOptionPrompt(playerId: String, optionKey: String) {
+        dispatchAction(MarsPlayerAction(kind = MarsActionKind.RESOLVE_OPTION_PROMPT, playerId = playerId, cardId = optionKey))
+    }
+
+    fun resolveKeepCardsPrompt(playerId: String, cardIds: List<String>) {
+        dispatchAction(MarsPlayerAction(kind = MarsActionKind.RESOLVE_KEEP_CARDS_PROMPT, playerId = playerId, cardIds = cardIds))
+    }
+
+    fun resolveRefreshActionPrompt(playerId: String, cardId: String) {
+        dispatchAction(MarsPlayerAction(kind = MarsActionKind.RESOLVE_REFRESH_ACTION_PROMPT, playerId = playerId, cardId = cardId))
     }
 
     fun resolveSellPatents(playerId: String, cardIds: List<String>) {

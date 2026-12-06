@@ -127,6 +127,8 @@ fun FriendsHubTabContent(
     riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     marsCorporateEra: Boolean = true,
     marsDraftEnabled: Boolean = true,
+    marsPreludeEnabled: Boolean = false,
+    marsBonusExpansionsEnabled: Boolean = false,
     unfinishedOnlineRooms: List<OnlineRoomSummary> = emptyList(),
     roomChatUnreadCount: Int = 0,
     onSignedIn: (String) -> Unit,
@@ -784,6 +786,8 @@ fun FriendsHubTabContent(
             initialRiskBotDifficulty = riskBotDifficulty,
             initialMarsCorporateEra = marsCorporateEra,
             initialMarsDraftEnabled = marsDraftEnabled,
+            initialMarsPreludeEnabled = marsPreludeEnabled,
+            initialMarsBonusExpansionsEnabled = marsBonusExpansionsEnabled,
             isSubmitting = friendsState.isBusy || isOnlineBusy,
             onConfirm = { request ->
                 showAdvanceCreateDialog = false

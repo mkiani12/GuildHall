@@ -151,7 +151,7 @@ fun MarsProjectCardTile(
                             size = 26.dp,
                         )
                         Text(
-                            text = "#${card.number.toString().padStart(3, '0')}",
+                            text = MarsTokens.cardNumberTag(card),
                             fontFamily = MarsTokens.TelemetryMono,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold,
@@ -355,6 +355,7 @@ fun MarsWideSelectableCard(
     badgeText: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    cardTestTag: String = "mars_card_${card.id}",
 ) {
     val catColor = MarsTokens.categoryColor(card.category)
     Surface(
@@ -368,7 +369,7 @@ fun MarsWideSelectableCard(
         shadowElevation = if (isSelected) 8.dp else 2.dp,
         modifier = modifier
             .fillMaxWidth()
-            .testTag("mars_card_${card.id}"),
+            .testTag(cardTestTag),
     ) {
         Column(
             modifier = Modifier
@@ -407,7 +408,7 @@ fun MarsWideSelectableCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "#${card.number.toString().padStart(3, '0')} · ${MarsTokens.categoryLabel(card.category, isPersian)}",
+                            text = "${MarsTokens.cardNumberTag(card)} · ${MarsTokens.categoryLabel(card.category, isPersian)}",
                             fontFamily = MarsTokens.TelemetryMono,
                             fontSize = 8.5.sp,
                             color = Color.White.copy(alpha = 0.88f),
@@ -689,6 +690,8 @@ fun MarsPaymentAllocatorDialog(
     val allowSteel = MarsTag.BUILDING in card.tags
     val allowTitanium = MarsTag.SPACE in card.tags
     val allowHeat = player.corporationId == MarsCorpCatalog.HELION
+    val allowPsychrophiles = MarsTag.PLANT in card.tags
+    val availPsychrophiles = MarsRulesEngine.psychrophilesAvailable(player, allowPsychrophiles)
     val steelVal = MarsRulesEngine.steelValue(player)
     val tiVal = MarsRulesEngine.titaniumValue(player)
     val catColor = MarsTokens.categoryColor(card.category)
@@ -696,17 +699,25 @@ fun MarsPaymentAllocatorDialog(
     var steelUsed by remember(card.id) { mutableIntStateOf(playability.suggestedPayment.steel) }
     var tiUsed by remember(card.id) { mutableIntStateOf(playability.suggestedPayment.titanium) }
     var heatUsed by remember(card.id) { mutableIntStateOf(playability.suggestedPayment.heat) }
+    var microbesUsed by remember(card.id) { mutableIntStateOf(playability.suggestedPayment.psychrophilesMicrobes) }
 
-    val nonMcCovered = steelUsed * steelVal + tiUsed * tiVal + heatUsed
+    val nonMcCovered = steelUsed * steelVal + tiUsed * tiVal + heatUsed + microbesUsed * 2
     val mcNeeded = (playability.effectiveCost - nonMcCovered).coerceAtLeast(0)
     val canConfirm = playability.canPlay &&
         mcNeeded <= player.resources.mc &&
         MarsRulesEngine.paymentCoversCost(
             player,
-            MarsPayment(mc = mcNeeded, steel = steelUsed, titanium = tiUsed, heat = heatUsed),
+            MarsPayment(
+                mc = mcNeeded,
+                steel = steelUsed,
+                titanium = tiUsed,
+                heat = heatUsed,
+                psychrophilesMicrobes = microbesUsed,
+            ),
             playability.effectiveCost,
             allowSteel,
             allowTitanium,
+            allowPsychrophiles,
         )
 
     Dialog(onDismissRequest = onDismiss) {
@@ -756,7 +767,7 @@ fun MarsPaymentAllocatorDialog(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "#${card.number.toString().padStart(3, '0')} · ${MarsTokens.categoryLabel(card.category, strings.isPersian)}",
+                                    text = "${MarsTokens.cardNumberTag(card)} · ${MarsTokens.categoryLabel(card.category, strings.isPersian)}",
                                     fontFamily = MarsTokens.TelemetryMono,
                                     fontSize = 9.sp,
                                     color = Color.White.copy(alpha = 0.88f),
@@ -947,6 +958,16 @@ fun MarsPaymentAllocatorDialog(
                             onChange = { heatUsed = it },
                         )
                     }
+                    if (availPsychrophiles > 0) {
+                        PaymentResourceStepper(
+                            type = MarsResourceType.PLANTS,
+                            label = if (strings.isPersian) "سرمادوست‌ها (۲ M€)" else "Psychrophiles (2 M€ ea)",
+                            value = microbesUsed,
+                            maxValue = availPsychrophiles,
+                            onChange = { microbesUsed = it },
+                            customIcon = { MarsOfficialTagMedallion(tag = MarsTag.MICROBE, size = 20.dp) },
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1016,6 +1037,7 @@ fun MarsPaymentAllocatorDialog(
                                         steel = steelUsed,
                                         titanium = tiUsed,
                                         heat = heatUsed,
+                                        psychrophilesMicrobes = microbesUsed,
                                     ),
                                 )
                             },
@@ -1049,6 +1071,7 @@ private fun PaymentResourceStepper(
     value: Int,
     maxValue: Int,
     onChange: (Int) -> Unit,
+    customIcon: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1060,7 +1083,11 @@ private fun PaymentResourceStepper(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.weight(1f),
         ) {
-            MarsOfficialResourceCube(type = type, size = 20.dp)
+            if (customIcon != null) {
+                customIcon()
+            } else {
+                MarsOfficialResourceCube(type = type, size = 20.dp)
+            }
             Text(
                 text = label,
                 fontSize = 13.sp,

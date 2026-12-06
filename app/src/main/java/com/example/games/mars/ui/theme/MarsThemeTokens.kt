@@ -35,7 +35,10 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.WarmIvoryText
 import com.example.core.theme.WarmSepiaSubtext
+import com.example.games.mars.data.MarsCardSpec
+import com.example.games.mars.data.MarsCorpSpec
 import com.example.games.mars.model.MarsCardCategory
+import com.example.games.mars.model.MarsExpansionOrigin
 import com.example.games.mars.model.MarsResourceType
 import com.example.games.mars.model.MarsTag
 
@@ -147,6 +150,7 @@ object MarsTokens {
     val CardActiveBlue = Color(0xFF2B82C9)
     val CardAutomatedGreen = Color(0xFF2C9C5E)
     val CardEventRed = Color(0xFFC43D2C)
+    val CardPreludePink = Color(0xFFC23685)
     val CardCorpGold = BurnishedGold
 
     // Six Resource Semantic Badges (Authentic Terraforming Mars Cubes)
@@ -173,12 +177,56 @@ object MarsTokens {
         MarsCardCategory.ACTIVE_BLUE -> CardActiveBlue
         MarsCardCategory.AUTOMATED_GREEN -> CardAutomatedGreen
         MarsCardCategory.EVENT_RED -> CardEventRed
+        MarsCardCategory.PRELUDE_PINK -> CardPreludePink
     }
 
     fun categoryLabel(category: MarsCardCategory, isPersian: Boolean): String = when (category) {
         MarsCardCategory.ACTIVE_BLUE -> if (isPersian) "فعال · دائم" else "ACTIVE"
         MarsCardCategory.AUTOMATED_GREEN -> if (isPersian) "خودکار" else "ENGINE"
         MarsCardCategory.EVENT_RED -> if (isPersian) "رویداد" else "EVENT"
+        MarsCardCategory.PRELUDE_PINK -> if (isPersian) "پیش‌درآمد" else "PRELUDE"
+    }
+
+    fun cardNumberTag(card: MarsCardSpec): String = when {
+        card.cardCode.isNotBlank() -> card.cardCode
+        card.isPreludeExpansion -> "#P${(card.number - 300).coerceAtLeast(1).toString().padStart(2, '0')}"
+        else -> "#${card.number.toString().padStart(3, '0')}"
+    }
+
+    fun expansionOriginLabel(origin: MarsExpansionOrigin, isPersian: Boolean): String = when (origin) {
+        MarsExpansionOrigin.PROMO -> if (isPersian) "تبلیغاتی" else "PROMO"
+        MarsExpansionOrigin.COLONIES -> if (isPersian) "مستعمرات" else "COLONIES"
+        MarsExpansionOrigin.VENUS_NEXT -> if (isPersian) "ونوس" else "VENUS NEXT"
+        MarsExpansionOrigin.TURMOIL -> if (isPersian) "آشوب" else "TURMOIL"
+        MarsExpansionOrigin.PRELUDE_2 -> if (isPersian) "پیش‌درآمد ۲" else "PRELUDE 2"
+        MarsExpansionOrigin.PRELUDE -> if (isPersian) "پیش‌درآمد" else "PRELUDE"
+        MarsExpansionOrigin.CORPORATE_ERA -> if (isPersian) "عصر شرکت‌ها" else "CORPORATE ERA"
+        MarsExpansionOrigin.BASE -> if (isPersian) "مجموعه پایه" else "BASE GAME"
+    }
+
+    fun expansionBadgeLabel(card: MarsCardSpec, isPersian: Boolean): String = when {
+        card.expansionOrigin != MarsExpansionOrigin.BASE -> expansionOriginLabel(card.expansionOrigin, isPersian)
+        card.isPreludeExpansion -> if (isPersian) "پیش‌درآمد" else "PRELUDE"
+        card.corporateEra -> if (isPersian) "عصر شرکت‌ها" else "CORPORATE ERA"
+        else -> if (isPersian) "مجموعه پایه" else "BASE GAME"
+    }
+
+    fun corpExpansionBadge(corp: MarsCorpSpec, isPersian: Boolean): String? = when {
+        corp.isBonusExpansion -> expansionOriginLabel(corp.expansionOrigin, isPersian)
+        corp.isPreludeExpansion -> if (isPersian) "پیش‌درآمد" else "PRELUDE"
+        else -> null
+    }
+
+    fun corpExpansionColor(corp: MarsCorpSpec): Color = when {
+        corp.isBonusExpansion -> when (corp.expansionOrigin) {
+            MarsExpansionOrigin.COLONIES -> OceanCerulean
+            MarsExpansionOrigin.VENUS_NEXT -> Color(0xFF4FB0C6)
+            MarsExpansionOrigin.TURMOIL -> Color(0xFFD98332)
+            MarsExpansionOrigin.PRELUDE_2 -> CardPreludePink
+            else -> BurnishedGoldBright
+        }
+        corp.isPreludeExpansion -> CardPreludePink
+        else -> BurnishedGoldBright
     }
 
     fun resourceColor(type: MarsResourceType): Color = when (type) {
@@ -220,6 +268,7 @@ object MarsTokens {
         MarsTag.ANIMAL -> Color(0xFF1F8756)
         MarsTag.CITY -> Color(0xFF678099)
         MarsTag.EVENT -> Color(0xFFE0623B)
+        MarsTag.WILD -> Color(0xFF3FA89A)
     }
 
     fun tagIcon(tag: MarsTag): ImageVector = when (tag) {
@@ -234,6 +283,7 @@ object MarsTokens {
         MarsTag.ANIMAL -> Icons.Default.Pets
         MarsTag.CITY -> Icons.Default.LocationCity
         MarsTag.EVENT -> Icons.Default.FlashOn
+        MarsTag.WILD -> Icons.Default.Diamond
     }
 
     fun tagGlyph(tag: MarsTag): String = when (tag) {
@@ -248,5 +298,6 @@ object MarsTokens {
         MarsTag.ANIMAL -> "▲"
         MarsTag.CITY -> "⌂"
         MarsTag.EVENT -> "↓"
+        MarsTag.WILD -> "?"
     }
 }
