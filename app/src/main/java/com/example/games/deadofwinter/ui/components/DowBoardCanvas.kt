@@ -279,7 +279,11 @@ fun DowBoardCanvas(
             }
 
             Column(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                modifier = if (wideLayout) {
+                    Modifier.align(Alignment.CenterEnd).padding(end = 180.dp)
+                } else {
+                    Modifier.align(Alignment.BottomEnd).padding(10.dp)
+                },
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -294,19 +298,21 @@ fun DowBoardCanvas(
                     lastFocusedLocation = null
                 }
             }
-            Text(
-                strings.t(
-                    "Tap a place to focus · pinch to zoom · double-tap to reset",
-                    "برای تمرکز روی یک مکان ضربه بزنید · برای بزرگ‌نمایی دور انگشت را باز کنید · دوبار ضربه برای بازنشانی",
-                ),
-                color = DowTokens.Bone.copy(alpha = 0.55f),
-                fontSize = 9.sp,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(10.dp)
-                    .background(DowTokens.Table.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-            )
+            if (!wideLayout) {
+                Text(
+                    strings.t(
+                        "Tap a place to focus · pinch to zoom · double-tap to reset",
+                        "برای تمرکز روی یک مکان ضربه بزنید · برای بزرگ‌نمایی دور انگشت را باز کنید · دوبار ضربه برای بازنشانی",
+                    ),
+                    color = DowTokens.Bone.copy(alpha = 0.55f),
+                    fontSize = 9.sp,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(10.dp)
+                        .background(DowTokens.Table.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
         }
     }
 }
