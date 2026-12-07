@@ -632,6 +632,19 @@ interface AppStrings {
                 "Learn global tracks, 6-resource production, 208 project cards, Tharsis hexes, and 14-Gen Solo.",
             )
         }
+        com.example.core.registry.GameCatalog.DEAD_OF_WINTER_ID -> if (isPersian) {
+            Triple(
+                "آکادمی بقا · ۵ گام",
+                "آموزش تعاملی مردگان زمستان",
+                "کلنی، تاس‌های اقدام، تاس مواجهه ۱۲وجهی، جست‌وجو، بحران، چهارراه و خیانتکار پنهان را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "SURVIVAL ACADEMY · 5 STEPS",
+                "Interactive Dead of Winter Guide",
+                "Learn the Colony, Action Dice, 12-sided Exposure Die, searching, crises, Crossroads, and the hidden betrayer.",
+            )
+        }
         else -> Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)
     }
 

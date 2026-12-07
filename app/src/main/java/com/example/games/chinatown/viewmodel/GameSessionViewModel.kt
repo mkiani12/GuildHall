@@ -789,6 +789,85 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordDowMatchCompletion(summary: com.example.games.deadofwinter.viewmodel.DowMatchCompletionSummary) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateDowMatchEnd(
+            playerName = summary.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = summary.won,
+            wasBetrayer = summary.wasBetrayer,
+            morale = summary.morale,
+            zombiesKilled = summary.zombiesKilled,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        recordMissionEvent(
+            MissionEvent.MatchFinished(
+                gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                won = summary.won,
+                completedMonopolies = 0,
+                dealsClosed = summary.searches,
+                cashSpent = summary.zombiesKilled * 500,
+            )
+        )
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (summary.mode) {
+                "ONLINE" -> GameMode.ONLINE.name
+                "NEARBY_LOCAL" -> GameMode.NEARBY_LOCAL.name
+                else -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "dow_${summary.sessionId}",
+                gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                mode = storageMode,
+                playerName = summary.localPlayerName,
+                winnerName = summary.winnerNames.joinToString(", "),
+                finalCash = (summary.zombiesKilled * 500 + summary.morale * 1000).coerceAtMost(50_000_000),
+                rank = summary.localRank.coerceIn(1, 5),
+                playerCount = summary.playerCount.coerceIn(1, 5),
+                completedBusinesses = summary.zombiesKilled.coerceIn(0, 42),
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                        mode = storageMode,
+                        playerName = summary.localPlayerName,
+                        winnerName = summary.winnerNames.joinToString(", "),
+                        finalCash = (summary.zombiesKilled * 500 + summary.morale * 1000).coerceAtMost(50_000_000),
+                        rank = summary.localRank.coerceIn(1, 5),
+                        playerCount = summary.playerCount.coerceIn(1, 5),
+                        completedBusinesses = summary.zombiesKilled.coerceIn(0, 42),
+                    )
+                )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = summary.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                            won = summary.won,
+                            playerCount = summary.playerCount,
+                            rank = summary.localRank,
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: summary.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun recordMarsMatchCompletion(summary: com.example.games.mars.viewmodel.MarsMatchCompletionSummary) {
         val currentAch = _uiState.value.achievementState
         val evaluated = AchievementEvaluator.evaluateMarsMatchEnd(

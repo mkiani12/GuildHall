@@ -1,0 +1,1215 @@
+package com.example.games.deadofwinter.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.HistoryEdu
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.R
+import com.example.core.audio.rememberBoardHaptics
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.DeadOfWinterPalette
+import com.example.core.theme.ImperialJade
+import com.example.core.theme.IvoryCardSurface
+import com.example.core.ui.BeveledLacquerCtaButton
+import com.example.core.ui.BrassOrnamentDivider
+import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.engine.DowCrossroadsEngine
+import com.example.games.deadofwinter.model.DowCrossroadsDef
+import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.ui.DowStrings
+
+/**
+ * Tactile wax-sealed parchment button placed on the Colony Hub & HUD to open the
+ * interactive Crossroads Deck Drawer. Pulses gently whenever a Crossroads event is active.
+ */
+@Composable
+fun DowCrossroadsDeckDockButton(
+    state: DowGameState,
+    strings: DowStrings,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberBoardHaptics()
+    val hasActiveEvent = state.activeCrossroads != null
+    val hasWatchCard = state.drawnCrossroadsId != null
+    val deckCount = state.crossroadsDeck.size
+
+    val pulseTransition = rememberInfiniteTransition(label = "dow_crossroads_pulse")
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "dow_crossroads_alpha",
+    )
+
+    val containerColor = when {
+        hasActiveEvent -> DeadOfWinterPalette.BiohazardCrimson
+        hasWatchCard -> DeadOfWinterPalette.CrossroadsHeaderAmber
+        else -> DeadOfWinterPalette.FrostTableSlate
+    }
+    val borderColor = when {
+        hasActiveEvent -> BurnishedGoldBright.copy(alpha = pulseAlpha)
+        hasWatchCard -> BurnishedGold
+        else -> DeadOfWinterPalette.FrostTableBorder
+    }
+
+    Surface(
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .shadow(if (hasActiveEvent) 8.dp else 3.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .clickable {
+                haptics.cardTap()
+                onClick()
+            }
+            .testTag("dow_crossroads_drawer_btn"),
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(if (hasActiveEvent) 2.dp else 1.2.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(DeadOfWinterPalette.SnowdriftPaper.copy(alpha = 0.16f))
+                    .border(1.dp, BurnishedGoldBright.copy(alpha = 0.85f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (hasActiveEvent) Icons.Default.Warning else Icons.Default.Explore,
+                    contentDescription = strings.crossroads,
+                    tint = BurnishedGoldBright,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = when {
+                        hasActiveEvent -> strings.t("CROSSROADS TRIGGERED!", "چهارراه فعال شد!")
+                        hasWatchCard -> strings.t("CROSSROADS WATCH", "نگهبان چهارراه")
+                        else -> strings.crossroads.uppercase()
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.5.sp,
+                    ),
+                    color = DeadOfWinterPalette.SnowdriftPaper,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${strings.deck}: ${strings.digit(deckCount)} · ${strings.t("Resolved", "حل‌شده")}: ${strings.digit(state.crossroadsDiscard.size)}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = BurnishedGoldBright.copy(alpha = 0.92f),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Interactive Parchment Crossroads Deck Drawer:
+ * - Renders the physical stacked Crossroads deck (`img_dow_cardback.jpg`) with remaining count.
+ * - Shows the currently armed turn Watch Card with an interactive 3D flip toggle for the right-side
+ *   watcher and live criteria checklist evaluated against the real board state.
+ * - Lets players draw a watch card if none is armed and immediately triggers the parchment Event Modal
+ *   when criteria are satisfied.
+ * - Keeps an aged-parchment chronicle of Crossroads resolved during this match.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DowCrossroadsDeckDrawer(
+    state: DowGameState,
+    selectedSurvivorId: String?,
+    canDrawWatchCard: Boolean,
+    strings: DowStrings,
+    onDrawOrCheckWatch: () -> Unit,
+    onOpenTriggeredModal: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val haptics = rememberBoardHaptics()
+    val density = LocalDensity.current.density
+    var peekRevealed by rememberSaveable(state.drawnCrossroadsId) { mutableStateOf(false) }
+
+    val armedCard = remember(state.drawnCrossroadsId) {
+        DowContent.crossroadsById(state.drawnCrossroadsId)
+    }
+    val liveEval = remember(state, armedCard, selectedSurvivorId) {
+        armedCard?.let { DowCrossroadsEngine.evaluateLiveBoardWatch(state, it, selectedSurvivorId) }
+    }
+    val hasActiveEvent = state.activeCrossroads != null
+    val flipRotation by animateFloatAsState(
+        targetValue = if (peekRevealed) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+        label = "dow_watch_card_flip",
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.62f))
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 650.dp)
+                    .clickable(enabled = false) {}
+                    .testTag("dow_crossroads_deck_drawer"),
+                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                color = DeadOfWinterPalette.SnowdriftPaper,
+                border = BorderStroke(2.dp, BurnishedGold),
+                shadowElevation = 18.dp,
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    // Aged parchment canvas grain & double sepia framing
+                    ParchmentGrainBackdrop(modifier = Modifier.matchParentSize())
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
+                    ) {
+                        // Drawer Drag Handle + Wax-Sealed Header
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                            DeadOfWinterPalette.BiohazardDark,
+                                            DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                        ),
+                                    ),
+                                )
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .width(44.dp)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(BurnishedGoldBright.copy(alpha = 0.75f)),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(DeadOfWinterPalette.BiohazardCrimson)
+                                            .border(1.5.dp, BurnishedGoldBright, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoStories,
+                                            contentDescription = strings.crossroads,
+                                            tint = BurnishedGoldBright,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = strings.t("CROSSROADS DECK DRAWER", "کشوی دسته کارت‌های چهارراه"),
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.6.sp,
+                                            ),
+                                            color = DeadOfWinterPalette.SnowdriftPaper,
+                                        )
+                                        Text(
+                                            text = strings.t(
+                                                "Secret Watch · Triggers Event Modal When Criteria Match",
+                                                "نگهبانی پنهان · هنگام تحقق شرط، رویداد چهارراه باز می‌شود",
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BurnishedGoldBright,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onDismiss,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("dow_crossroads_drawer_close"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = strings.close,
+                                            tint = DeadOfWinterPalette.SnowdriftPaper,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Scrollable Parchment Body
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            // 1. Physical Stacked Deck + Watch Card Side-by-Side
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                // Layered Physical Card Deck Stack
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(108.dp)
+                                            .height(148.dp)
+                                            .clickable(enabled = canDrawWatchCard && state.settings.crossroadsEnabled) {
+                                                haptics.cardTap()
+                                                onDrawOrCheckWatch()
+                                            }
+                                            .testTag("dow_crossroads_deck_stack"),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        // 3 stacked card shadows to evoke physical cardboard deck thickness
+                                        if (state.crossroadsDeck.size > 4) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .offset(x = 5.dp, y = 5.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(DeadOfWinterPalette.WeatheredInkMuted.copy(alpha = 0.55f))
+                                                    .border(1.dp, DeadOfWinterPalette.WeatheredInk, RoundedCornerShape(12.dp)),
+                                            )
+                                        }
+                                        if (state.crossroadsDeck.size > 1) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .offset(x = 2.5.dp, y = 2.5.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(DeadOfWinterPalette.SnowdriftPaperEdge)
+                                                    .border(1.dp, BurnishedGold, RoundedCornerShape(12.dp)),
+                                            )
+                                        }
+                                        Surface(
+                                            modifier = Modifier.fillMaxSize(),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = DeadOfWinterPalette.FrostTableSlate,
+                                            border = BorderStroke(1.6.dp, BurnishedGoldBright),
+                                            shadowElevation = 6.dp,
+                                        ) {
+                                            Box(modifier = Modifier.fillMaxSize()) {
+                                                Image(
+                                                    painter = painterResource(R.drawable.img_dow_cardback),
+                                                    contentDescription = strings.crossroads,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                colors = listOf(
+                                                                    DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.25f),
+                                                                    DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.85f),
+                                                                ),
+                                                            ),
+                                                        ),
+                                                )
+                                                Column(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomCenter)
+                                                        .padding(8.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                ) {
+                                                    Text(
+                                                        text = strings.digit(state.crossroadsDeck.size),
+                                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                                                        color = BurnishedGoldBright,
+                                                    )
+                                                    Text(
+                                                        text = strings.t("IN DECK", "در دسته"),
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                        ),
+                                                        color = DeadOfWinterPalette.SnowdriftPaper,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = strings.t("Tap stack to draw", "لمس برای کشیدن"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = DeadOfWinterPalette.WeatheredInkMuted,
+                                    )
+                                }
+
+                                // Right Column: Armed Watch Card with 3D Flip + Live Criteria Status
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = strings.t("CURRENT TURN WATCH CARD", "کارت نگهبان این نوبت"),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.6.sp,
+                                        ),
+                                        color = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                    )
+
+                                    if (!state.settings.crossroadsEnabled) {
+                                        ParchmentNoticeBox(
+                                            text = strings.t(
+                                                "Crossroads cards are disabled in this match's setup.",
+                                                "کارت‌های چهارراه در تنظیمات این بازی غیرفعال هستند.",
+                                            ),
+                                        )
+                                    } else if (armedCard == null) {
+                                        ParchmentNoticeBox(
+                                            text = strings.t(
+                                                "No Crossroads watch card is armed right now. Tap the deck to draw a watch card for this turn.",
+                                                "اکنون کارت چهارراهی مسلح نیست. برای کشیدن کارت نگهبان روی دسته ضربه بزنید.",
+                                            ),
+                                        )
+                                    } else {
+                                        // 3D Flippable Watch Card
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .graphicsLayer {
+                                                    rotationY = flipRotation
+                                                    cameraDistance = 12f * density
+                                                }
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    haptics.cardTap()
+                                                    peekRevealed = !peekRevealed
+                                                }
+                                                .testTag("dow_crossroads_watch_card"),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (flipRotation <= 90f) {
+                                                DeadOfWinterPalette.CrossroadsHeaderAmber
+                                            } else {
+                                                DeadOfWinterPalette.SnowdriftPaperEdge
+                                            },
+                                            border = BorderStroke(
+                                                width = if (liveEval?.matched == true || hasActiveEvent) 2.dp else 1.4.dp,
+                                                color = if (liveEval?.matched == true || hasActiveEvent) {
+                                                    DeadOfWinterPalette.BiohazardCrimson
+                                                } else {
+                                                    BurnishedGold
+                                                },
+                                            ),
+                                            shadowElevation = 5.dp,
+                                        ) {
+                                            if (flipRotation <= 90f) {
+                                                // Face-down Watch Card Front (preserves secret twist!)
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.VisibilityOff,
+                                                            contentDescription = strings.hidden,
+                                                            tint = BurnishedGoldBright,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                        Text(
+                                                            text = strings.t("SEALED WATCH CARD", "کارت نگهبان مهروموم‌شده"),
+                                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                            color = DeadOfWinterPalette.SnowdriftPaper,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = strings.t(
+                                                            "Armed for ${state.activePlayer()?.name ?: "active player"}'s turn. Waiting for its hidden game trigger to occur.",
+                                                            "برای نوبت ${state.activePlayer()?.name ?: "بازیکن فعال"} مسلح شده و منتظر تحقق شرط پنهان است.",
+                                                        ),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = DeadOfWinterPalette.SnowdriftPaper.copy(alpha = 0.9f),
+                                                    )
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.5f),
+                                                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Visibility,
+                                                                contentDescription = null,
+                                                                tint = BurnishedGoldBright,
+                                                                modifier = Modifier.size(14.dp),
+                                                            )
+                                                            Text(
+                                                                text = strings.t("Tap to Peek (Watcher)", "لمس برای مشاهده شرط"),
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                                color = BurnishedGoldBright,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                // Face-up Watch Card (mirrored back upright via rotationY = 180f)
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .graphicsLayer { rotationY = 180f }
+                                                        .padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            text = if (strings.isPersian) armedCard.titleFa else armedCard.titleEn,
+                                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                            color = DeadOfWinterPalette.BiohazardCrimson,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                        Icon(
+                                                            imageVector = Icons.Default.Visibility,
+                                                            contentDescription = strings.reveal,
+                                                            tint = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = if (strings.isPersian) armedCard.triggerFa else armedCard.triggerEn,
+                                                        style = MaterialTheme.typography.bodySmall.copy(
+                                                            fontStyle = FontStyle.Italic,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        ),
+                                                        color = DeadOfWinterPalette.WeatheredInk,
+                                                    )
+                                                    // Live Criteria Checklist Pills
+                                                    if (liveEval != null) {
+                                                        FlowRow(
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                        ) {
+                                                            liveEval.checks.forEach { check ->
+                                                                CriteriaStatusChip(
+                                                                    label = if (strings.isPersian) check.labelFa else check.labelEn,
+                                                                    met = check.met,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. Primary Interactive Action Row (Trigger Modal / Draw Watch Card)
+                            when {
+                                hasActiveEvent -> {
+                                    BeveledLacquerCtaButton(
+                                        onClick = {
+                                            haptics.milestoneConfirm()
+                                            onDismiss()
+                                            onOpenTriggeredModal()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("dow_crossroads_open_active_btn"),
+                                    ) {
+                                        Icon(Icons.Default.Warning, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = strings.t("Unfold Triggered Crossroads Event", "گشودن رویداد فعال چهارراه"),
+                                            color = IvoryCardSurface,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                                armedCard == null && state.settings.crossroadsEnabled && canDrawWatchCard -> {
+                                    BeveledLacquerCtaButton(
+                                        onClick = {
+                                            haptics.milestoneConfirm()
+                                            onDrawOrCheckWatch()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("dow_crossroads_draw_btn"),
+                                    ) {
+                                        Icon(Icons.Default.Layers, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = strings.t("Draw Crossroads Watch Card", "کشیدن کارت نگهبان چهارراه"),
+                                            color = IvoryCardSurface,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                                armedCard != null && liveEval?.matched == true && canDrawWatchCard -> {
+                                    Button(
+                                        onClick = {
+                                            haptics.milestoneConfirm()
+                                            onDrawOrCheckWatch()
+                                            onDismiss()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("dow_crossroads_trigger_now_btn"),
+                                        colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.BiohazardCrimson),
+                                    ) {
+                                        Icon(Icons.Default.Warning, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = strings.t("Criteria Met — Trigger Event Modal", "شرط محقق شد — اجرای چهارراه"),
+                                            color = DeadOfWinterPalette.SnowdriftPaper,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                                armedCard != null -> {
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.cardTap()
+                                            peekRevealed = !peekRevealed
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("dow_crossroads_toggle_peek_btn"),
+                                        border = BorderStroke(1.2.dp, DeadOfWinterPalette.CrossroadsHeaderAmber),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (peekRevealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = null,
+                                            tint = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (peekRevealed) {
+                                                strings.t("Hide Watch Card Face-Down", "پنهان کردن کارت نگهبان")
+                                            } else {
+                                                strings.t("Inspect Armed Trigger Criteria", "بررسی شرط فعال‌سازی")
+                                            },
+                                            color = DeadOfWinterPalette.WeatheredInk,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
+
+                            BrassOrnamentDivider()
+
+                            // 3. Resolved Crossroads Chronicle Ledger
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.HistoryEdu,
+                                        contentDescription = null,
+                                        tint = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = "${strings.t("RESOLVED CHRONICLE", "تاریخچه چهارراه‌های حل‌شده")} (${strings.digit(state.crossroadsDiscard.size)})",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.5.sp,
+                                        ),
+                                        color = DeadOfWinterPalette.WeatheredInk,
+                                    )
+                                }
+
+                                if (state.crossroadsDiscard.isEmpty()) {
+                                    Text(
+                                        text = strings.t(
+                                            "No Crossroads stories have interrupted the Colony yet. Take actions like Moving, Searching, or Cleaning Waste to risk triggering the armed card.",
+                                            "هنوز هیچ داستان چهارراهی کلنی را متوقف نکرده است. با حرکت، جست‌وجو یا پاک‌سازی زباله ممکن است کارت فعال شود.",
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = DeadOfWinterPalette.WeatheredInkMuted,
+                                    )
+                                } else {
+                                    state.crossroadsDiscard.takeLast(6).reversed().forEach { resolvedId ->
+                                        val def = DowContent.crossroadsById(resolvedId)
+                                        if (def != null) {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.8f),
+                                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = ImperialJade,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = if (strings.isPersian) def.titleFa else def.titleEn,
+                                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                            color = DeadOfWinterPalette.WeatheredInk,
+                                                        )
+                                                        Text(
+                                                            text = if (strings.isPersian) def.triggerFa else def.triggerEn,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = DeadOfWinterPalette.WeatheredInkMuted,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Authentic weathered-parchment Crossroads Event Modal triggered when game criteria are met.
+ * Features custom parchment texture grain, double sepia frame, crimson wax seal header,
+ * verified trigger criteria badges, narrative story block, and mechanical effect preview chips.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DowCrossroadsEventModal(
+    card: DowCrossroadsDef,
+    triggeredByAction: String,
+    strings: DowStrings,
+    onChooseOption: (Int) -> Unit,
+) {
+    val haptics = rememberBoardHaptics()
+    var revealed by remember(card.id) { mutableStateOf(false) }
+    LaunchedEffect(card.id) {
+        revealed = true
+    }
+
+    val title = if (strings.isPersian) card.titleFa else card.titleEn
+    val trigger = if (strings.isPersian) card.triggerFa else card.triggerEn
+    val narrative = if (strings.isPersian) card.narrativeFa else card.narrativeEn
+
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        AnimatedVisibility(
+            visible = revealed,
+            enter = fadeIn(tween(220)) +
+                scaleIn(
+                    initialScale = 0.90f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ) +
+                slideInVertically(initialOffsetY = { it / 12 }),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .heightIn(max = 650.dp)
+                    .shadow(20.dp, RoundedCornerShape(22.dp))
+                    .testTag("dow_crossroads_dialog"),
+                shape = RoundedCornerShape(22.dp),
+                color = DeadOfWinterPalette.SnowdriftPaper,
+                border = BorderStroke(2.4.dp, DeadOfWinterPalette.BiohazardCrimson),
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    ParchmentGrainBackdrop(modifier = Modifier.matchParentSize())
+
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        // Top Crimson & Gold Wax-Seal Crossroads Header
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            DeadOfWinterPalette.BiohazardDark,
+                                            DeadOfWinterPalette.BiohazardCrimson,
+                                            DeadOfWinterPalette.BiohazardDark,
+                                        ),
+                                    ),
+                                )
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                // Wax Seal Medallion
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .shadow(4.dp, CircleShape)
+                                        .clip(CircleShape)
+                                        .background(DeadOfWinterPalette.CrossroadsHeaderAmber)
+                                        .border(2.dp, BurnishedGoldBright, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Explore,
+                                        contentDescription = strings.crossroads,
+                                        tint = BurnishedGoldBright,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = strings.crossroads.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Black,
+                                                letterSpacing = 1.1.sp,
+                                            ),
+                                            color = BurnishedGoldBright,
+                                        )
+                                        if (card.vote) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = BurnishedGoldBright.copy(alpha = 0.22f),
+                                                border = BorderStroke(0.8.dp, BurnishedGoldBright),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Icon(Icons.Default.Gavel, null, tint = BurnishedGoldBright, modifier = Modifier.size(10.dp))
+                                                    Text(
+                                                        text = strings.storyVote.uppercase(),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
+                                                        color = BurnishedGoldBright,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = DeadOfWinterPalette.SnowdriftPaper,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Parchment Narrative & Decision Body
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            // Verified Trigger Condition Ribbon
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = DeadOfWinterPalette.SnowdriftPaperEdge,
+                                border = BorderStroke(1.2.dp, DeadOfWinterPalette.CrossroadsHeaderAmber.copy(alpha = 0.7f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = ImperialJade,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${strings.t("TRIGGER MET", "شرط فعال شد")} · $triggeredByAction",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Black,
+                                                letterSpacing = 0.6.sp,
+                                            ),
+                                            color = ImperialJade,
+                                        )
+                                        Text(
+                                            text = trigger,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontStyle = FontStyle.Italic,
+                                            ),
+                                            color = DeadOfWinterPalette.WeatheredInk,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Story Narrative Box
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = DeadOfWinterPalette.SnowdriftPaper.copy(alpha = 0.92f),
+                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                            ) {
+                                Text(
+                                    text = narrative,
+                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                                    color = DeadOfWinterPalette.WeatheredInk,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            }
+
+                            BrassOrnamentDivider()
+
+                            Text(
+                                text = strings.t("CHOOSE YOUR PATH", "مسیر خود را انتخاب کنید"),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                color = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                            )
+
+                            // Parchment Decision Cards with Mechanical Effect Badges
+                            card.options.forEachIndexed { index, option ->
+                                val label = if (strings.isPersian) option.labelFa else option.labelEn
+                                val result = if (strings.isPersian) option.resultFa else option.resultEn
+                                val optionLetter = if (index == 0) "A" else "B"
+
+                                Surface(
+                                    onClick = {
+                                        haptics.milestoneConfirm()
+                                        onChooseOption(index)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 64.dp)
+                                        .testTag("dow_crossroads_option_$index"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = DeadOfWinterPalette.SnowdriftPaperEdge,
+                                    border = BorderStroke(1.6.dp, BurnishedGold),
+                                    shadowElevation = 3.dp,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(DeadOfWinterPalette.BiohazardCrimson),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = optionLetter,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                                    color = DeadOfWinterPalette.SnowdriftPaper,
+                                                )
+                                            }
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = DeadOfWinterPalette.BiohazardCrimson,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+
+                                        Text(
+                                            text = result,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = DeadOfWinterPalette.WeatheredInk,
+                                        )
+
+                                        if (option.effects.isNotEmpty()) {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                option.effects.forEach { effect ->
+                                                    val negative = DowCrossroadsEngine.isNegativeEffect(effect)
+                                                    val chipTint = if (negative) {
+                                                        DeadOfWinterPalette.BiohazardCrimson
+                                                    } else {
+                                                        ImperialJade
+                                                    }
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = chipTint.copy(alpha = 0.14f),
+                                                        border = BorderStroke(1.dp, chipTint.copy(alpha = 0.55f)),
+                                                    ) {
+                                                        Text(
+                                                            text = DowCrossroadsEngine.effectChipLabel(effect, strings.isPersian),
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                fontSize = 10.sp,
+                                                            ),
+                                                            color = chipTint,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CriteriaStatusChip(
+    label: String,
+    met: Boolean,
+) {
+    val tint = if (met) ImperialJade else DeadOfWinterPalette.CrossroadsHeaderAmber
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = tint.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.6f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = if (met) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                color = DeadOfWinterPalette.WeatheredInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParchmentNoticeBox(text: String) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = DeadOfWinterPalette.WeatheredInk,
+            modifier = Modifier.padding(10.dp),
+        )
+    }
+}
+
+/**
+ * Draws subtle aged parchment fiber grain, warm vignette edge shading, and a double sepia ink rule.
+ */
+@Composable
+private fun ParchmentGrainBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val edgeTint = DeadOfWinterPalette.SnowdriftPaperEdge
+        val inkLine = DeadOfWinterPalette.CrossroadsHeaderAmber.copy(alpha = 0.22f)
+        val fiberColor = DeadOfWinterPalette.WeatheredInkMuted.copy(alpha = 0.055f)
+
+        // Subtle horizontal parchment paper fibers
+        val step = 14.dp.toPx()
+        var y = step
+        var idx = 0
+        while (y < size.height) {
+            val inset = if (idx % 2 == 0) 12.dp.toPx() else 28.dp.toPx()
+            drawLine(
+                color = fiberColor,
+                start = Offset(inset, y),
+                end = Offset(size.width - inset, y + 1.5f),
+                strokeWidth = 1f,
+            )
+            y += step
+            idx++
+        }
+
+        // Warm weathered parchment corner/edge vignette
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.Transparent, edgeTint.copy(alpha = 0.42f)),
+                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                radius = size.maxDimension * 0.72f,
+            ),
+        )
+
+        // Double aged ink frame inset
+        val insetOuter = 7.dp.toPx()
+        val radius = CornerRadius(16.dp.toPx(), 16.dp.toPx())
+        drawRoundRect(
+            color = inkLine,
+            topLeft = Offset(insetOuter, insetOuter),
+            size = Size(size.width - insetOuter * 2, size.height - insetOuter * 2),
+            cornerRadius = radius,
+            style = Stroke(width = 1.2.dp.toPx()),
+        )
+    }
+}

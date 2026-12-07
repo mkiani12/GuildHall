@@ -1928,3 +1928,147 @@ test("Chinatown extended actions (UNDO_BUILD, CHINATOWN_HEARTBEAT/DISCONNECT/REC
   );
 });
 
+test("Dead of Winter online room lifecycle, PLAYER_TURNS/COLONY_PHASE, DOW_* actions, matchHistory, and invalid action guards", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const dowRoom = "DOWW77";
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).set(
+      makeRoomPayload({
+        gameId: "dead_of_winter",
+        roomCode: dowRoom,
+        phase: "PLAYER_TURNS",
+      })
+    )
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(dowRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "PLAYER_TURNS",
+      revision: 1,
+      boardState: { json: "{\"round\":1,\"phase\":\"PLAYER_TURNS\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  const dowValidActions = [
+    "DOW_MOVE",
+    "DOW_SEARCH",
+    "DOW_RESOLVE_SEARCH",
+    "DOW_ATTACK_ZOMBIE",
+    "DOW_BARRICADE",
+    "DOW_ADD_TO_CRISIS",
+    "DOW_RESOLVE_CROSSROADS",
+    "DOW_CHOOSE_BITE_SPREAD",
+    "DOW_END_TURN",
+    "DOW_RESOLVE_COLONY_PHASE",
+    "DOW_HEARTBEAT",
+    "DOW_DISCONNECT",
+    "DOW_RECLAIM_SEAT",
+  ];
+  for (let i = 0; i < dowValidActions.length; i++) {
+    await assertSucceeds(
+      bobDb
+        .collection("onlineRooms")
+        .doc(dowRoom)
+        .collection("actions")
+        .doc(`dow_act_${i + 1}`)
+        .set({
+          roomId: dowRoom,
+          senderUid: BOB_UID,
+          hostUid: ALICE_UID,
+          memberUids: [ALICE_UID, BOB_UID],
+          actionType: dowValidActions[i],
+          payload: { actionJson: JSON.stringify({ actionType: dowValidActions[i] }) },
+          processed: false,
+          createdAt: nowPast(1500 - i * 10),
+          updatedAt: nowPast(1500 - i * 10),
+        })
+    );
+  }
+
+  // Negative checks: unregistered DOW action, invalid phase, outsider read/write REJECTED
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(dowRoom)
+      .collection("actions")
+      .doc("dow_bad_action")
+      .set({
+        roomId: dowRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "DOW_UNREGISTERED_ACTION",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1300),
+        updatedAt: nowPast(1300),
+      })
+  );
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(dowRoom).update({
+      phase: "DOW_UNKNOWN_PHASE",
+      revision: 2,
+      updatedAt: nowPast(1250),
+    })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(dowRoom).get());
+
+  // Advance through COLONY_PHASE -> FINISHED / GAME_OVER
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).update({
+      phase: "COLONY_PHASE",
+      revision: 2,
+      boardState: { json: "{\"round\":1,\"phase\":\"COLONY_PHASE\"}" },
+      updatedAt: nowPast(1200),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).update({
+      status: "FINISHED",
+      year: 6,
+      phase: "GAME_OVER",
+      revision: 3,
+      boardState: { json: "{\"round\":6,\"phase\":\"GAME_OVER\"}" },
+      updatedAt: nowPast(1100),
+    })
+  );
+
+  // Dead of Winter matchHistory record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("dow_match_1")
+      .set({
+        gameId: "dead_of_winter",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 6,
+        rank: 1,
+        playerCount: 3,
+        completedBusinesses: 12,
+        createdAt: nowPast(500),
+      })
+  );
+});
+
+

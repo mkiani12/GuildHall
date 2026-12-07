@@ -18,6 +18,8 @@ import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LotState
 import com.example.games.chinatown.model.PlayerState
+import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.mars.engine.MarsDisconnectManager
 import com.example.games.mars.engine.MarsRulesEngine
 import com.example.games.mars.model.MarsPlayMode
@@ -39,10 +41,15 @@ import kotlin.random.Random
 class ContributingGuideComplianceTest {
 
     @Test
-    fun `GameCatalog registers all three games with EN and FA metadata and 3 modes`() {
+    fun `GameCatalog registers all four games with EN and FA metadata and 3 modes`() {
         val ids = GameCatalog.allGames.map { it.gameId }.toSet()
         assertEquals(
-            setOf(GameCatalog.CHINATOWN_ID, GameCatalog.RISK_ID, GameCatalog.MARS_ID),
+            setOf(
+                GameCatalog.CHINATOWN_ID,
+                GameCatalog.RISK_ID,
+                GameCatalog.MARS_ID,
+                GameCatalog.DEAD_OF_WINTER_ID,
+            ),
             ids,
         )
         val requiredModes = listOf(
@@ -361,5 +368,64 @@ class ContributingGuideComplianceTest {
         val dedupedOnline = FirestoreOnlineRepository.deduplicateLobbyRoster(onlineRoster)
         assertEquals(3, dedupedOnline.size)
         assertEquals(listOf("Nadia 1", "nadia 2", "Omid"), dedupedOnline.map { it.name })
+    }
+
+    @Test
+    fun `Dead of Winter deduplicates names, handles 90s disconnect reclaim and unlocks all 5 badges`() {
+        val match = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat(id = "d1", name = "Mina", colorIndex = 0, host = true),
+                LobbySeat(id = "d2", name = "mina", colorIndex = 1),
+                LobbySeat(id = "d3", name = "Reza", colorIndex = 2),
+            ),
+            mode = GameMode.ONLINE,
+            settings = DowGameSettings(randomSeed = 42L),
+            sessionId = "dow_compliance",
+        )
+        assertEquals(listOf("Mina 1", "mina 2", "Reza"), match.players.map { it.name })
+
+        val dc = DowEngine.markPlayerDisconnected(match, "d2", nowEpochMs = 4_000L)
+        assertNotNull(dc.playerById("d2")?.disconnectedAtEpochMs)
+
+        val beforeExpiry = DowEngine.processExpiredDisconnects(dc, nowEpochMs = 4_000L + DowEngine.RECONNECT_GRACE_MS - 1L)
+        assertFalse(beforeExpiry.playerById("d2")!!.isBot)
+
+        val botTakenOver = DowEngine.processExpiredDisconnects(dc, nowEpochMs = 4_000L + DowEngine.RECONNECT_GRACE_MS)
+        assertTrue(botTakenOver.playerById("d2")!!.isBot)
+        assertEquals("DISCONNECT_TIMEOUT", botTakenOver.playerById("d2")?.replacedByBotReason)
+
+        val reclaimed = DowEngine.reclaimSeatFromBot(botTakenOver, "d2")
+        assertFalse(reclaimed.playerById("d2")!!.isBot)
+        assertNull(reclaimed.playerById("d2")?.replacedByBotReason)
+
+        val loyalAch = AchievementEvaluator.evaluateDowMatchEnd(
+            playerName = "Mina 1",
+            avatarId = 2,
+            won = true,
+            wasBetrayer = false,
+            morale = 7,
+            zombiesKilled = 22,
+            existingState = LocalAchievementState(),
+        )
+        val betrayerAch = AchievementEvaluator.evaluateDowMatchEnd(
+            playerName = "Mina 1",
+            avatarId = 2,
+            won = true,
+            wasBetrayer = true,
+            morale = 1,
+            zombiesKilled = 5,
+            existingState = loyalAch.updatedState,
+        )
+        val allDowUnlocked = (loyalAch.newlyUnlocked + betrayerAch.newlyUnlocked).map { it.spec.id }.toSet()
+        assertEquals(
+            setOf(
+                AchievementId.DOW_FIRST_SURVIVAL,
+                AchievementId.DOW_COLONY_GUARDIAN,
+                AchievementId.DOW_BETRAYER_VICTORY,
+                AchievementId.DOW_ZOMBIE_SLAYER,
+                AchievementId.DOW_EXILE_JUSTICE,
+            ),
+            allDowUnlocked,
+        )
     }
 }

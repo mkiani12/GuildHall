@@ -136,6 +136,11 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.MARS_SOLO_CONQUEROR -> Icons.Default.MilitaryTech
     AchievementId.MARS_MILESTONE_HUNTER -> Icons.Default.WorkspacePremium
     AchievementId.MARS_VP_CENTURY -> Icons.Default.EmojiEvents
+    AchievementId.DOW_FIRST_SURVIVAL -> Icons.Default.Flag
+    AchievementId.DOW_COLONY_GUARDIAN -> Icons.Default.WorkspacePremium
+    AchievementId.DOW_BETRAYER_VICTORY -> Icons.Default.Bolt
+    AchievementId.DOW_ZOMBIE_SLAYER -> Icons.Default.MilitaryTech
+    AchievementId.DOW_EXILE_JUSTICE -> Icons.Default.EmojiEvents
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {
