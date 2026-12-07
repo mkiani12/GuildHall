@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -35,8 +36,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -61,6 +64,7 @@ fun MarsTabletopDeckStack(
     discardCount: Int,
     strings: MarsStringBundle,
     onClick: () -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val stackLayers = when {
@@ -69,150 +73,162 @@ fun MarsTabletopDeckStack(
         deckCount > 0 -> 2
         else -> 1
     }
+    val stackScale = if (compact) 0.80f else 1f
 
     Box(
         modifier = modifier
-            .size(width = 70.dp, height = 96.dp)
+            .size(width = 70.dp * stackScale, height = 96.dp * stackScale)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .testTag("mars_tabletop_deck_stack"),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.TopStart,
     ) {
-        // Stepped parchment card-stock stack edges underneath top card
-        for (layer in stackLayers downTo 1) {
-            val offsetPx = (layer * 2).dp
-            Box(
+        Box(
+            modifier = Modifier
+                .requiredSize(width = 70.dp, height = 96.dp)
+                .graphicsLayer(
+                    scaleX = stackScale,
+                    scaleY = stackScale,
+                    transformOrigin = TransformOrigin(0f, 0f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Stepped parchment card-stock stack edges underneath top card
+            for (layer in stackLayers downTo 1) {
+                val offsetPx = (layer * 2).dp
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = offsetPx, y = offsetPx)
+                        .size(width = 58.dp, height = 82.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (layer % 2 == 0) MarsTokens.ParchmentEdgeShadow else MarsTokens.ParchmentFaceBottom,
+                        )
+                        .border(0.7.dp, MarsTokens.TrackCopperDark.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
+                )
+            }
+
+            // Top embossed mini Project Card Back
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MarsTokens.CardBackDeepSpace,
+                border = BorderStroke(1.3.dp, MarsTokens.TrackCopperLight),
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .offset(x = offsetPx, y = offsetPx)
-                    .size(width = 58.dp, height = 82.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (layer % 2 == 0) MarsTokens.ParchmentEdgeShadow else MarsTokens.ParchmentFaceBottom,
-                    )
-                    .border(0.7.dp, MarsTokens.TrackCopperDark.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
-            )
-        }
+                    .size(width = 58.dp, height = 82.dp),
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Space-to-regolith backdrop + miniature orbital Mars medallion + parchment corner curl
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(MarsTokens.CardBackDeepSpace, MarsTokens.CardBackRegolith, MarsTokens.CardBackDeepSpace),
+                            ),
+                        )
+                        // Inner copper rule
+                        val inset = 3.dp.toPx()
+                        drawRoundRect(
+                            color = MarsTokens.CardBackEmblemGold.copy(alpha = 0.65f),
+                            topLeft = Offset(inset, inset),
+                            size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                            cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+                            style = Stroke(width = 0.9.dp.toPx()),
+                        )
+                        // Subtle stars
+                        listOf(
+                            Offset(size.width * 0.22f, size.height * 0.24f),
+                            Offset(size.width * 0.76f, size.height * 0.28f),
+                            Offset(size.width * 0.25f, size.height * 0.72f),
+                            Offset(size.width * 0.74f, size.height * 0.68f),
+                        ).forEach { star ->
+                            drawCircle(color = MarsTokens.ParchmentEdgeHighlight.copy(alpha = 0.7f), radius = 0.9.dp.toPx(), center = star)
+                        }
 
-        // Top embossed mini Project Card Back
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MarsTokens.CardBackDeepSpace,
-            border = BorderStroke(1.3.dp, MarsTokens.TrackCopperLight),
-            shadowElevation = 6.dp,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .size(width = 58.dp, height = 82.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Space-to-regolith backdrop + miniature orbital Mars medallion + parchment corner curl
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            listOf(MarsTokens.CardBackDeepSpace, MarsTokens.CardBackRegolith, MarsTokens.CardBackDeepSpace),
-                        ),
-                    )
-                    // Inner copper rule
-                    val inset = 3.dp.toPx()
-                    drawRoundRect(
-                        color = MarsTokens.CardBackEmblemGold.copy(alpha = 0.65f),
-                        topLeft = Offset(inset, inset),
-                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                        cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
-                        style = Stroke(width = 0.9.dp.toPx()),
-                    )
-                    // Subtle stars
-                    listOf(
-                        Offset(size.width * 0.22f, size.height * 0.24f),
-                        Offset(size.width * 0.76f, size.height * 0.28f),
-                        Offset(size.width * 0.25f, size.height * 0.72f),
-                        Offset(size.width * 0.74f, size.height * 0.68f),
-                    ).forEach { star ->
-                        drawCircle(color = MarsTokens.ParchmentEdgeHighlight.copy(alpha = 0.7f), radius = 0.9.dp.toPx(), center = star)
+                        // Orbital rings & Mars globe
+                        val c = Offset(size.width * 0.5f, size.height * 0.45f)
+                        val globeR = size.minDimension * 0.23f
+                        rotate(-24f, pivot = c) {
+                            drawOval(
+                                color = MarsTokens.TrackCopperSheen.copy(alpha = 0.72f),
+                                topLeft = Offset(c.x - globeR * 1.55f, c.y - globeR * 0.46f),
+                                size = Size(globeR * 3.1f, globeR * 0.92f),
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                        }
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(MarsTokens.TrackCopperLight, MarsTokens.RegolithLight, MarsTokens.RegolithDark),
+                                center = Offset(c.x - globeR * 0.25f, c.y - globeR * 0.25f),
+                                radius = globeR * 1.35f,
+                            ),
+                            radius = globeR,
+                            center = c,
+                        )
+
+                        // Top-right parchment page-curl fold corner
+                        val curl = 11.dp.toPx()
+                        val curlPath = Path().apply {
+                            moveTo(size.width - curl, 0f)
+                            lineTo(size.width, 0f)
+                            lineTo(size.width, curl)
+                            close()
+                        }
+                        drawPath(curlPath, color = MarsTokens.ParchmentFaceMid)
+                        val foldShadow = Path().apply {
+                            moveTo(size.width - curl, 0f)
+                            lineTo(size.width - curl, curl)
+                            lineTo(size.width, curl)
+                            close()
+                        }
+                        drawPath(foldShadow, color = MarsTokens.ParchmentEdgeShadow.copy(alpha = 0.8f))
                     }
 
-                    // Orbital rings & Mars globe
-                    val c = Offset(size.width * 0.5f, size.height * 0.45f)
-                    val globeR = size.minDimension * 0.23f
-                    rotate(-24f, pivot = c) {
-                        drawOval(
-                            color = MarsTokens.TrackCopperSheen.copy(alpha = 0.72f),
-                            topLeft = Offset(c.x - globeR * 1.55f, c.y - globeR * 0.46f),
-                            size = Size(globeR * 3.1f, globeR * 0.92f),
-                            style = Stroke(width = 1.dp.toPx()),
+                    // Deck Count Copper Pill
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = MarsTokens.TrackCopperDark.copy(alpha = 0.94f),
+                        border = BorderStroke(0.9.dp, MarsTokens.TrackCopperSheen),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 5.dp),
+                    ) {
+                        Text(
+                            text = "$deckCount ${strings.deckStackLabel}",
+                            fontFamily = MarsTokens.TelemetryMono,
+                            fontSize = 7.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = MarsTokens.ParchmentEdgeHighlight,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.5.dp),
                         )
                     }
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(MarsTokens.TrackCopperLight, MarsTokens.RegolithLight, MarsTokens.RegolithDark),
-                            center = Offset(c.x - globeR * 0.25f, c.y - globeR * 0.25f),
-                            radius = globeR * 1.35f,
-                        ),
-                        radius = globeR,
-                        center = c,
-                    )
-
-                    // Top-right parchment page-curl fold corner
-                    val curl = 11.dp.toPx()
-                    val curlPath = Path().apply {
-                        moveTo(size.width - curl, 0f)
-                        lineTo(size.width, 0f)
-                        lineTo(size.width, curl)
-                        close()
-                    }
-                    drawPath(curlPath, color = MarsTokens.ParchmentFaceMid)
-                    val foldShadow = Path().apply {
-                        moveTo(size.width - curl, 0f)
-                        lineTo(size.width - curl, curl)
-                        lineTo(size.width, curl)
-                        close()
-                    }
-                    drawPath(foldShadow, color = MarsTokens.ParchmentEdgeShadow.copy(alpha = 0.8f))
                 }
+            }
 
-                // Deck Count Copper Pill
+            // Small Discard Pile Counter Tag when discards exist
+            if (discardCount > 0) {
                 Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = MarsTokens.TrackCopperDark.copy(alpha = 0.94f),
-                    border = BorderStroke(0.9.dp, MarsTokens.TrackCopperSheen),
+                    shape = RoundedCornerShape(999.dp),
+                    color = MarsTokens.CardOuterBezel,
+                    border = BorderStroke(1.dp, MarsTokens.TrackCopperMid),
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 5.dp),
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 1.dp, bottom = 1.dp),
                 ) {
                     Text(
-                        text = "$deckCount ${strings.deckStackLabel}",
+                        text = "↺$discardCount",
                         fontFamily = MarsTokens.TelemetryMono,
                         fontSize = 7.5.sp,
                         fontWeight = FontWeight.Black,
-                        color = MarsTokens.ParchmentEdgeHighlight,
+                        color = MarsTokens.TrackCopperSheen,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.5.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                     )
                 }
-            }
-        }
-
-        // Small Discard Pile Counter Tag when discards exist
-        if (discardCount > 0) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MarsTokens.CardOuterBezel,
-                border = BorderStroke(1.dp, MarsTokens.TrackCopperMid),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 1.dp, bottom = 1.dp),
-            ) {
-                Text(
-                    text = "↺$discardCount",
-                    fontFamily = MarsTokens.TelemetryMono,
-                    fontSize = 7.5.sp,
-                    fontWeight = FontWeight.Black,
-                    color = MarsTokens.TrackCopperSheen,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                )
             }
         }
     }

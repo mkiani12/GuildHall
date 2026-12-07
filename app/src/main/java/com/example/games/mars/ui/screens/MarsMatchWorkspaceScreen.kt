@@ -721,11 +721,12 @@ private fun TharsisBoardViewport(
     modifier: Modifier = Modifier,
 ) {
     val viewportShape = RoundedCornerShape(16.dp)
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .clip(viewportShape)
             .border(1.dp, MarsTokens.CopperPrimary.copy(alpha = 0.48f), viewportShape),
     ) {
+        val compactDeckStack = maxHeight < 260.dp
         TharsisHexBoardCanvas(
             hexes = state.hexes,
             players = state.players,
@@ -748,6 +749,7 @@ private fun TharsisBoardViewport(
                 discardCount = state.discardIds.size,
                 strings = strings,
                 onClick = onOpenDeck,
+                compact = compactDeckStack,
             )
         }
 

@@ -1,6 +1,7 @@
 package com.example.games.mars.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -12,18 +13,23 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -64,11 +70,17 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -184,6 +196,12 @@ fun TharsisHexBoardCanvas(
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(tween(780), RepeatMode.Reverse),
         label = "beacon_alpha",
+    )
+    val orbitSpin by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(22000, easing = LinearEasing)),
+        label = "orbital_dock_spin",
     )
 
     val playerColorById = remember(players) {
@@ -377,31 +395,22 @@ fun TharsisHexBoardCanvas(
             }
         }
 
-        // 3. Orbital Colony Docks (Phobos Space Haven & Ganymede Colony) — Top-Left
-        Row(
+        // 3. Orbital Colony Docks — Phobos & Ganymede mission-patch medallions beside the globe
+        OrbitalMoonDock(
+            phobosHex = phobosHex,
+            ganymedeHex = ganymedeHex,
+            players = players,
+            validHighlightHexIds = validHighlightHexIds,
+            selectedHexId = selectedHexId,
+            isPersian = isPersian,
+            beaconPulse = beaconPulse,
+            orbitSpin = orbitSpin,
+            onHexTapped = onHexTapped,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(8.dp)
                 .zIndex(2f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            phobosHex?.let { phobos ->
-                OrbitalCityChip(
-                    label = if (isPersian) "فوبوس" else "Phobos",
-                    ownerColor = phobos.ownerId?.let { playerColorById[it] },
-                    highlighted = phobos.id in validHighlightHexIds,
-                    onClick = { onHexTapped(phobos) },
-                )
-            }
-            ganymedeHex?.let { gany ->
-                OrbitalCityChip(
-                    label = if (isPersian) "گانیمد" else "Ganymede",
-                    ownerColor = gany.ownerId?.let { playerColorById[it] },
-                    highlighted = gany.id in validHighlightHexIds,
-                    onClick = { onHexTapped(gany) },
-                )
-            }
-        }
+        )
 
         // 4. Map Key Toggle Button — Top-Right
         Surface(
@@ -586,6 +595,7 @@ fun MarsHexInspectorCard(
         MarsTileType.MOHOLE_AREA -> if (isPersian) "حفره زمین‌گرمایی" else "Mohole Area"
         MarsTileType.RESTRICTED_AREA -> if (isPersian) "منطقه پژوهشی" else "Restricted Area"
         null -> when {
+            hex.isOffBoard -> if (isPersian) "اسکله کلونی مداری" else "Orbital Colony Dock"
             hex.isOceanReserved -> if (isPersian) "فضای رزرو اقیانوس" else "Ocean Reserved Space"
             hex.isNoctisReserved -> if (isPersian) "رزرو انحصاری شهر نوکتیس" else "Reserved for Noctis City"
             hex.isVolcanic -> if (isPersian) "منطقه آتشفشانی (مناسب گدازه)" else "Volcanic Landmark"
@@ -632,6 +642,39 @@ fun MarsHexInspectorCard(
                 fontSize = 11.sp,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
             )
+            if (hex.isOffBoard) {
+                Text(
+                    text = when (hex.id) {
+                        TharsisAtlas.PHOBOS_HEX_ID -> if (isPersian) "پناهگاه فضایی · مریخ ۱" else "SPACE HAVEN · MARS I"
+                        TharsisAtlas.GANYMEDE_HEX_ID -> if (isPersian) "کلونی مشتری · مشتری ۳" else "JOVIAN COLONY · JUPITER III"
+                        else -> ""
+                    },
+                    fontFamily = if (isPersian) MarsTokens.bodyFont(true) else MarsTokens.TelemetryMono,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = if (isPersian) 0.sp else 0.5.sp,
+                    color = MarsTokens.uiAccentGold,
+                )
+                Text(
+                    text = when {
+                        hex.tileType != null -> if (isPersian) "شهر مداری فعال است." else "Orbital city active."
+                        hex.id == TharsisAtlas.PHOBOS_HEX_ID -> if (isPersian) {
+                            "برای ساخت شهر، پروژه «پناهگاه فضایی فوبوس» را بازی کنید."
+                        } else {
+                            "Play “Phobos Space Haven” to place a city here."
+                        }
+                        hex.id == TharsisAtlas.GANYMEDE_HEX_ID -> if (isPersian) {
+                            "برای ساخت شهر، پروژه «کلونی گانیمد» را بازی کنید."
+                        } else {
+                            "Play “Ganymede Colony” to place a city here."
+                        }
+                        else -> ""
+                    },
+                    fontFamily = MarsTokens.bodyFont(isPersian),
+                    fontSize = 10.sp,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (hex.bonuses.isNotEmpty() && hex.tileType == null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -673,47 +716,953 @@ fun MarsHexInspectorCard(
     }
 }
 
+private enum class OrbitalMoonStyle { PHOBOS, GANYMEDE }
+
+private val ORBITAL_STAR_FIELD = listOf(
+    0.10f to 0.22f,
+    0.18f to 0.72f,
+    0.27f to 0.38f,
+    0.34f to 0.86f,
+    0.44f to 0.16f,
+    0.52f to 0.62f,
+    0.61f to 0.30f,
+    0.68f to 0.80f,
+    0.76f to 0.14f,
+    0.83f to 0.52f,
+    0.90f to 0.28f,
+    0.94f to 0.74f,
+)
+
+/**
+ * Circular orbital-colony mission patches docked beside the Tharsis globe.
+ * Each medallion carries hand-drawn moon artwork (Phobos' cratered regolith and
+ * Ganymede's grooved ice with a Jovian crescent), an engraved nameplate, an
+ * acrylic owner ring, and a pulsing target ring whenever a city can deploy.
+ */
 @Composable
-private fun OrbitalCityChip(
-    label: String,
-    ownerColor: Color?,
-    highlighted: Boolean,
-    onClick: () -> Unit,
+private fun OrbitalMoonDock(
+    phobosHex: MarsHexSpace?,
+    ganymedeHex: MarsHexSpace?,
+    players: List<MarsPlayerState>,
+    validHighlightHexIds: Set<String>,
+    selectedHexId: String?,
+    isPersian: Boolean,
+    beaconPulse: Float,
+    orbitSpin: Float,
+    onHexTapped: (MarsHexSpace) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = if (ownerColor != null) ownerColor.copy(alpha = 0.28f) else Color(0xFF171317).copy(alpha = 0.90f),
-        border = BorderStroke(
-            width = if (highlighted) 2.dp else 1.1.dp,
-            color = when {
-                highlighted -> MarsTokens.CopperBright
-                ownerColor != null -> ownerColor
-                else -> MarsTokens.CopperPrimary.copy(alpha = 0.7f)
-            },
-        ),
+    if (phobosHex == null && ganymedeHex == null) return
+
+    BoxWithConstraints(modifier = modifier) {
+        val shortBoard = maxHeight < 240.dp
+        val moonSize: Dp = when {
+            maxWidth < 340.dp -> 34.dp
+            maxWidth < 380.dp -> 38.dp
+            shortBoard -> 38.dp
+            maxWidth < 560.dp -> 42.dp
+            else -> 50.dp
+        }
+        val touchSize = if (moonSize < 48.dp) 48.dp else moonSize
+        val gap = if (maxWidth < 380.dp) 4.dp else 6.dp
+        val dockWidth = touchSize * 2 + gap
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OrbitalDockHeader(isPersian = isPersian, width = dockWidth, compact = moonSize < 50.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                phobosHex?.let { phobos ->
+                    OrbitalMoonMedallion(
+                        style = OrbitalMoonStyle.PHOBOS,
+                        hex = phobos,
+                        name = if (isPersian) "فوبوس" else "PHOBOS",
+                        role = if (isPersian) "پناهگاه فضایی" else "SPACE HAVEN",
+                        designation = if (isPersian) "مریخ ۱" else "MARS I",
+                        ownerPlayer = phobos.ownerId?.let { id -> players.firstOrNull { it.id == id } },
+                        highlighted = phobos.id in validHighlightHexIds,
+                        selected = phobos.id == selectedHexId,
+                        isPersian = isPersian,
+                        beaconPulse = beaconPulse,
+                        orbitSpin = orbitSpin,
+                        moonSize = moonSize,
+                        onClickLabel = if (isPersian) "پناهگاه فضایی فوبوس" else "Phobos Space Haven",
+                        onClick = { onHexTapped(phobos) },
+                        modifier = Modifier.testTag("mars_orbital_moon_phobos"),
+                    )
+                }
+                ganymedeHex?.let { ganymede ->
+                    OrbitalMoonMedallion(
+                        style = OrbitalMoonStyle.GANYMEDE,
+                        hex = ganymede,
+                        name = if (isPersian) "گانیمد" else "GANYMEDE",
+                        role = if (isPersian) "کلونی مشتری" else "JOVIAN COLONY",
+                        designation = if (isPersian) "مشتری ۳" else "JUPITER III",
+                        ownerPlayer = ganymede.ownerId?.let { id -> players.firstOrNull { it.id == id } },
+                        highlighted = ganymede.id in validHighlightHexIds,
+                        selected = ganymede.id == selectedHexId,
+                        isPersian = isPersian,
+                        beaconPulse = beaconPulse,
+                        orbitSpin = orbitSpin,
+                        moonSize = moonSize,
+                        onClickLabel = if (isPersian) "کلونی گانیمد" else "Ganymede Colony",
+                        onClick = { onHexTapped(ganymede) },
+                        modifier = Modifier.testTag("mars_orbital_moon_ganymede"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrbitalDockHeader(
+    isPersian: Boolean,
+    width: Dp,
+    compact: Boolean,
+) {
+    Column(
+        modifier = Modifier.width(width),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(ownerColor ?: MarsTokens.DustMuted.copy(alpha = 0.45f))
-                    .border(0.7.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(2.dp)),
-            )
+            Canvas(modifier = Modifier.size(if (compact) 8.dp else 10.dp)) {
+                val c = center
+                val orbitR = size.minDimension * 0.42f
+                drawCircle(
+                    color = MarsTokens.CopperBright.copy(alpha = 0.72f),
+                    radius = orbitR,
+                    center = c,
+                    style = Stroke(width = 0.7.dp.toPx()),
+                )
+                drawCircle(
+                    color = MarsTokens.SolarCoronaAmber,
+                    radius = (size.minDimension * 0.09f).coerceAtLeast(0.5f),
+                    center = Offset(c.x + orbitR * 0.74f, c.y - orbitR * 0.58f),
+                )
+                drawCircle(
+                    color = MarsTokens.CopperPrimary.copy(alpha = 0.75f),
+                    radius = (size.minDimension * 0.12f).coerceAtLeast(0.5f),
+                    center = c,
+                )
+            }
             Text(
-                text = label,
-                fontFamily = MarsTokens.TelemetryMono,
-                fontSize = 10.sp,
+                text = if (isPersian) "اسکله‌های مداری" else "ORBITAL DOCKS",
+                fontFamily = if (isPersian) MarsTokens.bodyFont(true) else MarsTokens.TelemetryMono,
+                fontSize = when {
+                    isPersian && compact -> 6.8.sp
+                    isPersian -> 7.8.sp
+                    compact -> 5.6.sp
+                    else -> 6.5.sp
+                },
+                letterSpacing = if (isPersian) 0.sp else 1.1.sp,
                 fontWeight = FontWeight.Bold,
-                color = MarsTokens.ParchmentIvory,
+                color = MarsTokens.CopperBright.copy(alpha = 0.92f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .width(width)
+                .height(1.dp),
+        ) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = if (isPersian) {
+                        listOf(Color.Transparent, MarsTokens.CopperPrimary.copy(alpha = 0.18f), MarsTokens.CopperBright.copy(alpha = 0.55f))
+                    } else {
+                        listOf(MarsTokens.CopperBright.copy(alpha = 0.55f), MarsTokens.CopperPrimary.copy(alpha = 0.18f), Color.Transparent)
+                    },
+                ),
             )
         }
     }
+}
+
+@Composable
+private fun OrbitalMoonMedallion(
+    style: OrbitalMoonStyle,
+    hex: MarsHexSpace,
+    name: String,
+    role: String,
+    designation: String,
+    ownerPlayer: MarsPlayerState?,
+    highlighted: Boolean,
+    selected: Boolean,
+    isPersian: Boolean,
+    beaconPulse: Float,
+    orbitSpin: Float,
+    moonSize: Dp,
+    onClickLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ownerColor = ownerPlayer?.let { Color(it.colorHex) }
+    val accent = when (style) {
+        OrbitalMoonStyle.PHOBOS -> Color(0xFFE08A55)
+        OrbitalMoonStyle.GANYMEDE -> Color(0xFF9ED2F5)
+    }
+    val hasColony = hex.tileType != null
+    val ownerInitial = ownerPlayer?.name?.trim()?.firstOrNull()?.uppercaseChar()?.toString()
+    val touchSize = if (moonSize < 48.dp) 48.dp else moonSize
+
+    Box(
+        modifier = modifier
+            .size(touchSize)
+            .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick)
+            .semantics {
+                contentDescription = buildString {
+                    append(if (isPersian) "$name، $role، $designation." else "$name, $role, $designation.")
+                    when {
+                        ownerPlayer != null -> append(
+                            if (isPersian) " مالک: ${ownerPlayer.name}." else " Owned by ${ownerPlayer.name}.",
+                        )
+                        highlighted -> append(
+                            if (isPersian) " برای استقرار شهر ضربه بزنید." else " Tap to deploy a city.",
+                        )
+                        else -> append(
+                            if (isPersian) " برای بررسی ضربه بزنید." else " Tap to inspect.",
+                        )
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(modifier = Modifier.size(moonSize)) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val medallionRadius = size.minDimension * 0.5f
+                val medallionCenter = center
+
+                drawOrbitalMoonBezel(
+                    center = medallionCenter,
+                    radius = medallionRadius,
+                    accent = accent,
+                    ownerColor = ownerColor,
+                    highlighted = highlighted,
+                    selected = selected,
+                    pulse = beaconPulse,
+                    spin = orbitSpin,
+                )
+
+                val windowRadius = medallionRadius * 0.795f
+                val windowClip = Path().apply {
+                    addOval(
+                        Rect(
+                            left = medallionCenter.x - windowRadius,
+                            top = medallionCenter.y - windowRadius,
+                            right = medallionCenter.x + windowRadius,
+                            bottom = medallionCenter.y + windowRadius,
+                        ),
+                    )
+                }
+                clipPath(windowClip) {
+                    drawOrbitalMoonBackdrop(
+                        center = medallionCenter,
+                        radius = windowRadius,
+                        accent = accent,
+                    )
+                    when (style) {
+                        OrbitalMoonStyle.PHOBOS -> drawPhobosArtwork(
+                            center = medallionCenter,
+                            windowRadius = windowRadius,
+                            hasColony = hasColony,
+                            ownerColor = ownerColor,
+                            glow = beaconPulse,
+                        )
+                        OrbitalMoonStyle.GANYMEDE -> drawGanymedeArtwork(
+                            center = medallionCenter,
+                            windowRadius = windowRadius,
+                            hasColony = hasColony,
+                            ownerColor = ownerColor,
+                            glow = beaconPulse,
+                        )
+                    }
+                }
+            }
+
+            if (ownerColor != null || highlighted) {
+                val badgeSize = (moonSize.value * 0.30f).coerceIn(13f, 18f).dp
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 1.dp, y = 2.dp)
+                        .size(badgeSize),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val badgeRadius = size.minDimension * 0.5f
+                        val badgeCenter = center
+                        val badgeFill = ownerColor ?: MarsTokens.CopperPrimary
+                        drawCircle(color = Color(0xFF0B0908), radius = badgeRadius, center = badgeCenter)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(badgeFill.copy(alpha = 0.96f), badgeFill.copy(alpha = 0.70f)),
+                                center = badgeCenter,
+                                radius = badgeRadius * 1.1f,
+                            ),
+                            radius = badgeRadius,
+                            center = badgeCenter,
+                        )
+                        drawCircle(
+                            color = Color(0xFFFFF6E4).copy(alpha = 0.82f),
+                            radius = badgeRadius,
+                            center = badgeCenter,
+                            style = Stroke(width = 0.9.dp.toPx()),
+                        )
+                        if (ownerColor == null) {
+                            drawCircle(
+                                color = MarsTokens.CopperBright.copy(alpha = 0.30f + 0.45f * beaconPulse),
+                                radius = badgeRadius * 1.32f,
+                                center = badgeCenter,
+                                style = Stroke(width = 1.1.dp.toPx()),
+                            )
+                        }
+                    }
+                    Text(
+                        text = ownerInitial ?: "+",
+                        fontFamily = if (isPersian) MarsTokens.bodyFont(true) else MarsTokens.TelemetryMono,
+                        fontSize = (badgeSize.value * 0.50f).sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color(0xFF140B06),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawOrbitalMoonBezel(
+    center: Offset,
+    radius: Float,
+    accent: Color,
+    ownerColor: Color?,
+    highlighted: Boolean,
+    selected: Boolean,
+    pulse: Float,
+    spin: Float,
+) {
+    val glowColor = ownerColor ?: accent
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                glowColor.copy(alpha = if (highlighted) 0.30f + 0.24f * pulse else 0.20f),
+                Color.Transparent,
+            ),
+            center = center,
+            radius = radius * 1.12f,
+        ),
+        radius = radius,
+        center = center,
+    )
+    drawCircle(color = Color(0xFF09070A).copy(alpha = 0.96f), radius = radius * 0.995f, center = center)
+    drawCircle(color = Color(0xFF1B1410), radius = radius * 0.952f, center = center)
+
+    val bezelRadius = radius * 0.905f
+    val bezelWidth = radius * 0.155f
+    drawCircle(
+        color = Color(0xFF2B1A10),
+        radius = bezelRadius,
+        center = center,
+        style = Stroke(width = bezelWidth),
+    )
+    drawCircle(
+        brush = Brush.sweepGradient(
+            colors = listOf(
+                Color(0xFF3B2413),
+                MarsTokens.CopperBright,
+                Color(0xFF8A5E2A),
+                Color(0xFFFFE9BF),
+                Color(0xFF6B4A24),
+                MarsTokens.CopperBright,
+                Color(0xFF3B2413),
+            ),
+            center = center,
+        ),
+        radius = bezelRadius,
+        center = center,
+        style = Stroke(width = bezelWidth * 0.55f, cap = StrokeCap.Round),
+    )
+    rotate(spin, pivot = center) {
+        drawArc(
+            color = Color(0xFFFFF3D6).copy(alpha = 0.44f),
+            startAngle = -16f,
+            sweepAngle = 54f,
+            useCenter = false,
+            topLeft = Offset(center.x - bezelRadius, center.y - bezelRadius),
+            size = Size(bezelRadius * 2f, bezelRadius * 2f),
+            style = Stroke(width = bezelWidth * 0.24f, cap = StrokeCap.Round),
+        )
+    }
+
+    for (i in 0 until 12) {
+        val angle = Math.toRadians((i * 30 - 90).toDouble())
+        val outer = radius * 0.975f
+        val inner = if (i % 3 == 0) radius * 0.885f else radius * 0.925f
+        drawLine(
+            color = if (i % 3 == 0) accent.copy(alpha = 0.80f) else MarsTokens.CopperBright.copy(alpha = 0.32f),
+            start = Offset(center.x + cos(angle).toFloat() * inner, center.y + sin(angle).toFloat() * inner),
+            end = Offset(center.x + cos(angle).toFloat() * outer, center.y + sin(angle).toFloat() * outer),
+            strokeWidth = if (i % 3 == 0) (radius * 0.028f).coerceAtLeast(0.55f) else (radius * 0.018f).coerceAtLeast(0.35f),
+            cap = StrokeCap.Round,
+        )
+    }
+
+    drawCircle(color = Color(0xFF070508).copy(alpha = 0.95f), radius = radius * 0.80f, center = center)
+    drawCircle(
+        color = accent.copy(alpha = 0.38f),
+        radius = radius * 0.795f,
+        center = center,
+        style = Stroke(width = (radius * 0.02f).coerceAtLeast(0.5f)),
+    )
+
+    for (i in 0 until 4) {
+        val angle = Math.toRadians((45.0 + i * 90.0))
+        drawCircle(
+            color = Color(0xFFFFE6B8).copy(alpha = 0.55f),
+            radius = (radius * 0.022f).coerceAtLeast(0.45f),
+            center = Offset(center.x + cos(angle).toFloat() * bezelRadius, center.y + sin(angle).toFloat() * bezelRadius),
+        )
+    }
+
+    drawArc(
+        color = accent.copy(alpha = 0.82f),
+        startAngle = 56f,
+        sweepAngle = 68f,
+        useCenter = false,
+        topLeft = Offset(center.x - radius * 0.90f, center.y - radius * 0.90f),
+        size = Size(radius * 1.80f, radius * 1.80f),
+        style = Stroke(width = (radius * 0.055f).coerceAtLeast(0.8f), cap = StrokeCap.Round),
+    )
+
+    if (ownerColor != null) {
+        drawCircle(
+            color = ownerColor.copy(alpha = 0.24f),
+            radius = radius * 0.855f,
+            center = center,
+            style = Stroke(width = radius * 0.12f),
+        )
+        drawCircle(
+            color = ownerColor,
+            radius = radius * 0.855f,
+            center = center,
+            style = Stroke(width = (radius * 0.045f).coerceAtLeast(1.2f)),
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.30f),
+            radius = radius * 0.855f,
+            center = center,
+            style = Stroke(width = 0.5.dp.toPx()),
+        )
+    }
+
+    if (highlighted) {
+        drawCircle(
+            color = MarsTokens.CopperBright.copy(alpha = 0.30f + 0.45f * pulse),
+            radius = radius * 0.975f,
+            center = center,
+            style = Stroke(width = (radius * 0.06f).coerceAtLeast(1.5f)),
+        )
+        drawCircle(
+            color = MarsTokens.SolarCoronaAmber.copy(alpha = 0.25f + 0.40f * pulse),
+            radius = radius * 0.862f,
+            center = center,
+            style = Stroke(width = 0.8.dp.toPx()),
+        )
+    }
+
+    if (selected) {
+        drawCircle(
+            color = Color(0xFFFFF6E4),
+            radius = radius * 0.965f,
+            center = center,
+            style = Stroke(width = 1.6.dp.toPx()),
+        )
+    }
+}
+
+private fun DrawScope.drawOrbitalMoonBackdrop(
+    center: Offset,
+    radius: Float,
+    accent: Color,
+) {
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF1B2231), Color(0xFF0B0F18), Color(0xFF05060A)),
+            center = Offset(center.x - radius * 0.28f, center.y - radius * 0.34f),
+            radius = radius * 1.55f,
+        ),
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(accent.copy(alpha = 0.22f), Color.Transparent),
+            center = Offset(center.x + radius * 0.48f, center.y + radius * 0.52f),
+            radius = radius * 1.15f,
+        ),
+        radius = radius,
+        center = center,
+    )
+    ORBITAL_STAR_FIELD.forEach { (fx, fy) ->
+        drawCircle(
+            color = Color(0xFFF7EEDC).copy(alpha = 0.30f + fy * 0.45f),
+            radius = (radius * if (fy > 0.62f) 0.024f else 0.016f).coerceAtLeast(0.3f),
+            center = Offset(
+                center.x + (fx - 0.5f) * radius * 1.72f,
+                center.y + (fy - 0.5f) * radius * 1.72f,
+            ),
+        )
+    }
+}
+
+private fun DrawScope.drawPhobosArtwork(
+    center: Offset,
+    windowRadius: Float,
+    hasColony: Boolean,
+    ownerColor: Color?,
+    glow: Float,
+) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFB35B32).copy(alpha = 0.30f), Color.Transparent),
+            center = center,
+            radius = windowRadius * 1.12f,
+        ),
+        radius = windowRadius * 1.12f,
+        center = center,
+    )
+
+    val bodyCenter = Offset(center.x - windowRadius * 0.02f, center.y + windowRadius * 0.04f)
+    val bodyRadius = windowRadius * 0.60f
+
+    val lumpyLimb = Path()
+    val limbPoints = 72
+    for (i in 0 until limbPoints) {
+        val angle = (2.0 * PI * i / limbPoints).toFloat()
+        val wobble = 1f +
+            0.075f * sin(3.0 * angle + 0.8).toFloat() +
+            0.045f * cos(5.0 * angle + 2.1).toFloat() +
+            0.028f * sin(8.0 * angle + 4.0).toFloat()
+        val pointRadius = bodyRadius * wobble
+        val x = bodyCenter.x + cos(angle) * pointRadius
+        val y = bodyCenter.y + sin(angle) * pointRadius
+        if (i == 0) lumpyLimb.moveTo(x, y) else lumpyLimb.lineTo(x, y)
+    }
+    lumpyLimb.close()
+
+    drawPath(
+        path = lumpyLimb,
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFCDB198),
+                Color(0xFF9B7C66),
+                Color(0xFF60483A),
+                Color(0xFF2C211B),
+            ),
+            center = Offset(bodyCenter.x - bodyRadius * 0.42f, bodyCenter.y - bodyRadius * 0.46f),
+            radius = bodyRadius * 1.95f,
+        ),
+    )
+
+    clipPath(lumpyLimb) {
+        drawCircle(
+            color = Color(0xFFE0CBB4).copy(alpha = 0.12f),
+            radius = bodyRadius * 0.56f,
+            center = Offset(bodyCenter.x - bodyRadius * 0.44f, bodyCenter.y - bodyRadius * 0.32f),
+        )
+        drawCircle(
+            color = Color(0xFF392E27).copy(alpha = 0.30f),
+            radius = bodyRadius * 0.62f,
+            center = Offset(bodyCenter.x + bodyRadius * 0.46f, bodyCenter.y + bodyRadius * 0.34f),
+        )
+        drawOval(
+            color = Color(0xFF5C4A3E).copy(alpha = 0.26f),
+            topLeft = Offset(bodyCenter.x - bodyRadius * 0.8f, bodyCenter.y + bodyRadius * 0.16f),
+            size = Size(bodyRadius * 1.1f, bodyRadius * 0.5f),
+        )
+
+        val craters = listOf(
+            Triple(0.34f, -0.06f, 0.34f),
+            Triple(-0.30f, -0.34f, 0.16f),
+            Triple(0.02f, -0.52f, 0.11f),
+            Triple(0.55f, -0.34f, 0.10f),
+            Triple(-0.12f, 0.18f, 0.14f),
+            Triple(-0.48f, 0.20f, 0.09f),
+            Triple(0.22f, 0.44f, 0.08f),
+            Triple(-0.22f, 0.52f, 0.07f),
+            Triple(0.58f, 0.16f, 0.06f),
+        )
+        craters.forEachIndexed { index, (fx, fy, fr) ->
+            drawMoonCrater(
+                center = Offset(
+                    bodyCenter.x + fx * bodyRadius,
+                    bodyCenter.y + fy * bodyRadius,
+                ),
+                radius = fr * bodyRadius,
+                rimColor = Color(0xFFE5D2BC),
+                rimAlpha = (0.56f - index * 0.02f).coerceAtLeast(0.28f),
+            )
+        }
+
+        val stickneyCenter = Offset(
+            bodyCenter.x + bodyRadius * 0.34f,
+            bodyCenter.y - bodyRadius * 0.06f,
+        )
+        val grooves = Path()
+        for (i in 0 until 9) {
+            val angle = -1.35f + i * 0.34f
+            val start = Offset(
+                stickneyCenter.x + cos(angle) * bodyRadius * 0.30f,
+                stickneyCenter.y + sin(angle) * bodyRadius * 0.30f,
+            )
+            val end = Offset(
+                stickneyCenter.x + cos(angle) * bodyRadius * 1.05f,
+                stickneyCenter.y + sin(angle) * bodyRadius * 1.05f,
+            )
+            val bend = Offset(
+                (start.x + end.x) * 0.5f + cos(angle + 1.57f) * bodyRadius * 0.08f,
+                (start.y + end.y) * 0.5f + sin(angle + 1.57f) * bodyRadius * 0.08f,
+            )
+            grooves.moveTo(start.x, start.y)
+            grooves.quadraticBezierTo(bend.x, bend.y, end.x, end.y)
+        }
+        drawPath(
+            path = grooves,
+            color = Color(0xFF231B16).copy(alpha = 0.34f),
+            style = Stroke(width = (bodyRadius * 0.035f).coerceAtLeast(0.5f), cap = StrokeCap.Round),
+        )
+
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color(0xFF070402).copy(alpha = 0.10f),
+                    Color(0xFF070402).copy(alpha = 0.82f),
+                ),
+                start = Offset(bodyCenter.x - bodyRadius, bodyCenter.y - bodyRadius),
+                end = Offset(bodyCenter.x + bodyRadius * 1.18f, bodyCenter.y + bodyRadius * 1.18f),
+            ),
+            topLeft = Offset(bodyCenter.x - bodyRadius * 1.3f, bodyCenter.y - bodyRadius * 1.3f),
+            size = Size(bodyRadius * 2.6f, bodyRadius * 2.6f),
+        )
+
+        if (hasColony) {
+            drawMoonColony(
+                center = Offset(bodyCenter.x + bodyRadius * 0.16f, bodyCenter.y - bodyRadius * 0.28f),
+                bodyRadius = bodyRadius,
+                ownerColor = ownerColor ?: Color(0xFFE8A954),
+                glow = glow,
+            )
+        }
+    }
+
+    drawPath(
+        path = lumpyLimb,
+        color = Color(0xFFF1DFC7).copy(alpha = 0.20f),
+        style = Stroke(width = (windowRadius * 0.025f).coerceAtLeast(0.7f)),
+    )
+}
+
+private fun DrawScope.drawGanymedeArtwork(
+    center: Offset,
+    windowRadius: Float,
+    hasColony: Boolean,
+    ownerColor: Color?,
+    glow: Float,
+) {
+    // A warm Jovian crescent behind the icy moon anchors Ganymede in the Jupiter system.
+    val jupiterCenter = Offset(center.x + windowRadius * 0.86f, center.y - windowRadius * 0.78f)
+    val jupiterRadius = windowRadius * 0.92f
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFF1D8B4),
+                Color(0xFFC9976B),
+                Color(0xFF7C4F34),
+                Color(0xFF2A1A13),
+            ),
+            center = Offset(jupiterCenter.x - jupiterRadius * 0.30f, jupiterCenter.y - jupiterRadius * 0.34f),
+            radius = jupiterRadius * 1.75f,
+        ),
+        radius = jupiterRadius,
+        center = jupiterCenter,
+    )
+    val jupiterClip = Path().apply {
+        addOval(
+            Rect(
+                left = jupiterCenter.x - jupiterRadius,
+                top = jupiterCenter.y - jupiterRadius,
+                right = jupiterCenter.x + jupiterRadius,
+                bottom = jupiterCenter.y + jupiterRadius,
+            ),
+        )
+    }
+    clipPath(jupiterClip) {
+        for (i in 0 until 5) {
+            val bandTop = jupiterCenter.y - jupiterRadius * 0.82f + i * jupiterRadius * 0.34f
+            drawRect(
+                color = if (i % 2 == 0) {
+                    Color(0xFFF9E6C6).copy(alpha = 0.40f)
+                } else {
+                    Color(0xFF8E5838).copy(alpha = 0.38f)
+                },
+                topLeft = Offset(jupiterCenter.x - jupiterRadius, bandTop),
+                size = Size(jupiterRadius * 2f, jupiterRadius * (0.10f + i * 0.018f)),
+            )
+        }
+        // Great Red Spot hint in the visible Jovian crescent
+        drawOval(
+            color = Color(0xFFB5634A).copy(alpha = 0.52f),
+            topLeft = Offset(
+                jupiterCenter.x - jupiterRadius * 0.10f,
+                jupiterCenter.y + jupiterRadius * 0.16f,
+            ),
+            size = Size(jupiterRadius * 0.52f, jupiterRadius * 0.24f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.Transparent, Color(0xFF2A1408).copy(alpha = 0.55f)),
+                center = Offset(jupiterCenter.x + jupiterRadius * 0.38f, jupiterCenter.y + jupiterRadius * 0.46f),
+                radius = jupiterRadius * 1.25f,
+            ),
+            radius = jupiterRadius,
+            center = jupiterCenter,
+        )
+    }
+    drawCircle(
+        color = Color(0xFFFFEBCB).copy(alpha = 0.30f),
+        radius = jupiterRadius,
+        center = jupiterCenter,
+        style = Stroke(width = 0.8.dp.toPx()),
+    )
+
+    val bodyCenter = Offset(center.x - windowRadius * 0.06f, center.y + windowRadius * 0.07f)
+    val bodyRadius = windowRadius * 0.60f
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF8EC8F2).copy(alpha = 0.22f), Color.Transparent),
+            center = bodyCenter,
+            radius = bodyRadius * 1.55f,
+        ),
+        radius = bodyRadius * 1.55f,
+        center = bodyCenter,
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFF9FCFF),
+                Color(0xFFD6E3F1),
+                Color(0xFF93A7BC),
+                Color(0xFF465568),
+            ),
+            center = Offset(bodyCenter.x - bodyRadius * 0.38f, bodyCenter.y - bodyRadius * 0.42f),
+            radius = bodyRadius * 1.85f,
+        ),
+        radius = bodyRadius,
+        center = bodyCenter,
+    )
+
+    val bodyClip = Path().apply {
+        addOval(
+            Rect(
+                left = bodyCenter.x - bodyRadius,
+                top = bodyCenter.y - bodyRadius,
+                right = bodyCenter.x + bodyRadius,
+                bottom = bodyCenter.y + bodyRadius,
+            ),
+        )
+    }
+    clipPath(bodyClip) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = 0.62f), Color.Transparent),
+                center = Offset(bodyCenter.x - bodyRadius * 0.38f, bodyCenter.y - bodyRadius * 0.52f),
+                radius = bodyRadius * 0.86f,
+            ),
+            radius = bodyRadius,
+            center = bodyCenter,
+        )
+
+        val darkPatch = Path().apply {
+            moveTo(bodyCenter.x - bodyRadius * 0.78f, bodyCenter.y - bodyRadius * 0.10f)
+            lineTo(bodyCenter.x - bodyRadius * 0.30f, bodyCenter.y - bodyRadius * 0.42f)
+            lineTo(bodyCenter.x + bodyRadius * 0.16f, bodyCenter.y - bodyRadius * 0.20f)
+            lineTo(bodyCenter.x - bodyRadius * 0.06f, bodyCenter.y + bodyRadius * 0.22f)
+            lineTo(bodyCenter.x - bodyRadius * 0.52f, bodyCenter.y + bodyRadius * 0.30f)
+            close()
+        }
+        drawPath(darkPatch, color = Color(0xFF56677B).copy(alpha = 0.30f))
+        val brightPatch = Path().apply {
+            moveTo(bodyCenter.x + bodyRadius * 0.05f, bodyCenter.y + bodyRadius * 0.52f)
+            lineTo(bodyCenter.x + bodyRadius * 0.58f, bodyCenter.y + bodyRadius * 0.14f)
+            lineTo(bodyCenter.x + bodyRadius * 0.82f, bodyCenter.y + bodyRadius * 0.42f)
+            lineTo(bodyCenter.x + bodyRadius * 0.34f, bodyCenter.y + bodyRadius * 0.78f)
+            close()
+        }
+        drawPath(brightPatch, color = Color(0xFFF2F8FF).copy(alpha = 0.30f))
+
+        rotate(-18f, pivot = bodyCenter) {
+            for (i in -5..5) {
+                val lineY = bodyCenter.y + i * bodyRadius * 0.135f
+                drawLine(
+                    color = Color(0xFF5C7590).copy(alpha = 0.34f),
+                    start = Offset(bodyCenter.x - bodyRadius * 1.2f, lineY),
+                    end = Offset(bodyCenter.x + bodyRadius * 1.2f, lineY + bodyRadius * 0.05f),
+                    strokeWidth = (bodyRadius * 0.024f).coerceAtLeast(0.35f),
+                )
+                drawLine(
+                    color = Color(0xFFF7FBFF).copy(alpha = 0.34f),
+                    start = Offset(bodyCenter.x - bodyRadius * 1.16f, lineY + bodyRadius * 0.038f),
+                    end = Offset(bodyCenter.x + bodyRadius * 1.16f, lineY + bodyRadius * 0.088f),
+                    strokeWidth = (bodyRadius * 0.012f).coerceAtLeast(0.25f),
+                )
+            }
+        }
+
+        val craters = listOf(
+            Triple(-0.34f, -0.26f, 0.13f),
+            Triple(0.10f, -0.42f, 0.08f),
+            Triple(0.42f, 0.10f, 0.10f),
+            Triple(-0.16f, 0.38f, 0.07f),
+        )
+        craters.forEach { (fx, fy, fr) ->
+            drawMoonCrater(
+                center = Offset(
+                    bodyCenter.x + fx * bodyRadius,
+                    bodyCenter.y + fy * bodyRadius,
+                ),
+                radius = fr * bodyRadius,
+                rimColor = Color(0xFFF8FCFF),
+                rimAlpha = 0.50f,
+            )
+        }
+
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color(0xFF06080D).copy(alpha = 0.10f),
+                    Color(0xFF06080D).copy(alpha = 0.78f),
+                ),
+                start = Offset(bodyCenter.x - bodyRadius, bodyCenter.y - bodyRadius),
+                end = Offset(bodyCenter.x + bodyRadius * 1.18f, bodyCenter.y + bodyRadius * 1.18f),
+            ),
+            topLeft = Offset(bodyCenter.x - bodyRadius * 1.3f, bodyCenter.y - bodyRadius * 1.3f),
+            size = Size(bodyRadius * 2.6f, bodyRadius * 2.6f),
+        )
+
+        if (hasColony) {
+            drawMoonColony(
+                center = Offset(bodyCenter.x - bodyRadius * 0.18f, bodyCenter.y - bodyRadius * 0.34f),
+                bodyRadius = bodyRadius,
+                ownerColor = ownerColor ?: Color(0xFF9ED2F5),
+                glow = glow,
+            )
+        }
+    }
+
+    drawCircle(
+        color = Color(0xFFE4F3FF).copy(alpha = 0.34f),
+        radius = bodyRadius,
+        center = bodyCenter,
+        style = Stroke(width = (bodyRadius * 0.04f).coerceAtLeast(0.6f)),
+    )
+}
+
+private fun DrawScope.drawMoonCrater(
+    center: Offset,
+    radius: Float,
+    rimColor: Color,
+    rimAlpha: Float,
+) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFF1B1613).copy(alpha = 0.74f),
+                Color(0xFF6B5B4C).copy(alpha = 0.24f),
+            ),
+            center = Offset(center.x - radius * 0.22f, center.y - radius * 0.22f),
+            radius = radius * 1.25f,
+        ),
+        radius = radius,
+        center = center,
+    )
+    drawArc(
+        color = rimColor.copy(alpha = rimAlpha),
+        startAngle = 160f,
+        sweepAngle = 128f,
+        useCenter = false,
+        topLeft = Offset(center.x - radius, center.y - radius),
+        size = Size(radius * 2f, radius * 2f),
+        style = Stroke(width = (radius * 0.20f).coerceAtLeast(0.45f), cap = StrokeCap.Round),
+    )
+    drawArc(
+        color = Color(0xFF0F0B08).copy(alpha = 0.46f),
+        startAngle = -20f,
+        sweepAngle = 108f,
+        useCenter = false,
+        topLeft = Offset(center.x - radius, center.y - radius),
+        size = Size(radius * 2f, radius * 2f),
+        style = Stroke(width = (radius * 0.16f).coerceAtLeast(0.4f), cap = StrokeCap.Round),
+    )
+}
+
+private fun DrawScope.drawMoonColony(
+    center: Offset,
+    bodyRadius: Float,
+    ownerColor: Color,
+    glow: Float,
+) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                ownerColor.copy(alpha = 0.30f + 0.30f * glow),
+                Color.Transparent,
+            ),
+            center = center,
+            radius = bodyRadius * 0.46f,
+        ),
+        radius = bodyRadius * 0.46f,
+        center = center,
+    )
+
+    val domeRadius = (bodyRadius * 0.16f).coerceAtLeast(1.1f)
+    drawArc(
+        color = Color(0xFFF6E9D5),
+        startAngle = 180f,
+        sweepAngle = 180f,
+        useCenter = true,
+        topLeft = Offset(center.x - domeRadius, center.y - domeRadius),
+        size = Size(domeRadius * 2f, domeRadius * 2f),
+    )
+    drawLine(
+        color = Color(0xFF2B1A10),
+        start = Offset(center.x - domeRadius, center.y),
+        end = Offset(center.x + domeRadius, center.y),
+        strokeWidth = (bodyRadius * 0.05f).coerceAtLeast(0.5f),
+    )
+    drawLine(
+        color = Color(0xFFF6E9D5),
+        start = Offset(center.x, center.y - domeRadius),
+        end = Offset(center.x, center.y - domeRadius * 2.05f),
+        strokeWidth = (bodyRadius * 0.042f).coerceAtLeast(0.45f),
+    )
+    drawCircle(
+        color = Color(0xFFFFCA6A).copy(alpha = 0.65f + 0.35f * glow),
+        radius = (bodyRadius * 0.06f).coerceAtLeast(0.6f),
+        center = Offset(center.x, center.y - domeRadius * 2.25f),
+    )
+    drawCircle(
+        color = ownerColor,
+        radius = (bodyRadius * 0.045f).coerceAtLeast(0.5f),
+        center = Offset(center.x - domeRadius * 0.34f, center.y - domeRadius * 0.34f),
+    )
+    drawCircle(
+        color = ownerColor,
+        radius = (bodyRadius * 0.045f).coerceAtLeast(0.5f),
+        center = Offset(center.x + domeRadius * 0.34f, center.y - domeRadius * 0.34f),
+    )
 }
 
 @Composable
