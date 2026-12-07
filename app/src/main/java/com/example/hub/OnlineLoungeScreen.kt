@@ -89,6 +89,8 @@ import com.example.core.multiplayer.firebase.OnlineRoomInvitePlanner
 import com.example.core.multiplayer.firebase.OnlineRoomSummary
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.registry.GameCatalog
+import com.example.games.shelem.model.ShelemDeckVariant
+import com.example.games.shelem.model.ShelemRules
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldContainer
 import com.example.core.theme.HairlineSepia
@@ -146,6 +148,10 @@ fun OnlineLoungeScreen(
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit = {},
     marsCorporateEra: Boolean = true,
     marsDraftEnabled: Boolean = true,
+    shelemDeckVariant: ShelemDeckVariant = ShelemDeckVariant.CLASSIC,
+    onSelectShelemDeckVariant: (ShelemDeckVariant) -> Unit = {},
+    shelemTargetScore: Int = ShelemRules.DEFAULT_TARGET_SCORE,
+    onSelectShelemTargetScore: (Int) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -378,6 +384,10 @@ fun OnlineLoungeScreen(
                             onSelectRiskVictoryMode = onSelectRiskVictoryMode,
                             riskBotDifficulty = riskBotDifficulty,
                             onSelectRiskBotDifficulty = onSelectRiskBotDifficulty,
+                            shelemDeckVariant = shelemDeckVariant,
+                            onSelectShelemDeckVariant = onSelectShelemDeckVariant,
+                            shelemTargetScore = shelemTargetScore,
+                            onSelectShelemTargetScore = onSelectShelemTargetScore,
                             onInviteFriend = onInviteFriendToActiveRoom,
                             onSendRoomChat = onSendRoomChat,
                             onSetRoomChatOpen = onSetRoomChatOpen,
@@ -852,6 +862,10 @@ private fun OnlineWaitingRoomCard(
     onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit,
     riskBotDifficulty: RiskBotDifficulty,
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit,
+    shelemDeckVariant: ShelemDeckVariant = ShelemDeckVariant.CLASSIC,
+    onSelectShelemDeckVariant: (ShelemDeckVariant) -> Unit = {},
+    shelemTargetScore: Int = ShelemRules.DEFAULT_TARGET_SCORE,
+    onSelectShelemTargetScore: (Int) -> Unit = {},
     onInviteFriend: (friendUid: String, friendName: String) -> Unit,
     onSendRoomChat: (String) -> Unit,
     onSetRoomChatOpen: (Boolean) -> Unit,
@@ -1255,6 +1269,119 @@ private fun OnlineWaitingRoomCard(
                 }
             }
 
+            if (isHost && room.gameId == GameCatalog.SHELEM_ID) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) "قواعد میز شلم" else "Shelem Table Rules",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                ShelemDeckVariant.CLASSIC to if (strings.isPersian) "کلاسیک" else "Classic",
+                                ShelemDeckVariant.JOKERS to if (strings.isPersian) "با جوکر" else "Jokers",
+                            ).forEach { (variant, label) ->
+                                val selected = variant == shelemDeckVariant
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectShelemDeckVariant(variant)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) BurnishedGold else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (strings.isPersian) "امتیاز هدف" else "Target score",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(330, 660, 1165).forEach { score ->
+                                val selected = score == shelemTargetScore
+                                Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectShelemTargetScore(score)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) BurnishedGold else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = if (strings.isPersian) strings.digits(score) else score.toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (shelemDeckVariant == ShelemDeckVariant.JOKERS) {
+                            Text(
+                                text = if (strings.isPersian) {
+                                    "جوکر سیاه ۱۵، جوکر قرمز ۲۰ و بارکد ۲۵ در میز پنج‌نفره."
+                                } else {
+                                    "Black joker 15, red joker 20; the five-player Barcode is 25."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (isHost) {
                 Button(
                     onClick = onStartOnlineMatch,
@@ -1271,6 +1398,7 @@ private fun OnlineWaitingRoomCard(
                     val startLabel = when (room.gameId) {
                         GameCatalog.RISK_ID -> if (strings.isPersian) "آغاز نبرد جهانی" else "Launch Global Conquest"
                         GameCatalog.MARS_ID -> if (strings.isPersian) "آغاز زمینی‌سازی مریخ" else "Launch Terraforming Mars"
+                        GameCatalog.SHELEM_ID -> if (strings.isPersian) "پخش دست اول شلم" else "Deal the First Shelem Hand"
                         else -> strings.dealYear1Label
                     }
                     Text(

@@ -9,6 +9,8 @@ import com.example.games.mars.model.MarsPhase
 import com.example.games.mars.model.MarsPlayMode
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
+import com.example.games.shelem.model.ShelemMatchState
+import com.example.games.shelem.model.ShelemPhase
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.io.File
@@ -164,6 +166,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         GameCatalog.CHINATOWN_ID -> File(storageDir, "chinatown_local.json")
         GameCatalog.RISK_ID -> File(storageDir, "risk_local.json")
         GameCatalog.MARS_ID -> File(storageDir, "mars_local.json")
+        GameCatalog.SHELEM_ID -> File(storageDir, "shelem_local.json")
         else -> null
     }
 
@@ -194,6 +197,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         private val SUPPORTED_GAME_IDS = listOf(
             GameCatalog.MARS_ID,
             GameCatalog.RISK_ID,
+            GameCatalog.SHELEM_ID,
             GameCatalog.CHINATOWN_ID,
         )
 
@@ -221,6 +225,55 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
                 playerCount = state.players.size,
                 progressEn = "Year ${state.year}/6 · $phaseEn",
                 progressFa = "سال ${toPersianDigits(state.year)} از ۶ · $phaseFa",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildShelemSummary(
+            state: ShelemMatchState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val phaseEn = when (state.phase) {
+                ShelemPhase.BIDDING -> "Bidding"
+                ShelemPhase.PARTNER_SELECTION -> "Partner selection"
+                ShelemPhase.PARTNER_RESPONSE -> "Partner reply"
+                ShelemPhase.WIDOW_DISCARD -> "Widow discard"
+                ShelemPhase.SOLO_TRUMP -> "Solo trump"
+                ShelemPhase.PLAYING -> "Playing"
+                ShelemPhase.HAND_SCORING -> "Hand scored"
+                ShelemPhase.MATCH_OVER -> "Match over"
+            }
+            val phaseFa = when (state.phase) {
+                ShelemPhase.BIDDING -> "حراج"
+                ShelemPhase.PARTNER_SELECTION -> "انتخاب شریک"
+                ShelemPhase.PARTNER_RESPONSE -> "پاسخ شریک"
+                ShelemPhase.WIDOW_DISCARD -> "دفن زمین"
+                ShelemPhase.SOLO_TRUMP -> "اعلام حکم تنها"
+                ShelemPhase.PLAYING -> "در حال بازی"
+                ShelemPhase.HAND_SCORING -> "امتیاز دست"
+                ShelemPhase.MATCH_OVER -> "پایان مسابقه"
+            }
+            val individual = state.usesIndividualScores()
+            val scoreEn = if (individual) {
+                "leader ${state.seatScores.maxOrNull() ?: 0}"
+            } else {
+                "${state.teamScores.getOrElse(0) { 0 }}–${state.teamScores.getOrElse(1) { 0 }}"
+            }
+            val scoreFa = if (individual) {
+                "صدر ${toPersianDigits(state.seatScores.maxOrNull() ?: 0)}"
+            } else {
+                "${toPersianDigits(state.teamScores.getOrElse(0) { 0 })}–${toPersianDigits(state.teamScores.getOrElse(1) { 0 })}"
+            }
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.SHELEM_ID,
+                sessionId = state.sessionId,
+                playMode = state.mode.name,
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Hand ${state.roundNumber} · $phaseEn · $scoreEn",
+                progressFa = "دست ${toPersianDigits(state.roundNumber)} · $phaseFa · $scoreFa",
                 savedAtEpochMs = savedAtEpochMs,
             )
         }

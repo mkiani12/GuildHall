@@ -1,0 +1,96 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="800dp"
+    android:height="450dp"
+    android:viewportWidth="800"
+    android:viewportHeight="450">
+    <path
+        android:fillColor="#25050A"
+        android:pathData="M0,0h800v450h-800z" />
+    <path
+        android:fillColor="#4D0A15"
+        android:pathData="M0,0h800v450h-800z" />
+    <path
+        android:fillColor="#67121F"
+        android:pathData="M400,18C574,18 716,160 716,334C716,378 707,419 691,450H109C93,419 84,378 84,334C84,160 226,18 400,18z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M400,40C554,40 684,170 684,324C684,363 676,397 662,425H138C124,397 116,363 116,324C116,170 246,40 400,40z"
+        android:strokeColor="#C99A44"
+        android:strokeWidth="4" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M400,58C535,58 655,178 655,313C655,347 648,375 636,400H164C152,375 145,347 145,313C145,178 265,58 400,58z"
+        android:strokeColor="#E4BD72"
+        android:strokeWidth="1.5" />
+    <path
+        android:fillColor="#2B0710"
+        android:pathData="M400,104C506,104 600,198 600,304C600,337 592,368 578,394H222C208,368 200,337 200,304C200,198 294,104 400,104z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M400,122C494,122 578,206 578,300C578,329 571,354 559,376H241C229,354 222,329 222,300C222,206 306,122 400,122z"
+        android:strokeColor="#C99A44"
+        android:strokeWidth="2" />
+    <path
+        android:fillColor="#C99A44"
+        android:pathData="M400,142L431,232L524,232L449,286L477,376L400,322L323,376L351,286L276,232L369,232z" />
+    <path
+        android:fillColor="#67121F"
+        android:pathData="M400,172L421,234L486,234L434,271L453,333L400,296L347,333L366,271L314,234L379,234z" />
+    <path
+        android:fillColor="#E4BD72"
+        android:pathData="M400,212L410,246L444,256L410,266L400,300L390,266L356,256L390,246z" />
+    <group
+        android:rotation="-18"
+        android:pivotX="310"
+        android:pivotY="280">
+        <path
+            android:fillColor="#FFF6E4"
+            android:pathData="M250,180h70v140h-70z"
+            android:strokeColor="#8E1D2E"
+            android:strokeWidth="3" />
+        <path
+            android:fillColor="#A31E32"
+            android:pathData="M285,228c-8,-14 -28,-8 -28,7c0,15 28,31 28,31c0,0 28,-16 28,-31c0,-15 -20,-21 -28,-7z" />
+        <path
+            android:fillColor="#8E1D2E"
+            android:pathData="M264,196h6v16h-6zM290,196h6v16h-6z" />
+    </group>
+    <group
+        android:rotation="18"
+        android:pivotX="490"
+        android:pivotY="280">
+        <path
+            android:fillColor="#FFF6E4"
+            android:pathData="M480,180h70v140h-70z"
+            android:strokeColor="#8E1D2E"
+            android:strokeWidth="3" />
+        <path
+            android:fillColor="#241D25"
+            android:pathData="M515,220c-10,8 -26,16 -26,30c0,10 7,16 16,16c6,0 10,-3 10,-3c0,0 4,3 10,3c9,0 16,-6 16,-16c0,-14 -16,-22 -26,-30z" />
+    </group>
+    <group
+        android:rotation="0"
+        android:pivotX="400"
+        android:pivotY="270">
+        <path
+            android:fillColor="#FFF6E4"
+            android:pathData="M365,172h70v140h-70z"
+            android:strokeColor="#8E1D2E"
+            android:strokeWidth="3" />
+        <path
+            android:fillColor="#C99A44"
+            android:pathData="M400,196L408,224L436,232L408,240L400,268L392,240L364,232L392,224z" />
+        <path
+            android:fillColor="#241D25"
+            android:pathData="M384,288h32v4h-32zM388,278h24v3h-24z" />
+        <path
+            android:fillColor="#A31E32"
+            android:pathData="M388,254h24v6h-24z" />
+    </group>
+    <path
+        android:fillColor="#E4BD72"
+        android:pathData="M200,420h400v3h-400z" />
+    <path
+        android:fillColor="#C99A44"
+        android:pathData="M60,60h12v2h-12zM60,70h28v2h-28zM728,60h12v2h-12zM712,70h28v2h-28z" />
+</vector>

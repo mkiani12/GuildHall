@@ -61,10 +61,10 @@ class ChinatownEngineTest {
             listOf(GuildPlayMode.NEARBY_LOCAL, GuildPlayMode.PASS_AND_PLAY, GuildPlayMode.ONLINE),
             chinatown.supportedModes,
         )
-        // Empty categories (Cards, Shooter, Others) must not appear in nonEmptyCategories()
+        // Cards now has Shelem; Shooter and Others remain hidden until a game is registered.
         val visible = GameCatalog.nonEmptyCategories()
-        assertEquals(listOf(GameCategory.BOARD_GAMES), visible)
-        assertTrue(GameCatalog.gamesInCategory(GameCategory.CARDS).isEmpty())
+        assertEquals(listOf(GameCategory.BOARD_GAMES, GameCategory.CARDS), visible)
+        assertTrue(GameCatalog.gamesInCategory(GameCategory.CARDS).isNotEmpty())
         assertTrue(GameCatalog.gamesInCategory(GameCategory.SHOOTER).isEmpty())
         assertTrue(GameCatalog.gamesInCategory(GameCategory.OTHERS).isEmpty())
     }

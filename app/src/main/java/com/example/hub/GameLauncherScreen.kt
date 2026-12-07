@@ -97,6 +97,9 @@ import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.screens.MarsRulesCodexDialog
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
+import com.example.games.shelem.model.ShelemRules
+import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.games.shelem.ui.screens.ShelemRulesDialog
 
 /**
  * Collector's Edition Game Launcher for every title in [GameCatalog]:
@@ -695,6 +698,11 @@ fun GameLauncherScreen(
             )
             GameCatalog.MARS_ID -> MarsRulesCodexDialog(
                 strings = remember(strings.isPersian) { MarsStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.SHELEM_ID -> ShelemRulesDialog(
+                strings = remember(strings.isPersian) { ShelemStringBundle(strings.isPersian) },
+                rules = ShelemRules.DEFAULT,
                 onDismiss = { showRulesSheet = false },
             )
         }

@@ -1,0 +1,1579 @@
+package com.example.games.shelem.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.audio.BoardSfx
+import com.example.core.audio.GuildSoundManager
+import com.example.core.missions.MissionEvent
+import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
+import com.example.core.multiplayer.firebase.OnlineRoomSummary
+import com.example.core.multiplayer.nearby.NearbyConnectionsManager
+import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.profile.UserPreferencesStore
+import com.example.core.registry.GameCatalog
+import com.example.core.storage.ActiveMatchPersistenceStore
+import com.example.core.storage.SavedLocalMatchRecord
+import com.example.core.storage.SavedLocalMatchSummary
+import com.example.games.chinatown.model.LobbySeat
+import com.example.games.shelem.engine.ShelemAction
+import com.example.games.shelem.engine.ShelemBotEngine
+import com.example.games.shelem.engine.ShelemEngine
+import com.example.games.shelem.engine.ShelemStateCodec
+import com.example.games.shelem.model.ShelemDeckVariant
+import com.example.games.shelem.model.ShelemDifficulty
+import com.example.games.shelem.model.ShelemLobbyConfig
+import com.example.games.shelem.model.ShelemMatchState
+import com.example.games.shelem.model.ShelemPhase
+import com.example.games.shelem.model.ShelemPlayMode
+import com.example.games.shelem.model.ShelemPlayerCount
+import com.example.games.shelem.model.ShelemRules
+import com.example.games.shelem.model.ShelemSeatDraft
+import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.games.shelem.ui.theme.ShelemCosmetics
+import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.games.shelem.ui.theme.ShelemTableTheme
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.random.Random
+
+data class ShelemMatchCompletion(
+    val sessionId: String,
+    val mode: ShelemPlayMode,
+    val localPlayerId: String,
+    val localPlayerName: String,
+    val winnerName: String,
+    val localRank: Int,
+    val playerCount: Int,
+    val wonMatch: Boolean,
+    val onlineRoomCode: String? = null,
+)
+
+data class ShelemUiState(
+    val localPlayerId: String = "",
+    val localDisplayName: String = "Guild Player",
+    val localAvatarId: Int = 0,
+    val selectedPlayerCount: ShelemPlayerCount = ShelemPlayerCount.FOUR,
+    val selectedDeckVariant: ShelemDeckVariant = ShelemDeckVariant.CLASSIC,
+    val selectedTargetScore: Int = ShelemRules.DEFAULT_TARGET_SCORE,
+    val rules: ShelemRules = ShelemRules.DEFAULT,
+    val passAndPlaySeats: List<ShelemSeatDraft> = emptyList(),
+    val matchState: ShelemMatchState? = null,
+    val viewingSeat: Int? = null,
+    val privacyCurtainSeat: Int? = null,
+    val nearbyRoster: List<LobbySeat> = emptyList(),
+    val nearbyVoiceChatEnabled: Boolean = true,
+    val deckSkin: ShelemDeckSkin = ShelemCosmetics.defaultDeckSkin,
+    val tableTheme: ShelemTableTheme = ShelemCosmetics.defaultTableTheme,
+    val activeOnlineRoomCode: String? = null,
+    val activeOnlineHostUid: String? = null,
+    val isStartingOnlineMatch: Boolean = false,
+    val savedLocalMatch: SavedLocalMatchSummary? = null,
+    val lastErrorEn: String? = null,
+    val lastErrorFa: String? = null,
+    val bannerEn: String? = null,
+    val bannerFa: String? = null,
+    val botThinking: Boolean = false,
+) {
+    val isOnline: Boolean get() = matchState?.mode == ShelemPlayMode.ONLINE
+    val isNearby: Boolean get() = matchState?.mode == ShelemPlayMode.NEARBY
+    val isPassAndPlay: Boolean get() = matchState?.mode == ShelemPlayMode.PASS_AND_PLAY
+    val onlineRoomCode: String? get() = activeOnlineRoomCode
+}
+
+class ShelemSessionViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val prefs = UserPreferencesStore(application)
+    private val matchStore = ActiveMatchPersistenceStore(application)
+    private val firestoreRepo by lazy { FirestoreOnlineRepository(application) }
+    val nearbyManager = NearbyConnectionsManager(application)
+    val nearbyState = nearbyManager.state
+
+    private val cosmeticPrefs = application.getSharedPreferences("shelem_cosmetics", Application.MODE_PRIVATE)
+
+    private val _uiState = MutableStateFlow(
+        ShelemUiState(
+            deckSkin = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null)),
+            tableTheme = ShelemCosmetics.tableTheme(cosmeticPrefs.getString(KEY_TABLE, null)),
+        ),
+    )
+    val uiState: StateFlow<ShelemUiState> = _uiState.asStateFlow()
+
+    private val _missionEvents = MutableSharedFlow<MissionEvent>(extraBufferCapacity = 8)
+    val missionEvents: SharedFlow<MissionEvent> = _missionEvents.asSharedFlow()
+
+    private val _matchCompletions = MutableSharedFlow<ShelemMatchCompletion>(extraBufferCapacity = 4)
+    val matchCompletions: SharedFlow<ShelemMatchCompletion> = _matchCompletions.asSharedFlow()
+
+    private var soundManager: GuildSoundManager? = null
+    private var devicePlayerId: String = ""
+    private var botTurnJob: Job? = null
+    private var onlineActionsJob: Job? = null
+    private var latestOnlineRoom: OnlineRoomSummary? = null
+    private var activeOnlineRoster: List<LobbySeat> = emptyList()
+    private var latestOnlineStateRevision: Int = -1
+    private val processedOnlineActionIds = mutableSetOf<String>()
+    private val completionEmittedSessions = mutableSetOf<String>()
+    private val isStartingOnlineMatch = AtomicBoolean(false)
+    private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
+    private var lastNearbyReconnectAttemptMs = 0L
+
+    init {
+        viewModelScope.launch {
+            val id = prefs.getOrCreateDevicePlayerId()
+            val saved = withContext(Dispatchers.IO) {
+                matchStore.loadLocalMatchSummary(GameCatalog.SHELEM_ID)
+            }
+            devicePlayerId = id
+            _uiState.update { current ->
+                current.copy(
+                    localPlayerId = id,
+                    savedLocalMatch = saved,
+                    passAndPlaySeats = if (current.passAndPlaySeats.isEmpty()) {
+                        defaultSeats(current.selectedPlayerCount.seats, id, current.localDisplayName, current.localAvatarId)
+                    } else {
+                        current.passAndPlaySeats
+                    },
+                )
+            }
+        }
+        observeNearbyPackets()
+        observeNearbyDisconnects()
+    }
+
+    fun attachSoundManager(manager: GuildSoundManager) {
+        soundManager = manager
+    }
+
+    fun syncProfile(displayName: String, avatarId: Int) {
+        val safeName = displayName.trim().ifBlank { "Guild Player" }
+        _uiState.update { current ->
+            val seats = current.passAndPlaySeats.mapIndexed { index, seat ->
+                if (index == 0) {
+                    seat.copy(id = current.localPlayerId, name = safeName, avatarId = avatarId, isBot = false)
+                } else {
+                    seat
+                }
+            }
+            current.copy(
+                localDisplayName = safeName,
+                localAvatarId = avatarId,
+                passAndPlaySeats = seats,
+            )
+        }
+    }
+
+    fun setSelectedPlayerCount(count: ShelemPlayerCount) {
+        _uiState.update { current ->
+            val rules = rulesFor(count, current.selectedDeckVariant, current.selectedTargetScore)
+            current.copy(
+                selectedPlayerCount = count,
+                rules = rules,
+                passAndPlaySeats = adjustSeats(
+                    current.passAndPlaySeats,
+                    count.seats,
+                    current.localPlayerId,
+                    current.localDisplayName,
+                    current.localAvatarId,
+                ),
+            )
+        }
+    }
+
+    fun setSelectedDeckVariant(variant: ShelemDeckVariant) {
+        _uiState.update { current ->
+            current.copy(
+                selectedDeckVariant = variant,
+                rules = rulesFor(current.selectedPlayerCount, variant, current.selectedTargetScore),
+            )
+        }
+    }
+
+    fun setSelectedTargetScore(score: Int) {
+        _uiState.update { current ->
+            val safe = ShelemRules.safeTargetScore(score)
+            current.copy(
+                selectedTargetScore = safe,
+                rules = rulesFor(current.selectedPlayerCount, current.selectedDeckVariant, safe),
+            )
+        }
+    }
+
+    fun setDeckSkin(skin: ShelemDeckSkin) {
+        cosmeticPrefs.edit().putString(KEY_DECK, skin.storageKey).apply()
+        _uiState.update { it.copy(deckSkin = skin) }
+    }
+
+    fun setTableTheme(theme: ShelemTableTheme) {
+        cosmeticPrefs.edit().putString(KEY_TABLE, theme.storageKey).apply()
+        _uiState.update { it.copy(tableTheme = theme) }
+    }
+
+    fun applyCosmetics(skin: ShelemDeckSkin, theme: ShelemTableTheme) {
+        setDeckSkin(skin)
+        setTableTheme(theme)
+    }
+
+    fun updatePassAndPlaySeatName(seatIndex: Int, name: String) {
+        _uiState.update { current ->
+            current.copy(
+                passAndPlaySeats = current.passAndPlaySeats.mapIndexed { index, seat ->
+                    if (index == seatIndex) seat.copy(name = name) else seat
+                },
+            )
+        }
+    }
+
+    fun togglePassAndPlaySeatBot(seatIndex: Int) {
+        _uiState.update { current ->
+            current.copy(
+                passAndPlaySeats = current.passAndPlaySeats.mapIndexed { index, seat ->
+                    if (index != seatIndex || index == 0) seat
+                    else seat.copy(isBot = !seat.isBot)
+                },
+            )
+        }
+    }
+
+    fun setPassAndPlaySeatDifficulty(seatIndex: Int, difficulty: ShelemDifficulty) {
+        _uiState.update { current ->
+            current.copy(
+                passAndPlaySeats = current.passAndPlaySeats.mapIndexed { index, seat ->
+                    if (index == seatIndex) seat.copy(difficulty = difficulty) else seat
+                },
+            )
+        }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(lastErrorEn = null, lastErrorFa = null) }
+    }
+
+    fun clearBanner() {
+        _uiState.update { it.copy(bannerEn = null, bannerFa = null) }
+    }
+
+    // ------------------------------------------------------------------
+    // Pass & play
+    // ------------------------------------------------------------------
+
+    fun startPassAndPlayMatch() {
+        val current = _uiState.value
+        val seats = adjustSeats(
+            current.passAndPlaySeats,
+            current.selectedPlayerCount.seats,
+            current.localPlayerId.ifBlank { "local_player" },
+            current.localDisplayName,
+            current.localAvatarId,
+        )
+        val rules = rulesFor(
+            ShelemPlayerCount.fromSeats(seats.size),
+            current.selectedDeckVariant,
+            current.selectedTargetScore,
+        )
+        val state = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(rules = rules, seats = seats, mode = ShelemPlayMode.PASS_AND_PLAY),
+            sessionId = "shelem_local_${UUID.randomUUID().toString().take(8)}",
+            random = Random.Default,
+        )
+        installLocalState(state)
+        playSfx(BoardSfx.MILESTONE_FANFARE)
+        syncLocalPersistence(state)
+        scheduleBotsIfNeeded()
+    }
+
+    private fun detachOnlineRuntime() {
+        onlineActionsJob?.cancel()
+        onlineActionsJob = null
+        latestOnlineRoom = null
+        activeOnlineRoster = emptyList()
+        processedOnlineActionIds.clear()
+    }
+
+    private fun installLocalState(state: ShelemMatchState) {
+        detachOnlineRuntime()
+        val (view, curtain) = initialPassView(state)
+        _uiState.update {
+            it.copy(
+                matchState = state,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
+                viewingSeat = view,
+                privacyCurtainSeat = curtain,
+                botThinking = state.playerAt(state.currentSeat)?.isBot == true,
+                lastErrorEn = null,
+                lastErrorFa = null,
+                bannerEn = null,
+                bannerFa = null,
+            )
+        }
+    }
+
+    fun dismissPrivacyCurtain() {
+        val current = _uiState.value
+        val state = current.matchState ?: return
+        if (state.mode != ShelemPlayMode.PASS_AND_PLAY) {
+            _uiState.update { it.copy(privacyCurtainSeat = null) }
+            return
+        }
+        val target = current.privacyCurtainSeat ?: current.viewingSeat
+        _uiState.update {
+            it.copy(
+                privacyCurtainSeat = null,
+                viewingSeat = target ?: it.viewingSeat,
+            )
+        }
+        scheduleBotsIfNeeded()
+    }
+
+    fun restartLocalMatch() {
+        discardSavedLocalMatch()
+        startPassAndPlayMatch()
+    }
+
+    fun exitMatch() {
+        botTurnJob?.cancel()
+        onlineActionsJob?.cancel()
+        latestOnlineRoom = null
+        activeOnlineRoster = emptyList()
+        _uiState.update {
+            it.copy(
+                matchState = null,
+                viewingSeat = null,
+                privacyCurtainSeat = null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
+                botThinking = false,
+            )
+        }
+        if (nearbyState.value.role != NearbyRole.IDLE) {
+            nearbyManager.stopAll()
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Dispatch / authoritative actions
+    // ------------------------------------------------------------------
+
+    fun dispatchAction(action: ShelemAction) {
+        val current = _uiState.value
+        val state = current.matchState ?: return
+        if (state.phase == ShelemPhase.MATCH_OVER) return
+        if (action is ShelemAction.NextHand || action is ShelemAction.Redeal) {
+            if (!isAuthoritative(state)) return
+            applyAuthoritativeAction(
+                action = action,
+                broadcastNearby = state.mode == ShelemPlayMode.NEARBY &&
+                    nearbyState.value.role == NearbyRole.HOST,
+                onlineRoomCode = if (state.mode == ShelemPlayMode.ONLINE) {
+                    latestOnlineRoom?.roomCode
+                } else {
+                    null
+                },
+            )
+            return
+        }
+        if (!canLocalUserAct(current, state)) {
+            postError("It is not your turn.", "نوبت شما نیست.")
+            return
+        }
+        when (state.mode) {
+            ShelemPlayMode.PASS_AND_PLAY -> applyAuthoritativeAction(action)
+            ShelemPlayMode.NEARBY -> {
+                if (nearbyState.value.role == NearbyRole.HOST) {
+                    applyAuthoritativeAction(action, broadcastNearby = true)
+                } else {
+                    nearbyManager.sendGameActionJsonToHost(
+                        GameCatalog.SHELEM_ID,
+                        ShelemStateCodec.encodeActionJson(action),
+                    )
+                }
+            }
+            ShelemPlayMode.ONLINE -> {
+                val uid = currentUid()
+                if (uid != null && latestOnlineRoom?.hostUid == uid) {
+                    applyAuthoritativeAction(action, onlineRoomCode = latestOnlineRoom?.roomCode)
+                } else {
+                    val room = latestOnlineRoom ?: return
+                    viewModelScope.launch {
+                        firestoreRepo.submitRawRoomAction(
+                            room = room,
+                            actionType = "SHELEM_ACTION",
+                            payloadMap = mapOf("action" to ShelemStateCodec.encodeAction(action)),
+                        ).onFailure { err ->
+                            postError(err.message ?: "Could not send the move.", "ارسال حرکت ممکن نشد.")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyAuthoritativeAction(
+        action: ShelemAction,
+        broadcastNearby: Boolean = false,
+        onlineRoomCode: String? = null,
+    ) {
+        val current = _uiState.value
+        val state = current.matchState ?: return
+        val result = ShelemEngine.reduce(state, action, random = Random(System.nanoTime()))
+        if (!result.accepted) {
+            postError(
+                result.errorEn ?: "That move is not legal.",
+                result.errorFa ?: "این حرکت مجاز نیست.",
+            )
+            return
+        }
+        val next = result.state
+        val (view, curtain) = resolveViewAfterAction(current, next)
+        _uiState.update {
+            it.copy(
+                matchState = next,
+                viewingSeat = view,
+                privacyCurtainSeat = curtain,
+                botThinking = next.playerAt(next.currentSeat)?.isBot == true,
+                lastErrorEn = null,
+                lastErrorFa = null,
+            )
+        }
+        playActionSfx(action, next)
+        syncLocalPersistence(next)
+        if (broadcastNearby) {
+            sendNearbyStateToAll(next)
+        }
+        if (onlineRoomCode != null) {
+            publishOnlineState(next, onlineRoomCode)
+        }
+        if (next.phase == ShelemPhase.MATCH_OVER) {
+            if (next.mode == ShelemPlayMode.NEARBY && nearbyState.value.role == NearbyRole.HOST) {
+                nearbyManager.updateHostMatchStatus(false)
+            }
+            emitCompletion(next)
+        } else {
+            scheduleBotsIfNeeded()
+        }
+    }
+
+    private fun canLocalUserAct(ui: ShelemUiState, state: ShelemMatchState): Boolean {
+        if (ui.privacyCurtainSeat != null && state.mode == ShelemPlayMode.PASS_AND_PLAY) return false
+        val seat = when (state.mode) {
+            ShelemPlayMode.PASS_AND_PLAY -> ui.viewingSeat
+            else -> {
+                val uid = currentUid()
+                val fallback = if (state.mode == ShelemPlayMode.NEARBY) "shelem_host" else null
+                state.players.firstOrNull { player ->
+                    player.id == uid ||
+                        player.id == ui.localPlayerId ||
+                        (fallback != null && player.id == fallback)
+                }?.seat
+            }
+        } ?: return false
+        val player = state.playerAt(seat) ?: return false
+        return state.currentSeat == seat && !player.isBot
+    }
+
+    private fun isAuthoritative(state: ShelemMatchState): Boolean = when (state.mode) {
+        ShelemPlayMode.PASS_AND_PLAY -> true
+        ShelemPlayMode.NEARBY -> nearbyState.value.role == NearbyRole.HOST
+        ShelemPlayMode.ONLINE -> currentUid() != null && latestOnlineRoom?.hostUid == currentUid()
+    }
+
+    private fun resolveViewAfterAction(
+        previous: ShelemUiState,
+        next: ShelemMatchState,
+    ): Pair<Int?, Int?> {
+        if (next.mode != ShelemPlayMode.PASS_AND_PLAY) {
+            val seat = when (next.mode) {
+                ShelemPlayMode.ONLINE -> {
+                    val uid = currentUid()
+                    next.players.firstOrNull { it.id == uid }?.seat
+                }
+                ShelemPlayMode.NEARBY -> next.players.firstOrNull {
+                    it.id == previous.localPlayerId ||
+                        (previous.localPlayerId.isBlank() && it.id == "shelem_host")
+                }?.seat
+                else -> previous.viewingSeat
+            }
+            return seat to null
+        }
+        if (next.phase == ShelemPhase.HAND_SCORING || next.phase == ShelemPhase.MATCH_OVER) {
+            return next.players.firstOrNull { !it.isBot }?.seat to null
+        }
+        val currentPlayer = next.playerAt(next.currentSeat)
+        val humanCount = next.players.count { !it.isBot }
+        val newHand = next.phase == ShelemPhase.BIDDING &&
+            previous.matchState?.roundNumber != next.roundNumber
+        if (newHand && humanCount > 1) {
+            val starter = next.playerAt(next.bidding?.currentSeat ?: next.currentSeat)
+            if (starter != null && !starter.isBot) {
+                return starter.seat to starter.seat
+            }
+        }
+        if (currentPlayer == null || currentPlayer.isBot) {
+            return previous.viewingSeat to null
+        }
+        val showCurtain = humanCount > 1 &&
+            previous.viewingSeat != currentPlayer.seat &&
+            previous.privacyCurtainSeat == null
+        return currentPlayer.seat to if (showCurtain) currentPlayer.seat else null
+    }
+
+    private fun scheduleBotsIfNeeded() {
+        val current = _uiState.value
+        val state = current.matchState
+        if (state == null || state.phase == ShelemPhase.MATCH_OVER) return
+        if (!isAuthoritative(state)) return
+        if (current.privacyCurtainSeat != null) return
+        val seat = actionableBotSeat(state) ?: return
+        botTurnJob?.cancel()
+        botTurnJob = viewModelScope.launch {
+            delay(520L + Random.nextLong(0, 280))
+            val latest = _uiState.value.matchState ?: return@launch
+            if (latest.phase == ShelemPhase.MATCH_OVER) return@launch
+            if (actionableBotSeat(latest) != seat) return@launch
+            val action = withContext(Dispatchers.Default) {
+                ShelemBotEngine.bidForBotIfNeeded(
+                    state = latest,
+                    seat = seat,
+                    random = Random(System.nanoTime()),
+                )
+            } ?: return@launch
+            _uiState.update { it.copy(botThinking = true) }
+            applyAuthoritativeAction(
+                action = action,
+                broadcastNearby = latest.mode == ShelemPlayMode.NEARBY &&
+                    nearbyState.value.role == NearbyRole.HOST,
+                onlineRoomCode = if (latest.mode == ShelemPlayMode.ONLINE) {
+                    latestOnlineRoom?.roomCode
+                } else {
+                    null
+                },
+            )
+        }
+    }
+
+    private fun actionableBotSeat(state: ShelemMatchState): Int? {
+        val seat = when (state.phase) {
+            ShelemPhase.BIDDING -> state.bidding?.currentSeat
+            ShelemPhase.PARTNER_SELECTION -> state.declarerSeat
+            ShelemPhase.PARTNER_RESPONSE -> state.partnerState?.pendingCandidateSeat
+            ShelemPhase.WIDOW_DISCARD,
+            ShelemPhase.SOLO_TRUMP,
+            ShelemPhase.PLAYING,
+            -> state.currentSeat
+            ShelemPhase.HAND_SCORING,
+            ShelemPhase.MATCH_OVER,
+            -> null
+        } ?: return null
+        val player = state.playerAt(seat) ?: return null
+        return seat.takeIf { player.isBot }
+    }
+
+    // ------------------------------------------------------------------
+    // Persistence
+    // ------------------------------------------------------------------
+
+    fun persistActiveMatchOnBackground() {
+        val state = _uiState.value.matchState ?: return
+        if (state.mode == ShelemPlayMode.PASS_AND_PLAY) {
+            syncLocalPersistence(state)
+        }
+    }
+
+    fun resumeSavedLocalMatch(): Boolean {
+        val record = matchStore.loadLocalMatch(GameCatalog.SHELEM_ID) ?: return false
+        val decoded = ShelemStateCodec.decodeJson(record.stateJson) ?: run {
+            matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
+        if (decoded.phase == ShelemPhase.MATCH_OVER || decoded.mode != ShelemPlayMode.PASS_AND_PLAY) {
+            matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
+        val localSeat = decoded.players.firstOrNull { it.id == _uiState.value.localPlayerId }?.seat
+            ?: decoded.players.firstOrNull { !it.isBot }?.seat
+        val humanCount = decoded.players.count { !it.isBot }
+        val currentHuman = decoded.playerAt(decoded.currentSeat)?.isBot == false
+        val showSeat = if (currentHuman) decoded.currentSeat else localSeat
+        val curtain = if (humanCount > 1 && currentHuman) decoded.currentSeat else null
+        detachOnlineRuntime()
+        _uiState.update {
+            it.copy(
+                matchState = decoded,
+                viewingSeat = showSeat,
+                privacyCurtainSeat = curtain,
+                botThinking = decoded.playerAt(decoded.currentSeat)?.isBot == true,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
+                savedLocalMatch = record.summary,
+                selectedPlayerCount = decoded.rules.playerCount,
+                selectedDeckVariant = decoded.rules.deckVariant,
+                selectedTargetScore = decoded.rules.targetScore,
+                rules = decoded.rules,
+                passAndPlaySeats = decoded.players.map { player ->
+                    ShelemSeatDraft(
+                        id = player.id,
+                        name = player.name,
+                        avatarId = player.avatarId,
+                        isBot = player.isBot,
+                        difficulty = player.difficulty,
+                    )
+                },
+            )
+        }
+        scheduleBotsIfNeeded()
+        return true
+    }
+
+    fun discardSavedLocalMatch() {
+        matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
+        _uiState.update { it.copy(savedLocalMatch = null) }
+    }
+
+    private fun syncLocalPersistence(state: ShelemMatchState) {
+        if (state.mode != ShelemPlayMode.PASS_AND_PLAY) return
+        if (state.phase == ShelemPhase.MATCH_OVER) {
+            matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return
+        }
+        val summary = buildSummary(state)
+        viewModelScope.launch(Dispatchers.IO) {
+            matchStore.saveLocalMatch(
+                SavedLocalMatchRecord(
+                    summary = summary,
+                    stateJson = ShelemStateCodec.encodeJson(state),
+                ),
+            )
+        }
+        _uiState.update { it.copy(savedLocalMatch = summary) }
+    }
+
+    private fun buildSummary(state: ShelemMatchState): SavedLocalMatchSummary {
+        val viewing = _uiState.value.viewingSeat
+        val phaseEn = state.phase.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+        val phaseFa = ShelemStringBundle(true).phaseLabel(state.phase)
+        val individual = state.usesIndividualScores()
+        val scoreEn = if (individual) {
+            "leader ${state.seatScores.maxOrNull() ?: 0}"
+        } else {
+            "${state.teamScores.getOrElse(0) { 0 }}–${state.teamScores.getOrElse(1) { 0 }}"
+        }
+        val scoreFa = if (individual) {
+            "صدر ${ShelemStringBundle(true).digits(state.seatScores.maxOrNull() ?: 0)}"
+        } else {
+            "${ShelemStringBundle(true).digits(state.teamScores.getOrElse(0) { 0 })}–${ShelemStringBundle(true).digits(state.teamScores.getOrElse(1) { 0 })}"
+        }
+        return SavedLocalMatchSummary(
+            gameId = GameCatalog.SHELEM_ID,
+            sessionId = state.sessionId,
+            playMode = state.mode.name,
+            viewingPlayerId = state.playerAt(viewing)?.id,
+            playerNames = state.players.map { it.name },
+            playerCount = state.players.size,
+            progressEn = "Hand ${state.roundNumber} · $phaseEn · $scoreEn",
+            progressFa = "دست ${ShelemStringBundle(true).digits(state.roundNumber)} · $phaseFa · $scoreFa",
+            savedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Online
+    // ------------------------------------------------------------------
+
+    fun syncOnlineRoom(room: OnlineRoomSummary?) {
+        val activeMatch = _uiState.value.matchState
+        if (activeMatch != null && activeMatch.mode != ShelemPlayMode.ONLINE) {
+            // A local/nearby match owns the table; never let a stale online
+            // room snapshot or action feed overwrite it.
+            return
+        }
+        val uid = currentUid()
+        if (room == null || room.gameId != GameCatalog.SHELEM_ID) {
+            if (_uiState.value.activeOnlineRoomCode != null) {
+                onlineActionsJob?.cancel()
+                onlineActionsJob = null
+                processedOnlineActionIds.clear()
+                latestOnlineRoom = null
+                _uiState.update {
+                    it.copy(
+                        activeOnlineRoomCode = null,
+                        activeOnlineHostUid = null,
+                        matchState = if (it.matchState?.mode == ShelemPlayMode.ONLINE) null else it.matchState,
+                        viewingSeat = if (it.matchState?.mode == ShelemPlayMode.ONLINE) null else it.viewingSeat,
+                        privacyCurtainSeat = null,
+                    )
+                }
+            }
+            return
+        }
+        latestOnlineRoom = room
+        _uiState.update {
+            it.copy(
+                activeOnlineRoomCode = room.roomCode,
+                activeOnlineHostUid = room.hostUid,
+            )
+        }
+        if (room.status == "LOBBY") {
+            val optimistic = _uiState.value.matchState
+            // The host can start before the first IN_PROGRESS snapshot lands;
+            // never wipe the optimistic match for the same room.
+            if (optimistic?.mode == ShelemPlayMode.ONLINE &&
+                optimistic.sessionId == room.roomCode
+            ) {
+                return
+            }
+            _uiState.update {
+                it.copy(
+                    matchState = if (it.matchState?.mode == ShelemPlayMode.ONLINE) null else it.matchState,
+                    viewingSeat = if (it.matchState?.mode == ShelemPlayMode.ONLINE) null else it.viewingSeat,
+                    privacyCurtainSeat = null,
+                )
+            }
+            return
+        }
+        if (activeOnlineRoster.isEmpty() || _uiState.value.matchState == null) {
+            activeOnlineRoster = room.roster
+        }
+        val decoded = ShelemStateCodec.decodeBoardMap(room.rawBoardState) ?: return
+        val current = _uiState.value.matchState
+        if (current != null &&
+            current.sessionId == decoded.sessionId &&
+            decoded.revision <= current.revision
+        ) {
+            ensureOnlineHostRuntime(room, uid)
+            return
+        }
+        val viewingSeat = decoded.players.firstOrNull {
+            it.id == uid || it.id == _uiState.value.localPlayerId
+        }?.seat
+        _uiState.update {
+            it.copy(
+                matchState = decoded,
+                viewingSeat = viewingSeat,
+                privacyCurtainSeat = null,
+                botThinking = decoded.playerAt(decoded.currentSeat)?.isBot == true,
+                lastErrorEn = null,
+                lastErrorFa = null,
+            )
+        }
+        latestOnlineStateRevision = decoded.revision
+        ensureOnlineHostRuntime(room, uid)
+        if (decoded.phase == ShelemPhase.MATCH_OVER) emitCompletion(decoded)
+        scheduleBotsIfNeeded()
+    }
+
+    private fun ensureOnlineHostRuntime(room: OnlineRoomSummary, uid: String?) {
+        if (uid == null || room.hostUid != uid || room.status != "IN_PROGRESS") return
+        if (onlineActionsJob?.isActive != true) {
+            startHostOnlineActionObserver(room.roomCode)
+        }
+    }
+
+    fun startOnlineMatchAsHost(
+        room: OnlineRoomSummary,
+        overrideSeats: List<LobbySeat>? = null,
+    ) {
+        val uid = currentUid() ?: run {
+            postError("Sign in to start an online table.", "برای شروع میز آنلاین وارد شوید.")
+            return
+        }
+        if (room.hostUid != uid || room.gameId != GameCatalog.SHELEM_ID || room.status != "LOBBY") return
+        if (!isStartingOnlineMatch.compareAndSet(false, true)) return
+        val baseSeats = (overrideSeats ?: room.roster).ifEmpty { room.roster }
+        val seats = padOnlineSeats(baseSeats, uid, _uiState.value.localDisplayName, _uiState.value.localAvatarId)
+        if (seats.size !in 3..5) {
+            postError("Shelem needs 3 to 5 seats.", "شلم به ۳ تا ۵ صندلی نیاز دارد.")
+            isStartingOnlineMatch.set(false)
+            return
+        }
+        val count = ShelemPlayerCount.fromSeats(seats.size)
+        val rules = rulesFor(count, _uiState.value.selectedDeckVariant, _uiState.value.selectedTargetScore)
+        val drafts = seats.map { seat ->
+            ShelemSeatDraft(
+                id = seat.id,
+                name = seat.name,
+                avatarId = seat.avatarId,
+                isBot = seat.isBot,
+                difficulty = difficultyFromString(seat.botDifficulty),
+            )
+        }
+        val state = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(rules = rules, seats = drafts, mode = ShelemPlayMode.ONLINE),
+            sessionId = room.roomCode,
+            random = Random.Default,
+        )
+        latestOnlineRoom = room
+        activeOnlineRoster = seats
+        latestOnlineStateRevision = state.revision
+        _uiState.update {
+            it.copy(
+                matchState = state,
+                viewingSeat = state.players.firstOrNull { p -> p.id == uid }?.seat ?: 0,
+                privacyCurtainSeat = null,
+                activeOnlineRoomCode = room.roomCode,
+                activeOnlineHostUid = room.hostUid,
+                selectedPlayerCount = count,
+                rules = rules,
+                lastErrorEn = null,
+                lastErrorFa = null,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                firestoreRepo.publishHostRawBoardState(
+                    roomCode = room.roomCode,
+                    status = "IN_PROGRESS",
+                    turnNumber = state.roundNumber,
+                    phase = state.phase.name,
+                    revision = state.revision,
+                    boardMap = ShelemStateCodec.encodeBoardMap(state),
+                    updatedRoster = seats,
+                ).onFailure { err ->
+                    postError(err.message ?: "Could not publish the online table.", "انتشار میز آنلاین ممکن نشد.")
+                }
+                startHostOnlineActionObserver(room.roomCode)
+                playSfx(BoardSfx.MILESTONE_FANFARE)
+                scheduleBotsIfNeeded()
+            } finally {
+                isStartingOnlineMatch.set(false)
+            }
+        }
+    }
+
+    private fun startHostOnlineActionObserver(roomCode: String) {
+        val repo = firestoreRepo
+        onlineActionsJob?.cancel()
+        onlineActionsJob = viewModelScope.launch {
+            repo.observeRoomActions(roomCode)
+                .catch { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    postError(error.message ?: "Lost the online action feed.", "اتصال به جریان حرکات آنلاین قطع شد.")
+                }
+                .collect { envelopes ->
+                    processOnlineActions(roomCode, envelopes)
+                }
+        }
+    }
+
+    private suspend fun processOnlineActions(
+        roomCode: String,
+        envelopes: List<com.example.core.multiplayer.firebase.OnlineActionEnvelope>,
+    ) {
+        val activeMatch = _uiState.value.matchState ?: return
+        if (activeMatch.mode != ShelemPlayMode.ONLINE) return
+        if (latestOnlineRoom?.roomCode != roomCode) return
+        val pending = envelopes.filter { !it.processed && it.actionId !in processedOnlineActionIds }
+        if (pending.isEmpty()) return
+        var latest = activeMatch
+        var changed = false
+        for (envelope in pending) {
+            processedOnlineActionIds.add(envelope.actionId)
+            if (envelope.action.actionType != "SHELEM_ACTION") {
+                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                continue
+            }
+            val payload = envelope.rawPayload["action"] as? Map<String, Any?>
+            val rawAction = payload?.let(ShelemStateCodec::decodeAction) ?: run {
+                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                continue
+            }
+            if (rawAction is ShelemAction.NextHand || rawAction is ShelemAction.Redeal) {
+                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                continue
+            }
+            val senderSeat = latest.players.firstOrNull { it.id == envelope.senderUid }?.seat
+            val action = when (rawAction) {
+                is ShelemAction.Bid -> senderSeat?.let { ShelemAction.Bid(it, rawAction.amount) }
+                is ShelemAction.Pass -> senderSeat?.let { ShelemAction.Pass(it) }
+                is ShelemAction.ProposePartner -> senderSeat?.let {
+                    ShelemAction.ProposePartner(it, rawAction.candidateSeat)
+                }
+                is ShelemAction.RespondPartner -> senderSeat?.let {
+                    ShelemAction.RespondPartner(it, rawAction.accept)
+                }
+                is ShelemAction.GoSolo -> senderSeat?.let { ShelemAction.GoSolo(it) }
+                is ShelemAction.DiscardWidow -> senderSeat?.let {
+                    ShelemAction.DiscardWidow(it, rawAction.cardIds)
+                }
+                is ShelemAction.DeclareTrump -> senderSeat?.let {
+                    ShelemAction.DeclareTrump(it, rawAction.suit)
+                }
+                is ShelemAction.PlayCard -> senderSeat?.let {
+                    ShelemAction.PlayCard(it, rawAction.cardId)
+                }
+                else -> null
+            }
+            if (action != null) {
+                val result = ShelemEngine.reduce(latest, action, random = Random(System.nanoTime()))
+                if (result.accepted) {
+                    latest = result.state
+                    changed = true
+                }
+            }
+            firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+        }
+        if (!changed) return
+        val (view, curtain) = resolveViewAfterAction(_uiState.value, latest)
+        _uiState.update {
+            it.copy(
+                matchState = latest,
+                viewingSeat = view,
+                privacyCurtainSeat = curtain,
+                botThinking = latest.playerAt(latest.currentSeat)?.isBot == true,
+            )
+        }
+        latestOnlineStateRevision = latest.revision
+        publishOnlineState(latest, roomCode)
+        if (latest.phase == ShelemPhase.MATCH_OVER) emitCompletion(latest) else scheduleBotsIfNeeded()
+    }
+
+    private fun publishOnlineState(state: ShelemMatchState, roomCode: String) {
+        val room = latestOnlineRoom ?: return
+        val finished = state.phase == ShelemPhase.MATCH_OVER
+        viewModelScope.launch {
+            firestoreRepo.publishHostRawBoardState(
+                roomCode = roomCode,
+                status = if (finished) "FINISHED" else "IN_PROGRESS",
+                turnNumber = state.roundNumber,
+                phase = state.phase.name,
+                revision = state.revision,
+                boardMap = ShelemStateCodec.encodeBoardMap(state),
+                updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
+            ).onSuccess {
+                if (finished) {
+                    onlineActionsJob?.cancel()
+                    onlineActionsJob = null
+                }
+            }.onFailure { err ->
+                postError(err.message ?: "Could not publish the table state.", "انتشار وضعیت میز ممکن نشد.")
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Nearby
+    // ------------------------------------------------------------------
+
+    fun hostNearbyTable() {
+        val ui = _uiState.value
+        nearbyEndpointToPlayerId.clear()
+        _uiState.update { it.copy(nearbyRoster = emptyList()) }
+        nearbyManager.startHosting(
+            hostDisplayName = ui.localDisplayName,
+            playerId = ui.localPlayerId.ifBlank { "shelem_host" },
+            avatarId = ui.localAvatarId,
+            gameId = GameCatalog.SHELEM_ID,
+            onlineUid = currentUid(),
+        )
+    }
+
+    fun scanNearbyTables() {
+        val ui = _uiState.value
+        nearbyManager.startScanning(
+            guestDisplayName = ui.localDisplayName,
+            playerId = ui.localPlayerId.ifBlank { "shelem_guest" },
+            avatarId = ui.localAvatarId,
+            gameId = GameCatalog.SHELEM_ID,
+            onlineUid = currentUid(),
+        )
+    }
+
+    fun connectToNearbyTable(endpointId: String, tableName: String, hostPlayerId: String? = null) {
+        nearbyManager.connectToTable(endpointId, tableName, hostPlayerId)
+    }
+
+    fun stopNearbySession() {
+        nearbyManager.stopAll()
+        nearbyEndpointToPlayerId.clear()
+        _uiState.update { it.copy(nearbyRoster = emptyList()) }
+    }
+
+    fun addNearbyBotSeat() {
+        val current = _uiState.value
+        if (current.nearbyRoster.size >= 5) return
+        val botIndex = current.nearbyRoster.count { it.isBot } + 1
+        val bot = LobbySeat(
+            id = "shelem_bot_${UUID.randomUUID().toString().take(6)}",
+            name = "Bot $botIndex",
+            colorIndex = current.nearbyRoster.size % 5,
+            ready = true,
+            isBot = true,
+            botDifficulty = ShelemDifficulty.MEDIUM.name,
+        )
+        val roster = current.nearbyRoster + bot
+        _uiState.update { it.copy(nearbyRoster = roster) }
+        nearbyManager.broadcastRoster(
+            roster = roster,
+            voiceChatEnabled = current.nearbyVoiceChatEnabled,
+        )
+    }
+
+    fun removeNearbyBotSeat() {
+        val current = _uiState.value
+        val lastBot = current.nearbyRoster.lastOrNull { it.isBot } ?: return
+        val roster = current.nearbyRoster.filterNot { it.id == lastBot.id }
+        _uiState.update { it.copy(nearbyRoster = roster) }
+        nearbyManager.broadcastRoster(
+            roster = roster,
+            voiceChatEnabled = current.nearbyVoiceChatEnabled,
+        )
+    }
+
+    fun startNearbyMatchAsHost() {
+        val current = _uiState.value
+        if (nearbyState.value.role != NearbyRole.HOST) return
+        val hostId = current.localPlayerId.ifBlank { "shelem_host" }
+        val hostSeat = LobbySeat(
+            id = hostId,
+            name = current.localDisplayName,
+            colorIndex = 0,
+            ready = true,
+            host = true,
+            avatarId = current.localAvatarId,
+        )
+        val roster = buildList {
+            add(hostSeat)
+            current.nearbyRoster
+                .filterNot { it.id == hostSeat.id }
+                .forEach(::add)
+        }.let { seats ->
+            if (seats.size >= 3) seats.take(5) else {
+                buildList {
+                    addAll(seats)
+                    while (size < 3) {
+                        add(
+                            LobbySeat(
+                                id = "shelem_bot_${UUID.randomUUID().toString().take(6)}",
+                                name = "Bot $size",
+                                colorIndex = size % 5,
+                                ready = true,
+                                isBot = true,
+                                botDifficulty = ShelemDifficulty.MEDIUM.name,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        val count = ShelemPlayerCount.fromSeats(roster.size)
+        val rules = rulesFor(count, current.selectedDeckVariant, current.selectedTargetScore)
+        val drafts = roster.map { seat ->
+            ShelemSeatDraft(
+                id = seat.id,
+                name = seat.name,
+                avatarId = seat.avatarId,
+                isBot = seat.isBot,
+                difficulty = difficultyFromString(seat.botDifficulty),
+            )
+        }
+        val state = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(rules = rules, seats = drafts, mode = ShelemPlayMode.NEARBY),
+            sessionId = "shelem_nearby_${UUID.randomUUID().toString().take(8)}",
+            random = Random.Default,
+        )
+        detachOnlineRuntime()
+        _uiState.update {
+            it.copy(
+                matchState = state,
+                viewingSeat = state.players.firstOrNull { p -> p.id == hostId }?.seat ?: 0,
+                privacyCurtainSeat = null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
+                nearbyRoster = roster,
+                selectedPlayerCount = count,
+                rules = rules,
+                botThinking = state.playerAt(state.currentSeat)?.isBot == true,
+            )
+        }
+        nearbyManager.updateHostMatchStatus(true)
+        sendNearbyStateToAll(state)
+        nearbyManager.broadcastRoster(
+            roster = roster,
+            voiceChatEnabled = current.nearbyVoiceChatEnabled,
+        )
+        playSfx(BoardSfx.MILESTONE_FANFARE)
+        scheduleBotsIfNeeded()
+    }
+
+    private fun observeNearbyPackets() {
+        viewModelScope.launch {
+            nearbyManager.incomingPackets.collect { (endpointId, packet) ->
+                if (packet.gameId != GameCatalog.SHELEM_ID) return@collect
+                when (packet.type) {
+                    "HELLO" -> handleNearbyHello(endpointId, packet)
+                    "SEAT_ASSIGNED" -> {
+                        val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
+                        nearbyEndpointToPlayerId[endpointId] = assigned
+                        _uiState.update { current ->
+                            val match = current.matchState
+                            current.copy(
+                                localPlayerId = assigned,
+                                viewingSeat = match?.players?.firstOrNull { it.id == assigned }?.seat
+                                    ?: current.viewingSeat,
+                            )
+                        }
+                    }
+                    "JOIN_REJECTED" -> {
+                        postError(
+                            packet.noticeMessage ?: "The nearby table is already in progress.",
+                            "میز نزدیک در حال بازی است.",
+                        )
+                        stopNearbySession()
+                    }
+                    "ROSTER_SYNC" -> {
+                        _uiState.update {
+                            it.copy(
+                                nearbyRoster = packet.roster ?: it.nearbyRoster,
+                                nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: it.nearbyVoiceChatEnabled,
+                            )
+                        }
+                    }
+                    "STATE_SYNC" -> {
+                        val json = packet.stateJson ?: packet.marsStateJson ?: return@collect
+                        val remote = ShelemStateCodec.decodeJson(json) ?: return@collect
+                        val previous = _uiState.value.matchState
+                        if (previous != null &&
+                            previous.sessionId == remote.sessionId &&
+                            remote.revision < previous.revision
+                        ) {
+                            return@collect
+                        }
+                        val localId = _uiState.value.localPlayerId
+                        val view = remote.players.firstOrNull { it.id == localId }?.seat
+                        _uiState.update {
+                            it.copy(
+                                matchState = remote,
+                                viewingSeat = view,
+                                privacyCurtainSeat = null,
+                                botThinking = remote.playerAt(remote.currentSeat)?.isBot == true,
+                            )
+                        }
+                        if (remote.phase == ShelemPhase.MATCH_OVER) emitCompletion(remote)
+                    }
+                    "PLAYER_ACTION" -> {
+                        if (nearbyState.value.role != NearbyRole.HOST) return@collect
+                        val raw = packet.actionJson ?: return@collect
+                        val decoded = ShelemStateCodec.decodeActionJson(raw) ?: return@collect
+                        val current = _uiState.value.matchState ?: return@collect
+                        val senderId = packet.senderPlayerId?.takeIf { it.isNotBlank() }
+                            ?: nearbyEndpointToPlayerId[endpointId]
+                        val senderSeat = current.players.firstOrNull { it.id == senderId }?.seat
+                            ?: return@collect
+                        val action = bindSeat(decoded, senderSeat) ?: return@collect
+                        applyAuthoritativeAction(action, broadcastNearby = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeNearbyDisconnects() {
+        viewModelScope.launch {
+            nearbyManager.disconnectedPlayerIds.collect { playerId ->
+                val current = _uiState.value
+                val state = current.matchState
+                if (state == null) {
+                    if (nearbyState.value.role == NearbyRole.HOST) {
+                        val roster = current.nearbyRoster.filterNot { it.id == playerId }
+                        if (roster.size != current.nearbyRoster.size) {
+                            _uiState.update { it.copy(nearbyRoster = roster) }
+                            nearbyManager.broadcastRoster(
+                                roster = roster,
+                                voiceChatEnabled = current.nearbyVoiceChatEnabled,
+                            )
+                        }
+                    }
+                    return@collect
+                }
+                if (state.mode != ShelemPlayMode.NEARBY) return@collect
+                if (nearbyState.value.role == NearbyRole.HOST) {
+                    val player = state.players.firstOrNull { it.id == playerId } ?: return@collect
+                    if (player.isBot) return@collect
+                    val updated = ShelemEngine.replacePlayerWithBot(state, player.seat)
+                    _uiState.update {
+                        it.copy(
+                            matchState = updated,
+                            botThinking = updated.playerAt(updated.currentSeat)?.isBot == true,
+                        )
+                    }
+                    sendNearbyStateToAll(updated)
+                    if (updated.phase != ShelemPhase.MATCH_OVER) scheduleBotsIfNeeded()
+                } else if (nearbyState.value.role == NearbyRole.GUEST) {
+                    maybeAutoReconnectNearby()
+                }
+            }
+        }
+        viewModelScope.launch {
+            nearbyManager.disconnectedEndpoints.collect {
+                if (nearbyState.value.role == NearbyRole.GUEST &&
+                    _uiState.value.matchState?.mode == ShelemPlayMode.NEARBY
+                ) {
+                    maybeAutoReconnectNearby()
+                }
+            }
+        }
+    }
+
+    private fun maybeAutoReconnectNearby() {
+        val now = System.currentTimeMillis()
+        if (now - lastNearbyReconnectAttemptMs < 4_000L) return
+        lastNearbyReconnectAttemptMs = now
+        viewModelScope.launch {
+            delay(1_200L)
+            reconnectToNearbyMatch()
+        }
+    }
+
+    fun reconnectToNearbyMatch() {
+        val state = _uiState.value.matchState ?: return
+        if (state.mode != ShelemPlayMode.NEARBY || nearbyState.value.role != NearbyRole.GUEST) return
+        val playerId = _uiState.value.localPlayerId.ifBlank { "shelem_guest" }
+        nearbyManager.startQuickReconnect(
+            guestDisplayName = _uiState.value.localDisplayName,
+            playerId = playerId,
+            avatarId = _uiState.value.localAvatarId,
+            gameId = GameCatalog.SHELEM_ID,
+            onlineUid = currentUid(),
+        )
+    }
+
+    private fun handleNearbyHello(endpointId: String, packet: com.example.core.multiplayer.nearby.NearbyWirePacket) {
+        if (nearbyState.value.role != NearbyRole.HOST) return
+        val playerId = packet.senderPlayerId?.takeIf { it.isNotBlank() } ?: endpointId
+        val name = packet.senderName?.ifBlank { "Player" } ?: "Player"
+        val avatar = packet.senderAvatarId ?: 0
+        nearbyEndpointToPlayerId.entries.removeAll { it.value == playerId && it.key != endpointId }
+        nearbyEndpointToPlayerId[endpointId] = playerId
+        nearbyManager.replacePlayerEndpoint(playerId, endpointId)
+
+        val active = _uiState.value.matchState
+        if (active != null && active.phase != ShelemPhase.MATCH_OVER) {
+            val existing = active.players.firstOrNull { it.id == playerId }
+            if (existing != null) {
+                val reclaimed = if (existing.isBot) {
+                    ShelemEngine.reclaimPlayerFromBot(
+                        state = active,
+                        seat = existing.seat,
+                        name = name,
+                        avatarId = avatar,
+                    )
+                } else {
+                    active
+                }
+                if (reclaimed.revision != active.revision) {
+                    _uiState.update {
+                        it.copy(
+                            matchState = reclaimed,
+                            botThinking = reclaimed.playerAt(reclaimed.currentSeat)?.isBot == true,
+                        )
+                    }
+                    sendNearbyStateToAll(reclaimed)
+                    scheduleBotsIfNeeded()
+                }
+                nearbyManager.sendGameStateJsonToEndpoint(
+                    endpointId = endpointId,
+                    gameId = GameCatalog.SHELEM_ID,
+                    stateJson = ShelemStateCodec.encodeRedactedJson(
+                        reclaimed,
+                        reclaimed.players.firstOrNull { it.id == playerId }?.seat,
+                    ),
+                    voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+                )
+            } else {
+                nearbyManager.sendJoinRejected(
+                    endpointId = endpointId,
+                    gameId = GameCatalog.SHELEM_ID,
+                    message = "This Shelem table is already in progress.",
+                )
+                nearbyManager.disconnectEndpoint(endpointId)
+            }
+            return
+        }
+
+        val existing = _uiState.value.nearbyRoster
+        val candidate = LobbySeat(
+            id = playerId,
+            name = name,
+            colorIndex = existing.size % 5,
+            ready = true,
+            host = false,
+            avatarId = avatar,
+            isBot = false,
+            onlineUid = packet.senderOnlineUid,
+        )
+        val roster = (existing.filterNot { it.id == playerId } + candidate)
+            .take(5)
+        _uiState.update { it.copy(nearbyRoster = roster) }
+        nearbyManager.broadcastRoster(
+            roster = roster,
+            voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+        )
+        nearbyManager.sendSeatAssigned(endpointId, GameCatalog.SHELEM_ID, playerId)
+        _uiState.value.matchState?.let { match ->
+            nearbyManager.sendGameStateJsonToEndpoint(
+                endpointId = endpointId,
+                gameId = GameCatalog.SHELEM_ID,
+                stateJson = ShelemStateCodec.encodeRedactedJson(
+                    match,
+                    match.players.firstOrNull { it.id == playerId }?.seat,
+                ),
+                voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+            )
+        }
+    }
+
+    private fun sendNearbyStateToAll(state: ShelemMatchState) {
+        val voice = _uiState.value.nearbyVoiceChatEnabled
+        nearbyState.value.connectedEndpoints.keys.forEach { endpointId ->
+            val playerId = nearbyEndpointToPlayerId[endpointId]
+            val seat = state.players.firstOrNull { it.id == playerId }?.seat
+            nearbyManager.sendGameStateJsonToEndpoint(
+                endpointId = endpointId,
+                gameId = GameCatalog.SHELEM_ID,
+                stateJson = ShelemStateCodec.encodeRedactedJson(state, seat),
+                voiceChatEnabled = voice,
+            )
+        }
+    }
+
+    private fun bindSeat(action: ShelemAction, seat: Int): ShelemAction? = when (action) {
+        is ShelemAction.Bid -> ShelemAction.Bid(seat, action.amount)
+        is ShelemAction.Pass -> ShelemAction.Pass(seat)
+        is ShelemAction.ProposePartner -> ShelemAction.ProposePartner(seat, action.candidateSeat)
+        is ShelemAction.RespondPartner -> ShelemAction.RespondPartner(seat, action.accept)
+        is ShelemAction.GoSolo -> ShelemAction.GoSolo(seat)
+        is ShelemAction.DiscardWidow -> ShelemAction.DiscardWidow(seat, action.cardIds)
+        is ShelemAction.DeclareTrump -> ShelemAction.DeclareTrump(seat, action.suit)
+        is ShelemAction.PlayCard -> ShelemAction.PlayCard(seat, action.cardId)
+        ShelemAction.NextHand,
+        ShelemAction.Redeal,
+        -> null
+    }
+
+    // ------------------------------------------------------------------
+    // Completion / helpers
+    // ------------------------------------------------------------------
+
+    private fun emitCompletion(state: ShelemMatchState) {
+        if (!completionEmittedSessions.add(state.sessionId)) return
+        if (state.winnerTeam == null && state.winnerSeat == null) return
+        val localPlayer = state.players.firstOrNull {
+            it.id == _uiState.value.localPlayerId || it.id == currentUid()
+        }
+        val localSeat = localPlayer?.seat
+        val individual = state.usesIndividualScores()
+        val beyond = if (individual && localSeat != null) {
+            state.seatScores.count { it > state.seatScore(localSeat) }
+        } else {
+            val localTeam = localPlayer?.teamId ?: 0
+            if (localTeam == state.winnerTeam) 0 else 1
+        }
+        val won = if (individual) {
+            localSeat != null && state.winnerSeat == localSeat
+        } else {
+            localPlayer != null && localPlayer.teamId == state.winnerTeam
+        }
+        val winnerName = state.winnerSeat?.let { state.playerAt(it)?.name }
+            ?: state.winnerTeam?.let { team -> state.players.firstOrNull { it.teamId == team }?.name }
+            ?: ""
+        _matchCompletions.tryEmit(
+            ShelemMatchCompletion(
+                sessionId = state.sessionId,
+                mode = state.mode,
+                localPlayerId = localPlayer?.id.orEmpty(),
+                localPlayerName = localPlayer?.name ?: _uiState.value.localDisplayName,
+                winnerName = winnerName,
+                localRank = beyond + 1,
+                playerCount = state.players.size,
+                wonMatch = won,
+                onlineRoomCode = state.sessionId.takeIf { state.mode == ShelemPlayMode.ONLINE },
+            ),
+        )
+        _missionEvents.tryEmit(
+            MissionEvent.MatchFinished(
+                gameId = GameCatalog.SHELEM_ID,
+                won = won,
+                completedMonopolies = 0,
+            ),
+        )
+        if (state.mode == ShelemPlayMode.PASS_AND_PLAY) {
+            matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+        }
+    }
+
+    private fun playActionSfx(action: ShelemAction, next: ShelemMatchState) {
+        val sfx = when {
+            next.phase == ShelemPhase.HAND_SCORING || next.phase == ShelemPhase.MATCH_OVER ->
+                BoardSfx.MILESTONE_FANFARE
+            action is ShelemAction.PlayCard -> BoardSfx.TILE_PLACE
+            action is ShelemAction.Bid -> BoardSfx.SLIDER_TICK
+            action is ShelemAction.Pass -> BoardSfx.BUTTON_CLICK
+            action is ShelemAction.DiscardWidow -> BoardSfx.DRAW_TILES
+            action is ShelemAction.DeclareTrump -> BoardSfx.TRADE_ACCEPTED
+            action is ShelemAction.RespondPartner -> BoardSfx.TRADE_ACCEPTED
+            else -> BoardSfx.BUTTON_CLICK
+        }
+        playSfx(sfx)
+    }
+
+    private fun playSfx(sfx: BoardSfx) {
+        soundManager?.play(sfx, volumeScale = 0.8f)
+    }
+
+    private fun postError(en: String, fa: String) {
+        _uiState.update { it.copy(lastErrorEn = en, lastErrorFa = fa) }
+        soundManager?.play(BoardSfx.TRADE_REJECTED, volumeScale = 0.6f)
+    }
+
+    private fun currentUid(): String? =
+        runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    private fun rulesFor(
+        count: ShelemPlayerCount,
+        variant: ShelemDeckVariant,
+        target: Int,
+    ): ShelemRules = ShelemRules(
+        playerCount = count,
+        deckVariant = variant,
+        targetScore = ShelemRules.safeTargetScore(target),
+        doubleNegativeEnabled = true,
+        fivePlayerPartnerEnabled = true,
+    )
+
+    private fun difficultyFromString(raw: String?): ShelemDifficulty =
+        ShelemDifficulty.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            ?: ShelemDifficulty.MEDIUM
+
+    private fun initialPassView(state: ShelemMatchState): Pair<Int?, Int?> {
+        val humans = state.players.filter { !it.isBot }
+        val firstHuman = humans.firstOrNull()?.seat
+        val current = state.playerAt(state.currentSeat)
+        if (current != null && !current.isBot) {
+            val curtain = if (humans.size > 1) current.seat else null
+            return current.seat to curtain
+        }
+        return firstHuman to null
+    }
+
+    private fun defaultSeats(
+        count: Int,
+        localId: String,
+        name: String,
+        avatar: Int,
+    ): List<ShelemSeatDraft> = (0 until count).map { index ->
+        if (index == 0) {
+            ShelemSeatDraft(
+                id = localId,
+                name = name,
+                avatarId = avatar,
+                isBot = false,
+            )
+        } else {
+            ShelemSeatDraft(
+                id = "shelem_bot_$index",
+                name = "Bot $index",
+                avatarId = 0,
+                isBot = true,
+                difficulty = ShelemDifficulty.MEDIUM,
+            )
+        }
+    }
+
+    private fun adjustSeats(
+        seats: List<ShelemSeatDraft>,
+        count: Int,
+        localId: String,
+        name: String,
+        avatar: Int,
+    ): List<ShelemSeatDraft> {
+        val defaults = defaultSeats(count, localId, name, avatar)
+        return (0 until count).map { index ->
+            seats.getOrNull(index) ?: defaults[index]
+        }.mapIndexed { index, seat ->
+            if (index == 0) {
+                seat.copy(id = localId, name = name, avatarId = avatar, isBot = false)
+            } else if (seat.isBot && seat.name.isBlank()) {
+                seat.copy(name = "Bot $index")
+            } else {
+                seat
+            }
+        }
+    }
+
+    private fun padOnlineSeats(
+        seats: List<LobbySeat>,
+        uid: String,
+        localName: String,
+        localAvatar: Int,
+    ): List<LobbySeat> {
+        val clean = seats.take(5).toMutableList()
+        if (clean.none { it.id == uid }) {
+            clean.add(
+                0,
+                LobbySeat(
+                    id = uid,
+                    name = localName,
+                    colorIndex = 0,
+                    ready = true,
+                    host = true,
+                    avatarId = localAvatar,
+                ),
+            )
+        }
+        var bot = 1
+        while (clean.size < 3) {
+            clean.add(
+                LobbySeat(
+                    id = "shelem_bot_${UUID.randomUUID().toString().take(6)}",
+                    name = "Bot ${bot++}",
+                    colorIndex = clean.size % 5,
+                    ready = true,
+                    isBot = true,
+                    botDifficulty = ShelemDifficulty.MEDIUM.name,
+                ),
+            )
+        }
+        return clean
+    }
+
+    fun onAppForegrounded() {
+        val room = latestOnlineRoom ?: return
+        if (room.status == "IN_PROGRESS" && room.hostUid == currentUid()) {
+            if (onlineActionsJob?.isActive != true) {
+                startHostOnlineActionObserver(room.roomCode)
+            }
+            scheduleBotsIfNeeded()
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        botTurnJob?.cancel()
+        onlineActionsJob?.cancel()
+        nearbyManager.stopAll()
+        soundManager = null
+    }
+
+    private companion object {
+        const val KEY_DECK = "deck_skin"
+        const val KEY_TABLE = "table_theme"
+    }
+}

@@ -175,7 +175,9 @@ service cloud.firestore {
         'SETUP_CLAIM', 'SETUP_REINFORCE', 'SETUP_CAPITALS',
         'REINFORCE', 'STARTING_MANEUVER', 'ATTACK', 'OCCUPY', 'PLACE_AIRFIELD', 'FORTIFY',
         'MARS_CORP_SELECT', 'MARS_RESEARCH_DRAFT', 'MARS_RESEARCH_BUY',
-        'MARS_ACTION', 'MARS_PRODUCTION', 'MARS_FINAL_GREENERY', 'MARS_GAME_OVER'
+        'MARS_ACTION', 'MARS_PRODUCTION', 'MARS_FINAL_GREENERY', 'MARS_GAME_OVER',
+        'BIDDING', 'PARTNER_SELECTION', 'PARTNER_RESPONSE', 'WIDOW_DISCARD',
+        'SOLO_TRUMP', 'PLAYING', 'HAND_SCORING', 'MATCH_OVER'
       ];
     }
 
@@ -227,7 +229,8 @@ service cloud.firestore {
         'MARS_SKIP_OPTIONAL_PROMPT',
         'MARS_END_TURN',
         'MARS_PASS_GENERATION',
-        'MARS_FINISH_FINAL_GREENERY'
+        'MARS_FINISH_FINAL_GREENERY',
+        'SHELEM_ACTION'
       ];
     }
 
@@ -237,7 +240,7 @@ service cloud.firestore {
 
     // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
-      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars'];
+      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'shelem_classic'];
     }
 
     function isValidMissionGameId(gameId) {
@@ -691,7 +694,7 @@ service cloud.firestore {
         incoming().roster.size() == 1 &&
         incoming().status == 'LOBBY' &&
         incoming().year == 1 &&
-        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT'] &&
+        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'BIDDING'] &&
         incoming().revision == 0;
 
       function canUpdateRoomPresence(inc, ext, uid) {

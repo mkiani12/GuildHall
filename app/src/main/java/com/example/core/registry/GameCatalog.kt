@@ -110,6 +110,7 @@ object GameCatalog {
     const val CHINATOWN_ID = "chinatown_1965"
     const val RISK_ID = "risk_world"
     const val MARS_ID = "terraforming_mars"
+    const val SHELEM_ID = "shelem_classic"
 
     val allGames: List<GameDescriptor> = listOf(
         GameDescriptor(
@@ -170,6 +171,28 @@ object GameCatalog {
             minPlayers = 1,
             maxPlayers = 5,
             estimatedMinutes = 45,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = SHELEM_ID,
+            category = GameCategory.CARDS,
+            titleEn = "Shelem",
+            titleFa = "شلم",
+            subtitleEn = "Persian bidding and trick-taking with jokers, a five-player partner call, and the 25-point Barcode.",
+            subtitleFa = "حراج و دست‌خوانی ایرانی با جوکر، شریک‌گیری پنج‌نفره و کارت ۲۵ امتیازی بارکد.",
+            badgeEn = "PERSIAN CARDS · 3–5 PLAYERS",
+            badgeFa = "کارت ایرانی · ۳ تا ۵ بازیکن",
+            iconRes = R.drawable.img_shelem_icon,
+            bannerRes = R.drawable.img_shelem_hero,
+            minPlayers = 3,
+            maxPlayers = 5,
+            estimatedMinutes = 25,
             supportedModes = listOf(
                 GuildPlayMode.NEARBY_LOCAL,
                 GuildPlayMode.PASS_AND_PLAY,

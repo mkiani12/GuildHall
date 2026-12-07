@@ -577,6 +577,19 @@ interface AppStrings {
                 "Learn global tracks, 6-resource production, 208 project cards, Tharsis hexes, and 14-Gen Solo.",
             )
         }
+        com.example.core.registry.GameCatalog.SHELEM_ID -> if (isPersian) {
+            Triple(
+                "آکادمی شلم · ۴ گام",
+                "آموزش تعاملی شلم",
+                "تعهد، زمین، حکم و دست‌خوانی؛ به‌همراه جوکر، بارکد، میز سه‌نفره و شریک‌گیری پنج‌نفره.",
+            )
+        } else {
+            Triple(
+                "SHELEM ACADEMY · 4 STEPS",
+                "Interactive Shelem Guide",
+                "Learn bidding, the widow, trump and trick play — plus jokers, the Barcode, and the custom 3- and 5-player tables.",
+            )
+        }
         else -> Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)
     }
 

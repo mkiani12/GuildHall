@@ -26,6 +26,7 @@ Inspired by social game halls like Plato, GuildHall gives every game in the bund
 | Game | Category | Players | Modes | Highlights |
 | :--- | :--- | :--- | :--- | :--- |
 | **Chinatown 1965** (`chinatown_1965`) | Board Games | 3–5 | Nearby, Pass-and-Play, Online | 85-lot Mott Street map across 6 blocks, 90 shop tiles, atomic cash/lot/shop trading, interactive tutorial, rules aid, and active-trading Smart Bot |
+| **Shelem** (`shelem_classic`) | Cards | 3–5 | Nearby, Pass-and-Play, Online | Persian bidding and trick-taking with classic/joker decks, 3-player 1-vs-2 and 5-player partner-or-solo house variants, Barcode, counter-clockwise play, and PIMC hard bots with complete public-card memory. |
 
 ---
 

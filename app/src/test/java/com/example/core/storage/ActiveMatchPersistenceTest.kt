@@ -11,6 +11,14 @@ import com.example.games.mars.model.MarsSeatConfig
 import com.example.games.mars.viewmodel.MarsStateCodec
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskStateCodec
+import com.example.games.shelem.engine.ShelemEngine
+import com.example.games.shelem.engine.ShelemStateCodec
+import com.example.games.shelem.model.ShelemDeckVariant
+import com.example.games.shelem.model.ShelemLobbyConfig
+import com.example.games.shelem.model.ShelemPlayerCount
+import com.example.games.shelem.model.ShelemPlayMode
+import com.example.games.shelem.model.ShelemRules
+import com.example.games.shelem.model.ShelemSeatDraft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -26,7 +34,7 @@ class ActiveMatchPersistenceTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun roundTripLocalSaveAndLoadWorksForChinatownRiskAndMars() {
+    fun roundTripLocalSaveAndLoadWorksForChinatownRiskMarsAndShelem() {
         val dir = tempFolder.newFolder("saved_matches")
         val store = ActiveMatchPersistenceStore(dir)
 
@@ -81,10 +89,42 @@ class ActiveMatchPersistenceTest {
         )
         store.saveLocalMatch(SavedLocalMatchRecord(marsSummary, MarsStateCodec.encodeState(marsState)))
 
+        // 4. Shelem Pass & Play match
+        val shelemState = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(
+                    playerCount = ShelemPlayerCount.FOUR,
+                    deckVariant = ShelemDeckVariant.JOKERS,
+                ),
+                seats = listOf(
+                    ShelemSeatDraft("s1", "Host", isBot = false),
+                    ShelemSeatDraft("s2", "Bot 1", isBot = true),
+                    ShelemSeatDraft("s3", "Bot 2", isBot = true),
+                    ShelemSeatDraft("s4", "Bot 3", isBot = true),
+                ),
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_local_4",
+            random = kotlin.random.Random(404),
+        ).copy(roundNumber = 4, revision = 17)
+        val shelemSummary = ActiveMatchPersistenceStore.buildShelemSummary(
+            state = shelemState,
+            viewingPlayerId = "s1",
+            savedAtEpochMs = 4_000L,
+        )
+        store.saveLocalMatch(
+            SavedLocalMatchRecord(shelemSummary, ShelemStateCodec.encodeJson(shelemState)),
+        )
+
         // Verify all summaries come back ordered newest-first
         val allSummaries = store.loadAllLocalMatchSummaries()
         assertEquals(
-            listOf(GameCatalog.MARS_ID, GameCatalog.RISK_ID, GameCatalog.CHINATOWN_ID),
+            listOf(
+                GameCatalog.SHELEM_ID,
+                GameCatalog.MARS_ID,
+                GameCatalog.RISK_ID,
+                GameCatalog.CHINATOWN_ID,
+            ),
             allSummaries.map { it.gameId },
         )
 
@@ -107,6 +147,12 @@ class ActiveMatchPersistenceTest {
         assertEquals(marsState, decodedMars)
         assertTrue(loadedMars.summary.progressEn.contains("Gen 5"))
         assertTrue(loadedMars.summary.progressEn.contains("Solo"))
+
+        val loadedShelem = store.loadLocalMatch(GameCatalog.SHELEM_ID)
+        assertNotNull(loadedShelem)
+        val decodedShelem = ShelemStateCodec.decodeJson(loadedShelem!!.stateJson)
+        assertEquals(shelemState, decodedShelem)
+        assertTrue(loadedShelem.summary.progressEn.contains("Hand 4"))
     }
 
     @Test

@@ -74,6 +74,9 @@ data class NearbyWirePacket(
     val riskActionJson: String? = null,
     val marsStateJson: String? = null,
     val marsActionJson: String? = null,
+    /** Generic opaque state/action slots for newer game modules (e.g. Shelem). */
+    val stateJson: String? = null,
+    val actionJson: String? = null,
     val voiceSignal: VoiceSignalPacket? = null,
     val voiceChatEnabled: Boolean? = null,
     val prepEnabled: Boolean? = null,
@@ -1437,6 +1440,59 @@ class NearbyConnectionsManager(context: Context) {
         sendPacket(
             hostId,
             NearbyWirePacket(type = "PLAYER_ACTION", gameId = GameCatalog.MARS_ID, marsActionJson = marsActionJson),
+        )
+    }
+
+    /** Generic opaque state broadcast for newer game modules. */
+    fun broadcastGameStateJson(
+        gameId: String,
+        stateJson: String,
+        voiceChatEnabled: Boolean? = null,
+    ) {
+        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        sendPacketToMany(
+            endpoints,
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = gameId,
+                stateJson = stateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    fun sendGameStateJsonToEndpoint(
+        endpointId: String,
+        gameId: String,
+        stateJson: String,
+        voiceChatEnabled: Boolean? = null,
+    ) {
+        sendPacket(
+            endpointId,
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = gameId,
+                stateJson = stateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    /** Generic opaque player action sent by a nearby guest to the host. */
+    fun sendGameActionJsonToHost(gameId: String, actionJson: String) {
+        val hostId = _state.value.hostEndpointId ?: return
+        sendPacket(
+            hostId,
+            NearbyWirePacket(
+                type = "PLAYER_ACTION",
+                gameId = gameId,
+                senderName = localPlayerName,
+                senderPlayerId = localPlayerId,
+                senderAvatarId = localAvatarId,
+                senderOnlineUid = localOnlineUid,
+                actionJson = actionJson,
+            ),
         )
     }
 

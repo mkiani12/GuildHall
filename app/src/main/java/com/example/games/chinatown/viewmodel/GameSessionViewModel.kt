@@ -859,6 +859,42 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordShelemMatchCompletion(summary: com.example.games.shelem.viewmodel.ShelemMatchCompletion) {
+        viewModelScope.launch {
+            val storageMode = when (summary.mode) {
+                com.example.games.shelem.model.ShelemPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.games.shelem.model.ShelemPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
+                else -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "shelem_${summary.sessionId}",
+                gameId = GameCatalog.SHELEM_ID,
+                mode = storageMode,
+                playerName = summary.localPlayerName,
+                winnerName = summary.winnerName,
+                finalCash = 0,
+                rank = summary.localRank,
+                playerCount = summary.playerCount.coerceIn(3, 5),
+                completedBusinesses = 0,
+            )
+            val user = currentOnlineUser() ?: return@launch
+            getFirestoreRepo()?.archiveMatchRecord(
+                MatchRecord(
+                    gameId = GameCatalog.SHELEM_ID,
+                    mode = storageMode,
+                    playerName = summary.localPlayerName,
+                    winnerName = summary.winnerName,
+                    finalCash = 0,
+                    rank = summary.localRank,
+                    playerCount = summary.playerCount.coerceIn(3, 5),
+                    completedBusinesses = 0,
+                ),
+            )
+            // Shelem has individual/rotating sides, so it is intentionally
+            // not written into the fixed-team global leaderboard columns.
+        }
+    }
+
     fun dismissMissionCelebration() {
         _uiState.update { it.copy(activeMissionCelebration = null) }
     }
