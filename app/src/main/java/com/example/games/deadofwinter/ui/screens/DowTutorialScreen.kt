@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.MenuBook
@@ -109,7 +109,7 @@ fun DowTutorialScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onBack) {
-                        Icon(Icons.Outlined.ArrowBack, null, tint = DowTokens.ParchmentLight, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = DowTokens.ParchmentLight, modifier = Modifier.size(16.dp))
                         Text(strings.back, color = DowTokens.ParchmentLight, fontSize = 9.sp)
                     }
                     Column(Modifier.weight(1f)) {

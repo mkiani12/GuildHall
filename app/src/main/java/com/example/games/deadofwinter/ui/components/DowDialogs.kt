@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,10 +49,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.core.profile.PixelAvatarImage
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
@@ -90,31 +98,34 @@ private fun DowDialogFrame(
         CompositionLocalProvider(LocalLayoutDirection provides if (strings.isPersian) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .fillMaxHeight(0.92f)
-                    .clip(RoundedCornerShape(18.dp))
+                    .fillMaxWidth(0.95f)
+                    .fillMaxHeight(0.94f)
+                    .shadow(18.dp, RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(
                         Brush.verticalGradient(
-                            listOf(DowTokens.ParchmentLight, DowTokens.Parchment, DowTokens.ParchmentDark),
+                            listOf(DowTokens.ParchmentLight, DowTokens.Parchment, DowTokens.ParchmentWarm),
                         ),
                     )
-                    .border(2.dp, DowTokens.Ink.copy(alpha = 0.8f), RoundedCornerShape(18.dp)),
+                    .border(2.dp, DowTokens.Ink.copy(alpha = 0.82f), RoundedCornerShape(6.dp)),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(DowTokens.Charcoal)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                        .background(Brush.verticalGradient(listOf(Color(0xFF1B1611), Color(0xFF0C0A08))))
+                        .border(0.dp, Color.Transparent)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    DowWaxSeal("★", Modifier.size(28.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             title,
-                            color = DowTokens.ParchmentLight,
+                            color = DowTokens.Bone,
                             fontWeight = FontWeight.Black,
-                            fontSize = 17.sp,
-                            letterSpacing = 0.8.sp,
+                            fontSize = 19.sp,
+                            letterSpacing = 1.sp,
                         )
                         if (!subtitle.isNullOrBlank()) {
                             Text(subtitle, color = DowTokens.Parchment.copy(alpha = 0.66f), fontSize = 9.sp)
@@ -123,13 +134,14 @@ private fun DowDialogFrame(
                     if (onDismiss != null) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(32.dp)
                                 .clip(CircleShape)
-                                .background(DowTokens.Parchment.copy(alpha = 0.1f))
+                                .background(DowTokens.Oxblood)
+                                .border(1.dp, DowTokens.Bone.copy(alpha = 0.3f), CircleShape)
                                 .clickable(onClick = onDismiss),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Outlined.Close, null, tint = DowTokens.ParchmentLight, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Close, strings.close, tint = DowTokens.Bone, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -171,55 +183,75 @@ fun DowHandDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(DowTokens.Ink.copy(alpha = 0.08f))
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFFD9C7A0))
+                        .border(1.dp, DowTokens.Ink.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
                         .padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = strings.secretObjective,
-                        color = DowTokens.Crimson,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 9.sp,
-                    )
-                    Text(
-                        text = if (strings.isPersian) objective.titleFa else objective.titleEn,
-                        color = DowTokens.Ink,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        modifier = Modifier.weight(1f),
-                    )
+                    DowWaxSeal("★", Modifier.size(30.dp), DowTokens.Oxblood)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = strings.secretObjective.uppercase(),
+                            color = DowTokens.Oxblood,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 8.sp,
+                            letterSpacing = 1.2.sp,
+                        )
+                        Text(
+                            text = if (strings.isPersian) objective.titleFa else objective.titleEn,
+                            color = DowTokens.Ink,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp,
+                        )
+                    }
                     Text(
                         text = if (strings.isPersian) objective.goal.descriptionFa else objective.goal.descriptionEn,
                         color = DowTokens.Ink.copy(alpha = 0.7f),
-                        fontSize = 8.sp,
+                        fontSize = 8.5.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(220.dp),
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = {
-                        crisisMode = !crisisMode
-                        onClearSelection()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (crisisMode) DowTokens.Crimson else DowTokens.Charcoal,
-                    ),
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (crisisMode) DowTokens.Crimson else DowTokens.Ink)
+                        .border(1.dp, DowTokens.Bone.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
+                        .clickable {
+                            crisisMode = !crisisMode
+                            onClearSelection()
+                        }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(strings.addToCrisis, fontSize = 10.sp)
+                    Text(
+                        if (crisisMode) strings.t("CANCEL CRISIS", "لغو بحران") else strings.addToCrisis.uppercase(),
+                        color = DowTokens.Bone,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.8.sp,
+                    )
                 }
                 Text(
-                    strings.t("Select items to contribute face-down to this round's crisis.", "کالاهایی را برای کمک پنهانی به بحران این دور انتخاب کنید."),
-                    color = DowTokens.Ink.copy(alpha = 0.65f),
-                    fontSize = 8.sp,
+                    strings.t("Select cards to contribute face-down to this round's crisis.", "کارت‌هایی را برای کمک پنهانی به بحران این دور انتخاب کنید."),
+                    color = DowTokens.Ink.copy(alpha = 0.62f),
+                    fontSize = 8.5.sp,
                     modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${strings.digit(player.hand.size)} ${strings.items}",
+                    color = DowTokens.Ink.copy(alpha = 0.45f),
+                    fontSize = 8.sp,
                 )
             }
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(108.dp),
+                columns = GridCells.Adaptive(148.dp),
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -230,7 +262,7 @@ fun DowHandDialog(
                         DowItemCardFace(
                             item = item,
                             strings = strings,
-                            modifier = Modifier.fillMaxWidth().height(176.dp),
+                            modifier = Modifier.fillMaxWidth().height(212.dp),
                             selected = itemId in selectedCards,
                             onClick = {
                                 if (crisisMode) onToggleCardSelection(itemId) else selectedItem = item
@@ -466,46 +498,67 @@ fun DowCrisisDialog(
         onDismiss = onDismiss,
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Warning, null, tint = DowTokens.Crimson, modifier = Modifier.size(20.dp))
-                Text(
-                    if (strings.isPersian) crisis.narrativeFa else crisis.narrativeEn,
-                    color = DowTokens.Ink.copy(alpha = 0.82f),
-                    fontSize = 10.sp,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(strings.t("Prevent", "جلوگیری"), color = DowTokens.Ink, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                crisis.preventSymbols.forEach { symbol ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(DowTokens.Rust.copy(alpha = 0.25f))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    ) { Text(symbol.name, color = DowTokens.Ink, fontSize = 8.sp, fontWeight = FontWeight.Bold) }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(DowTokens.Oxblood.copy(alpha = 0.10f))
+                    .border(1.dp, DowTokens.Oxblood.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DowWaxSeal("!", Modifier.size(30.dp), DowTokens.Crimson)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (strings.isPersian) crisis.narrativeFa else crisis.narrativeEn,
+                        color = DowTokens.Ink.copy(alpha = 0.85f),
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(strings.t("Prevent", "جلوگیری"), color = DowTokens.Oxblood, fontWeight = FontWeight.Black, fontSize = 8.sp)
+                        crisis.preventSymbols.forEach { symbol ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(DowTokens.Oxblood.copy(alpha = 0.14f))
+                                    .border(1.dp, DowTokens.Oxblood.copy(alpha = 0.3f), RoundedCornerShape(3.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) { Text(symbolLabel(symbol, strings), color = DowTokens.Ink, fontSize = 8.sp, fontWeight = FontWeight.Black) }
+                        }
+                    }
                 }
-                Spacer(Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(strings.digit(eligible), color = DowTokens.Oxblood, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Text(strings.t("NEEDED", "لازم"), color = DowTokens.Oxblood.copy(alpha = 0.6f), fontSize = 6.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${strings.t("Contributed", "کمک‌شده")}: ${strings.digit(contributed)}",
                     color = DowTokens.Ink.copy(alpha = 0.7f),
                     fontSize = 9.sp,
-                )
-            }
-            if (crisis.failureMorale > 0 || crisis.failureZombiesColony > 0) {
-                Text(
-                    text = strings.t(
-                        "If the crisis is not prevented: -${crisis.failureMorale} morale, +${crisis.failureZombiesColony} zombies at the colony.",
-                        "اگر بحران جلوگیری نشود: ${strings.digit(crisis.failureMorale)}- روحیه، ${strings.digit(crisis.failureZombiesColony)}+ زامبی در کلنی.",
-                    ),
-                    color = DowTokens.Oxblood,
-                    fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                 )
+                Spacer(Modifier.weight(1f))
+                if (crisis.failureMorale > 0 || crisis.failureZombiesColony > 0) {
+                    Text(
+                        text = strings.t(
+                            "Failure: -${crisis.failureMorale} morale, +${crisis.failureZombiesColony} zombies",
+                            "شکست: ${strings.digit(crisis.failureMorale)}- روحیه، ${strings.digit(crisis.failureZombiesColony)}+ زامبی",
+                        ),
+                        color = DowTokens.Oxblood,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             if (player != null && !player.isExiled) {
                 Text(strings.t("Choose cards from your hand", "کارت‌هایی از دست خود انتخاب کنید"), color = DowTokens.Ink, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(104.dp),
+                    columns = GridCells.Adaptive(140.dp),
                     modifier = Modifier.heightIn(max = 390.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -517,7 +570,7 @@ fun DowCrisisDialog(
                             DowItemCardFace(
                                 item = item,
                                 strings = strings,
-                                modifier = Modifier.fillMaxWidth().height(170.dp),
+                                modifier = Modifier.fillMaxWidth().height(212.dp),
                                 selected = id in selected,
                                 onClick = {
                                     selected = if (id in selected) selected - id else selected + id
@@ -576,12 +629,48 @@ fun DowCrossroadsDialog(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
                     .fillMaxHeight(0.92f)
-                    .clip(RoundedCornerShape(14.dp))
+                    .shadow(20.dp, RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(
-                        Brush.verticalGradient(listOf(DowTokens.ParchmentLight, DowTokens.Parchment, DowTokens.ParchmentDark)),
+                        Brush.verticalGradient(listOf(DowTokens.ParchmentLight, DowTokens.Parchment, DowTokens.ParchmentWarm)),
                     )
-                    .border(2.dp, DowTokens.Ink.copy(alpha = 0.75f), RoundedCornerShape(14.dp)),
+                    .border(2.dp, DowTokens.Ink.copy(alpha = 0.8f), RoundedCornerShape(6.dp)),
             ) {
+                Box(Modifier.fillMaxWidth().height(104.dp).background(Brush.verticalGradient(listOf(Color(0xFF34434B), Color(0xFF12171A))))) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        repeat(80) { i ->
+                            val x = ((i * 47 + 13) % 200) / 200f * size.width
+                            val y = ((i * 31 + 7) % 100) / 100f * size.height
+                            drawCircle(Color.White.copy(alpha = 0.07f), (i % 3 + 1).toFloat(), androidx.compose.ui.geometry.Offset(x, y))
+                        }
+                        val house = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(size.width * 0.38f, size.height * 0.82f)
+                            lineTo(size.width * 0.5f, size.height * 0.24f)
+                            lineTo(size.width * 0.62f, size.height * 0.82f)
+                            close()
+                        }
+                        drawPath(house, DowTokens.Parchment.copy(alpha = 0.12f))
+                    }
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.5f)))))
+                    Row(Modifier.align(Alignment.TopStart).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        DowWaxSeal("C", Modifier.size(28.dp), DowTokens.Crimson)
+                        Text(strings.crossroads.uppercase(), color = DowTokens.Bone, fontWeight = FontWeight.Black, fontSize = 9.sp, letterSpacing = 2.sp)
+                    }
+                    Text(
+                        player?.name ?: "",
+                        color = DowTokens.Parchment.copy(alpha = 0.7f),
+                        fontSize = 9.sp,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                    )
+                    Text(
+                        if (strings.isPersian) card.titleFa else card.titleEn,
+                        color = DowTokens.Bone,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 28.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -589,25 +678,6 @@ fun DowCrossroadsDialog(
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            strings.crossroads.uppercase(),
-                            color = DowTokens.Crimson,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 10.sp,
-                            letterSpacing = 2.sp,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(player?.name ?: "", color = DowTokens.Ink.copy(alpha = 0.6f), fontSize = 9.sp)
-                    }
-                    Text(
-                        if (strings.isPersian) card.titleFa else card.titleEn,
-                        color = DowTokens.Ink,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 24.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     Text(
                         if (strings.isPersian) card.triggerFa else card.triggerEn,
                         color = DowTokens.Oxblood,
@@ -652,9 +722,9 @@ fun DowCrossroadsDialog(
                             Button(
                                 onClick = { onChoose(index) },
                                 colors = ButtonDefaults.buttonColors(containerColor = if (index == 0) DowTokens.Oxblood else DowTokens.Charcoal),
-                                modifier = Modifier.align(Alignment.End),
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                             ) {
-                                Text(strings.choose, fontSize = 10.sp)
+                                Text(strings.choose.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                             }
                         }
                     }
@@ -686,26 +756,41 @@ fun DowSearchDialog(
     ) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                strings.t("Keep one card. The rest go to the bottom of the deck.", "یک کارت نگه دارید. بقیه به ته دسته می‌روند."),
+                strings.t("The drawer is open. Take one card — the rest go back under the deck.", "کشو باز است. یک کارت بردارید — بقیه به زیر دسته برمی‌گردند."),
                 color = DowTokens.Ink.copy(alpha = 0.75f),
                 fontSize = 10.sp,
+                lineHeight = 15.sp,
             )
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(120.dp),
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(pending.drawnItemIds.indices.toList()) { index ->
-                    val item = DowContent.itemById(pending.drawnItemIds[index]) ?: return@items
-                    DowItemCardFace(
-                        item = item,
-                        strings = strings,
-                        modifier = Modifier.fillMaxWidth().height(190.dp),
-                        onClick = { onKeep(index) },
-                    )
+                pending.drawnItemIds.forEachIndexed { index, itemId ->
+                    val item = DowContent.itemById(itemId) ?: return@forEachIndexed
+                    Box(
+                        modifier = Modifier
+                            .width(170.dp)
+                            .height(250.dp)
+                            .graphicsLayer { rotationZ = (index - (pending.drawnItemIds.size - 1) / 2f) * 4f },
+                    ) {
+                        DowItemCardFace(
+                            item = item,
+                            strings = strings,
+                            modifier = Modifier.fillMaxSize(),
+                            onClick = { onKeep(index) },
+                        )
+                    }
                 }
             }
+            Text(
+                strings.t("TAP A CARD TO KEEP IT", "برای نگه داشتن روی کارت ضربه بزنید"),
+                color = DowTokens.Oxblood,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.2.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
         }
     }
 }
@@ -815,47 +900,81 @@ fun DowPrivacyCurtain(
     ) {
         Column(
             modifier = Modifier
-                .width(310.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    Brush.verticalGradient(listOf(DowTokens.ParchmentLight, DowTokens.Parchment, DowTokens.ParchmentDark)),
-                )
-                .border(2.dp, DowTokens.Ink.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
-                .padding(24.dp),
+                .width(330.dp)
+                .shadow(20.dp, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .background(DowTokens.Parchment)
+                .border(2.dp, DowTokens.Ink.copy(alpha = 0.85f), RoundedCornerShape(10.dp)),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                "SECRET!",
-                color = DowTokens.Ink,
-                fontWeight = FontWeight.Black,
-                fontSize = 34.sp,
-                textDecoration = TextDecoration.Underline,
-            )
-            Text(
-                strings.passDevice,
-                color = DowTokens.Ink,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-            )
-            Text(
-                playerName,
-                color = DowTokens.Oxblood,
-                fontWeight = FontWeight.Black,
-                fontSize = 20.sp,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                strings.t("Only this player should look at the screen.", "فقط این بازیکن باید به صفحه نگاه کند."),
-                color = DowTokens.Ink.copy(alpha = 0.65f),
-                fontSize = 9.sp,
-                textAlign = TextAlign.Center,
-            )
-            Button(
-                onClick = onReveal,
-                colors = ButtonDefaults.buttonColors(containerColor = DowTokens.Oxblood),
+            Box(Modifier.fillMaxWidth().height(288.dp).background(DowTokens.Navy)) {
+                Image(
+                    painter = painterResource(R.drawable.img_dow_cardback),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Transparent, DowTokens.Ink.copy(alpha = 0.82f)),
+                        ),
+                    ),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp)
+                        .background(DowTokens.Ink.copy(alpha = 0.74f), RoundedCornerShape(2.dp))
+                        .border(1.dp, DowTokens.Hazard.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        strings.t("CLASSIFIED", "طبقه‌بندی‌شده"),
+                        color = DowTokens.Hazard,
+                        fontSize = 6.5.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.4.sp,
+                    )
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(3.dp).background(DowTokens.Oxblood))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(strings.reveal, fontWeight = FontWeight.Bold)
+                DowWaxSeal("★", Modifier.size(30.dp), DowTokens.Oxblood)
+                Text(
+                    strings.passDevice,
+                    color = DowTokens.Ink.copy(alpha = 0.7f),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    playerName,
+                    color = DowTokens.Oxblood,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 22.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    strings.t("Only this player should look at the screen.", "فقط این بازیکن باید به صفحه نگاه کند."),
+                    color = DowTokens.Ink.copy(alpha = 0.62f),
+                    fontSize = 8.5.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Button(
+                    onClick = onReveal,
+                    colors = ButtonDefaults.buttonColors(containerColor = DowTokens.Oxblood),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                ) {
+                    Text(strings.reveal, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
+                }
             }
         }
     }

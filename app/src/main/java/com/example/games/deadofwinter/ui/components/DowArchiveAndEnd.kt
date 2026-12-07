@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -40,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -486,7 +488,11 @@ fun DowStatsDialog(
                             StatLine(strings.food, strings.digit(state.colony.food), strings)
                             StatLine(strings.waste, "${strings.digit(state.colony.waste.size)} / 10", strings)
                             StatLine(strings.helpless, strings.digit(state.colony.helpless), strings)
-                            StatLine(strings.crisis, (state.currentCrisisId?.let { DowContent.crisisById(it)?.titleEn } ?: "—"), strings)
+                            StatLine(
+                                strings.crisis,
+                                state.currentCrisis()?.let { if (strings.isPersian) it.titleFa else it.titleEn } ?: "—",
+                                strings,
+                            )
                             StatLine(
                                 strings.objective,
                                 "${strings.digit(mainEval.progress)} / ${strings.digit(mainEval.target)}",
@@ -578,30 +584,47 @@ fun DowVictoryOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), DowTokens.Ink.copy(alpha = 0.96f)))),
+            .background(
+                Brush.radialGradient(
+                    listOf(DowTokens.TableWood.copy(alpha = 0.96f), DowTokens.Table, Color.Black),
+                ),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .width(520.dp)
-                .fillMaxHeight(0.92f)
-                .clip(RoundedCornerShape(18.dp))
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 640.dp)
+                .fillMaxHeight(0.94f)
+                .shadow(24.dp, RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(6.dp))
                 .background(
-                    Brush.verticalGradient(listOf(DowTokens.ParchmentLight, DowTokens.Parchment, DowTokens.ParchmentDark)),
+                    Brush.verticalGradient(listOf(DowTokens.ParchmentLight, DowTokens.Parchment, DowTokens.ParchmentWarm)),
                 )
-                .border(3.dp, DowTokens.Ink.copy(alpha = 0.8f), RoundedCornerShape(18.dp))
+                .border(2.dp, DowTokens.Ink.copy(alpha = 0.82f), RoundedCornerShape(6.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                if (strings.isPersian) (state.victoryTitleFa ?: strings.gameOver) else (state.victoryTitleEn ?: strings.gameOver),
-                color = DowTokens.Oxblood,
-                fontWeight = FontWeight.Black,
-                fontSize = 26.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DowWaxSeal("★", Modifier.size(44.dp), DowTokens.Oxblood)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        strings.t("COLONY DEBRIEF", "گزارش کلنی"),
+                        color = DowTokens.Oxblood.copy(alpha = 0.7f),
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp,
+                    )
+                    Text(
+                        if (strings.isPersian) (state.victoryTitleFa ?: strings.gameOver) else (state.victoryTitleEn ?: strings.gameOver),
+                        color = DowTokens.Oxblood,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 32.sp,
+                        lineHeight = 34.sp,
+                    )
+                }
+            }
             Text(
                 if (strings.isPersian) (state.victorySummaryFa ?: "") else (state.victorySummaryEn ?: ""),
                 color = DowTokens.Ink.copy(alpha = 0.8f),

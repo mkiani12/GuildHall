@@ -154,7 +154,7 @@ class DowInteractionTest {
         )
         render(vm)
         composeRule.onNodeWithText(card.titleEn).assertIsDisplayed()
-        composeRule.onAllNodesWithText("Choose")[0].performClick()
+        composeRule.onAllNodesWithText("CHOOSE")[0].performClick()
         composeRule.waitForIdle()
         assertNull(vm.uiState.value.gameState?.activeCrossroads)
     }
@@ -273,6 +273,6 @@ class DowInteractionTest {
         composeRule.onNodeWithText("DEAD OF WINTER").assertIsDisplayed()
         composeRule.onNodeWithText("+").performClick()
         composeRule.onNodeWithText("−").performClick()
-        composeRule.onNodeWithText("1:1").performClick()
+        composeRule.onNodeWithText("FIT").performClick()
     }
 }

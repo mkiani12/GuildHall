@@ -80,7 +80,7 @@ class DowUiSmokeTest {
         }
         composeRule.onNodeWithTag("dead_of_winter_board").assertIsDisplayed()
         composeRule.onNodeWithText("+").performClick()
-        composeRule.onNodeWithText("1:1").performClick()
+        composeRule.onNodeWithText("FIT").performClick()
     }
 
     @Test

@@ -4,39 +4,67 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Visual language taken from the physical Persian edition: aged parchment, rust and blood
- * splatter, sepia photographs, charcoal hazard panels, deep colony navy and a crimson exposure die.
+ * One coherent art direction for the whole game: a frozen 1950s town printed on aged paper,
+ * laid on a dark table, with rust, blood and hazard-yellow only as accents.
  */
 object DowTokens {
+    // Table and paper
+    val Table = Color(0xFF120F0C)
+    val TableWood = Color(0xFF241A13)
+    val TableEdge = Color(0xFF080706)
     val Ink = Color(0xFF1B1917)
+    val InkSoft = Color(0xFF39332C)
     val Charcoal = Color(0xFF24221F)
     val Parchment = Color(0xFFD8C9A6)
-    val ParchmentLight = Color(0xFFE9E2CF)
-    val ParchmentDark = Color(0xFFB9A77F)
-    val Bone = Color(0xFFF2ECD9)
-    val ColonyNavy = Color(0xFF27313F)
-    val ColonyNavyLight = Color(0xFF344556)
-    val Oxblood = Color(0xFF7A1F2B)
-    val Crimson = Color(0xFF9B2340)
-    val Hazard = Color(0xFFC9A227)
-    val Moss = Color(0xFF5E6248)
-    val Rust = Color(0xFF8A4B2A)
-    val Frost = Color(0xFF8EA3B0)
-    val Snow = Color(0xFFDCE6EA)
-    val Gold = Color(0xFFC9A227)
-    val Green = Color(0xFF4F7A58)
-    val Purple = Color(0xFF6A4A78)
+    val ParchmentLight = Color(0xFFEDE4CE)
+    val ParchmentWarm = Color(0xFFCBB88E)
+    val ParchmentDark = Color(0xFFA8926A)
+    val PaperShadow = Color(0xFF6E5C3F)
+    val Bone = Color(0xFFF4EEDC)
 
-    val CardCorner = 14.dp
-    val CardBorder = 1.5.dp
+    // Printed accents (use sparingly)
+    val Oxblood = Color(0xFF6F1D27)
+    val Crimson = Color(0xFF9B2340)
+    val Blood = Color(0xFF4A1118)
+    val Rust = Color(0xFF8A4B2A)
+    val Hazard = Color(0xFFC9A227)
+    val Brass = Color(0xFFB08A4A)
+    val Gold = Color(0xFFC9A227)
+    val Moss = Color(0xFF4F6B4E)
+    val Frost = Color(0xFF8EA3B0)
+    val Steel = Color(0xFF5B6B72)
+    val Navy = Color(0xFF1F2B38)
+    val NavyLight = Color(0xFF2C3D4D)
+    val Snow = Color(0xFFDCE6EA)
+    val Purple = Color(0xFF5B4565)
+    // Backwards-compatible semantic aliases used by older components.
+    val Green = Moss
+    val ColonyNavy = Navy
+    val ColonyNavyLight = NavyLight
 
     val PlayerColors = listOf(
-        Color(0xFFB23A3A),
-        Color(0xFF2F6690),
-        Color(0xFF4F7A58),
-        Color(0xFFC9A227),
-        Color(0xFF6A4A78),
+        Color(0xFFA83232),
+        Color(0xFF2E5F86),
+        Color(0xFF4C6B4C),
+        Color(0xFFB08A2E),
+        Color(0xFF684A72),
     )
 
     fun playerColor(index: Int): Color = PlayerColors[index.coerceIn(0, PlayerColors.lastIndex)]
+
+    // Spacing scale
+    val Xxs = 2.dp
+    val Xs = 4.dp
+    val Sm = 8.dp
+    val Md = 12.dp
+    val Lg = 16.dp
+    val Xl = 24.dp
+    val Xxl = 32.dp
+
+    // Shape/line
+    val CardRadius = 6.dp
+    val CardCorner = CardRadius
+    val PanelRadius = 10.dp
+    val Hairline = 1.dp
+    val StrongLine = 2.dp
 }
