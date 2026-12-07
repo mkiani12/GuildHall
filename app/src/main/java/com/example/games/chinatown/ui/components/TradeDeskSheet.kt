@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -87,8 +88,8 @@ fun TradeDeskPanel(
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
     val isDark = LocalIsDarkTheme.current
-    val cardSurface = if (isDark) Color(0xFF291D19) else IvoryCardSurface
-    val subtleSurface = if (isDark) Color(0xFF261A17) else ParchmentSurface
+    val cardSurface = if (isDark) ChinatownPalette.Mahogany_FF291D19 else IvoryCardSurface
+    val subtleSurface = if (isDark) ChinatownPalette.Mahogany_FF261A17 else ParchmentSurface
     val subtleBorder = if (isDark) BurnishedGold.copy(alpha = 0.28f) else HairlineSepia
     val isTradePhase = gameState.phaseEnum() == GamePhase.TRADE
     val pendingOffers = gameState.tradeOffers.filter { it.status == TradeStatus.PENDING.name }
@@ -173,7 +174,7 @@ fun TradeDeskPanel(
                 onOpenTradeDeskModal()
             },
             shape = RoundedCornerShape(14.dp),
-            color = if (isDark) Color(0xFF372419) else Color(0xFFF4E6C6),
+            color = if (isDark) ChinatownPalette.Amber_FF372419 else ChinatownPalette.Sepia_FFF4E6C6,
             border = BorderStroke(1.8.dp, BurnishedGold),
             shadowElevation = 3.dp,
             modifier = Modifier
@@ -202,7 +203,7 @@ fun TradeDeskPanel(
                         Icon(
                             imageVector = Icons.Default.Handshake,
                             contentDescription = null,
-                            tint = Color(0xFFFFD87A),
+                            tint = ChinatownPalette.Gold_FFFFD87A,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -216,7 +217,7 @@ fun TradeDeskPanel(
                         Text(
                             text = strings.dragDropHint,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isDark) Color(0xFFE5D4BE) else Color(0xFF5D4837),
+                            color = if (isDark) ChinatownPalette.Sepia_FFE5D4BE else ChinatownPalette.Sepia_FF5D4837,
                         )
                     }
                 }
@@ -304,7 +305,7 @@ fun TradeDeskPanel(
                 if (isFullScreen) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isDark) Color(0xFF39281A) else BurnishedGoldContainer.copy(alpha = 0.65f),
+                        color = if (isDark) ChinatownPalette.Amber_FF39281A else BurnishedGoldContainer.copy(alpha = 0.65f),
                         border = BorderStroke(1.dp, BurnishedGold),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -381,7 +382,7 @@ fun TradeDeskPanel(
                         Text(
                             text = "${strings.youGiveHeader} (${viewingPlayer.name})",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = if (isDark) Color(0xFFFF8A80) else LacquerRed,
+                            color = if (isDark) ChinatownPalette.Crimson_FFFF8A80 else LacquerRed,
                         )
                     }
                     CashSliderRow(
@@ -498,7 +499,7 @@ fun TradeDeskPanel(
                         Text(
                             text = "${strings.youReceiveHeader} (${selectedPartner.name})",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = if (isDark) Color(0xFF7BE0B8) else ImperialJade,
+                            color = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade,
                         )
                     }
                     CashSliderRow(
@@ -788,16 +789,16 @@ private fun TradeOfferCard(
     val counterparty = if (isIncoming) from else to
 
     val cardBg = when {
-        isIncoming && isDark -> Color(0xFF30231B)
+        isIncoming && isDark -> ChinatownPalette.Sepia_FF30231B
         isIncoming -> BurnishedGoldContainer.copy(alpha = 0.55f)
-        isDark -> Color(0xFF281C18)
+        isDark -> ChinatownPalette.Mahogany_FF281C18
         else -> IvoryCardSurface
     }
-    val innerBoxBg = if (isDark) Color(0xFF1F1613) else IvoryCardSurface
+    val innerBoxBg = if (isDark) ChinatownPalette.Mahogany_FF1F1613 else IvoryCardSurface
     val cardBorder = if (isIncoming) BurnishedGold else if (isDark) BurnishedGold.copy(alpha = 0.30f) else HairlineSepia
     val headerTint = if (isDark) BurnishedGoldBright else LacquerRed
-    val givesTint = if (isDark) Color(0xFFFF8A80) else LacquerRed
-    val requestsTint = if (isDark) Color(0xFF7BE0B8) else ImperialJade
+    val givesTint = if (isDark) ChinatownPalette.Crimson_FFFF8A80 else LacquerRed
+    val requestsTint = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade
     val bodyInk = MaterialTheme.colorScheme.onSurface
     val outlineButtonContent = if (isDark) IvoryCardSurface else LacquerRed
     val outlineButtonBorder = if (isDark) BurnishedGold.copy(alpha = 0.65f) else LacquerRed.copy(alpha = 0.55f)

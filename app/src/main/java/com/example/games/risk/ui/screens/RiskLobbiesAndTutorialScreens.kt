@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.screens
 
+import com.example.core.theme.RiskPalette
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -86,6 +87,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,7 +124,7 @@ import com.example.core.multiplayer.nearby.NearbyRadioHelper
 import com.example.core.preparation.GamePreparationOverlay
 import com.example.core.preparation.GamePreparationState
 import com.example.core.preparation.GamePreparationToggleCard
-import com.example.games.chinatown.model.LobbySeat
+import com.example.core.multiplayer.model.LobbySeat
 import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskContinent
@@ -163,9 +166,9 @@ private fun RiskWarRoomHeader(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF1F110E),
-                        Color(0xFF391412),
-                        Color(0xFF1A0E0C),
+                        RiskPalette.Mahogany_FF1F110E,
+                        RiskPalette.Mahogany_FF391412,
+                        RiskPalette.Mahogany_FF1A0E0C,
                     )
                 )
             )
@@ -261,7 +264,7 @@ private fun RiskWarRoomHeader(
 
             TranslucentObsidianChip(
                 borderColor = BurnishedGoldBright.copy(alpha = 0.72f),
-                backgroundColor = Color(0xCC120908),
+                backgroundColor = RiskPalette.AlphaCCMahogany_CC120908,
             ) {
                 Icon(
                     imageVector = Icons.Default.Groups,
@@ -370,7 +373,7 @@ fun RiskPassAndPlayLobbyScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             Surface(
-                color = if (isDark) Color(0xF5180E0C) else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                color = if (isDark) RiskPalette.AlphaF5Mahogany_F5180E0C else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
                 shadowElevation = 14.dp,
                 border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.55f)),
             ) {
@@ -529,7 +532,7 @@ fun RiskPassAndPlayLobbyScreen(
                     if (victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = if (isDark) Color(0xFF281912) else BurnishedGold.copy(alpha = 0.14f),
+                            color = if (isDark) RiskPalette.Amber_FF281912 else BurnishedGold.copy(alpha = 0.14f),
                             border = BorderStroke(1.3.dp, BurnishedGoldBright.copy(alpha = 0.85f)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -780,9 +783,9 @@ private fun <T> RiskModeOptionSection(
                 options.forEachIndexed { idx, option ->
                     val isSelected = option.value == selected
                     val containerColor = when {
-                        isSelected && isDark -> Color(0xFF311914)
-                        isSelected -> Color(0xFFFBF3E4)
-                        isDark -> Color(0xFF1D1311)
+                        isSelected && isDark -> RiskPalette.Mahogany_FF311914
+                        isSelected -> RiskPalette.Ivory_FFFBF3E4
+                        isDark -> RiskPalette.Mahogany_FF1D1311
                         else -> MaterialTheme.colorScheme.surface
                     }
                     val borderBrush = if (isSelected) {
@@ -894,9 +897,9 @@ private fun <T> RiskModeOptionSection(
                 options.forEachIndexed { idx, option ->
                     val isSelected = option.value == selected
                     val containerColor = when {
-                        isSelected && isDark -> Color(0xFF311914)
-                        isSelected -> Color(0xFFFBF3E4)
-                        isDark -> Color(0xFF1D1311)
+                        isSelected && isDark -> RiskPalette.Mahogany_FF311914
+                        isSelected -> RiskPalette.Ivory_FFFBF3E4
+                        isDark -> RiskPalette.Mahogany_FF1D1311
                         else -> MaterialTheme.colorScheme.surface
                     }
                     val borderBrush = if (isSelected) {
@@ -1077,7 +1080,7 @@ private fun RiskBotDifficultySelectorSection(
                 val containerColor = when {
                     isSelected && isDark -> accent.copy(alpha = 0.22f)
                     isSelected -> accent.copy(alpha = 0.12f)
-                    isDark -> Color(0xFF1D1311)
+                    isDark -> RiskPalette.Mahogany_FF1D1311
                     else -> MaterialTheme.colorScheme.surface
                 }
                 val borderBrush = if (isSelected) {
@@ -1186,7 +1189,7 @@ private fun RiskCommanderSeatCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (isDark) Color(0xFF1F1412) else MaterialTheme.colorScheme.surface,
+        color = if (isDark) RiskPalette.Mahogany_FF1F1412 else MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.3.dp, factionColor.copy(alpha = 0.65f)),
         shadowElevation = 4.dp,
         modifier = Modifier.fillMaxWidth(),
@@ -1213,11 +1216,14 @@ private fun RiskCommanderSeatCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val avatarChangeDesc = if (strings.isPersian) "تغییر آواتار" else "Change Avatar"
                     Box(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .clickable { onEditAvatar() },
+                            .semantics { contentDescription = avatarChangeDesc }
+                            .clickable { onEditAvatar() }
+                            .testTag("risk_seat_avatar_$index"),
                         contentAlignment = Alignment.Center,
                     ) {
                         PixelAvatarMedallion(
@@ -1264,7 +1270,7 @@ private fun RiskCommanderSeatCard(
                         color = factionColor,
                         border = BorderStroke(1.dp, BurnishedGoldBright),
                         modifier = Modifier
-                            .height(38.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("risk_seat_color_$index"),
                     ) {
                         Box(
@@ -1287,7 +1293,7 @@ private fun RiskCommanderSeatCard(
                         color = if (seat.isBot) ImperialJade.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(1.dp, if (seat.isBot) ImperialJade else MaterialTheme.colorScheme.outline),
                         modifier = Modifier
-                            .height(38.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("risk_seat_bot_toggle_$index"),
                     ) {
                         Row(
@@ -1333,7 +1339,7 @@ private fun RiskCommanderSeatCard(
                                 color = if (overrideDiff != null) diffAccent else MaterialTheme.colorScheme.outline,
                             ),
                             modifier = Modifier
-                                .height(38.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("risk_seat_bot_diff_$index"),
                         ) {
                             Box(
@@ -1447,7 +1453,7 @@ fun RiskNearbyLobbyScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Surface(
-                        color = if (isDark) Color(0xFF1F1412) else MaterialTheme.colorScheme.surface,
+                        color = if (isDark) RiskPalette.Mahogany_FF1F1412 else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.4.dp, BurnishedGold),
                         shape = RoundedCornerShape(20.dp),
                         shadowElevation = 6.dp,
@@ -1571,7 +1577,7 @@ fun RiskNearbyLobbyScreen(
                                     shimmer = false,
                                     accentStart = ImperialJadeLight,
                                     accentEnd = ImperialJade,
-                                    bevelBottomColor = Color(0xFF0A3323),
+                                    bevelBottomColor = RiskPalette.Jade_FF0A3323,
                                     cornerRadius = 14.dp,
                                     contentPaddingHorizontal = 10.dp,
                                     contentPaddingVertical = 10.dp,
@@ -1650,7 +1656,7 @@ fun RiskNearbyLobbyScreen(
                         if (victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (isDark) Color(0xFF281912) else BurnishedGold.copy(alpha = 0.14f),
+                                color = if (isDark) RiskPalette.Amber_FF281912 else BurnishedGold.copy(alpha = 0.14f),
                                 border = BorderStroke(1.2.dp, BurnishedGold),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -1707,7 +1713,7 @@ fun RiskNearbyLobbyScreen(
                             PressableTabletopCard(
                                 onClick = { onConnectToTable(table.endpointId, table.tableName) },
                                 shape = RoundedCornerShape(16.dp),
-                                containerColor = if (isDark) Color(0xFF1F1412) else MaterialTheme.colorScheme.surface,
+                                containerColor = if (isDark) RiskPalette.Mahogany_FF1F1412 else MaterialTheme.colorScheme.surface,
                                 borderBrush = Brush.linearGradient(listOf(accent, BurnishedGoldBright)),
                                 borderWidth = 1.4.dp,
                                 elevation = 5.dp,
@@ -1777,7 +1783,7 @@ fun RiskNearbyLobbyScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(if (isDark) Color(0xFF1F1412) else MaterialTheme.colorScheme.surface)
+                                        .background(if (isDark) RiskPalette.Mahogany_FF1F1412 else MaterialTheme.colorScheme.surface)
                                         .border(1.2.dp, color.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,

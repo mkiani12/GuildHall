@@ -1,5 +1,6 @@
 package com.example.core.preparation
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -238,7 +239,7 @@ fun GamePreparationOverlay(
                                 .fillMaxWidth()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF281512), MahoganyInk, Color(0xFF22110E)),
+                                        colors = listOf(HubPalette.Mahogany_FF281512, MahoganyInk, HubPalette.Mahogany_FF22110E),
                                     ),
                                 )
                                 .border(
@@ -292,7 +293,7 @@ fun GamePreparationOverlay(
                                         },
                                         enabled = !isBusy,
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(48.dp)
                                             .testTag("prep_close_btn"),
                                     ) {
                                         Icon(
@@ -546,7 +547,7 @@ fun GamePreparationOverlay(
                                 .fillMaxWidth()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF281512), MahoganyInk, Color(0xFF22110E)),
+                                        colors = listOf(HubPalette.Mahogany_FF281512, MahoganyInk, HubPalette.Mahogany_FF22110E),
                                     ),
                                 )
                                 .border(
@@ -1003,7 +1004,7 @@ private fun PrepDiceRollSeatCard(
                     if (seat.isBot) {
                         Icon(
                             imageVector = Icons.Default.SmartToy,
-                            contentDescription = "Bot",
+                            contentDescription = if (isPersian) "ربات هوشمند" else "Smart Bot",
                             tint = BurnishedGold,
                             modifier = Modifier.size(14.dp),
                         )
@@ -1429,7 +1430,7 @@ private fun DicePipFace(
         } else {
             Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                 val r = this.size.minDimension * 0.11f
-                val pipColor = Color(0xFF1D1412)
+                val pipColor = HubPalette.Mahogany_FF1D1412
                 val w = this.size.width
                 val h = this.size.height
                 val left = w * 0.22f

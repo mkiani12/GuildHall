@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.components
 
+import com.example.core.theme.RiskPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -384,7 +385,7 @@ private fun Tumbling3DDiceCenterStage(
                 listOf(
                     if (report.conquered && isFinalLanded) ImperialJade else LacquerRed,
                     BurnishedGoldBright,
-                    if (report.conquered && isFinalLanded) ImperialJade else Color(0xFF1D4E89),
+                    if (report.conquered && isFinalLanded) ImperialJade else RiskPalette.Cobalt_FF1D4E89,
                 )
             ),
         ),
@@ -427,7 +428,7 @@ private fun Tumbling3DDiceCenterStage(
                             event.isManualDice -> Quadruple(
                                 Icons.Default.Edit,
                                 strings.battleManualBadge,
-                                Color(0xFF3A2A22),
+                                RiskPalette.Sepia_FF3A2A22,
                                 BurnishedGoldBright,
                             )
                             else -> Quadruple(
@@ -556,9 +557,9 @@ private fun Tumbling3DDiceCenterStage(
                             .background(
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        Color(0xFF1F382D), // Deep vintage war-room baize center
-                                        Color(0xFF13221B),
-                                        Color(0xFF0E1612),
+                                        RiskPalette.Jade_FF1F382D, // Deep vintage war-room baize center
+                                        RiskPalette.Jade_FF13221B,
+                                        RiskPalette.Jade_FF0E1612,
                                     )
                                 )
                             )
@@ -718,7 +719,7 @@ private fun Tumbling3DDiceCenterStage(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
-                                                text = "VS",
+                                                text = strings.vsCompactLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontSize = 7.5.sp,
                                                     fontWeight = FontWeight.Black,
@@ -800,7 +801,7 @@ private fun Tumbling3DDiceCenterStage(
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
                                             ),
-                                            color = Color(0xFF90CAF9).copy(alpha = 0.88f * resultReveal.value),
+                                            color = RiskPalette.Cobalt_FF90CAF9.copy(alpha = 0.88f * resultReveal.value),
                                             maxLines = 1,
                                             modifier = Modifier.testTag("risk_3d_def_keep_summary"),
                                         )
@@ -840,8 +841,8 @@ private fun Tumbling3DDiceCenterStage(
                                     report.defenderModifiers.forEach { mod ->
                                         Surface(
                                             shape = RoundedCornerShape(999.dp),
-                                            color = Color(0xFF1D4E89).copy(alpha = 0.65f),
-                                            border = BorderStroke(0.8.dp, Color(0xFF90CAF9)),
+                                            color = RiskPalette.Cobalt_FF1D4E89.copy(alpha = 0.65f),
+                                            border = BorderStroke(0.8.dp, RiskPalette.Cobalt_FF90CAF9),
                                         ) {
                                             Text(
                                                 text = "🛡 ${formatModifierLabel(mod)}",
@@ -873,11 +874,11 @@ private fun Tumbling3DDiceCenterStage(
                                             color = if (atkWon) {
                                                 ImperialJade.copy(alpha = 0.28f)
                                             } else {
-                                                Color(0xFF1D4E89).copy(alpha = 0.44f)
+                                                RiskPalette.Cobalt_FF1D4E89.copy(alpha = 0.44f)
                                             },
                                             border = BorderStroke(
                                                 width = 1.dp,
-                                                color = if (atkWon) ImperialJade else Color(0xFF64B5F6),
+                                                color = if (atkWon) ImperialJade else RiskPalette.Cobalt_FF64B5F6,
                                             ),
                                         ) {
                                             Row(
@@ -897,7 +898,7 @@ private fun Tumbling3DDiceCenterStage(
                                                     Icon(
                                                         imageVector = Icons.Default.Shield,
                                                         contentDescription = null,
-                                                        tint = Color(0xFF90CAF9),
+                                                        tint = RiskPalette.Cobalt_FF90CAF9,
                                                         modifier = Modifier.size(11.dp),
                                                     )
                                                 }
@@ -923,7 +924,7 @@ private fun Tumbling3DDiceCenterStage(
                         Text(
                             text = "${event.attackerName}: -${strings.digits(displayedAtkLosses)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (displayedAtkLosses > 0) Color(0xFFFF8A80) else IvoryCardSurface.copy(alpha = 0.80f),
+                            color = if (displayedAtkLosses > 0) RiskPalette.Crimson_FFFF8A80 else IvoryCardSurface.copy(alpha = 0.80f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -931,7 +932,7 @@ private fun Tumbling3DDiceCenterStage(
                         Text(
                             text = "${event.defenderName}: -${strings.digits(displayedDefLosses)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (displayedDefLosses > 0) Color(0xFF7BE8B7) else IvoryCardSurface.copy(alpha = 0.80f),
+                            color = if (displayedDefLosses > 0) RiskPalette.Emerald_FF7BE8B7 else IvoryCardSurface.copy(alpha = 0.80f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.End,
@@ -978,8 +979,8 @@ private fun Tumbling3DDiceCenterStage(
                         val isOutOfTroops = activeRound.attackerArmiesAfter <= 1
                         Surface(
                             shape = RoundedCornerShape(9.dp),
-                            color = if (isOutOfTroops) LacquerRed.copy(alpha = 0.72f) else Color(0xFF3A2A1C),
-                            border = BorderStroke(1.dp, if (isOutOfTroops) Color(0xFFFF8A80) else BurnishedGold),
+                            color = if (isOutOfTroops) LacquerRed.copy(alpha = 0.72f) else RiskPalette.Amber_FF3A2A1C,
+                            border = BorderStroke(1.dp, if (isOutOfTroops) RiskPalette.Crimson_FFFF8A80 else BurnishedGold),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .graphicsLayer { alpha = 0.25f + 0.75f * resultReveal.value }
@@ -1016,7 +1017,7 @@ private fun Tumbling3DDiceCenterStage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
-                        .background(Color(0xFF2B1C16)),
+                        .background(RiskPalette.Mahogany_FF2B1C16),
                 ) {
                     val fillFraction = when {
                         isFinalLanded -> 0.55f + handoffProgress.value * 0.45f
@@ -1052,10 +1053,10 @@ private fun DiceFaceValueChip(
     compact: Boolean = false,
 ) {
     val bg = when {
-        isDropped -> Color(0xFF1A2024)
-        isWinner -> if (isAttacker) BurnishedGold else Color(0xFF2866AE)
-        isLoser -> Color(0xFF2A1D19)
-        else -> Color(0xFF1F2B24)
+        isDropped -> RiskPalette.Navy_FF1A2024
+        isWinner -> if (isAttacker) BurnishedGold else RiskPalette.Cobalt_FF2866AE
+        isLoser -> RiskPalette.Mahogany_FF2A1D19
+        else -> RiskPalette.Jade_FF1F2B24
     }
     val fg = when {
         isDropped -> IvoryCardSurface.copy(alpha = 0.48f)
@@ -1287,11 +1288,11 @@ private fun DrawScope.draw3DCubeFace(
     val corner = faceW * 0.20f
 
     // Rich tabletop enamel palettes
-    val lightFace = if (isAttacker) Color(0xFFD63232) else Color(0xFF3373BC)
-    val midFace = if (isAttacker) Color(0xFFA61A1A) else Color(0xFF1D4E89)
-    val darkFace = if (isAttacker) Color(0xFF6B0E0E) else Color(0xFF103159)
-    val sideFacetColor = if (isAttacker) Color(0xFF5A0A0A) else Color(0xFF0D284A)
-    val bottomFacetColor = if (isAttacker) Color(0xFF3E0606) else Color(0xFF081A33)
+    val lightFace = if (isAttacker) RiskPalette.Crimson_FFD63232 else RiskPalette.Cobalt_FF3373BC
+    val midFace = if (isAttacker) RiskPalette.Crimson_FFA61A1A else RiskPalette.Cobalt_FF1D4E89
+    val darkFace = if (isAttacker) RiskPalette.Mahogany_FF6B0E0E else RiskPalette.Navy_FF103159
+    val sideFacetColor = if (isAttacker) RiskPalette.Mahogany_FF5A0A0A else RiskPalette.Navy_FF0D284A
+    val bottomFacetColor = if (isAttacker) RiskPalette.Mahogany_FF3E0606 else RiskPalette.Navy_FF081A33
 
     // 1. Extruded 3D Side Facet (right or left depending on tilt)
     val sidePath = Path().apply {
@@ -1412,7 +1413,7 @@ private fun DrawScope.draw3DCubeFace(
         else -> listOf(c1 to c1, c3 to c1, c1 to c2, c3 to c2, c1 to c3, c3 to c3)
     }
 
-    val pipFill = if (isAttacker) Color(0xFFFFF8E7) else Color(0xFFF3F8FF)
+    val pipFill = if (isAttacker) RiskPalette.Ivory_FFFFF8E7 else RiskPalette.Ivory_FFF3F8FF
     coords.forEach { (nx, ny) ->
         val px = faceLeft + faceW * nx
         val py = faceTop + faceH * ny

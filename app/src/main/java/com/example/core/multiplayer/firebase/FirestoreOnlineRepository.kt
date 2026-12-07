@@ -3,13 +3,14 @@ package com.example.core.multiplayer.firebase
 import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.profile.PlayerNameUtils
 import com.example.core.preparation.GamePreparationCodec
 import com.example.core.preparation.GamePreparationState
 import com.example.core.registry.GameCatalog
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LedgerEvent
-import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.LotState
 import com.example.games.chinatown.model.PlayerAction
 import com.example.games.chinatown.model.PlayerState
@@ -189,6 +190,16 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         return (1..6).map { alphabet.random() }.joinToString("")
     }
 
+    companion object {
+        fun deduplicateLobbyRoster(roster: List<LobbySeat>): List<LobbySeat> =
+            PlayerNameUtils.deduplicateNames(
+                items = roster,
+                nameSelector = { it.name },
+                fallbackPrefix = "Player",
+                updater = { seat, finalName -> seat.copy(name = finalName) },
+            )
+    }
+
     private fun initialPhaseForGame(gameId: String): String = when (gameId) {
         GameCatalog.RISK_ID -> "REINFORCE"
         GameCatalog.MARS_ID -> "MARS_CORP_SELECT"
@@ -365,7 +376,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                     ready = true,
                     host = false,
                 )
-                val newRoster = room.roster + newSeat
+                val newRoster = deduplicateLobbyRoster(room.roster + newSeat)
                 val newRosterMaps = newRoster.map { seat ->
                     mapOf(
                         "uid" to seat.id,
@@ -1165,7 +1176,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
 
         val rosterRaw = data["roster"] as? List<*> ?: emptyList<Any>()
         val prepRequests = mutableMapOf<String, OnlinePrepSeatRequest>()
-        val roster = rosterRaw.mapNotNull { entry ->
+        val rawRoster = rosterRaw.mapNotNull { entry ->
             val m = entry as? Map<String, Any?> ?: return@mapNotNull null
             val uid = m["uid"] as? String ?: return@mapNotNull null
             val reqNonce = m["prepReqNonce"] as? String
@@ -1189,6 +1200,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 host = uid == hostUid,
             )
         }
+        val roster = deduplicateLobbyRoster(rawRoster)
 
         val boardStateMap = data["boardState"] as? Map<String, Any?>
         val parsedGameState = if (
@@ -1276,23 +1288,25 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
 
     private fun encodeGameStateToMap(state: GameState): Map<String, Any> {
         val playersList = state.players.map { p ->
-            mapOf(
-                "id" to p.id,
-                "name" to p.name,
-                "colorIndex" to p.colorIndex,
-                "avatarId" to p.avatarId,
-                "isBot" to p.isBot,
-                "cash" to p.cash,
-                "dealtLotIds" to p.dealtLotIds,
-                "lotSelectionDone" to p.lotSelectionDone,
-                "shopsDrawnThisYear" to p.shopsDrawnThisYear,
-                "shopHand" to p.shopHand,
-                "doneTrading" to p.doneTrading,
-                "doneBuilding" to p.doneBuilding,
-                "lastRoundIncome" to p.lastRoundIncome,
-                "dealsClosed" to p.dealsClosed,
-                "cashSpentInTrades" to p.cashSpentInTrades,
-            )
+            buildMap<String, Any> {
+                put("id", p.id)
+                put("name", p.name)
+                put("colorIndex", p.colorIndex)
+                put("avatarId", p.avatarId)
+                put("isBot", p.isBot)
+                put("replacedByBotFromHuman", p.replacedByBotFromHuman)
+                p.disconnectedAtEpochMs?.let { put("disconnectedAtEpochMs", it) }
+                put("cash", p.cash)
+                put("dealtLotIds", p.dealtLotIds)
+                put("lotSelectionDone", p.lotSelectionDone)
+                put("shopsDrawnThisYear", p.shopsDrawnThisYear)
+                put("shopHand", p.shopHand)
+                put("doneTrading", p.doneTrading)
+                put("doneBuilding", p.doneBuilding)
+                put("lastRoundIncome", p.lastRoundIncome)
+                put("dealsClosed", p.dealsClosed)
+                put("cashSpentInTrades", p.cashSpentInTrades)
+            }
         }
         val lotsMap = state.boardLots.entries
             .filter { it.value.ownerId != null || it.value.businessType != null }
@@ -1350,6 +1364,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 colorIndex = (m["colorIndex"] as? Number)?.toInt() ?: 0,
                 avatarId = (m["avatarId"] as? Number)?.toInt() ?: 0,
                 isBot = m["isBot"] as? Boolean ?: false,
+                disconnectedAtEpochMs = (m["disconnectedAtEpochMs"] as? Number)?.toLong(),
+                replacedByBotFromHuman = m["replacedByBotFromHuman"] as? Boolean ?: false,
                 cash = (m["cash"] as? Number)?.toInt() ?: 50_000,
                 dealtLotIds = (m["dealtLotIds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
                 lotSelectionDone = m["lotSelectionDone"] as? Boolean ?: false,

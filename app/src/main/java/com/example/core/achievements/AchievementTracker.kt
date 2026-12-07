@@ -286,7 +286,9 @@ object AchievementEvaluator {
             .ifEmpty { listOf(gameState.players.first()) }
 
         val chains = ChinatownEngine.computeAllBusinessChains(gameState.boardLots)
-        val topCash = gameState.players.maxOf { it.cash }
+        val rankedAll = ChinatownEngine.rankPlayers(gameState)
+        val topWinnerId = rankedAll.firstOrNull()?.id
+        val rankIndex = rankedAll.mapIndexed { idx, p -> p.id to idx }.toMap()
         val nextMatchesCompleted = existingState.matchesCompleted + 1
 
         // Map each earned AchievementId -> best achieving PlayerState in this match
@@ -298,8 +300,8 @@ object AchievementEvaluator {
             }
         }
 
-        // Order candidates by descending cash so top performer is credited if multiple tie
-        val orderedCandidates = candidates.sortedByDescending { it.cash }
+        // Order candidates by canonical rank so tie-breaker winner is credited
+        val orderedCandidates = candidates.sortedBy { rankIndex[it.id] ?: Int.MAX_VALUE }
 
         var matchWins = 0
         var matchDeals = 0
@@ -318,7 +320,7 @@ object AchievementEvaluator {
                 .values
                 .maxOrNull() ?: 0
 
-            val isWinner = player.cash == topCash
+            val isWinner = player.id == topWinnerId
             if (isWinner) matchWins++
             matchDeals += player.dealsClosed
             matchSpent += player.cashSpentInTrades

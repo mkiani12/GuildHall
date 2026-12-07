@@ -1,5 +1,6 @@
 package com.example.hub
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -74,8 +75,8 @@ import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
+import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
-import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskVictoryMode
 
@@ -223,7 +224,7 @@ fun AdvanceCreateRoomDialog(
                         .fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF2D1916), MahoganyInk)
+                                colors = listOf(HubPalette.Mahogany_FF2D1916, MahoganyInk)
                             )
                         )
                         .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),

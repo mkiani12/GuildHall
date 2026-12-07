@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -385,8 +387,8 @@ fun ChinatownBoardCanvas(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0x14FFF5DF),
-                            Color(0x22261810),
+                            ChinatownPalette.Alpha14Sepia_14FFF5DF,
+                            ChinatownPalette.Alpha22Amber_22261810,
                         ),
                         center = Offset(mapLeft + mapW * 0.5f, mapTop + mapH * 0.5f),
                         radius = maxOf(mapW, mapH) * 0.72f,
@@ -404,14 +406,14 @@ fun ChinatownBoardCanvas(
                     bottom = originY + totalGridH + innerRoadPad,
                 )
                 drawRoundRect(
-                    color = Color(0xE04E5459),
+                    color = ChinatownPalette.AlphaE0Navy_E04E5459,
                     topLeft = roadRect.topLeft,
                     size = roadRect.size,
                     cornerRadius = CornerRadius(cellSize * 0.30f, cellSize * 0.30f),
                 )
                 // Subtle warm weathered stone rim around the inner avenue ring
                 drawRoundRect(
-                    color = Color(0x88D9C5A3),
+                    color = ChinatownPalette.Alpha88Sepia_88D9C5A3,
                     topLeft = roadRect.topLeft,
                     size = roadRect.size,
                     cornerRadius = CornerRadius(cellSize * 0.30f, cellSize * 0.30f),
@@ -535,14 +537,14 @@ fun ChinatownBoardCanvas(
                 )
                 drawRoundRect(
                     brush = Brush.linearGradient(
-                        listOf(Color(0xFF83B178), ColumbusParkGrass, Color(0xFF6B9762))
+                        listOf(ChinatownPalette.Emerald_FF83B178, ColumbusParkGrass, ChinatownPalette.Emerald_FF6B9762)
                     ),
                     topLeft = parkRect.topLeft,
                     size = parkRect.size,
                     cornerRadius = CornerRadius(cellSize * 0.24f, cellSize * 0.24f),
                 )
                 drawRoundRect(
-                    color = Color(0xFFE7D7BA),
+                    color = ChinatownPalette.Sepia_FFE7D7BA,
                     topLeft = parkRect.topLeft,
                     size = parkRect.size,
                     cornerRadius = CornerRadius(cellSize * 0.24f, cellSize * 0.24f),
@@ -556,7 +558,7 @@ fun ChinatownBoardCanvas(
                         parkRect.center.x + cellSize * 0.05f, parkRect.bottom - cellSize * 0.08f,
                     )
                 }
-                drawPath(parkPath, color = Color(0xFFEBDDC3), style = Stroke(width = cellSize * 0.10f))
+                drawPath(parkPath, color = ChinatownPalette.Sepia_FFEBDDC3, style = Stroke(width = cellSize * 0.10f))
                 val treeCenters = listOf(
                     Triple(parkRect.left + parkRect.width * 0.28f, parkRect.top + parkRect.height * 0.22f, cellSize * 0.22f),
                     Triple(parkRect.left + parkRect.width * 0.72f, parkRect.top + parkRect.height * 0.30f, cellSize * 0.18f),
@@ -566,7 +568,7 @@ fun ChinatownBoardCanvas(
                 treeCenters.forEach { (tx, ty, tr) ->
                     drawCircle(Color.Black.copy(alpha = 0.20f), tr, Offset(tx + 2f, ty + 2.5f))
                     drawCircle(ColumbusParkFoliage, tr, Offset(tx, ty))
-                    drawCircle(Color(0xFF7CB26F), tr * 0.62f, Offset(tx - tr * 0.18f, ty - tr * 0.18f))
+                    drawCircle(ChinatownPalette.Emerald_FF7CB26F, tr * 0.62f, Offset(tx - tr * 0.18f, ty - tr * 0.18f))
                 }
                 // Mini park pagoda roof
                 drawCircle(LacquerRed, cellSize * 0.13f, Offset(parkRect.center.x, parkRect.center.y))
@@ -586,7 +588,7 @@ fun ChinatownBoardCanvas(
                     cornerRadius = CornerRadius(cellSize * 0.22f, cellSize * 0.22f),
                 )
                 drawRoundRect(
-                    brush = Brush.linearGradient(listOf(Color(0xFFE8DAC0), ChathamPlazaStone)),
+                    brush = Brush.linearGradient(listOf(ChinatownPalette.Sepia_FFE8DAC0, ChathamPlazaStone)),
                     topLeft = plazaRect.topLeft,
                     size = plazaRect.size,
                     cornerRadius = CornerRadius(cellSize * 0.22f, cellSize * 0.22f),
@@ -599,9 +601,9 @@ fun ChinatownBoardCanvas(
                     style = Stroke(width = 1.8f),
                 )
                 // Central turquoise fountain with subtle water ripples + twin crimson pagoda corners
-                drawCircle(Color(0xFFD5C4A1), cellSize * 0.34f, plazaRect.center)
+                drawCircle(ChinatownPalette.Sepia_FFD5C4A1, cellSize * 0.34f, plazaRect.center)
                 drawCircle(BurnishedGold, cellSize * 0.34f, plazaRect.center, style = Stroke(width = 1.6f))
-                drawCircle(Color(0xFF4CA69E), cellSize * 0.23f, plazaRect.center)
+                drawCircle(ChinatownPalette.Teal_FF4CA69E, cellSize * 0.23f, plazaRect.center)
                 drawFountainRipples(
                     center = plazaRect.center,
                     basinRadius = cellSize * 0.23f,
@@ -635,7 +637,7 @@ fun ChinatownBoardCanvas(
                         val l = cellLeft(spec.gridCol) - curbPad
                         val t = cellTop(spec.gridRow) - curbPad
                         drawRoundRect(
-                            color = if (isFocused) BurnishedGold.copy(alpha = 0.85f) else Color(0xFFC3AE8C),
+                            color = if (isFocused) BurnishedGold.copy(alpha = 0.85f) else ChinatownPalette.Sepia_FFC3AE8C,
                             topLeft = Offset(l, t),
                             size = Size(cellSize + curbPad * 2f, cellSize + curbPad * 2f),
                             cornerRadius = curbCorner,
@@ -647,7 +649,7 @@ fun ChinatownBoardCanvas(
                         val l = cellLeft(spec.gridCol) - innerPad
                         val t = cellTop(spec.gridRow) - innerPad
                         drawRoundRect(
-                            color = if (isFocused) Color(0xFFFFF7E5) else Color(0xFFF2E6CE),
+                            color = if (isFocused) ChinatownPalette.Ivory_FFFFF7E5 else ChinatownPalette.Sepia_FFF2E6CE,
                             topLeft = Offset(l, t),
                             size = Size(cellSize + innerPad * 2f, cellSize + innerPad * 2f),
                             cornerRadius = CornerRadius(cellSize * 0.18f, cellSize * 0.18f),
@@ -770,7 +772,7 @@ fun ChinatownBoardCanvas(
                         // Warm cream linen cardboard tile body
                         drawRoundRect(
                             brush = Brush.verticalGradient(
-                                listOf(IvoryCardSurface, Color(0xFFF6ECDA)),
+                                listOf(IvoryCardSurface, ChinatownPalette.Ivory_FFF6ECDA),
                                 startY = rect.top,
                                 endY = rect.bottom,
                             ),
@@ -869,7 +871,7 @@ fun ChinatownBoardCanvas(
                             isSelectedKeep -> BurnishedGoldBright.copy(alpha = 0.48f)
                             isDealt -> LacquerRed.copy(alpha = 0.22f * pulseAlpha)
                             isBuildableHighlight -> ImperialJade.copy(alpha = 0.24f * pulseAlpha)
-                            else -> Color(0xFFFAF3E3)
+                            else -> ChinatownPalette.Ivory_FFFAF3E3
                         }
                         drawRoundRect(
                             color = basePlotColor,
@@ -878,7 +880,7 @@ fun ChinatownBoardCanvas(
                             cornerRadius = tileCorner,
                         )
                         drawRoundRect(
-                            color = Color(0xFFA99375),
+                            color = ChinatownPalette.Sepia_FFA99375,
                             topLeft = rect.topLeft,
                             size = rect.size,
                             cornerRadius = tileCorner,
@@ -988,7 +990,7 @@ fun ChinatownBoardCanvas(
                         )
                         drawRoundRect(
                             brush = Brush.verticalGradient(
-                                listOf(Color(0xFF421A17), MahoganyInk),
+                                listOf(ChinatownPalette.Mahogany_FF421A17, MahoganyInk),
                                 startY = pillTop,
                                 endY = pillTop + pillH,
                             ),
@@ -1027,7 +1029,7 @@ fun ChinatownBoardCanvas(
             // 8. FIXED TOP MAHOGANY BOARD RAIL: Ornate Lacquer & Gold Year 1–6 Lantern Track
             drawRect(
                 brush = Brush.verticalGradient(
-                    listOf(Color(0xFF3E221A), BoardWoodFrame, Color(0xFF21120E)),
+                    listOf(ChinatownPalette.Mahogany_FF3E221A, BoardWoodFrame, ChinatownPalette.Mahogany_FF21120E),
                     startY = 0f,
                     endY = mapTop - 1f,
                 ),
@@ -1039,7 +1041,7 @@ fun ChinatownBoardCanvas(
             val bannerPadY = (mapTop - 2f) * 0.14f
             val bannerH = (mapTop - 2f) - bannerPadY * 2f
             drawRoundRect(
-                color = Color(0xFF5A1111),
+                color = ChinatownPalette.Mahogany_FF5A1111,
                 topLeft = Offset(bannerPadX, bannerPadY),
                 size = Size(canvasW - bannerPadX * 2f, bannerH),
                 cornerRadius = CornerRadius(bannerH * 0.5f, bannerH * 0.5f),
@@ -1117,7 +1119,7 @@ fun ChinatownBoardCanvas(
                     color = when {
                         isCurrent -> LacquerRed
                         isPast -> ImperialJade
-                        else -> Color(0xFF3A1A16)
+                        else -> ChinatownPalette.Mahogany_FF3A1A16
                     },
                     radius = r,
                     center = Offset(x, trackY),
@@ -1197,7 +1199,9 @@ fun ChinatownBoardCanvas(
                     color = LacquerRed,
                     border = BorderStroke(1.5.dp, BurnishedGoldBright),
                     shadowElevation = 6.dp,
-                    modifier = Modifier.testTag("back_to_full_map_button"),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("back_to_full_map_button"),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1302,7 +1306,7 @@ private fun DrawScope.drawStreetPlaque(
     val boxH = textPaint.textSize + padY * 2f
     val topLeft = Offset(center.x - boxW / 2f, center.y - boxH / 2f)
     drawRoundRect(
-        color = Color(0xE6144232),
+        color = ChinatownPalette.AlphaE6Jade_E6144232,
         topLeft = topLeft,
         size = Size(boxW, boxH),
         cornerRadius = CornerRadius(boxH * 0.32f, boxH * 0.32f),

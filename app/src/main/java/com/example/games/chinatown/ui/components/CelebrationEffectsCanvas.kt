@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -34,11 +35,11 @@ private const val TWO_PI = (2.0 * PI).toFloat()
 
 private val CelebrationPalette = listOf(
     BurnishedGoldBright,         // Burnished Lunar Gold
-    Color(0xFFFF4E3A),           // Festive Vermilion Red
-    Color(0xFF34D399),           // Imperial Jade Spark
-    Color(0xFFFFC857),           // Warm Lantern Amber
-    Color(0xFFFFF4D6),           // Pearl Ivory Sparkle
-    Color(0xFF5AB4FF),           // Harbor Sapphire
+    ChinatownPalette.Crimson_FFFF4E3A,           // Festive Vermilion Red
+    ChinatownPalette.Emerald_FF34D399,           // Imperial Jade Spark
+    ChinatownPalette.Amber_FFFFC857,           // Warm Lantern Amber
+    ChinatownPalette.Gold_FFFFF4D6,           // Pearl Ivory Sparkle
+    ChinatownPalette.Cobalt_FF5AB4FF,           // Harbor Sapphire
     LacquerRed,                  // Deep Lacquer Crimson
     ImperialJadeLight,           // Jade Leaf
 )
@@ -82,7 +83,7 @@ private fun buildFireworkShells(): List<FireworkShellSpec> = listOf(
         periodSec = 3.4f,
         phaseOffsetSec = 0.2f,
         primaryColor = BurnishedGoldBright,
-        secondaryColor = Color(0xFFFF4E3A),
+        secondaryColor = ChinatownPalette.Crimson_FFFF4E3A,
         sparkCount = 26,
         radiusFrac = 0.19f,
         angleSeed = 0.15f,
@@ -93,8 +94,8 @@ private fun buildFireworkShells(): List<FireworkShellSpec> = listOf(
         burstYFrac = 0.18f,
         periodSec = 3.8f,
         phaseOffsetSec = 1.45f,
-        primaryColor = Color(0xFFFF4E3A),
-        secondaryColor = Color(0xFFFFF4D6),
+        primaryColor = ChinatownPalette.Crimson_FFFF4E3A,
+        secondaryColor = ChinatownPalette.Gold_FFFFF4D6,
         sparkCount = 28,
         radiusFrac = 0.21f,
         angleSeed = 0.72f,
@@ -105,7 +106,7 @@ private fun buildFireworkShells(): List<FireworkShellSpec> = listOf(
         burstYFrac = 0.11f,
         periodSec = 4.2f,
         phaseOffsetSec = 2.65f,
-        primaryColor = Color(0xFF34D399),
+        primaryColor = ChinatownPalette.Emerald_FF34D399,
         secondaryColor = BurnishedGoldBright,
         sparkCount = 30,
         radiusFrac = 0.22f,
@@ -117,8 +118,8 @@ private fun buildFireworkShells(): List<FireworkShellSpec> = listOf(
         burstYFrac = 0.34f,
         periodSec = 4.6f,
         phaseOffsetSec = 3.4f,
-        primaryColor = Color(0xFFFFC857),
-        secondaryColor = Color(0xFF5AB4FF),
+        primaryColor = ChinatownPalette.Amber_FFFFC857,
+        secondaryColor = ChinatownPalette.Cobalt_FF5AB4FF,
         sparkCount = 22,
         radiusFrac = 0.16f,
         angleSeed = 2.04f,
@@ -129,7 +130,7 @@ private fun buildFireworkShells(): List<FireworkShellSpec> = listOf(
         burstYFrac = 0.33f,
         periodSec = 4.3f,
         phaseOffsetSec = 0.9f,
-        primaryColor = Color(0xFF5AB4FF),
+        primaryColor = ChinatownPalette.Cobalt_FF5AB4FF,
         secondaryColor = BurnishedGoldBright,
         sparkCount = 22,
         radiusFrac = 0.16f,
@@ -141,8 +142,8 @@ private fun buildFireworkShells(): List<FireworkShellSpec> = listOf(
         burstYFrac = 0.23f,
         periodSec = 5.1f,
         phaseOffsetSec = 2.05f,
-        primaryColor = Color(0xFFFFF4D6),
-        secondaryColor = Color(0xFFFF4E3A),
+        primaryColor = ChinatownPalette.Gold_FFFFF4D6,
+        secondaryColor = ChinatownPalette.Crimson_FFFF4E3A,
         sparkCount = 24,
         radiusFrac = 0.17f,
         angleSeed = 0.44f,
@@ -154,7 +155,7 @@ private fun buildFireworkShells(): List<FireworkShellSpec> = listOf(
         periodSec = 4.9f,
         phaseOffsetSec = 3.85f,
         primaryColor = BurnishedGoldBright,
-        secondaryColor = Color(0xFF34D399),
+        secondaryColor = ChinatownPalette.Emerald_FF34D399,
         sparkCount = 24,
         radiusFrac = 0.18f,
         angleSeed = 1.63f,
@@ -243,8 +244,8 @@ fun CelebrationFireworksAndConfettiCanvas(
             if (salvoAge in 0f..2.6f) {
                 val salvoSpecs = listOf(
                     Triple(0.24f, 0.17f, BurnishedGoldBright),
-                    Triple(0.50f, 0.12f, Color(0xFFFF4E3A)),
-                    Triple(0.76f, 0.17f, Color(0xFF34D399)),
+                    Triple(0.50f, 0.12f, ChinatownPalette.Crimson_FFFF4E3A),
+                    Triple(0.76f, 0.17f, ChinatownPalette.Emerald_FF34D399),
                 )
                 salvoSpecs.forEachIndexed { idx, (bx, by, col) ->
                     val delay = idx * 0.14f

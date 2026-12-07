@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -260,7 +261,7 @@ private fun PlayerDashboardSeatCard(
         targetValue = when {
             isActiveTurn -> BurnishedGoldBright
             isInspected -> BurnishedGold
-            else -> Color(0xFF4A352D)
+            else -> ChinatownPalette.Mahogany_FF4A352D
         },
         animationSpec = tween(220),
         label = "seatBorderColor",
@@ -276,15 +277,15 @@ private fun PlayerDashboardSeatCard(
         if (isActiveTurn) {
             Brush.horizontalGradient(
                 colors = listOf(
-                    Color(0xFF421A17),
-                    Color(0xFF2D1916),
+                    ChinatownPalette.Mahogany_FF421A17,
+                    ChinatownPalette.Mahogany_FF2D1916,
                 )
             )
         } else {
             Brush.horizontalGradient(
                 colors = listOf(
-                    Color(0xFF281D1A),
-                    Color(0xFF221816),
+                    ChinatownPalette.Mahogany_FF281D1A,
+                    ChinatownPalette.Mahogany_FF221816,
                 )
             )
         }
@@ -416,7 +417,7 @@ private fun PlayerDashboardSeatCard(
                                     fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum",
                                 ),
-                                color = if (isActiveTurn) BurnishedGoldBright else Color(0xFFE5C478),
+                                color = if (isActiveTurn) BurnishedGoldBright else ChinatownPalette.Amber_FFE5C478,
                                 maxLines = 1,
                                 softWrap = false,
                             )
@@ -430,7 +431,7 @@ private fun PlayerDashboardSeatCard(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = Color(0xFF7BE0B8),
+                            color = ChinatownPalette.Emerald_FF7BE0B8,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -533,7 +534,7 @@ private fun PlayerQuickInspectStrip(
     val strings = LocalAppStrings.current
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF2B1E1B),
+        color = ChinatownPalette.Mahogany_FF2B1E1B,
         border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -596,7 +597,7 @@ private fun PlayerQuickInspectStrip(
                         QuickStatItem(
                             icon = Icons.Default.TrendingUp,
                             text = "+${strings.formatUsd(projectedIncome)}${strings.perYearSuffix}",
-                            tint = Color(0xFF7BE0B8),
+                            tint = ChinatownPalette.Emerald_FF7BE0B8,
                         )
                         QuickStatItem(
                             icon = Icons.Default.GridView,
@@ -627,12 +628,12 @@ private fun PlayerQuickInspectStrip(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PersonAdd,
-                                contentDescription = if (strings.isPersian) "افزودن دوست" else "Add Friend",
+                                contentDescription = strings.addFriendContentDesc,
                                 tint = IvoryCardSurface,
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
-                                text = if (strings.isPersian) "دوست" else "Add",
+                                text = strings.addFriendShortLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = IvoryCardSurface,
                                 fontWeight = FontWeight.Bold,
@@ -647,7 +648,7 @@ private fun PlayerQuickInspectStrip(
                         border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
                     ) {
                         Text(
-                            text = if (strings.isPersian) "ارسال شد" else "Pending",
+                            text = strings.pendingShortLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                             color = BurnishedGoldBright,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
@@ -662,7 +663,7 @@ private fun PlayerQuickInspectStrip(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Person,
-                        contentDescription = if (strings.isPersian) "مشاهده پروفایل" else "View Profile",
+                        contentDescription = strings.viewProfileContentDesc,
                         tint = BurnishedGoldBright,
                         modifier = Modifier.size(18.dp),
                     )
@@ -743,13 +744,4 @@ private fun isPlayerDoneInPhase(player: PlayerState, phase: GamePhase): Boolean 
     GamePhase.TRADE -> player.doneTrading
     GamePhase.BUILD -> player.doneBuilding
     GamePhase.INCOME, GamePhase.GAME_OVER -> false
-}
-
-private fun extractMonogram(name: String): String {
-    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    return when {
-        parts.isEmpty() -> "?"
-        parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
-        else -> parts[0].take(2).uppercase()
-    }
 }

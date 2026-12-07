@@ -37,6 +37,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.LocalIsDarkTheme
+import com.example.core.audio.rememberBoardHaptics
 import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.engine.MarsRulesEngine
 import com.example.games.mars.model.MarsMatchState
@@ -61,6 +62,7 @@ fun MarsGlobalParametersDialog(
     onDismiss: () -> Unit,
 ) {
     val isDark = LocalIsDarkTheme.current
+    val haptics = rememberBoardHaptics()
     val fa = strings.isPersian
     val tempStatus = computeTempBonusStatus(state.temperature)
     val o2Status = computeOxygenBonusStatus(state.oxygen)
@@ -101,8 +103,14 @@ fun MarsGlobalParametersDialog(
                         color = MarsTokens.uiAccentGold,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurface)
+                    IconButton(
+                        onClick = {
+                            haptics.cardTap()
+                            onDismiss()
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = strings.closeDesc, tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
 
@@ -151,7 +159,7 @@ fun MarsGlobalParametersDialog(
                                     } else {
                                         if (fa) "تکمیل ✓" else "MAX ✓"
                                     },
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MarsTokens.uiAccentGold,
@@ -194,7 +202,7 @@ fun MarsGlobalParametersDialog(
                                                 ) {
                                                     Text(
                                                         text = "${t}°",
-                                                        fontFamily = MarsTokens.TelemetryMono,
+                                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                                         fontSize = 8.sp,
                                                         fontWeight = if (isCurrent || isBonusNode) FontWeight.Black else FontWeight.SemiBold,
                                                         color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onSurface,
@@ -280,7 +288,7 @@ fun MarsGlobalParametersDialog(
                                     } else {
                                         if (fa) "تکمیل ✓" else "MAX ✓"
                                     },
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MarsTokens.uiJadeAccent,
@@ -324,7 +332,7 @@ fun MarsGlobalParametersDialog(
                                                 ) {
                                                     Text(
                                                         text = "$pct%",
-                                                        fontFamily = MarsTokens.TelemetryMono,
+                                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                                         fontSize = 8.5.sp,
                                                         fontWeight = if (isCurrent || isBonusNode) FontWeight.Black else FontWeight.SemiBold,
                                                         color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onSurface,
@@ -392,7 +400,7 @@ fun MarsGlobalParametersDialog(
                                         if (fa) "تکمیل ✓" else "MAX ✓"
                                     } else if (fa) "$oceansRemaining باقی‌مانده · همجواری +$oceanAdjBonus M€"
                                     else "$oceansRemaining remaining · +$oceanAdjBonus M€ adj",
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MarsTokens.OceanCerulean,
@@ -420,7 +428,7 @@ fun MarsGlobalParametersDialog(
                                             MarsMiniHexTileIcon(tileType = MarsTileType.OCEAN, size = 13.dp)
                                             Text(
                                                 text = "$idx",
-                                                fontFamily = MarsTokens.TelemetryMono,
+                                                fontFamily = MarsTokens.telemetryMonoFont(),
                                                 fontSize = 9.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (placed) MarsTokens.OceanCerulean else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -475,7 +483,7 @@ private fun GlobalMilestoneRow(
             icon()
             Text(
                 text = thresholdLabel,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Black,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -496,7 +504,7 @@ private fun GlobalMilestoneRow(
                     Icon(Icons.Default.Check, contentDescription = null, tint = MarsTokens.uiJadeAccent, modifier = Modifier.size(13.dp))
                     Text(
                         text = claimedText,
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = MarsTokens.uiJadeAccent,
@@ -505,7 +513,7 @@ private fun GlobalMilestoneRow(
             } else {
                 Text(
                     text = remainingText,
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isNextTarget) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,

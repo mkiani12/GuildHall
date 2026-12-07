@@ -19,13 +19,14 @@ import com.example.core.preparation.GamePreparationEngine
 import com.example.core.preparation.GamePreparationState
 import com.example.core.preparation.PreparationActionTypes
 import com.example.core.preparation.PreparationPhase
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.profile.PlayerNameUtils
 import com.example.core.profile.UserPreferencesStore
 import com.example.core.registry.GameCatalog
 import com.example.core.storage.ActiveMatchPersistenceStore
 import com.example.core.storage.SavedLocalMatchRecord
 import com.example.core.storage.SavedLocalMatchSummary
-import com.example.games.chinatown.model.GameMode
-import com.example.games.chinatown.model.LobbySeat
 import com.example.games.risk.engine.RiskBotAi
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskStateCodec
@@ -465,7 +466,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 colorIndex = color,
                 ready = true,
                 host = false,
-                avatarId = (nextIdx * 4 + 3) % 24,
+                avatarId = (nextIdx * 4 + 3) % 30,
                 isBot = true,
             )
             cur.copy(passAndPlaySeats = cur.passAndPlaySeats + seat)
@@ -623,7 +624,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun startNearbyMatchAsHost(overrideSeats: List<LobbySeat>? = null) {
         val cur = _uiState.value
         if (nearbyState.value.role != NearbyRole.HOST) return
-        val seats = overrideSeats ?: cur.nearbyRoster.ifEmpty { nearbyRawSeats.toList() }
+        val deduplicatedSeats = PlayerNameUtils.deduplicateNames(
+            items = (overrideSeats ?: cur.nearbyRoster.ifEmpty { nearbyRawSeats.toList() }),
+            nameSelector = { it.name },
+            fallbackPrefix = "Commander",
+            updater = { seat, finalName -> seat.copy(name = finalName) },
+        )
+        val seats = deduplicatedSeats
         if (seats.size !in 2..6) {
             postBanner("Need 2 to 6 commanders connected to launch Risk.")
             return
@@ -1006,7 +1013,12 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         if (room.hostUid != uid || room.gameId != GameCatalog.RISK_ID || room.status != "LOBBY") return
-        val seats = overrideSeats ?: room.roster
+        val seats = PlayerNameUtils.deduplicateNames(
+            items = overrideSeats ?: room.roster,
+            nameSelector = { it.name },
+            fallbackPrefix = "Commander",
+            updater = { seat, finalName -> seat.copy(name = finalName) },
+        )
         if (seats.size !in 2..6) {
             postBanner("Need 2 to 6 commanders in the online lobby to start Risk.")
             return
@@ -1164,7 +1176,12 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             when (actionType) {
                 RiskActionTypes.HEARTBEAT -> {
                     onlineMemberLastSeenMs[env.senderUid] = nowMs
-                    val patched = RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    val seat = latest.playerById(env.senderUid)
+                    val patched = if (seat != null && seat.isBot && (seat.originalHumanSeat || seat.replacedByBotReason != null)) {
+                        RiskEngine.reclaimSeatFromBot(latest, env.senderUid)
+                    } else {
+                        RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    }
                     if (patched.revision != latest.revision) {
                         latest = patched
                         seatStateChanged = true
@@ -1188,7 +1205,12 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 else -> {
                     onlineMemberLastSeenMs[env.senderUid] = nowMs
-                    val reconnected = RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    val seat = latest.playerById(env.senderUid)
+                    val reconnected = if (seat != null && seat.isBot && (seat.originalHumanSeat || seat.replacedByBotReason != null)) {
+                        RiskEngine.reclaimSeatFromBot(latest, env.senderUid)
+                    } else {
+                        RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    }
                     if (reconnected.revision != latest.revision) {
                         latest = reconnected
                         seatStateChanged = true

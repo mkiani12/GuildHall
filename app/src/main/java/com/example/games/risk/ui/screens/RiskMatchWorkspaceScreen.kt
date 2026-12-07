@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -70,8 +72,8 @@ import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.MatchRecoveryOverlay
-import com.example.games.chinatown.model.GameMode
-import com.example.games.chinatown.viewmodel.RoomChatUiState
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.ui.RiskStringBundle
@@ -513,6 +515,8 @@ fun RiskMatchWorkspaceScreen(
                             shadowElevation = 6.dp,
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
+                                .displayCutoutPadding()
+                                .navigationBarsPadding()
                                 .testTag("risk_dock_expand_btn"),
                         ) {
                             Column(

@@ -1,0 +1,365 @@
+package com.example
+
+import com.example.core.achievements.AchievementEvaluator
+import com.example.core.achievements.AchievementId
+import com.example.core.achievements.LocalAchievementState
+import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.multiplayer.nearby.NearbySeatReconciler
+import com.example.core.registry.GameCatalog
+import com.example.core.registry.GuildPlayMode
+import com.example.games.chinatown.engine.ChinatownBoardLayout
+import com.example.games.chinatown.engine.ChinatownDisconnectSupport
+import com.example.games.chinatown.engine.ChinatownEngine
+import com.example.games.chinatown.engine.ChinatownSmartBotEngine
+import com.example.games.chinatown.model.BusinessType
+import com.example.games.chinatown.model.GamePhase
+import com.example.games.chinatown.model.GameState
+import com.example.games.chinatown.model.LotState
+import com.example.games.chinatown.model.PlayerState
+import com.example.games.mars.engine.MarsDisconnectManager
+import com.example.games.mars.engine.MarsRulesEngine
+import com.example.games.mars.model.MarsPlayMode
+import com.example.games.mars.model.MarsSeatConfig
+import com.example.games.risk.engine.RiskEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+/**
+ * Automated compliance verification covering CONTRIBUTING.md platform standards
+ * across GameCatalog, Chinatown 1965, Risk: Global Conquest, Terraforming Mars,
+ * achievement evaluators, disconnect/bot-takeover/seat-reclaim, and roster dedup.
+ */
+class ContributingGuideComplianceTest {
+
+    @Test
+    fun `GameCatalog registers all three games with EN and FA metadata and 3 modes`() {
+        val ids = GameCatalog.allGames.map { it.gameId }.toSet()
+        assertEquals(
+            setOf(GameCatalog.CHINATOWN_ID, GameCatalog.RISK_ID, GameCatalog.MARS_ID),
+            ids,
+        )
+        val requiredModes = listOf(
+            GuildPlayMode.NEARBY_LOCAL,
+            GuildPlayMode.PASS_AND_PLAY,
+            GuildPlayMode.ONLINE,
+        )
+        GameCatalog.allGames.forEach { game ->
+            assertEquals("Supported modes mismatch for ${game.gameId}", requiredModes, game.supportedModes)
+            assertTrue(game.titleEn.isNotBlank())
+            assertTrue(game.titleFa.isNotBlank())
+            assertTrue(game.subtitleEn.isNotBlank())
+            assertTrue(game.subtitleFa.isNotBlank())
+            assertTrue(game.badgeEn.isNotBlank())
+            assertTrue(game.badgeFa.isNotBlank())
+        }
+    }
+
+    @Test
+    fun `Chinatown 6-year bot simulation finishes cleanly and yields ranked winner`() {
+        val seats = listOf(
+            LobbySeat(id = "b1", name = "Bot 1", colorIndex = 0, isBot = true),
+            LobbySeat(id = "b2", name = "Bot 2", colorIndex = 1, isBot = true),
+            LobbySeat(id = "b3", name = "Bot 3", colorIndex = 2, isBot = true),
+        )
+        var state = ChinatownEngine.createNewGame(
+            sessionId = "compliance_ct_2026",
+            mode = GameMode.PASS_AND_PLAY,
+            seats = seats,
+            seed = 2026L,
+        )
+        var steps = 0
+        while (state.phaseEnum() != GamePhase.GAME_OVER && steps < 1200) {
+            val action = state.players.firstNotNullOfOrNull { p ->
+                ChinatownSmartBotEngine.nextActionForBot(state, p.id)
+            } ?: error("Bot loop stalled in year ${state.year}, phase=${state.phase}")
+            state = ChinatownEngine.applyAction(state, action).getOrThrow()
+            steps++
+        }
+
+        assertEquals(GamePhase.GAME_OVER, state.phaseEnum())
+        assertEquals(6, state.year)
+        assertTrue(steps < 1200)
+        assertTrue(state.players.all { it.cash >= 0 })
+        assertTrue(state.players.sumOf { it.cash } > 150_000)
+
+        val rankedFirstPass = ChinatownEngine.rankPlayers(state)
+        val rankedSecondPass = ChinatownEngine.rankPlayers(state)
+        assertEquals(3, rankedFirstPass.size)
+        assertEquals(rankedFirstPass.map { it.id }, rankedSecondPass.map { it.id })
+        assertTrue(rankedFirstPass[0].cash >= rankedFirstPass[1].cash)
+        assertTrue(rankedFirstPass[1].cash >= rankedFirstPass[2].cash)
+    }
+
+    @Test
+    fun `Chinatown canonical tie-breaker ranks cash then complete chains then owned lots`() {
+        val board = ChinatownBoardLayout.lots.associate { spec ->
+            spec.lotId.toString() to LotState(lotId = spec.lotId)
+        }.toMutableMap()
+
+        // P2 gets 2 complete 3-lot chains in Block 1 (lots 1..3 TEA_HOUSE, 4..6 SEAFOOD) -> 6 lots, 2 chains
+        listOf(1, 2, 3).forEach { board[it.toString()] = LotState(it, "p2", BusinessType.TEA_HOUSE.name) }
+        listOf(4, 5, 6).forEach { board[it.toString()] = LotState(it, "p2", BusinessType.SEAFOOD.name) }
+
+        // P3 gets 1 complete 3-lot chain in Block 4 (44..46 PHOTO_STUDIO) + 5 extra unbuilt lots -> 8 lots, 1 chain
+        listOf(44, 45, 46).forEach { board[it.toString()] = LotState(it, "p3", BusinessType.PHOTO_STUDIO.name) }
+        listOf(47, 48, 49, 50, 51).forEach { board[it.toString()] = LotState(it, "p3", null) }
+
+        // P1 gets 0 complete chains and only 2 owned lots
+        listOf(15, 16).forEach { board[it.toString()] = LotState(it, "p1", null) }
+
+        val state = GameState(
+            sessionId = "tie_break",
+            year = 6,
+            phase = GamePhase.GAME_OVER.name,
+            players = listOf(
+                PlayerState(id = "p1", name = "Alpha", colorIndex = 0, cash = 200_000),
+                PlayerState(id = "p2", name = "Beta", colorIndex = 1, cash = 200_000),
+                PlayerState(id = "p3", name = "Gamma", colorIndex = 2, cash = 200_000),
+            ),
+            boardLots = board,
+        )
+
+        val ranked = ChinatownEngine.rankPlayers(state)
+        assertEquals(listOf("p2", "p3", "p1"), ranked.map { it.id })
+
+        // With equal complete monopolies (0), more owned lots wins
+        val noChainBoard = ChinatownBoardLayout.lots.associate { spec ->
+            spec.lotId.toString() to LotState(lotId = spec.lotId)
+        }.toMutableMap()
+        noChainBoard["1"] = LotState(1, "p1", null)
+        noChainBoard["15"] = LotState(15, "p2", null)
+        noChainBoard["16"] = LotState(16, "p2", null)
+        noChainBoard["44"] = LotState(44, "p3", null)
+        noChainBoard["45"] = LotState(45, "p3", null)
+        noChainBoard["46"] = LotState(46, "p3", null)
+        val lotTieState = state.copy(boardLots = noChainBoard)
+        assertEquals(listOf("p3", "p2", "p1"), ChinatownEngine.rankPlayers(lotTieState).map { it.id })
+    }
+
+    @Test
+    fun `AchievementEvaluator unlocks Grand Restaurateur, Empire Architect, Block Baron and Veteran Merchant`() {
+        val board = ChinatownBoardLayout.lots.associate { spec ->
+            spec.lotId.toString() to LotState(lotId = spec.lotId)
+        }.toMutableMap()
+
+        // 6 orthogonal connected Restaurant lots in Block 2 (15..20) -> GRAND_RESTAURATEUR & BLOCK_BARON
+        listOf(15, 16, 17, 18, 19, 20).forEach {
+            board[it.toString()] = LotState(it, "p1", BusinessType.RESTAURANT.name)
+        }
+        // Plus 2 more complete chains in Block 1 -> total 3 complete chains -> EMPIRE_ARCHITECT
+        listOf(1, 2, 3).forEach { board[it.toString()] = LotState(it, "p1", BusinessType.TEA_HOUSE.name) }
+        listOf(4, 5, 6).forEach { board[it.toString()] = LotState(it, "p1", BusinessType.PHOTO_STUDIO.name) }
+
+        val state = GameState(
+            sessionId = "ach_remaining",
+            year = 6,
+            phase = GamePhase.GAME_OVER.name,
+            players = listOf(
+                PlayerState(id = "p1", name = "Mei", colorIndex = 0, cash = 120_000),
+                PlayerState(id = "p2", name = "Ray", colorIndex = 1, cash = 80_000),
+                PlayerState(id = "p3", name = "Lin", colorIndex = 2, cash = 70_000),
+            ),
+            boardLots = board,
+        )
+
+        val result = AchievementEvaluator.evaluateMatchEnd(
+            gameState = state,
+            targetPlayerIds = setOf("p1"),
+            existingState = LocalAchievementState(matchesCompleted = AchievementEvaluator.VETERAN_MATCHES - 1),
+        )
+        val ids = result.newlyUnlocked.map { it.spec.id }.toSet()
+        assertTrue(AchievementId.GRAND_RESTAURATEUR in ids)
+        assertTrue(AchievementId.EMPIRE_ARCHITECT in ids)
+        assertTrue(AchievementId.BLOCK_BARON in ids)
+        assertTrue(AchievementId.VETERAN_MERCHANT in ids)
+    }
+
+    @Test
+    fun `ChinatownDisconnectSupport handles 90s grace window, bot takeover and human restore`() {
+        val initial = ChinatownEngine.createNewGame(
+            sessionId = "ct_dc",
+            mode = GameMode.ONLINE,
+            seats = listOf(
+                LobbySeat("p1", "Host", 0),
+                LobbySeat("p2", "Guest", 1),
+                LobbySeat("p3", "Rival", 2),
+            ),
+            seed = 9L,
+        )
+        val disconnected = ChinatownDisconnectSupport.markPlayerDisconnected(initial, "p2", nowMs = 1_000L)
+        assertNotNull(disconnected.playerById("p2")?.disconnectedAtEpochMs)
+
+        val beforeExpiry = ChinatownDisconnectSupport.processExpiredDisconnects(
+            disconnected,
+            nowMs = 1_000L + ChinatownDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(beforeExpiry.playerById("p2")!!.isBot)
+
+        val afterExpiry = ChinatownDisconnectSupport.processExpiredDisconnects(
+            disconnected,
+            nowMs = 1_000L + ChinatownDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        val botSeat = afterExpiry.playerById("p2")!!
+        assertTrue(botSeat.isBot)
+        assertTrue(botSeat.replacedByBotFromHuman)
+        assertNull(botSeat.disconnectedAtEpochMs)
+
+        val restored = ChinatownEngine.restoreHumanPlayer(afterExpiry, "p2")
+        val humanSeat = restored.playerById("p2")!!
+        assertFalse(humanSeat.isBot)
+        assertFalse(humanSeat.replacedByBotFromHuman)
+        assertNull(humanSeat.disconnectedAtEpochMs)
+    }
+
+    @Test
+    fun `Risk deduplicates names, unlocks all 5 badges and handles disconnect reclaim`() {
+        val state = RiskEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("r1", "Ali", 0),
+                LobbySeat("r2", "ali", 1),
+                LobbySeat("r3", "Sara", 2),
+            ),
+            mode = GameMode.ONLINE,
+            random = Random(17L),
+        )
+        assertEquals(listOf("Ali 1", "ali 2", "Sara"), state.players.map { it.name })
+
+        val dc = RiskEngine.markPlayerDisconnected(state, "r2", nowEpochMs = 2_000L)
+        assertNotNull(dc.playerById("r2")?.disconnectedAtEpochMs)
+
+        val stillHuman = RiskEngine.processExpiredDisconnects(dc, nowEpochMs = 2_000L + RiskEngine.RECONNECT_GRACE_MS - 1L)
+        assertFalse(stillHuman.playerById("r2")!!.isBot)
+
+        val botTakenOver = RiskEngine.processExpiredDisconnects(dc, nowEpochMs = 2_000L + RiskEngine.RECONNECT_GRACE_MS)
+        assertTrue(botTakenOver.playerById("r2")!!.isBot)
+        assertNotNull(botTakenOver.playerById("r2")?.replacedByBotReason)
+
+        val reclaimed = RiskEngine.reclaimSeatFromBot(botTakenOver, "r2")
+        assertFalse(reclaimed.playerById("r2")!!.isBot)
+        assertNull(reclaimed.playerById("r2")?.replacedByBotReason)
+
+        val riskAch = AchievementEvaluator.evaluateRiskMatchEnd(
+            playerName = "Ali 1",
+            avatarId = 3,
+            won = true,
+            territoriesConquered = 5,
+            battlesWon = 10,
+            continentsHeldPeak = 1,
+            cardSetsTraded = 2,
+            existingState = LocalAchievementState(),
+        )
+        assertEquals(
+            setOf(
+                AchievementId.RISK_FIRST_CONQUEST,
+                AchievementId.RISK_CONTINENT_MARSHAL,
+                AchievementId.RISK_CARD_STRATEGIST,
+                AchievementId.RISK_BLITZ_COMMANDER,
+                AchievementId.RISK_GLOBAL_VICTOR,
+            ),
+            riskAch.newlyUnlocked.map { it.spec.id }.toSet(),
+        )
+    }
+
+    @Test
+    fun `Mars supports 1P Online Solo, name dedup, 90s disconnect reclaim and all 5 badges`() {
+        val dupState = MarsRulesEngine.createMatch(
+            matchId = "mars_dup",
+            mode = MarsPlayMode.PASS_AND_PLAY,
+            seats = listOf(
+                MarsSeatConfig("m1", "Dara"),
+                MarsSeatConfig("m2", "dara"),
+            ),
+            seed = 33L,
+        )
+        assertEquals(listOf("Dara 1", "dara 2"), dupState.players.map { it.name })
+
+        // 1-player Online mode must remain valid and configure solo rules (14 TR, 14 or 12 gens)
+        val soloOnline = MarsRulesEngine.createMatch(
+            matchId = "mars_solo_online",
+            mode = MarsPlayMode.ONLINE,
+            seats = listOf(MarsSeatConfig("m_solo", "Rover")),
+            preludeEnabled = false,
+            seed = 44L,
+        )
+        assertEquals(MarsPlayMode.ONLINE, soloOnline.mode)
+        assertTrue(soloOnline.isSolo)
+        assertEquals(1, soloOnline.players.size)
+        assertEquals(14, soloOnline.players.first().tr)
+        assertEquals(14, soloOnline.maxSoloGenerations)
+
+        val soloOnlinePrelude = MarsRulesEngine.createMatch(
+            matchId = "mars_solo_online_pre",
+            mode = MarsPlayMode.ONLINE,
+            seats = listOf(MarsSeatConfig("m_solo", "Rover")),
+            preludeEnabled = true,
+            seed = 44L,
+        )
+        assertTrue(soloOnlinePrelude.isSolo)
+        assertEquals(12, soloOnlinePrelude.maxSoloGenerations)
+
+        // Disconnect grace -> bot takeover -> reclaim
+        val dc = MarsDisconnectManager.markPlayerDisconnected(dupState, "m2", nowMs = 5_000L)
+        assertNotNull(dc.playerById("m2")?.disconnectedAtEpochMs)
+
+        val preExpiry = MarsDisconnectManager.processExpiredDisconnects(dc, nowMs = 5_000L + MarsDisconnectManager.RECONNECT_GRACE_MS - 1L)
+        assertFalse(preExpiry.playerById("m2")!!.isBot)
+
+        val botTakeover = MarsDisconnectManager.processExpiredDisconnects(dc, nowMs = 5_000L + MarsDisconnectManager.RECONNECT_GRACE_MS)
+        assertTrue(botTakeover.playerById("m2")!!.isBot)
+        assertTrue(botTakeover.playerById("m2")!!.replacedByBotFromHuman)
+
+        val reclaimed = MarsDisconnectManager.reclaimSeatFromBot(botTakeover, "m2")
+        assertFalse(reclaimed.playerById("m2")!!.isBot)
+        assertFalse(reclaimed.playerById("m2")!!.replacedByBotFromHuman)
+
+        val marsAch = AchievementEvaluator.evaluateMarsMatchEnd(
+            playerName = "Rover",
+            avatarId = 7,
+            won = true,
+            isSolo = true,
+            localVp = 100,
+            localTr = 40,
+            existingState = LocalAchievementState(),
+        )
+        assertEquals(
+            setOf(
+                AchievementId.MARS_FIRST_MISSION,
+                AchievementId.MARS_MILESTONE_HUNTER,
+                AchievementId.MARS_SOLO_CONQUEROR,
+                AchievementId.MARS_VP_CENTURY,
+                AchievementId.MARS_TERRAFORM_MASTER,
+            ),
+            marsAch.newlyUnlocked.map { it.spec.id }.toSet(),
+        )
+    }
+
+    @Test
+    fun `Shared multiplayer roster deduplication preserves all seats and disambiguates colliding names`() {
+        val initialNearby = listOf(LobbySeat(id = "host", name = "Kian", colorIndex = 0, host = true))
+        val afterUpsert = NearbySeatReconciler.upsertLobbySeat(
+            currentSeats = initialNearby,
+            incomingPlayerId = "guest_1",
+            incomingName = "kian",
+            incomingAvatarId = 5,
+            maxPlayers = 5,
+        )
+        assertEquals(2, afterUpsert.size)
+        assertEquals(listOf("Kian 1", "kian 2"), afterUpsert.map { it.name })
+
+        val onlineRoster = listOf(
+            LobbySeat(id = "u1", name = "Nadia", colorIndex = 0, host = true),
+            LobbySeat(id = "u2", name = "nadia", colorIndex = 1),
+            LobbySeat(id = "u3", name = "Omid", colorIndex = 2),
+        )
+        val dedupedOnline = FirestoreOnlineRepository.deduplicateLobbyRoster(onlineRoster)
+        assertEquals(3, dedupedOnline.size)
+        assertEquals(listOf("Nadia 1", "nadia 2", "Omid"), dedupedOnline.map { it.name })
+    }
+}

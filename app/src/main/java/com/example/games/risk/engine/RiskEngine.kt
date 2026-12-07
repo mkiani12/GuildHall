@@ -1,7 +1,8 @@
 package com.example.games.risk.engine
 
-import com.example.games.chinatown.model.GameMode
-import com.example.games.chinatown.model.LobbySeat
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.profile.PlayerNameUtils
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionOutcome
 import com.example.games.risk.model.RiskActionTypes
@@ -105,7 +106,7 @@ object RiskEngine {
             RiskWorldAtlas.buildStandardCardDeck().shuffled(random)
         }
 
-        val basePlayers = seats.mapIndexed { idx, seat ->
+        val rawPlayers = seats.mapIndexed { idx, seat ->
             val resolvedDifficulty = seat.botDifficulty?.let { RiskBotDifficulty.fromNameSafe(it).name }
                 ?: defaultBotDifficulty.name
             RiskPlayerState(
@@ -122,6 +123,12 @@ object RiskEngine {
                 } else null,
             )
         }
+        val basePlayers = PlayerNameUtils.deduplicateNames(
+            items = rawPlayers,
+            nameSelector = { it.name },
+            fallbackPrefix = "Commander",
+            updater = { player, finalName -> player.copy(name = finalName) },
+        )
 
         if (!isRevised && setupStyle == RiskSetupStyle.MANUAL_DRAFT) {
             val emptyTerritories = RiskWorldAtlas.territories.associate { t ->

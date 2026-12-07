@@ -361,7 +361,7 @@ fun MarsProjectDeckDialog(
                         if (source == MarsDeckPileSource.DRAW_DECK) {
                             Text(
                                 text = strings.deckOrderNote,
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.5.sp,
                                 color = MarsTokens.TrackCopperSheen,
                                 maxLines = 1,
@@ -377,7 +377,7 @@ fun MarsProjectDeckDialog(
                         val counterText = if (cards.isEmpty()) "0 / 0" else "${safeIndex + 1} / ${cards.size}"
                         Text(
                             text = counterText,
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.ParchmentEdgeHighlight,
@@ -389,9 +389,12 @@ fun MarsProjectDeckDialog(
                         )
                     }
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = {
+                            haptics.cardTap()
+                            onDismiss()
+                        },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(48.dp)
                             .testTag("mars_deck_close_btn"),
                     ) {
                         Icon(
@@ -440,7 +443,7 @@ fun MarsProjectDeckDialog(
                             ) {
                                 Text(
                                     text = label,
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (selected) MarsTokens.ParchmentEdgeHighlight else MaterialTheme.colorScheme.onSurface,
@@ -499,7 +502,7 @@ fun MarsProjectDeckDialog(
                                     )
                                     Text(
                                         text = label,
-                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,

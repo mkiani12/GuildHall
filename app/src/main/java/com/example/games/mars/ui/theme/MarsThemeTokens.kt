@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.theme
 
+import com.example.core.theme.MarsPalette
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Biotech
@@ -20,19 +21,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import com.example.R
+import com.example.core.i18n.LocalAppStrings
+import com.example.core.theme.BalooBhaijaan2FontFamily
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ChangaFontFamily
 import com.example.core.theme.DarkLacquerBg
 import com.example.core.theme.DarkLacquerSurface
 import com.example.core.theme.DarkLacquerSurfaceVariant
 import com.example.core.theme.DarkOutlineSepia
 import com.example.core.theme.ImperialJade
+import com.example.core.theme.JetBrainsMonoFontFamily
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.LocalIsDarkTheme
+import com.example.core.theme.PlayfairDisplayFontFamily
+import com.example.core.theme.PlusJakartaSansFontFamily
 import com.example.core.theme.WarmIvoryText
 import com.example.core.theme.WarmSepiaSubtext
 import com.example.games.mars.data.MarsCardSpec
@@ -54,46 +58,46 @@ object MarsTokens {
     val VoidBasalt = DarkLacquerBg
     val DeepRegolith = DarkLacquerSurface
     val PlateSurface = DarkLacquerSurfaceVariant
-    val PlateElevated = Color(0xFF3A2A24)
+    val PlateElevated = MarsPalette.Mahogany_FF3A2A24
     val GlassBorder = DarkOutlineSepia
     val ParchmentIvory = WarmIvoryText
     val DustMuted = WarmSepiaSubtext
-    val SubtleText = Color(0xFF9B8878)
+    val SubtleText = MarsPalette.Sepia_FF9B8878
 
     // GuildHall Burnished Gold & Warm Martian Regolith Accents
     val CopperBright = BurnishedGoldBright
     val CopperPrimary = BurnishedGold
-    val CopperDeep = Color(0xFF6B4C18)
+    val CopperDeep = MarsPalette.Amber_FF6B4C18
     val RegolithGlow = LacquerRed
-    val RegolithLight = Color(0xFFA84220)
-    val RegolithDark = Color(0xFF4F1F12)
+    val RegolithLight = MarsPalette.Crimson_FFA84220
+    val RegolithDark = MarsPalette.Mahogany_FF4F1F12
 
     // Physical Board-Game Copper Turn & Phase Tracker Pigments
-    val TrackCopperSheen = Color(0xFFFFCA96)
-    val TrackCopperLight = Color(0xFFE89254)
-    val TrackCopperMid = Color(0xFFC86A30)
-    val TrackCopperDark = Color(0xFF7A3512)
-    val TrackCopperRecessedDark = Color(0xFF21130D)
-    val TrackCopperRecessedLight = Color(0xFFE6D4BC)
-    val TrackCopperCompletedDark = Color(0xFF4B2815)
-    val TrackCopperCompletedLight = Color(0xFFDAB68E)
-    val SolarCoronaAmber = Color(0xFFFFB830)
+    val TrackCopperSheen = MarsPalette.Sepia_FFFFCA96
+    val TrackCopperLight = MarsPalette.Amber_FFE89254
+    val TrackCopperMid = MarsPalette.Amber_FFC86A30
+    val TrackCopperDark = MarsPalette.Amber_FF7A3512
+    val TrackCopperRecessedDark = MarsPalette.Mahogany_FF21130D
+    val TrackCopperRecessedLight = MarsPalette.Sepia_FFE6D4BC
+    val TrackCopperCompletedDark = MarsPalette.Amber_FF4B2815
+    val TrackCopperCompletedLight = MarsPalette.Sepia_FFDAB68E
+    val SolarCoronaAmber = MarsPalette.Amber_FFFFB830
 
     // Physical Parchment Card-Stock & Project Card-Back Tokens
-    val ParchmentFaceTop = Color(0xFFF6EFE0)
-    val ParchmentFaceMid = Color(0xFFECE2CE)
-    val ParchmentFaceBottom = Color(0xFFDCD0B8)
-    val ParchmentEdgeHighlight = Color(0xFFFFFAF0)
-    val ParchmentEdgeShadow = Color(0xFFB5A48A)
-    val ParchmentFiberInk = Color(0xFF8C775C)
-    val CardInkDark = Color(0xFF181A1E)
-    val CardInkSepiaMuted = Color(0xFF474B54)
-    val CardOuterBezel = Color(0xFF1D2028)
-    val RequirementMetGold = Color(0xFFF6C84C)
-    val RequirementUnmetAmber = Color(0xFFE57A35)
-    val CardBackDeepSpace = Color(0xFF141118)
-    val CardBackRegolith = Color(0xFF2A1610)
-    val CardBackEmblemGold = Color(0xFFE6A254)
+    val ParchmentFaceTop = MarsPalette.Ivory_FFF6EFE0
+    val ParchmentFaceMid = MarsPalette.Sepia_FFECE2CE
+    val ParchmentFaceBottom = MarsPalette.Sepia_FFDCD0B8
+    val ParchmentEdgeHighlight = MarsPalette.Ivory_FFFFFAF0
+    val ParchmentEdgeShadow = MarsPalette.Sepia_FFB5A48A
+    val ParchmentFiberInk = MarsPalette.Sepia_FF8C775C
+    val CardInkDark = MarsPalette.Navy_FF181A1E
+    val CardInkSepiaMuted = MarsPalette.Navy_FF474B54
+    val CardOuterBezel = MarsPalette.Navy_FF1D2028
+    val RequirementMetGold = MarsPalette.Gold_FFF6C84C
+    val RequirementUnmetAmber = MarsPalette.Amber_FFE57A35
+    val CardBackDeepSpace = MarsPalette.Plum_FF141118
+    val CardBackRegolith = MarsPalette.Mahogany_FF2A1610
+    val CardBackEmblemGold = MarsPalette.Amber_FFE6A254
 
     // Dynamic GuildHall Light / Dark Theme Accessors (use these across all UI chrome & dialogs)
     val uiBackground: Color
@@ -106,7 +110,7 @@ object MarsTokens {
         @Composable get() = MaterialTheme.colorScheme.surfaceVariant
 
     val uiElevatedSurface: Color
-        @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF332420) else MaterialTheme.colorScheme.surfaceVariant
+        @Composable get() = if (LocalIsDarkTheme.current) MarsPalette.Mahogany_FF332420 else MaterialTheme.colorScheme.surfaceVariant
 
     val uiBorder: Color
         @Composable get() = MaterialTheme.colorScheme.outline
@@ -121,13 +125,13 @@ object MarsTokens {
         @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
     val uiAccentGold: Color
-        @Composable get() = if (LocalIsDarkTheme.current) BurnishedGoldBright else Color(0xFF9C6D0A)
+        @Composable get() = if (LocalIsDarkTheme.current) BurnishedGoldBright else MarsPalette.Amber_FF9C6D0A
 
     val uiPrimaryAction: Color
         @Composable get() = MaterialTheme.colorScheme.primary
 
     val uiJadeAccent: Color
-        @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF34A681) else ImperialJade
+        @Composable get() = if (LocalIsDarkTheme.current) MarsPalette.Teal_FF34A681 else ImperialJade
 
     val uiCopperTrackBg: Color
         @Composable get() = if (LocalIsDarkTheme.current) TrackCopperRecessedDark else TrackCopperRecessedLight
@@ -139,39 +143,43 @@ object MarsTokens {
         @Composable get() = if (LocalIsDarkTheme.current) TrackCopperSheen else TrackCopperDark
 
     // Global Parameter Telemetry Accents (Authentic Terraforming Mars Board-Game Colors)
-    val TempCoral = Color(0xFFD94A2F)
-    val TempFrost = Color(0xFF46AEE0)
-    val OxygenEmerald = Color(0xFF28A866)
-    val OceanCerulean = Color(0xFF258FD6)
-    val OceanDeep = Color(0xFF124A78)
+    val TempCoral = MarsPalette.Crimson_FFD94A2F
+    val TempFrost = MarsPalette.Teal_FF46AEE0
+    val OxygenEmerald = MarsPalette.Emerald_FF28A866
+    val OceanCerulean = MarsPalette.Cobalt_FF258FD6
+    val OceanDeep = MarsPalette.Cobalt_FF124A78
     val TrAmber = BurnishedGoldBright
 
     // Card Category Strips (Authentic Terraforming Mars Color Coding)
-    val CardActiveBlue = Color(0xFF2B82C9)
-    val CardAutomatedGreen = Color(0xFF2C9C5E)
-    val CardEventRed = Color(0xFFC43D2C)
-    val CardPreludePink = Color(0xFFC23685)
+    val CardActiveBlue = MarsPalette.Cobalt_FF2B82C9
+    val CardAutomatedGreen = MarsPalette.Emerald_FF2C9C5E
+    val CardEventRed = MarsPalette.Crimson_FFC43D2C
+    val CardPreludePink = MarsPalette.Rose_FFC23685
     val CardCorpGold = BurnishedGold
 
     // Six Resource Semantic Badges (Authentic Terraforming Mars Cubes)
-    val ResMc = Color(0xFFE5AE22)
-    val ResSteel = Color(0xFFB56E3E)
-    val ResTitanium = Color(0xFF7B90B0)
-    val ResPlants = Color(0xFF35B865)
-    val ResEnergy = Color(0xFF9852DC)
-    val ResHeat = Color(0xFFE85A2C)
-    val ProductionBrown = Color(0xFF5D3A24)
-    val ProductionBorder = Color(0xFF9E6640)
+    val ResMc = MarsPalette.Gold_FFE5AE22
+    val ResSteel = MarsPalette.Amber_FFB56E3E
+    val ResTitanium = MarsPalette.Cobalt_FF7B90B0
+    val ResPlants = MarsPalette.Emerald_FF35B865
+    val ResEnergy = MarsPalette.Plum_FF9852DC
+    val ResHeat = MarsPalette.Crimson_FFE85A2C
+    val ProductionBrown = MarsPalette.Amber_FF5D3A24
+    val ProductionBorder = MarsPalette.Amber_FF9E6640
 
-    // Typography Families (bundled local .ttf assets via font-util)
-    val DisplayFontEn = FontFamily(Font(R.font.space_grotesk, FontWeight.Bold))
-    val DisplayFontFa = FontFamily(Font(R.font.changa, FontWeight.Bold))
-    val TelemetryMono = FontFamily(Font(R.font.jetbrains_mono, FontWeight.Bold))
-    val BodyFontEn = FontFamily(Font(R.font.plus_jakarta_sans, FontWeight.Normal))
-    val BodyFontFa = FontFamily(Font(R.font.baloo_bhaijaan_2, FontWeight.Normal))
+    // Typography Families (unified with global core.theme.Type)
+    val DisplayFontEn = PlayfairDisplayFontFamily
+    val DisplayFontFa = ChangaFontFamily
+    val TelemetryMono = JetBrainsMonoFontFamily
+    val BodyFontEn = PlusJakartaSansFontFamily
+    val BodyFontFa = BalooBhaijaan2FontFamily
 
     fun displayFont(isPersian: Boolean): FontFamily = if (isPersian) DisplayFontFa else DisplayFontEn
     fun bodyFont(isPersian: Boolean): FontFamily = if (isPersian) BodyFontFa else BodyFontEn
+    fun monoFont(isPersian: Boolean): FontFamily = if (isPersian) BodyFontFa else TelemetryMono
+
+    @Composable
+    fun telemetryMonoFont(): FontFamily = monoFont(LocalAppStrings.current.isPersian)
 
     fun categoryColor(category: MarsCardCategory): Color = when (category) {
         MarsCardCategory.ACTIVE_BLUE -> CardActiveBlue
@@ -220,8 +228,8 @@ object MarsTokens {
     fun corpExpansionColor(corp: MarsCorpSpec): Color = when {
         corp.isBonusExpansion -> when (corp.expansionOrigin) {
             MarsExpansionOrigin.COLONIES -> OceanCerulean
-            MarsExpansionOrigin.VENUS_NEXT -> Color(0xFF4FB0C6)
-            MarsExpansionOrigin.TURMOIL -> Color(0xFFD98332)
+            MarsExpansionOrigin.VENUS_NEXT -> MarsPalette.Teal_FF4FB0C6
+            MarsExpansionOrigin.TURMOIL -> MarsPalette.Amber_FFD98332
             MarsExpansionOrigin.PRELUDE_2 -> CardPreludePink
             else -> BurnishedGoldBright
         }
@@ -257,18 +265,18 @@ object MarsTokens {
     }
 
     fun tagColor(tag: MarsTag): Color = when (tag) {
-        MarsTag.BUILDING -> Color(0xFFB36D3E)
-        MarsTag.SPACE -> Color(0xFF334966)
-        MarsTag.SCIENCE -> Color(0xFFE5EDF7)
-        MarsTag.POWER -> Color(0xFF9148C4)
-        MarsTag.EARTH -> Color(0xFF287EC4)
-        MarsTag.JOVIAN -> Color(0xFFDB9B3E)
-        MarsTag.PLANT -> Color(0xFF2EA355)
-        MarsTag.MICROBE -> Color(0xFF81B842)
-        MarsTag.ANIMAL -> Color(0xFF1F8756)
-        MarsTag.CITY -> Color(0xFF678099)
-        MarsTag.EVENT -> Color(0xFFE0623B)
-        MarsTag.WILD -> Color(0xFF3FA89A)
+        MarsTag.BUILDING -> MarsPalette.Amber_FFB36D3E
+        MarsTag.SPACE -> MarsPalette.Navy_FF334966
+        MarsTag.SCIENCE -> MarsPalette.Ivory_FFE5EDF7
+        MarsTag.POWER -> MarsPalette.Plum_FF9148C4
+        MarsTag.EARTH -> MarsPalette.Cobalt_FF287EC4
+        MarsTag.JOVIAN -> MarsPalette.Amber_FFDB9B3E
+        MarsTag.PLANT -> MarsPalette.Emerald_FF2EA355
+        MarsTag.MICROBE -> MarsPalette.Emerald_FF81B842
+        MarsTag.ANIMAL -> MarsPalette.Emerald_FF1F8756
+        MarsTag.CITY -> MarsPalette.Cobalt_FF678099
+        MarsTag.EVENT -> MarsPalette.Crimson_FFE0623B
+        MarsTag.WILD -> MarsPalette.Teal_FF3FA89A
     }
 
     fun tagIcon(tag: MarsTag): ImageVector = when (tag) {

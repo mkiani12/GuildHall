@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -22,7 +23,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -79,11 +82,11 @@ import com.example.core.i18n.AppStrings
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
-import com.example.core.theme.GuildHallTheme
 import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.clanColor
 import com.example.games.chinatown.engine.ChinatownEngine
@@ -125,6 +128,7 @@ fun ParchmentTradeDeskModal(
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
+    val isDark = LocalIsDarkTheme.current
 
     val pendingOffers = gameState.tradeOffers.filter { it.status == TradeStatus.PENDING.name }
     val incomingOffers = pendingOffers.filter { it.toPlayerId == viewingPlayer.id }
@@ -132,8 +136,10 @@ fun ParchmentTradeDeskModal(
     val otherPlayers = gameState.players.filter { it.id != viewingPlayer.id }
     val selectedPartner = otherPlayers.firstOrNull { it.id == tradeDraft.partnerId } ?: otherPlayers.firstOrNull()
 
-    if (selectedPartner != null && tradeDraft.partnerId != selectedPartner.id) {
-        onUpdateDraft { it.copy(partnerId = selectedPartner.id) }
+    androidx.compose.runtime.LaunchedEffect(selectedPartner?.id, tradeDraft.partnerId) {
+        if (selectedPartner != null && tradeDraft.partnerId != selectedPartner.id) {
+            onUpdateDraft { it.copy(partnerId = selectedPartner.id) }
+        }
     }
 
     var activeVaultTab by remember { mutableIntStateOf(0) } // 0 = Your Vault, 1 = Partner's Vault
@@ -219,23 +225,24 @@ fun ParchmentTradeDeskModal(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        GuildHallTheme(isPersian = strings.isPersian, darkTheme = false) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MahoganyInk.copy(alpha = 0.72f))
-                .padding(horizontal = 10.dp, vertical = 18.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 12.dp)
                 .onGloballyPositioned { coords ->
                     rootOriginInWindow = coords.positionInRoot()
                 }
                 .testTag("parchment_trade_desk_modal"),
             contentAlignment = Alignment.Center,
         ) {
-            // Antique Parchment Folio Sheet
+            // Antique Parchment Folio Sheet (adapts cleanly to Dark / Light theme)
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = Color(0xFFF5EAD2),
-                contentColor = MahoganyInk,
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(2.5.dp, BurnishedGold),
                 shadowElevation = 14.dp,
                 modifier = Modifier
@@ -245,7 +252,7 @@ fun ParchmentTradeDeskModal(
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Procedural Antique Parchment Paper Grain + Vintage Ledger Ink Rules
-                    ParchmentPaperBackdrop(modifier = Modifier.fillMaxSize())
+                    ParchmentPaperBackdrop(isDark = isDark, modifier = Modifier.fillMaxSize())
 
                     Column(
                         modifier = Modifier
@@ -285,14 +292,14 @@ fun ParchmentTradeDeskModal(
                                     Text(
                                         text = strings.tradeDeskModalTitle,
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = MahoganyInk,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = if (tradeDraft.counteringOfferId != null) strings.draftCounterOffer else strings.dragDropHint,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF6B5442),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -308,7 +315,7 @@ fun ParchmentTradeDeskModal(
                                         onToggleDoneTrading(!viewingPlayer.doneTrading)
                                     },
                                     shape = RoundedCornerShape(16.dp),
-                                    color = if (viewingPlayer.doneTrading) Color(0xFF7B6B5D) else ImperialJade,
+                                    color = if (viewingPlayer.doneTrading) MaterialTheme.colorScheme.onSurfaceVariant else ImperialJade,
                                     modifier = Modifier.testTag("modal_done_trading_button"),
                                 ) {
                                     Text(
@@ -326,7 +333,7 @@ fun ParchmentTradeDeskModal(
                                     },
                                     modifier = Modifier.testTag("close_trade_desk_modal_button"),
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = strings.closeLabel, tint = MahoganyInk)
+                                    Icon(Icons.Default.Close, contentDescription = strings.closeLabel, tint = MaterialTheme.colorScheme.onSurface)
                                 }
                             }
                         }
@@ -343,10 +350,10 @@ fun ParchmentTradeDeskModal(
                                 Text(
                                     text = strings.actingLabel,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = LacquerRed,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold,
                                 )
-                                gameState.players.forEach { p ->
+                                gameState.players.filter { !it.isBot }.forEach { p ->
                                     val isCurrent = p.id == viewingPlayer.id
                                     FilterChip(
                                         selected = isCurrent,
@@ -365,7 +372,7 @@ fun ParchmentTradeDeskModal(
                             Text(
                                 text = "${strings.tradingPartnerLabel}:",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MahoganyInk,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold,
                             )
                             otherPlayers.forEach { partner ->
@@ -569,8 +576,8 @@ fun ParchmentTradeDeskModal(
 
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFFEAD9BA).copy(alpha = 0.65f),
-                                border = BorderStroke(1.dp, HairlineSepia),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
@@ -586,7 +593,7 @@ fun ParchmentTradeDeskModal(
                                     Text(
                                         text = "${strings.cashBillsLabel} (${strings.availableLabel}: ${strings.formatUsd(remainingCash)})",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MahoganyInk,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Row(
@@ -636,7 +643,7 @@ fun ParchmentTradeDeskModal(
                                             text = if (vaultSide == TradeSide.GIVE) strings.yourShopTilesLabel
                                             else "${selectedPartner.name}${strings.partnerShopsSuffix}",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MahoganyInk,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             fontWeight = FontWeight.Bold,
                                         )
                                         FlowRow(
@@ -680,7 +687,7 @@ fun ParchmentTradeDeskModal(
                                             text = if (vaultSide == TradeSide.GIVE) strings.yourPlotsLabel
                                             else "${selectedPartner.name}${strings.partnerPlotsSuffix}",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MahoganyInk,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             fontWeight = FontWeight.Bold,
                                         )
                                         FlowRow(
@@ -793,27 +800,40 @@ fun ParchmentTradeDeskModal(
                 }
             }
         }
-        }
     }
 }
 
 @Composable
-private fun ParchmentPaperBackdrop(modifier: Modifier = Modifier) {
+private fun ParchmentPaperBackdrop(
+    isDark: Boolean = LocalIsDarkTheme.current,
+    modifier: Modifier = Modifier,
+) {
     Canvas(modifier = modifier) {
-        // Warm aged parchment base gradient
+        // Warm aged parchment base gradient (Light) or deep velvet mahogany ledger (Dark)
         drawRect(
             brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFFF9F1DC),
-                    Color(0xFFF2E4C4),
-                    Color(0xFFEAD7B0),
-                )
+                colors = if (isDark) {
+                    listOf(
+                        ChinatownPalette.Mahogany_FF281C18,
+                        ChinatownPalette.Mahogany_FF221815,
+                        ChinatownPalette.Mahogany_FF1C1311,
+                    )
+                } else {
+                    listOf(
+                        ChinatownPalette.Ivory_FFF9F1DC,
+                        ChinatownPalette.Sepia_FFF2E4C4,
+                        ChinatownPalette.Sepia_FFEAD7B0,
+                    )
+                }
             )
         )
         // Subtle antique vignette edges
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color.Transparent, Color(0x286D4A26)),
+                colors = listOf(
+                    Color.Transparent,
+                    if (isDark) ChinatownPalette.Alpha45Mahogany_450E0806 else ChinatownPalette.Alpha28Amber_286D4A26,
+                ),
                 center = Offset(size.width / 2f, size.height / 2f),
                 radius = maxOf(size.width, size.height) * 0.72f,
             )
@@ -823,7 +843,7 @@ private fun ParchmentPaperBackdrop(modifier: Modifier = Modifier) {
         var y = spacing * 2.5f
         while (y < size.height - 20f) {
             drawLine(
-                color = Color(0x147A5C3B),
+                color = if (isDark) ChinatownPalette.Alpha18Gold_18E7B842 else ChinatownPalette.Alpha14Amber_147A5C3B,
                 start = Offset(18.dp.toPx(), y),
                 end = Offset(size.width - 18.dp.toPx(), y),
                 strokeWidth = 1f,
@@ -865,7 +885,7 @@ private fun DealDropTray(
         targetValue = when {
             isHovered -> accentColor.copy(alpha = 0.22f)
             isDragActiveForThisSide -> accentColor.copy(alpha = 0.11f)
-            else -> IvoryCardSurface.copy(alpha = 0.78f)
+            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
         },
         label = "dropTrayBg",
     )
@@ -922,7 +942,7 @@ private fun DealDropTray(
                     Text(
                         text = emptyHint,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF7B6754),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else {
@@ -937,7 +957,7 @@ private fun DealDropTray(
                     if (cashAmount > 0) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF1F5D42),
+                            color = ChinatownPalette.Jade_FF1F5D42,
                             border = BorderStroke(1.dp, BurnishedGoldBright),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -951,17 +971,22 @@ private fun DealDropTray(
                                 Text(
                                     text = strings.formatUsd(cashAmount),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFFFFF6DF),
+                                    color = ChinatownPalette.Gold_FFFFF6DF,
                                     fontWeight = FontWeight.Bold,
                                 )
-                                Icon(
-                                    imageVector = Icons.Default.RemoveCircleOutline,
-                                    contentDescription = strings.clearLabel,
-                                    tint = BurnishedGoldBright,
+                                IconButton(
+                                    onClick = onClearCash,
                                     modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable { onClearCash() },
-                                )
+                                        .size(48.dp)
+                                        .testTag("trade_modal_clear_cash_btn"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.RemoveCircleOutline,
+                                        contentDescription = strings.clearLabel,
+                                        tint = BurnishedGoldBright,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -977,7 +1002,7 @@ private fun DealDropTray(
                             Surface(
                                 onClick = { onRemoveShop(typeName) },
                                 shape = RoundedCornerShape(8.dp),
-                                color = IvoryCardSurface,
+                                color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, bizColor),
                             ) {
                                 Row(
@@ -990,9 +1015,9 @@ private fun DealDropTray(
                                         text = if (count > 1) "${strings.businessShort(biz)} ×${strings.digits(count)}"
                                         else strings.businessShort(biz),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MahoganyInk,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(11.dp), tint = Color(0xFF7B6754))
+                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(11.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -1002,7 +1027,7 @@ private fun DealDropTray(
                             Surface(
                                 onClick = { onRemoveLot(lotId) },
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFFFFF6E4),
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
                                 border = BorderStroke(1.dp, BurnishedGold),
                             ) {
                                 Row(
@@ -1016,10 +1041,10 @@ private fun DealDropTray(
                                     Text(
                                         text = strings.plotNumber(lotId),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MahoganyInk,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                                         fontWeight = FontWeight.Bold,
                                     )
-                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(11.dp), tint = Color(0xFF7B6754))
+                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(11.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -1085,10 +1110,10 @@ private fun VintageBanknoteChip(
 ) {
     val strings = LocalAppStrings.current
     val billColor = when (amount) {
-        100_000 -> Color(0xFF7B1C1C)
-        50_000 -> Color(0xFF1F4E6A)
-        20_000 -> Color(0xFF285E3B)
-        else -> Color(0xFF3E6342)
+        100_000 -> ChinatownPalette.Crimson_FF7B1C1C
+        50_000 -> ChinatownPalette.Cobalt_FF1F4E6A
+        20_000 -> ChinatownPalette.Jade_FF285E3B
+        else -> ChinatownPalette.Jade_FF3E6342
     }
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -1111,7 +1136,7 @@ private fun VintageBanknoteChip(
             Text(
                 text = "+${strings.formatShortUsd(amount)}",
                 style = MaterialTheme.typography.labelLarge,
-                color = Color(0xFFFFF6DE),
+                color = ChinatownPalette.Gold_FFFFF6DE,
                 fontWeight = FontWeight.Bold,
             )
         }
@@ -1127,7 +1152,7 @@ private fun MiniDraggableShopTile(
     val bizColor = Color(businessType.colorHex)
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = IvoryCardSurface,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.4.dp, bizColor),
         shadowElevation = 2.dp,
     ) {
@@ -1149,7 +1174,7 @@ private fun MiniDraggableShopTile(
                 Text(
                     text = strings.businessName(businessType),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MahoganyInk,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                 )
                 if (remainingCount > 1) {
@@ -1172,7 +1197,7 @@ private fun MiniDraggableDeedChip(
     val strings = LocalAppStrings.current
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color(0xFFFFF8E9),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
         border = BorderStroke(1.2.dp, BurnishedGold),
         shadowElevation = 2.dp,
     ) {
@@ -1188,7 +1213,7 @@ private fun MiniDraggableDeedChip(
                 text = if (businessType != null) "${strings.digits(lotId)} · ${strings.businessShort(businessType)}"
                 else strings.plotNumber(lotId),
                 style = MaterialTheme.typography.labelSmall,
-                color = MahoganyInk,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
                 fontWeight = FontWeight.Bold,
             )
         }
@@ -1206,15 +1231,15 @@ private fun VaultSwitchTab(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) accentColor else Color(0xFFEBDAC0),
-        border = BorderStroke(1.2.dp, if (selected) BurnishedGoldBright else HairlineSepia),
+        color = if (selected) accentColor else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.2.dp, if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outline),
         modifier = modifier.height(36.dp),
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (selected) IvoryCardSurface else MahoganyInk,
+                color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1238,8 +1263,8 @@ private fun CompactParchmentOfferChip(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isIncoming) Color(0xFFFFF3D4) else IvoryCardSurface,
-        border = BorderStroke(1.4.dp, if (isIncoming) BurnishedGold else HairlineSepia),
+        color = if (isIncoming) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.4.dp, if (isIncoming) BurnishedGold else MaterialTheme.colorScheme.outline),
         modifier = Modifier.widthIn(min = 210.dp, max = 280.dp),
     ) {
         Column(
@@ -1250,7 +1275,7 @@ private fun CompactParchmentOfferChip(
                 text = if (isIncoming) "${from?.name ?: ""} ${strings.offersYouSuffix}"
                 else "${strings.offerSentToPrefix} ${to?.name ?: ""}",
                 style = MaterialTheme.typography.labelMedium,
-                color = LacquerRed,
+                color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1258,12 +1283,14 @@ private fun CompactParchmentOfferChip(
             Text(
                 text = "${strings.givesLabel}: ${compactAssetsLine(strings, offer.offeredCash, offer.offeredLots, offer.offeredShops)}",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "${strings.requestsLabel}: ${compactAssetsLine(strings, offer.requestedCash, offer.requestedLots, offer.requestedShops)}",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1286,13 +1313,13 @@ private fun CompactParchmentOfferChip(
                     Surface(
                         onClick = onCounter,
                         shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFEAD7B0),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(1.dp, BurnishedGold),
                     ) {
                         Text(
                             text = strings.counterButton,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MahoganyInk,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }

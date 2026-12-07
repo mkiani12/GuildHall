@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.ImperialJade
 import com.example.games.mars.engine.MarsDetailedVpBreakdown
@@ -68,6 +69,7 @@ fun MarsVpBreakdownPanel(
 ) {
     val summary = detailed.summary
     val playerId = summary.playerId
+    val haptics = rememberBoardHaptics()
     var sourcesExpanded by remember(playerId, defaultSourcesExpanded) {
         mutableStateOf(defaultSourcesExpanded)
     }
@@ -183,7 +185,7 @@ fun MarsVpBreakdownPanel(
         ) {
             Text(
                 text = if (isLiveMidGame) strings.vpLiveSectionTitle else strings.vpSectionTitle,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Black,
                 color = MarsTokens.uiAccentGold,
@@ -191,7 +193,7 @@ fun MarsVpBreakdownPanel(
             if (isLiveMidGame && detailed.awardItems.isNotEmpty()) {
                 Text(
                     text = strings.vpLiveAwardEstNote,
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -228,7 +230,10 @@ fun MarsVpBreakdownPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { sourcesExpanded = !sourcesExpanded }
+                            .clickable {
+                                haptics.cardTap()
+                                sourcesExpanded = !sourcesExpanded
+                            }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .testTag("mars_vp_sources_toggle_$playerId"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -236,7 +241,7 @@ fun MarsVpBreakdownPanel(
                     ) {
                         Text(
                             text = strings.vpSourcesDetailsToggle(sourcesExpanded),
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = MarsTokens.uiAccentGold,
@@ -323,7 +328,7 @@ private fun VpCategorySourceTile(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = tile.label,
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = tile.accent,
@@ -332,7 +337,7 @@ private fun VpCategorySourceTile(
                 )
                 Text(
                     text = tile.detailHint,
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 8.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -341,7 +346,7 @@ private fun VpCategorySourceTile(
             }
             Text(
                 text = valueText,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Black,
                 color = valueColor,
@@ -374,7 +379,7 @@ private fun VpSourceLineRow(
         ) {
             Text(
                 text = categoryTag,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 8.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = accent,
@@ -395,7 +400,7 @@ private fun VpSourceLineRow(
         Spacer(Modifier.height(1.dp))
         Text(
             text = signedVp,
-            fontFamily = MarsTokens.TelemetryMono,
+            fontFamily = MarsTokens.telemetryMonoFont(),
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Black,
             color = vpColor,

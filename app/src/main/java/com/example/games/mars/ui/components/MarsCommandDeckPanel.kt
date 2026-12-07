@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.components
 
+import com.example.core.theme.MarsPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -509,10 +510,10 @@ private fun MarsConsoleHeaderBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+                if (state.isSolo) {
                     Text(
                         text = if (strings.isPersian) "تک‌نفره" else "SOLO",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                         color = MarsTokens.uiAccentGold,
@@ -531,7 +532,7 @@ private fun MarsConsoleHeaderBar(
                     }
                     Text(
                         text = if (strings.isPersian) "$remaining اقدام" else "$remaining Left",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (remaining > 0 && isMyTurn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -550,7 +551,7 @@ private fun MarsConsoleHeaderBar(
                 MarsOfficialResourceCube(type = MarsResourceType.MC, size = 15.dp)
                 Text(
                     text = "${player.resources.mc} M€",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Black,
                     color = MarsTokens.uiAccentGold,
@@ -950,7 +951,7 @@ private fun TableauActionsTabBody(
                                 ready -> if (strings.isPersian) "اجرا" else "USE"
                                 else -> if (strings.isPersian) "قفل" else "LOCKED"
                             },
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = when {
@@ -998,7 +999,7 @@ private fun TableauActionsTabBody(
                         ) {
                             Text(
                                 text = "${strings.tagLabel(selectedTag!!)} · ${strings.clearTagFilterLabel}",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MarsTokens.uiAccentGold,
@@ -1135,7 +1136,7 @@ private fun SelfTableauFilterChip(
     ) {
         Text(
             text = label,
-            fontFamily = MarsTokens.TelemetryMono,
+            fontFamily = MarsTokens.telemetryMonoFont(),
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1238,7 +1239,7 @@ private fun StandardProjectsTabBody(
                         ) {
                             Text(
                                 text = "+1 M€",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Black,
                                 color = if (affordable) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1269,10 +1270,14 @@ private fun MilestonesAwardsTabBody(
     onFundAward: (MarsAward) -> Unit,
     onUndoMilestoneOrAward: (MarsMilestone?, MarsAward?) -> Unit,
 ) {
-    if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+    if (state.isSolo) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = if (strings.isPersian) "در حالت تک‌نفره ۱۴ نسل، هدف شما تکمیل ۳ شاخص جهانی پیش از پایان نسل ۱۴ است." else "Solo 14-Gen Mode focuses purely on maxing Temp, Oxygen, and Oceans before Gen 14.",
+                text = if (strings.isPersian) {
+                    "در حالت تک‌نفره ${state.maxSoloGenerations} نسل، هدف شما تکمیل ۳ شاخص جهانی پیش از پایان نسل ${state.maxSoloGenerations} است."
+                } else {
+                    "Solo ${state.maxSoloGenerations}-Gen Mode focuses purely on maxing Temp, Oxygen, and Oceans before Gen ${state.maxSoloGenerations}."
+                },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
             )
@@ -1350,7 +1355,7 @@ private fun MilestonesAwardsTabBody(
                                 )
                                 Text(
                                     text = "${strings.undoAwardBtn} (+$latestRefundMc M€)",
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Black,
                                     color = MarsTokens.ParchmentEdgeHighlight,
@@ -1366,8 +1371,12 @@ private fun MilestonesAwardsTabBody(
 
         item {
             Text(
-                text = "MILESTONES · ${state.claimedMilestones.size}/3 CLAIMED (8 M€ → 5 VP)",
-                fontFamily = MarsTokens.TelemetryMono,
+                text = if (strings.isPersian) {
+                    "دستاوردها · ${state.claimedMilestones.size}/۳ ثبت‌شده (۸ M€ ← ۵ VP)"
+                } else {
+                    "MILESTONES · ${state.claimedMilestones.size}/3 CLAIMED (8 M€ → 5 VP)"
+                },
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = MarsTokens.uiAccentGold,
@@ -1421,8 +1430,10 @@ private fun MilestonesAwardsTabBody(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = ownerName?.let { "★ $it" } ?: if (claimable) "CLAIM 8 M€" else "$cur / $req",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            text = ownerName?.let { "★ $it" } ?: if (claimable) {
+                                if (strings.isPersian) "ثبت ۸ M€" else "CLAIM 8 M€"
+                            } else "$cur / $req",
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = when {
@@ -1459,8 +1470,12 @@ private fun MilestonesAwardsTabBody(
         item {
             val nextCost = MarsRulesEngine.nextAwardCost(state)
             Text(
-                text = "AWARDS · ${state.fundedAwards.size}/3 FUNDED (NEXT: ${nextCost?.let { "$it M€" } ?: "MAX"})",
-                fontFamily = MarsTokens.TelemetryMono,
+                text = if (strings.isPersian) {
+                    "جوایز · ${state.fundedAwards.size}/۳ تامین‌شده (بعدی: ${nextCost?.let { "$it M€" } ?: "تکمیل"})"
+                } else {
+                    "AWARDS · ${state.fundedAwards.size}/3 FUNDED (NEXT: ${nextCost?.let { "$it M€" } ?: "MAX"})"
+                },
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = MarsTokens.uiAccentGold,
@@ -1513,10 +1528,10 @@ private fun MilestonesAwardsTabBody(
                     Text(
                         text = when {
                             funded -> if (strings.isPersian) "تامین‌شده ($myVal)" else "FUNDED · You: $myVal"
-                            fundable && nextCost != null -> "FUND $nextCost M€ ($myVal)"
+                            fundable && nextCost != null -> if (strings.isPersian) "تامین $nextCost M€ ($myVal)" else "FUND $nextCost M€ ($myVal)"
                             else -> if (strings.isPersian) "امتیاز شما: $myVal" else "You: $myVal"
                         },
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (funded || fundable) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1562,7 +1577,7 @@ private fun AwardsInlineUndoChip(
             )
             Text(
                 text = label,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Black,
                 color = MarsTokens.ParchmentEdgeHighlight,
@@ -1624,7 +1639,7 @@ private fun MarsTurnControlFooter(
                 onClick = onFinishGreenery,
                 accentStart = ImperialJadeLight,
                 accentEnd = ImperialJade,
-                bevelBottomColor = Color(0xFF0E3D2E),
+                bevelBottomColor = MarsPalette.Teal_FF0E3D2E,
                 cornerRadius = 12.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1644,10 +1659,10 @@ private fun MarsTurnControlFooter(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+                if (state.isSolo) {
                     Text(
                         text = if (strings.isPersian) "تک‌نفره" else "SOLO",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MarsTokens.uiAccentGold,
@@ -1665,7 +1680,7 @@ private fun MarsTurnControlFooter(
                     }
                     Text(
                         text = if (strings.isPersian) "${remaining} اقدام" else "${remaining} Left",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (remaining > 0 && isMyTurn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1674,7 +1689,7 @@ private fun MarsTurnControlFooter(
             }
         }
 
-        if (state.mode != MarsPlayMode.SOLO_14_GEN) {
+        if (!state.isSolo) {
             val actionsExhausted = isMyTurn && state.phase == MarsPhase.MARS_ACTION &&
                 state.pendingPrompt == null && player.actionsTakenThisTurn >= 2
             OutlinedButton(
@@ -1786,7 +1801,7 @@ private fun PreludePhaseLaunchDeck(
                                     )
                                     Text(
                                         text = "${MarsTokens.cardNumberTag(card)} · ${MarsTokens.categoryLabel(card.category, strings.isPersian)}",
-                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                         fontSize = 8.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MarsTokens.CardPreludePink,
@@ -1809,8 +1824,8 @@ private fun PreludePhaseLaunchDeck(
                                 enabled = isMyTurn,
                                 shimmer = isMyTurn,
                                 accentStart = if (canAfford) MarsTokens.CardPreludePink else BurnishedGold,
-                                accentEnd = if (canAfford) Color(0xFF8C205E) else Color(0xFF8F6214),
-                                bevelBottomColor = Color(0xFF3E0E2A),
+                                accentEnd = if (canAfford) MarsPalette.Rose_FF8C205E else MarsPalette.Amber_FF8F6214,
+                                bevelBottomColor = MarsPalette.Rose_FF3E0E2A,
                                 cornerRadius = 10.dp,
                                 contentPaddingVertical = 8.dp,
                                 modifier = Modifier

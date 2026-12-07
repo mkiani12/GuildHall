@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.components
 
+import com.example.core.theme.RiskPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -72,9 +73,9 @@ import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskBattleReport
 import com.example.games.risk.ui.RiskStringBundle
 
-private val DefenderCobalt = Color(0xFF1D4E89)
-private val DefenderCobaltDeep = Color(0xFF11325C)
-private val AttackerCrimsonDeep = Color(0xFF7B1111)
+private val DefenderCobalt = RiskPalette.Cobalt_FF1D4E89
+private val DefenderCobaltDeep = RiskPalette.Navy_FF11325C
+private val AttackerCrimsonDeep = RiskPalette.Crimson_FF7B1111
 private val RevisedQuickRollPresets = listOf(1, 3, 5, 10)
 private const val REVISED_MAX_CUSTOM_ROLLS = 99
 
@@ -130,7 +131,7 @@ fun RiskDiceRollerPanel(
         }
     }
 
-    val trayBg = if (isDark) Color(0xFF221916) else Color(0xFFF6EFE2)
+    val trayBg = if (isDark) RiskPalette.Mahogany_FF221916 else RiskPalette.Ivory_FFF6EFE2
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -737,7 +738,7 @@ private fun ModifierPlusOneChip(
 ) {
     Surface(
         shape = RoundedCornerShape(5.dp),
-        color = if (isAttacker) BurnishedGoldBright else Color(0xFF90CAF9),
+        color = if (isAttacker) BurnishedGoldBright else RiskPalette.Cobalt_FF90CAF9,
         border = BorderStroke(0.8.dp, MahoganyInk),
         modifier = modifier,
     ) {

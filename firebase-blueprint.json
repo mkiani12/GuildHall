@@ -50,7 +50,7 @@
             "DEAL_LOTS", "DRAW_SHOPS", "TRADE", "BUILD", "INCOME", "GAME_OVER",
             "SETUP_CLAIM", "SETUP_REINFORCE", "SETUP_CAPITALS",
             "REINFORCE", "STARTING_MANEUVER", "ATTACK", "OCCUPY", "PLACE_AIRFIELD", "FORTIFY",
-            "MARS_CORP_SELECT", "MARS_RESEARCH_DRAFT", "MARS_RESEARCH_BUY",
+            "MARS_CORP_SELECT", "MARS_PRELUDE", "MARS_RESEARCH_DRAFT", "MARS_RESEARCH_BUY",
             "MARS_ACTION", "MARS_PRODUCTION", "MARS_FINAL_GREENERY", "MARS_GAME_OVER"
           ],
           "description": "Current turn phase of the active game."
@@ -181,7 +181,7 @@
     },
     "LeaderboardEntry": {
       "title": "LeaderboardEntry",
-      "description": "Public global competitive online ranking profile keyed by Firebase Auth UID with overall, Risk, and Chinatown stats.",
+      "description": "Public global competitive online ranking profile keyed by Firebase Auth UID with overall, Risk, Chinatown, and Terraforming Mars stats.",
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
@@ -466,7 +466,7 @@
     },
     "/leaderboard/{profileUid}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },
-      "description": "Public global competitive online rankings across All, Risk, and Chinatown."
+      "description": "Public global competitive online rankings across All, Risk, Chinatown, and Terraforming Mars."
     },
     "/friendships/{friendshipId}": {
       "schema": { "$ref": "#/entities/Friendship" },

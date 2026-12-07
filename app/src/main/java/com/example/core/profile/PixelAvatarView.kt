@@ -1,5 +1,6 @@
 package com.example.core.profile
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -132,12 +133,12 @@ fun PixelAvatarMedallion(
         if (isBot) {
             Surface(
                 shape = RoundedCornerShape(5.dp),
-                color = Color(0xFF1F3B4D),
+                color = HubPalette.Navy_FF1F3B4D,
                 border = BorderStroke(1.dp, BurnishedGoldBright),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 Text(
-                    text = "BOT",
+                    text = LocalAppStrings.current.botBadgeLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 7.sp,
                         lineHeight = 8.sp,
@@ -481,7 +482,7 @@ fun SeatAvatarPickerDialog(
 fun BotChipTag(modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = Color(0xFF1F3B4D),
+        color = HubPalette.Navy_FF1F3B4D,
         border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
         modifier = modifier,
     ) {
@@ -497,7 +498,7 @@ fun BotChipTag(modifier: Modifier = Modifier) {
                 modifier = Modifier.size(11.dp),
             )
             Text(
-                text = "BOT",
+                text = LocalAppStrings.current.botBadgeLabel,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                 color = BurnishedGoldBright,
             )

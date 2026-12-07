@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.screens
 
+import com.example.core.theme.MarsPalette
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -9,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +81,8 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRadioHelper
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.profile.PixelAvatarMedallion
+import com.example.core.profile.ProfileAvatarPickerDialog
 import com.example.core.registry.GameCatalog
 import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.BurnishedGold
@@ -130,9 +134,9 @@ private fun MarsGuildLobbyHeader(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF1F110E),
-                        Color(0xFF391412),
-                        Color(0xFF1A0E0C),
+                        MarsPalette.Mahogany_FF1F110E,
+                        MarsPalette.Mahogany_FF391412,
+                        MarsPalette.Mahogany_FF1A0E0C,
                     ),
                 ),
             )
@@ -228,7 +232,7 @@ private fun MarsGuildLobbyHeader(
 
             TranslucentObsidianChip(
                 borderColor = BurnishedGoldBright.copy(alpha = 0.72f),
-                backgroundColor = Color(0xCC120908),
+                backgroundColor = MarsPalette.AlphaCCMahogany_CC120908,
             ) {
                 Icon(
                     imageVector = Icons.Default.Groups,
@@ -325,7 +329,7 @@ fun MarsPassAndPlaySetupScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             Surface(
-                color = if (isDark) Color(0xF5180E0C) else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                color = if (isDark) MarsPalette.AlphaF5Mahogany_F5180E0C else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
                 shadowElevation = 14.dp,
                 border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.55f)),
             ) {
@@ -666,8 +670,10 @@ fun MarsPassAndPlaySetupScreen(
                             }
                         }
 
+                        var editingAvatarSeatIndex by remember { mutableStateOf<Int?>(null) }
+
                         uiState.passAndPlaySeats.forEachIndexed { idx, seat ->
-                            val seatColor = Color(MarsSessionViewModel.SEAT_COLORS[idx % 5])
+                            val seatColor = Color(MarsSessionViewModel.SEAT_COLORS[seat.colorIndex.coerceIn(0, 4)])
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surface,
@@ -678,15 +684,45 @@ fun MarsPassAndPlaySetupScreen(
                                 Row(
                                     modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(14.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
-                                            .background(seatColor)
-                                            .border(1.dp, BurnishedGoldBright, CircleShape),
-                                    )
+                                            .clickable {
+                                                haptics.cardTap()
+                                                editingAvatarSeatIndex = idx
+                                            }
+                                            .testTag("mars_pnp_seat_avatar_$idx"),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        PixelAvatarMedallion(
+                                            avatarId = seat.avatarId,
+                                            ringColor = seatColor,
+                                            size = 38.dp,
+                                            isBot = seat.isBot,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                haptics.cardTap()
+                                                viewModel.cyclePassAndPlaySeatColor(idx)
+                                            }
+                                            .testTag("mars_pnp_seat_color_$idx"),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(seatColor)
+                                                .border(1.5.dp, BurnishedGoldBright, CircleShape),
+                                        )
+                                    }
                                     OutlinedTextField(
                                         value = seat.name,
                                         onValueChange = { viewModel.updatePassAndPlaySeatName(idx, it) },
@@ -733,6 +769,22 @@ fun MarsPassAndPlaySetupScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        editingAvatarSeatIndex?.let { editIdx ->
+                            val targetSeat = uiState.passAndPlaySeats.getOrNull(editIdx)
+                            if (targetSeat != null) {
+                                ProfileAvatarPickerDialog(
+                                    currentName = targetSeat.name,
+                                    currentAvatarId = targetSeat.avatarId,
+                                    onSave = { newName, newAvatar ->
+                                        viewModel.updatePassAndPlaySeatName(editIdx, newName)
+                                        viewModel.updatePassAndPlaySeatAvatar(editIdx, newAvatar)
+                                        editingAvatarSeatIndex = null
+                                    },
+                                    onDismiss = { editingAvatarSeatIndex = null },
+                                )
                             }
                         }
                     }
@@ -1073,12 +1125,25 @@ fun MarsNearbyLobbyScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    val seatColor = Color(MarsSessionViewModel.SEAT_COLORS[seat.colorIndex.coerceIn(0, 4)])
+                                    PixelAvatarMedallion(
+                                        avatarId = seat.avatarId,
+                                        ringColor = seatColor,
+                                        size = 34.dp,
+                                        isActive = seat.host,
+                                        isBot = seat.isBot,
+                                    )
+                                    val roleSuffix = when {
+                                        seat.host -> if (strings.isPersian) " (میزبان)" else " (Host)"
+                                        seat.isBot -> if (strings.isPersian) " (ربات)" else " (AI)"
+                                        else -> ""
+                                    }
                                     Text(
-                                        text = "${seat.name}${if (seat.host) " (Host)" else if (seat.isBot) " (AI)" else ""}",
+                                        text = "${seat.name}$roleSuffix",
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
@@ -1086,8 +1151,17 @@ fun MarsNearbyLobbyScreen(
                                         modifier = Modifier.weight(1f),
                                     )
                                     if (nearbyState.role == NearbyRole.HOST && seat.isBot) {
-                                        IconButton(onClick = { viewModel.removeNearbyBotSeat(seat.id) }, modifier = Modifier.size(34.dp)) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Remove AI", tint = MaterialTheme.colorScheme.error)
+                                        IconButton(
+                                            onClick = { viewModel.removeNearbyBotSeat(seat.id) },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("mars_nearby_remove_bot_${seat.id}"),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = if (strings.isPersian) "حذف ربات" else "Remove AI",
+                                                tint = MaterialTheme.colorScheme.error,
+                                            )
                                         }
                                     }
                                 }
@@ -1113,6 +1187,62 @@ fun MarsNearbyLobbyScreen(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (uiState.corporateEraEnabled) strings.corporateEraLabel else strings.standardRulesLabel,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = if (strings.isPersian) "تولید پایه ۰ و کل ۲۰۸ کارت رسمی" else "0 starting production & full 208-card deck",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Switch(
+                                            checked = uiState.corporateEraEnabled,
+                                            enabled = nearbyState.role == NearbyRole.HOST,
+                                            onCheckedChange = { viewModel.setCorporateEra(it) },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = IvoryCardSurface,
+                                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                            ),
+                                            modifier = Modifier.testTag("mars_nearby_corp_era_switch"),
+                                        )
+                                    }
+                                    BrassOrnamentDivider()
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = strings.draftToggleLabel,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = if (strings.isPersian) "درفت نوبتی ۴ کارت از نسل دوم" else "Alternating 4-card draft from Generation 2",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Switch(
+                                            checked = uiState.draftEnabled,
+                                            enabled = nearbyState.role == NearbyRole.HOST,
+                                            onCheckedChange = { viewModel.setDraftEnabled(it) },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = IvoryCardSurface,
+                                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                            ),
+                                            modifier = Modifier.testTag("mars_nearby_draft_switch"),
+                                        )
+                                    }
+                                    BrassOrnamentDivider()
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1268,10 +1398,11 @@ fun MarsRulesCodexDialog(
     onDismiss: () -> Unit,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    val corpCount = MarsCorpCatalog.allCorporations.size
     val tabs = if (strings.isPersian) {
-        listOf("اصول بازی", "پروژه و افتخار", "۱۷ شرکت")
+        listOf("اصول بازی", "پروژه و افتخار", "$corpCount شرکت")
     } else {
-        listOf("Core Rules", "Projects & VP", "17 Corps")
+        listOf("Core Rules", "Projects & VP", "$corpCount Corps")
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1379,13 +1510,21 @@ fun MarsRulesCodexDialog(
                             item {
                                 CodexSection(
                                     title = if (strings.isPersian) "پروژه‌های استاندارد" else "Standard Projects",
-                                    body = "Sell Patents (+1 M€/card) · Power Plant (11 M€) · Asteroid (14 M€) · Aquifer (18 M€) · Greenery (23 M€) · City (25 M€, +1 M€ prod)",
+                                    body = if (strings.isPersian) {
+                                        "فروش کارت (+۱ M€/کارت) · نیروگاه (۱۱ M€) · شهاب‌سنگ (۱۴ M€) · اقیانوس (۱۸ M€) · فضای سبز (۲۳ M€) · شهر (۲۵ M€، +۱ تولید M€)"
+                                    } else {
+                                        "Sell Patents (+1 M€/card) · Power Plant (11 M€) · Asteroid (14 M€) · Aquifer (18 M€) · Greenery (23 M€) · City (25 M€, +1 M€ prod)"
+                                    },
                                 )
                             }
                             item {
                                 CodexSection(
                                     title = if (strings.isPersian) "افتخارات و جوایز" else "Milestones (8 M€ · 5 VP) & Awards (8/14/20 M€)",
-                                    body = "Milestones (max 3): Terraformer 35 TR, Mayor 3 Cities, Gardener 3 Greeneries, Builder 8 Building tags, Planner 16 cards.\nAwards (max 3): Landlord, Banker, Scientist, Thermalist, Miner (5 VP 1st; 2 VP 2nd in 3+p).",
+                                    body = if (strings.isPersian) {
+                                        "دستاوردها (حداکثر ۳ مورد، ۵ امتیاز): زمینی‌ساز (۳۵ TR)، شهردار (۳ شهر)، باغبان (۳ فضای سبز)، سازنده (۸ برچسب ساختمان)، برنامه‌ریز (۱۶ کارت).\nجوایز (حداکثر ۳ مورد، ۵/۲ امتیاز): زمین‌دار، بانکدار، دانشمند، حرارت‌ساز، معدنچی."
+                                    } else {
+                                        "Milestones (max 3): Terraformer 35 TR, Mayor 3 Cities, Gardener 3 Greeneries, Builder 8 Building tags, Planner 16 cards.\nAwards (max 3): Landlord, Banker, Scientist, Thermalist, Miner (5 VP 1st; 2 VP 2nd in 3+p)."
+                                    },
                                 )
                             }
                             item {
@@ -1434,7 +1573,7 @@ fun MarsRulesCodexDialog(
                                                 ) {
                                                     Text(
                                                         text = corpBadge,
-                                                        fontFamily = MarsTokens.TelemetryMono,
+                                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                                         fontSize = 8.5.sp,
                                                         fontWeight = FontWeight.Black,
                                                         color = badgeCol,

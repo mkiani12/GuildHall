@@ -1,5 +1,6 @@
 package com.example.core.missions
 
+import com.example.core.theme.HubPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -212,7 +213,7 @@ fun MissionRewardCelebrationOverlay(
             BurnishedGoldBright,
             BurnishedGold,
             ImperialJade,
-            Color(0xFF4CD6A8),
+            HubPalette.Teal_FF4CD6A8,
             LacquerRed,
             IvoryCardSurface,
         )
@@ -372,7 +373,7 @@ fun MissionRewardCelebrationOverlay(
             .onGloballyPositioned { coords ->
                 rootOrigin = coords.positionInRoot()
             }
-            .background(Color(0xD9120A09).copy(alpha = 0.86f * cardAlpha.value))
+            .background(HubPalette.AlphaD9Mahogany_D9120A09.copy(alpha = 0.86f * cardAlpha.value))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -699,7 +700,7 @@ fun MissionRewardCelebrationOverlay(
                                 Icon(
                                     imageVector = Icons.Default.LocalFireDepartment,
                                     contentDescription = strings.dailyStreakTitle,
-                                    tint = Color(0xFFFFB830),
+                                    tint = HubPalette.Amber_FFFFB830,
                                     modifier = Modifier.size(19.dp),
                                 )
                                 Text(
@@ -723,7 +724,7 @@ fun MissionRewardCelebrationOverlay(
                         color = Color.Transparent,
                         border = BorderStroke(
                             width = if (transferComplete) 2.dp else 1.4.dp,
-                            color = if (transferComplete) Color(0xFF4CD6A8) else BurnishedGoldBright.copy(alpha = 0.8f),
+                            color = if (transferComplete) HubPalette.Teal_FF4CD6A8 else BurnishedGoldBright.copy(alpha = 0.8f),
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -735,9 +736,9 @@ fun MissionRewardCelebrationOverlay(
                                 .background(
                                     Brush.horizontalGradient(
                                         colors = listOf(
-                                            Color(0xFF281916),
-                                            Color(0xFF3A1D18),
-                                            Color(0xFF251714),
+                                            HubPalette.Mahogany_FF281916,
+                                            HubPalette.Mahogany_FF3A1D18,
+                                            HubPalette.Mahogany_FF251714,
                                         )
                                     )
                                 )
@@ -747,7 +748,7 @@ fun MissionRewardCelebrationOverlay(
                         ) {
                             PixelAvatarMedallion(
                                 avatarId = playerAvatarId,
-                                ringColor = if (transferComplete) Color(0xFF4CD6A8) else BurnishedGoldBright,
+                                ringColor = if (transferComplete) HubPalette.Teal_FF4CD6A8 else BurnishedGoldBright,
                                 size = 48.dp,
                                 isActive = true,
                             )
@@ -766,7 +767,7 @@ fun MissionRewardCelebrationOverlay(
                                     color = BurnishedGoldBright.copy(alpha = 0.86f),
                                 )
                                 Text(
-                                    text = playerName.ifBlank { "Guild Player" },
+                                    text = playerName.ifBlank { strings.guildPlayerFallback },
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = IvoryCardSurface,
                                     maxLines = 1,
@@ -784,7 +785,7 @@ fun MissionRewardCelebrationOverlay(
                                         Icon(
                                             imageVector = Icons.Default.CheckCircle,
                                             contentDescription = null,
-                                            tint = Color(0xFF6EF0C0),
+                                            tint = HubPalette.Emerald_FF6EF0C0,
                                             modifier = Modifier.size(13.dp),
                                         )
                                         Text(
@@ -793,7 +794,7 @@ fun MissionRewardCelebrationOverlay(
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                             ),
-                                            color = Color(0xFF9DF8D6),
+                                            color = HubPalette.Emerald_FF9DF8D6,
                                         )
                                     }
                                 }
@@ -802,10 +803,10 @@ fun MissionRewardCelebrationOverlay(
                             // Coin Landing Target: Live Rolling Profile Purse Pill
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF1A110F),
+                                color = HubPalette.Mahogany_FF1A110F,
                                 border = BorderStroke(
                                     width = 1.3.dp,
-                                    color = if (transferComplete) Color(0xFF6EF0C0) else BurnishedGoldBright,
+                                    color = if (transferComplete) HubPalette.Emerald_FF6EF0C0 else BurnishedGoldBright,
                                 ),
                                 modifier = Modifier
                                     .onGloballyPositioned { coords ->
@@ -1037,10 +1038,10 @@ private fun DrawScope.drawSculptedGuildCoin(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFFFF2B0),
+                    HubPalette.Gold_FFFFF2B0,
                     BurnishedGoldBright,
                     BurnishedGold,
-                    Color(0xFF8C620E),
+                    HubPalette.Amber_FF8C620E,
                 ),
                 center = Offset(-radius * 0.25f, -radius * 0.28f),
                 radius = radius * 1.35f,

@@ -2,6 +2,7 @@ package com.example.core.i18n
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.example.core.registry.GameCatalog
 import com.example.games.chinatown.model.BusinessType
 import com.example.games.chinatown.model.GamePhase
 
@@ -299,6 +300,8 @@ interface AppStrings {
     val statsWinsLabel: String
     val statsMonopoliesLabel: String
     val statsDealsLabel: String
+    val statsBadgesLabel: String
+    val statsCompletionLabel: String
 
     // End-of-Game Celebratory Victory Overlay
     val victoryChampionRibbon: String
@@ -488,6 +491,58 @@ interface AppStrings {
     val modeLabelPassAndPlay: String
     val modeLabelNearbyLocal: String
     val modeLabelOnline: String
+    val nearbyLostConnectionTitle: String
+    val nearbyReconnectingLabel: String
+    val nearbyReconnectBtn: String
+    val signOutLabel: String
+    val guildPlayerFallback: String
+    val googleVerifiedLabel: String
+    val newBadgeLabel: String
+    val utcBadgeLabel: String
+    val ptsUnit: String
+    val rankOfFormat: String
+    val pickRankFormat: String
+    val tiedRankFormat: String
+    val botContentDesc: String
+    val removePlayerContentDesc: String
+    val expandToolsDrawerLabel: String
+    val showToolsLabel: String
+    val focusMapLabel: String
+    val clansSummaryLabel: String
+    val tapTileToBuildHint: String
+    val tapToLocateOnMapHint: String
+    val resetAllLabel: String
+    val addFriendShortLabel: String
+    val addFriendContentDesc: String
+    val pendingShortLabel: String
+    val viewProfileContentDesc: String
+    val bluetoothSettingsLabel: String
+    val wifiSettingsLabel: String
+    val openAppPermissionsLabel: String
+    val nearbyMatchInProgressReconnect: String
+    val nearbyReconnectCapsLabel: String
+    val smartBotControlLabel: String
+    val restartMatchLabel: String
+    val undoCountFormat: String
+    val leaveTableLocalResumableBody: String
+    val botPilotingFamilyBody: String
+    val reclaimSeatLabel: String
+    val tapRejoinSeatHint: String
+    val searchingHostHint: String
+    val matchMetricTerritoriesSuffix: String
+    val matchMetricVpSuffix: String
+
+    fun matchHistorySubtext(gameId: String, completedBusinesses: Int): String = when (gameId) {
+        GameCatalog.RISK_ID -> "${digits(completedBusinesses)} $matchMetricTerritoriesSuffix"
+        GameCatalog.MARS_ID -> "TR ${digits(completedBusinesses)}"
+        else -> "${digits(completedBusinesses)} $completedShopsUnit"
+    }
+
+    fun matchHistoryScoreHeadline(gameId: String, completedBusinesses: Int, finalCash: Int): String = when (gameId) {
+        GameCatalog.RISK_ID -> "${digits(completedBusinesses)} $matchMetricTerritoriesSuffix"
+        GameCatalog.MARS_ID -> "${digits(finalCash / 1000)} $matchMetricVpSuffix"
+        else -> formatUsd(finalCash)
+    }
 
     fun digits(raw: Any): String {
         val str = raw.toString()
@@ -913,6 +968,8 @@ object EnglishStrings : AppStrings {
     override val statsWinsLabel = "Wins"
     override val statsMonopoliesLabel = "Monopolies"
     override val statsDealsLabel = "Deals"
+    override val statsBadgesLabel = "Badges"
+    override val statsCompletionLabel = "Completion"
     override val victoryChampionRibbon = "CHINATOWN CHAMPION"
     override val victoryFinalScoreLabel = "FINAL FORTUNE"
     override val victoryLeadFormat = "+%1\$s ahead of #2"
@@ -1090,6 +1147,46 @@ object EnglishStrings : AppStrings {
     override val modeLabelPassAndPlay = "Pass & Play"
     override val modeLabelNearbyLocal = "Nearby"
     override val modeLabelOnline = "Online"
+    override val nearbyLostConnectionTitle = "Host connection lost"
+    override val nearbyReconnectingLabel = "Reconnecting to table..."
+    override val nearbyReconnectBtn = "Reconnect"
+    override val signOutLabel = "Sign Out"
+    override val guildPlayerFallback = "Guild Player"
+    override val googleVerifiedLabel = "Google Verified"
+    override val newBadgeLabel = "NEW"
+    override val utcBadgeLabel = "UTC"
+    override val ptsUnit = "pts"
+    override val rankOfFormat = "#%1\$s of %2\$s"
+    override val pickRankFormat = "Pick #%1\$s"
+    override val tiedRankFormat = "Tied %1\$s"
+    override val botContentDesc = "Smart Bot"
+    override val removePlayerContentDesc = "Remove player"
+    override val expandToolsDrawerLabel = "Expand tools drawer"
+    override val showToolsLabel = "Show tools"
+    override val focusMapLabel = "Focus map"
+    override val clansSummaryLabel = "Clans"
+    override val tapTileToBuildHint = "Tap tile to build"
+    override val tapToLocateOnMapHint = "Tap to locate on map"
+    override val resetAllLabel = "Reset All"
+    override val addFriendShortLabel = "Add"
+    override val addFriendContentDesc = "Add Friend"
+    override val pendingShortLabel = "Pending"
+    override val viewProfileContentDesc = "View Profile"
+    override val bluetoothSettingsLabel = "Bluetooth"
+    override val wifiSettingsLabel = "Wi-Fi"
+    override val openAppPermissionsLabel = "Open App Permissions"
+    override val nearbyMatchInProgressReconnect = "Match in progress · Tap to reconnect"
+    override val nearbyReconnectCapsLabel = "RECONNECT"
+    override val smartBotControlLabel = "Smart Bot Control"
+    override val restartMatchLabel = "Restart Match"
+    override val undoCountFormat = "Undo (%1\$s/%2\$s)"
+    override val leaveTableLocalResumableBody = "Your current local match progress is saved automatically so you can resume anytime."
+    override val botPilotingFamilyBody = "Smart Bot is temporarily piloting your family"
+    override val reclaimSeatLabel = "Reclaim Seat"
+    override val tapRejoinSeatHint = "Tap to rejoin your exact seat"
+    override val searchingHostHint = "Searching for host..."
+    override val matchMetricTerritoriesSuffix = "Territories"
+    override val matchMetricVpSuffix = "VP"
 }
 
 object PersianStrings : AppStrings {
@@ -1356,6 +1453,8 @@ object PersianStrings : AppStrings {
     override val statsWinsLabel = "بردها"
     override val statsMonopoliesLabel = "انحصارها"
     override val statsDealsLabel = "معاملات"
+    override val statsBadgesLabel = "نشان‌ها"
+    override val statsCompletionLabel = "تکمیل"
     override val victoryChampionRibbon = "قهرمان محله چینی‌ها"
     override val victoryFinalScoreLabel = "ثروت و امتیاز نهایی"
     override val victoryLeadFormat = "+%1\$s پیش از نفر دوم"
@@ -1533,6 +1632,46 @@ object PersianStrings : AppStrings {
     override val modeLabelPassAndPlay = "نوبتی"
     override val modeLabelNearbyLocal = "محلی نزدیک"
     override val modeLabelOnline = "آنلاین"
+    override val nearbyLostConnectionTitle = "اتصال به میزبان قطع شد"
+    override val nearbyReconnectingLabel = "در حال اتصال مجدد به میز..."
+    override val nearbyReconnectBtn = "اتصال مجدد"
+    override val signOutLabel = "خروج از حساب"
+    override val guildPlayerFallback = "بازیکن گیلدهال"
+    override val googleVerifiedLabel = "تأییدشده با گوگل"
+    override val newBadgeLabel = "جدید"
+    override val utcBadgeLabel = "جهانی"
+    override val ptsUnit = "امتیاز"
+    override val rankOfFormat = "#%1\$s از %2\$s"
+    override val pickRankFormat = "انتخاب #%1\$s"
+    override val tiedRankFormat = "مساوی %1\$s"
+    override val botContentDesc = "ربات هوشمند"
+    override val removePlayerContentDesc = "حذف بازیکن"
+    override val expandToolsDrawerLabel = "باز کردن پنل ابزارها"
+    override val showToolsLabel = "نمایش ابزارها"
+    override val focusMapLabel = "تمرکز روی نقشه"
+    override val clansSummaryLabel = "خاندان"
+    override val tapTileToBuildHint = "برای ساخت لمس کنید"
+    override val tapToLocateOnMapHint = "لمس برای نمایش روی نقشه"
+    override val resetAllLabel = "برگشت همه"
+    override val addFriendShortLabel = "دوست"
+    override val addFriendContentDesc = "افزودن دوست"
+    override val pendingShortLabel = "ارسال شد"
+    override val viewProfileContentDesc = "مشاهده پروفایل"
+    override val bluetoothSettingsLabel = "تنظیمات بلوتوث"
+    override val wifiSettingsLabel = "تنظیمات وای‌فای"
+    override val openAppPermissionsLabel = "باز کردن تنظیمات برنامه"
+    override val nearbyMatchInProgressReconnect = "بازی در جریان است · لمس برای اتصال مجدد"
+    override val nearbyReconnectCapsLabel = "اتصال مجدد"
+    override val smartBotControlLabel = "کنترل ربات"
+    override val restartMatchLabel = "شروع مجدد بازی"
+    override val undoCountFormat = "برگشت (%1\$s/%2\$s)"
+    override val leaveTableLocalResumableBody = "پیشرفت فعلی شما به‌صورت خودکار ذخیره می‌شود تا بعداً بتوانید بازی را ادامه دهید."
+    override val botPilotingFamilyBody = "ربات هوشمند موقتاً جای شما بازی می‌کند"
+    override val reclaimSeatLabel = "بازپس‌گیری"
+    override val tapRejoinSeatHint = "برای بازپس‌گیری صندلی خود دوباره متصل شوید"
+    override val searchingHostHint = "در حال یافتن میزبان..."
+    override val matchMetricTerritoriesSuffix = "سرزمین"
+    override val matchMetricVpSuffix = "امتیاز"
 }
 
 val LocalAppStrings = staticCompositionLocalOf<AppStrings> { EnglishStrings }

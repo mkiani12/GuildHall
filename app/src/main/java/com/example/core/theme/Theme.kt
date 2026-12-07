@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -71,13 +70,13 @@ private val GuildHallLightColorScheme = lightColorScheme(
 )
 
 private val GuildHallDarkColorScheme = darkColorScheme(
-    primary = ColorHexRef.LacquerRedBright,
+    primary = LacquerRedBright,
     onPrimary = OnLacquerRed,
-    primaryContainer = ColorHexRef.LacquerRedDarkContainer,
+    primaryContainer = LacquerRedDarkContainer,
     onPrimaryContainer = LacquerRedContainer,
-    secondary = ColorHexRef.ImperialJadeBright,
-    onSecondary = Color(0xFF062118),
-    secondaryContainer = ColorHexRef.ImperialJadeDarkContainer,
+    secondary = ImperialJadeBright,
+    onSecondary = DarkOnSecondaryDeep,
+    secondaryContainer = ImperialJadeDarkContainer,
     onSecondaryContainer = ImperialJadeContainer,
     tertiary = BurnishedGoldBright,
     onTertiary = OnBurnishedGold,
@@ -90,15 +89,8 @@ private val GuildHallDarkColorScheme = darkColorScheme(
     surfaceVariant = DarkLacquerSurfaceVariant,
     onSurfaceVariant = WarmSepiaSubtext,
     outline = DarkOutlineSepia,
-    outlineVariant = Color(0xFF3E302A),
+    outlineVariant = DarkOutlineVariantSepia,
 )
-
-private object ColorHexRef {
-    val LacquerRedBright = Color(0xFFE04B46)
-    val LacquerRedDarkContainer = Color(0xFF5D1717)
-    val ImperialJadeBright = Color(0xFF34A681)
-    val ImperialJadeDarkContainer = Color(0xFF154737)
-}
 
 val GuildHallShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),

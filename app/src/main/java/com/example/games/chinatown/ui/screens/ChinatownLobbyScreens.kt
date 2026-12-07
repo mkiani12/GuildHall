@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.screens
 
+import com.example.core.theme.ChinatownPalette
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -65,6 +65,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.multiplayer.nearby.NearbyRadioHelper
@@ -154,8 +156,7 @@ fun PassAndPlayLobbyScreen(
                     .fillMaxWidth()
                     .widthIn(max = 600.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
-                    .navigationBarsPadding(),
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
@@ -181,13 +182,19 @@ fun PassAndPlayLobbyScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                val avatarDesc = strings.tapAvatarToCustomize
+                                val clanSealDesc = "${strings.clanName(seat.colorIndex)} ${strings.clanSuffix}"
                                 Box(
                                     modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .semantics { contentDescription = avatarDesc }
                                         .clickable {
                                             haptics.cardTap()
                                             avatarPickerSeatIdx = idx
                                         }
                                         .testTag("seat_avatar_btn_$idx"),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     PixelAvatarMedallion(
                                         avatarId = seat.avatarId,
@@ -199,9 +206,9 @@ fun PassAndPlayLobbyScreen(
 
                                 Box(
                                     modifier = Modifier
-                                        .size(28.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(clanColor(seat.colorIndex))
+                                        .semantics { contentDescription = clanSealDesc }
                                         .clickable {
                                             haptics.cardTap()
                                             onCycleSeatColor(idx)
@@ -209,11 +216,19 @@ fun PassAndPlayLobbyScreen(
                                         .testTag("seat_color_btn_$idx"),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
-                                        text = strings.digits(idx + 1),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(clanColor(seat.colorIndex)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = strings.digits(idx + 1),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                        )
+                                    }
                                 }
 
                                 OutlinedTextField(
@@ -231,7 +246,7 @@ fun PassAndPlayLobbyScreen(
                                         onClick = { onRemoveSeat(idx) },
                                         modifier = Modifier.testTag("remove_seat_btn_$idx"),
                                     ) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Remove player", tint = LacquerRed)
+                                        Icon(Icons.Default.Delete, contentDescription = strings.removePlayerContentDesc, tint = LacquerRed)
                                     }
                                 }
                             }
@@ -248,7 +263,7 @@ fun PassAndPlayLobbyScreen(
                                             onToggleSeatBot(idx)
                                         },
                                         shape = RoundedCornerShape(999.dp),
-                                        color = if (seat.isBot) Color(0xFF1F3B4D) else MaterialTheme.colorScheme.surfaceVariant,
+                                        color = if (seat.isBot) ChinatownPalette.Navy_FF1F3B4D else MaterialTheme.colorScheme.surfaceVariant,
                                         border = BorderStroke(
                                             1.dp,
                                             if (seat.isBot) BurnishedGold else MaterialTheme.colorScheme.outline,
@@ -409,6 +424,7 @@ fun NearbyLocalLobbyScreen(
     onCancelPreparation: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
+    val haptics = rememberBoardHaptics()
     val context = LocalContext.current
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var permissionDeniedNote by remember { mutableStateOf(false) }
@@ -444,7 +460,13 @@ fun NearbyLocalLobbyScreen(
             TopAppBar(
                 title = { Text(strings.modeNearbyTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onStopAndBack, modifier = Modifier.testTag("nearby_back_button")) {
+                    IconButton(
+                        onClick = {
+                            haptics.cardTap()
+                            onStopAndBack()
+                        },
+                        modifier = Modifier.testTag("nearby_back_button"),
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                     }
                 },
@@ -467,8 +489,7 @@ fun NearbyLocalLobbyScreen(
                     .fillMaxWidth()
                     .widthIn(max = 600.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
-                    .navigationBarsPadding(),
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Surface(
@@ -518,7 +539,7 @@ fun NearbyLocalLobbyScreen(
                                         .weight(1f)
                                         .testTag("nearby_open_bluetooth_settings_btn"),
                                 ) {
-                                    Text(if (strings.isPersian) "تنظیمات بلوتوث" else "Bluetooth")
+                                    Text(strings.bluetoothSettingsLabel)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -531,7 +552,7 @@ fun NearbyLocalLobbyScreen(
                                         .weight(1f)
                                         .testTag("nearby_open_wifi_settings_btn"),
                                 ) {
-                                    Text(if (strings.isPersian) "تنظیمات وای‌فای" else "Wi-Fi")
+                                    Text(strings.wifiSettingsLabel)
                                 }
                             }
                         }
@@ -554,7 +575,7 @@ fun NearbyLocalLobbyScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.testTag("nearby_open_app_settings_btn"),
                             ) {
-                                Text(if (strings.isPersian) "باز کردن تنظیمات برنامه" else "Open App Permissions")
+                                Text(strings.openAppPermissionsLabel)
                             }
                         }
                     }
@@ -566,7 +587,10 @@ fun NearbyLocalLobbyScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Button(
-                        onClick = { runWithNearbyPerms(onStartHosting) },
+                        onClick = {
+                            haptics.cardTap()
+                            runWithNearbyPerms(onStartHosting)
+                        },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (nearbyState.role == NearbyRole.HOST) ImperialJade else LacquerRed
                         ),
@@ -581,7 +605,10 @@ fun NearbyLocalLobbyScreen(
                         Text(strings.hostTableButton)
                     }
                     OutlinedButton(
-                        onClick = { runWithNearbyPerms(onStartScanning) },
+                        onClick = {
+                            haptics.cardTap()
+                            runWithNearbyPerms(onStartScanning)
+                        },
                         border = BorderStroke(1.2.dp, ImperialJade),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -639,7 +666,10 @@ fun NearbyLocalLobbyScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("chinatown_nearby_table_${table.endpointId}")
-                                    .clickable { onConnectToTable(table.endpointId, table.tableName) },
+                                    .clickable {
+                                        haptics.cardTap()
+                                        onConnectToTable(table.endpointId, table.tableName)
+                                    },
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -652,7 +682,7 @@ fun NearbyLocalLobbyScreen(
                                         Text(table.tableName, style = MaterialTheme.typography.titleMedium)
                                         Text(
                                             text = if (table.inMatch) {
-                                                if (strings.isPersian) "بازی در جریان است · لمس برای اتصال مجدد" else "Match in progress · Tap to reconnect"
+                                                strings.nearbyMatchInProgressReconnect
                                             } else {
                                                 strings.tapToTakeSeat
                                             },
@@ -662,7 +692,7 @@ fun NearbyLocalLobbyScreen(
                                     }
                                     Text(
                                         text = if (table.inMatch) {
-                                            if (strings.isPersian) "اتصال مجدد" else "RECONNECT"
+                                            strings.nearbyReconnectCapsLabel
                                         } else {
                                             strings.joinCaps
                                         },
@@ -689,7 +719,10 @@ fun NearbyLocalLobbyScreen(
 
                 if (nearbyState.role == NearbyRole.HOST) {
                     Button(
-                        onClick = onStartMatchAsHost,
+                        onClick = {
+                            haptics.milestoneConfirm()
+                            onStartMatchAsHost()
+                        },
                         enabled = roster.size >= 3,
                         colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
                         shape = RoundedCornerShape(14.dp),

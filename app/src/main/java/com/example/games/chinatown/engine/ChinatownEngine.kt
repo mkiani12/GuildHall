@@ -75,6 +75,8 @@ object ChinatownEngine {
             updater = { seat, finalName -> seat.copy(name = finalName) },
         )
 
+    fun rankPlayers(state: GameState): List<PlayerState> = ChinatownDisconnectSupport.rankPlayers(state)
+
     fun replacePlayerWithBot(
         state: GameState,
         playerId: String,
@@ -83,7 +85,13 @@ object ChinatownEngine {
         val target = state.playerById(playerId) ?: return state
         if (target.isBot) return state
         val updatedPlayers = state.players.map { p ->
-            if (p.id == playerId) p.copy(isBot = true) else p
+            if (p.id == playerId) {
+                p.copy(
+                    isBot = true,
+                    disconnectedAtEpochMs = null,
+                    replacedByBotFromHuman = true,
+                )
+            } else p
         }
         val summary = reason ?: "${target.name} left the table — Smart Bot took over their empire."
         val event = LedgerEvent(
@@ -104,9 +112,16 @@ object ChinatownEngine {
         playerId: String,
     ): GameState {
         val target = state.playerById(playerId) ?: return state
-        if (!target.isBot) return state
+        val needsRestore = target.isBot || target.disconnectedAtEpochMs != null
+        if (!needsRestore) return state
         val updatedPlayers = state.players.map { p ->
-            if (p.id == playerId) p.copy(isBot = false) else p
+            if (p.id == playerId) {
+                p.copy(
+                    isBot = false,
+                    disconnectedAtEpochMs = null,
+                    replacedByBotFromHuman = false,
+                )
+            } else p
         }
         val event = LedgerEvent(
             id = UUID.randomUUID().toString(),
@@ -775,7 +790,7 @@ object ChinatownEngine {
             return Result.failure(IllegalStateException("Not currently in Income phase."))
         }
         if (state.year >= TOTAL_YEARS) {
-            val winner = state.players.maxByOrNull { it.cash }
+            val winner = rankPlayers(state).firstOrNull()
             val event = LedgerEvent(
                 id = UUID.randomUUID().toString(),
                 year = state.year,

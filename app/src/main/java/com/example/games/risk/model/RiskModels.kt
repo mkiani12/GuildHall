@@ -1,7 +1,7 @@
 package com.example.games.risk.model
 
 import androidx.compose.runtime.Immutable
-import com.example.games.chinatown.model.GameMode
+import com.example.core.multiplayer.model.GameMode
 import com.squareup.moshi.JsonClass
 
 enum class RiskPhase {

@@ -34,6 +34,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.core.achievements.EndGameAchievementPopupDialog
 import com.example.core.audio.LocalHapticsEnabled
 import com.example.core.audio.LocalSoundManager
 import com.example.core.i18n.AppLanguage
@@ -57,19 +58,20 @@ import com.example.core.voice.WalkieTalkieController
 import com.example.core.voice.WalkieTalkieFloatingOverlay
 import com.example.core.voice.WalkieVoiceSessionTarget
 import com.example.core.voice.formatCallPrivacySummary
-import com.example.games.chinatown.model.GameMode
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.ui.screens.InteractiveTutorialScreen
 import com.example.games.chinatown.ui.screens.MatchWorkspaceScreen
 import com.example.games.chinatown.ui.screens.NearbyLocalLobbyScreen
 import com.example.games.chinatown.ui.screens.PassAndPlayLobbyScreen
 import com.example.games.chinatown.viewmodel.GameSessionViewModel
-import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.ui.screens.MarsInteractiveTutorialScreen
 import com.example.games.mars.ui.screens.MarsMatchWorkspaceScreen
 import com.example.games.mars.ui.screens.MarsNearbyLobbyScreen
 import com.example.games.mars.ui.screens.MarsPassAndPlaySetupScreen
 import com.example.games.mars.viewmodel.MarsSessionViewModel
+import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.ui.screens.RiskInteractiveTutorialScreen
 import com.example.games.risk.ui.screens.RiskMatchWorkspaceScreen
 import com.example.games.risk.ui.screens.RiskNearbyLobbyScreen
@@ -793,6 +795,7 @@ fun GuildHallApp(
                     walkieController.resumeFromLifecycleForeground(hasMic)
                     viewModel.refreshOnlinePresenceOnForeground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = true)
+                    viewModel.onAppForegrounded()
                     riskViewModel.onAppForegrounded()
                     marsViewModel.onAppForegrounded()
                 }
@@ -845,6 +848,7 @@ fun GuildHallApp(
                         roomChatUnreadCount = uiState.roomChatState.unreadCount,
                         hasUpdateAvailable = uiState.updateCheckState is UpdateCheckState.UpdateAvailable,
                         onSelectThemeMode = viewModel::setThemeMode,
+                        onSelectLanguage = viewModel::setAppLanguage,
                         onClearLocalMatchHistory = viewModel::clearLocalMatchHistory,
                         onSaveProfile = viewModel::updateProfile,
                         onOpenProfile = { targetUid ->
@@ -1267,6 +1271,7 @@ fun GuildHallApp(
                         onClearRoomChatError = viewModel::clearRoomChatError,
                         nearbyState = nearbyState,
                         onReconnectNearby = viewModel::reconnectToNearbyMatch,
+                        onReclaimOnlineSeat = viewModel::reclaimOnlineChinatownSeat,
                         friendUids = friendUids,
                         pendingFriendUids = pendingFriendUids,
                         blockedUids = uiState.blockedUids,
@@ -1479,6 +1484,12 @@ fun GuildHallApp(
                             onCancel = riskViewModel::cancelPreparation,
                         )
                     }
+                    if (riskUiState.gameState?.phaseEnum() == RiskPhase.GAME_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+                        EndGameAchievementPopupDialog(
+                            awards = uiState.pendingEndGameAwards,
+                            onDismiss = viewModel::dismissEndGameAwards,
+                        )
+                    }
                 }
 
                 composable(GuildHallRoutes.MARS_TUTORIAL) {
@@ -1528,6 +1539,14 @@ fun GuildHallApp(
                         currentOnlineUid = currentUid,
                         savedLocalMatch = marsUiState.savedLocalMatch,
                         isReconnectingOnline = uiState.isReconnectingOnlineMatch,
+                        soundEnabled = uiState.soundEnabled,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        roomChatState = uiState.roomChatState,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onSetRoomChatOpen = viewModel::setRoomChatOpen,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
+                        pendingEndGameAwards = uiState.pendingEndGameAwards,
+                        onDismissEndGameAwards = viewModel::dismissEndGameAwards,
                         onResumeSavedMatch = { marsViewModel.resumeSavedLocalMatch() },
                         onRestartLocalMatch = { marsViewModel.restartLocalMatch() },
                         onExitToHub = {

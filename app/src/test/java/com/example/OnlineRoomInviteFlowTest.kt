@@ -18,9 +18,9 @@ import com.example.core.multiplayer.firebase.PostInviteJoinDestination
 import com.example.core.multiplayer.firebase.RoomInviteRecord
 import com.example.core.registry.GameCatalog
 import com.example.core.theme.GuildHallTheme
-import com.example.games.chinatown.model.LobbySeat
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
-import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskVictoryMode

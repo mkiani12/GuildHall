@@ -1,5 +1,6 @@
 package com.example.core.missions
 
+import com.example.core.theme.HubPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -119,7 +120,7 @@ fun GuildCoinGlyph(
         // Outer coin body with warm metallic gradient
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(BurnishedGoldBright, BurnishedGold, Color(0xFF8C620E)),
+                colors = listOf(BurnishedGoldBright, BurnishedGold, HubPalette.Amber_FF8C620E),
                 center = Offset(center.x - radius * 0.25f, center.y - radius * 0.25f),
                 radius = radius * 1.3f,
             ),
@@ -187,7 +188,7 @@ fun GuildCoinWalletPill(
             modifier = Modifier
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color(0xFF2D1E1B), Color(0xFF1A110F))
+                        colors = listOf(HubPalette.Mahogany_FF2D1E1B, HubPalette.Mahogany_FF1A110F)
                     )
                 )
                 .padding(horizontal = 12.dp),
@@ -277,7 +278,7 @@ fun DailyMissionsCompactBanner(
         label = "compact_banner_border_w",
     )
     val emblemBg by animateColorAsState(
-        targetValue = if (hasActionable) LacquerRed else Color(0xFF34221E),
+        targetValue = if (hasActionable) LacquerRed else HubPalette.Mahogany_FF34221E,
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "compact_banner_emblem_bg",
     )
@@ -305,9 +306,9 @@ fun DailyMissionsCompactBanner(
                 .background(
                     Brush.horizontalGradient(
                         colors = if (hasActionable) {
-                            listOf(Color(0xFF471815), Color(0xFF281512), Color(0xFF1C110F))
+                            listOf(HubPalette.Mahogany_FF471815, HubPalette.Mahogany_FF281512, HubPalette.Mahogany_FF1C110F)
                         } else {
-                            listOf(Color(0xFF2A1A17), Color(0xFF1B110F))
+                            listOf(HubPalette.Mahogany_FF2A1A17, HubPalette.Mahogany_FF1B110F)
                         }
                     )
                 ),
@@ -365,7 +366,7 @@ fun DailyMissionsCompactBanner(
                             Icon(
                                 imageVector = Icons.Default.CloudDone,
                                 contentDescription = strings.missionsCloudSyncedLabel,
-                                tint = Color(0xFF6CE5BE),
+                                tint = HubPalette.Teal_FF6CE5BE,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -407,7 +408,7 @@ fun DailyMissionsCompactBanner(
                             totalSegments = total,
                             filledSegments = claimed,
                             readySegments = state.readyToClaimCount,
-                            filledColor = Color(0xFF4CD6A5),
+                            filledColor = HubPalette.Emerald_FF4CD6A5,
                             readyColor = BurnishedGoldBright,
                             trackColor = IvoryCardSurface.copy(alpha = 0.22f),
                             height = 6.dp,
@@ -504,9 +505,9 @@ fun DailyMissionsDashboardSection(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xFF281814),
-                                Color(0xFF421C16),
-                                Color(0xFF281814),
+                                HubPalette.Mahogany_FF281814,
+                                HubPalette.Mahogany_FF421C16,
+                                HubPalette.Mahogany_FF281814,
                             )
                         )
                     )
@@ -638,7 +639,7 @@ fun DailyMissionsDashboardSection(
                                 },
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isCloudSynced) Color(0xFF4CD6A8) else Color.White.copy(alpha = 0.25f),
+                                    if (isCloudSynced) HubPalette.Teal_FF4CD6A8 else Color.White.copy(alpha = 0.25f),
                                 ),
                                 modifier = Modifier.testTag("missions_cloud_sync_badge"),
                             ) {
@@ -650,7 +651,7 @@ fun DailyMissionsDashboardSection(
                                     Icon(
                                         imageVector = if (isCloudSynced) Icons.Default.CloudDone else Icons.Default.CloudOff,
                                         contentDescription = null,
-                                        tint = if (isCloudSynced) Color(0xFF7AF0C5) else IvoryCardSurface.copy(alpha = 0.72f),
+                                        tint = if (isCloudSynced) HubPalette.Emerald_FF7AF0C5 else IvoryCardSurface.copy(alpha = 0.72f),
                                         modifier = Modifier.size(12.dp),
                                     )
                                     Text(
@@ -659,7 +660,7 @@ fun DailyMissionsDashboardSection(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                         ),
-                                        color = if (isCloudSynced) Color(0xFFBFFAE4) else IvoryCardSurface.copy(alpha = 0.78f),
+                                        color = if (isCloudSynced) HubPalette.Emerald_FFBFFAE4 else IvoryCardSurface.copy(alpha = 0.78f),
                                     )
                                 }
                             }

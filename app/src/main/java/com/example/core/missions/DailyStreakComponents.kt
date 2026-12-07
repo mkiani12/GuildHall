@@ -1,5 +1,6 @@
 package com.example.core.missions
 
+import com.example.core.theme.HubPalette
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -117,13 +118,13 @@ fun DailyStreakHubBadge(
 
     val backgroundBrush = when {
         isActiveToday -> Brush.verticalGradient(
-            colors = listOf(Color(0xFF7B2118), Color(0xFF47130E))
+            colors = listOf(HubPalette.Crimson_FF7B2118, HubPalette.Mahogany_FF47130E)
         )
         isAtRisk -> Brush.verticalGradient(
-            colors = listOf(Color(0xFF4C2E14), Color(0xFF2B190B))
+            colors = listOf(HubPalette.Amber_FF4C2E14, HubPalette.Amber_FF2B190B)
         )
         else -> Brush.verticalGradient(
-            colors = listOf(Color(0xFF2D1E1B), Color(0xFF1A110F))
+            colors = listOf(HubPalette.Mahogany_FF2D1E1B, HubPalette.Mahogany_FF1A110F)
         )
     }
 
@@ -134,7 +135,7 @@ fun DailyStreakHubBadge(
     }
 
     val flameTint = when {
-        isActiveToday -> Color(0xFFFFB830)
+        isActiveToday -> HubPalette.Amber_FFFFB830
         isAtRisk -> BurnishedGoldBright
         else -> IvoryCardSurface.copy(alpha = 0.58f)
     }
@@ -176,7 +177,7 @@ fun DailyStreakHubBadge(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .size(9.dp)
-                            .background(Color(0xFF4CD6A8), CircleShape),
+                            .background(HubPalette.Teal_FF4CD6A8, CircleShape),
                     )
                 }
             }
@@ -200,7 +201,7 @@ fun DailyStreakHubBadge(
                         lineHeight = 11.sp,
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = if (isActiveToday) Color(0xFF9DF8D6) else IvoryCardSurface.copy(alpha = 0.78f),
+                    color = if (isActiveToday) HubPalette.Emerald_FF9DF8D6 else IvoryCardSurface.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -301,7 +302,7 @@ fun DailyStreakDetailsDialog(
                         Icon(
                             imageVector = Icons.Default.LocalFireDepartment,
                             contentDescription = strings.dailyStreakTitle,
-                            tint = if (isActiveToday) Color(0xFFFFB830) else MaterialTheme.colorScheme.primary,
+                            tint = if (isActiveToday) HubPalette.Amber_FFFFB830 else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(44.dp),
                         )
                     }

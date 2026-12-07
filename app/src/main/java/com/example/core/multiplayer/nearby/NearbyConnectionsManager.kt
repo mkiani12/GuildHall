@@ -15,8 +15,8 @@ import com.example.core.voice.VoiceSignalPacket
 import com.example.core.voice.VoiceSignalType
 import com.example.core.voice.WalkieTalkieCodec
 import com.example.core.voice.WalkieVoiceFrame
+import com.example.core.multiplayer.model.LobbySeat
 import com.example.games.chinatown.model.GameState
-import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.PlayerAction
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.nearby.Nearby

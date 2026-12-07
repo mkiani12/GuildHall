@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.components
 
+import com.example.core.theme.RiskPalette
 import android.graphics.Paint
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -22,8 +23,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -738,18 +741,18 @@ fun RiskWorldMapCanvas(
     }
 
     // Classic Vintage Risk Parchment Tabletop Palette (Light antique vellum & Dark candlelit atlas)
-    val oceanInner = if (isDark) Color(0xFF282019) else Color(0xFFEEE2C8)
-    val oceanMid = if (isDark) Color(0xFF1D1712) else Color(0xFFE0CCA8)
-    val oceanOuter = if (isDark) Color(0xFF120D0A) else Color(0xFFCBB184)
-    val graticuleColor = if (isDark) Color(0x28D4AF6A) else Color(0x366B4F32)
-    val rhumbLineColor = if (isDark) Color(0x1AC89B3C) else Color(0x227B5E3B)
-    val bathymetryOuter = if (isDark) Color(0x224E727C) else Color(0x368FB0B4)
-    val bathymetryInner = if (isDark) Color(0x32658C96) else Color(0x527DA2A8)
-    val seaLaneColor = if (isDark) Color(0xB8E0B454) else Color(0xCC7B4A21)
-    val neutralLandFill = if (isDark) Color(0xFF473C30) else Color(0xFFE9DBBF)
-    val borderInk = if (isDark) Color(0xFF1A120D) else Color(0xFF3A281A)
-    val coastShadow = if (isDark) Color(0x66000000) else Color(0x3D46301B)
-    val frameGold = if (isDark) Color(0xB0C89B3C) else Color(0xCC6D4C26)
+    val oceanInner = if (isDark) RiskPalette.Sepia_FF282019 else RiskPalette.Sepia_FFEEE2C8
+    val oceanMid = if (isDark) RiskPalette.Sepia_FF1D1712 else RiskPalette.Sepia_FFE0CCA8
+    val oceanOuter = if (isDark) RiskPalette.Sepia_FF120D0A else RiskPalette.Sepia_FFCBB184
+    val graticuleColor = if (isDark) RiskPalette.Alpha28Amber_28D4AF6A else RiskPalette.Alpha36Amber_366B4F32
+    val rhumbLineColor = if (isDark) RiskPalette.Alpha1AAmber_1AC89B3C else RiskPalette.Alpha22Amber_227B5E3B
+    val bathymetryOuter = if (isDark) RiskPalette.Alpha22Teal_224E727C else RiskPalette.Alpha36Teal_368FB0B4
+    val bathymetryInner = if (isDark) RiskPalette.Alpha32Teal_32658C96 else RiskPalette.Alpha52Teal_527DA2A8
+    val seaLaneColor = if (isDark) RiskPalette.AlphaB8Amber_B8E0B454 else RiskPalette.AlphaCCAmber_CC7B4A21
+    val neutralLandFill = if (isDark) RiskPalette.Sepia_FF473C30 else RiskPalette.Sepia_FFE9DBBF
+    val borderInk = if (isDark) RiskPalette.Amber_FF1A120D else RiskPalette.Amber_FF3A281A
+    val coastShadow = if (isDark) RiskPalette.Alpha66Charcoal_66000000 else RiskPalette.Alpha3DAmber_3D46301B
+    val frameGold = if (isDark) RiskPalette.AlphaB0Amber_B0C89B3C else RiskPalette.AlphaCCAmber_CC6D4C26
 
     Box(
         modifier = modifier
@@ -897,8 +900,8 @@ fun RiskWorldMapCanvas(
             drawVintageCompassRose(
                 center = compassCenter,
                 radius = compassRadius,
-                primaryColor = if (isDark) BurnishedGoldBright.copy(alpha = 0.42f) else Color(0x996B4922),
-                accentColor = if (isDark) LacquerRed.copy(alpha = 0.55f) else Color(0x999C2A24),
+                primaryColor = if (isDark) BurnishedGoldBright.copy(alpha = 0.42f) else RiskPalette.Alpha99Amber_996B4922,
+                accentColor = if (isDark) LacquerRed.copy(alpha = 0.55f) else RiskPalette.Alpha99Crimson_999C2A24,
             )
 
             // Build all 42 territory screen paths once per frame for crisp multi-pass parchment rendering
@@ -1038,8 +1041,8 @@ fun RiskWorldMapCanvas(
                     val flashT = sin(((fxProgress - 0.36f) / 0.52f).coerceIn(0f, 1f) * PI).toFloat()
                     val flashColor = when {
                         activeFx.report.conquered -> BurnishedGoldBright.copy(alpha = 0.48f * flashT)
-                        activeFx.report.defenderLosses > 0 -> Color(0xFFFF5252).copy(alpha = 0.42f * flashT)
-                        else -> Color(0xFF448AFF).copy(alpha = 0.38f * flashT)
+                        activeFx.report.defenderLosses > 0 -> RiskPalette.Crimson_FFFF5252.copy(alpha = 0.42f * flashT)
+                        else -> RiskPalette.Cobalt_FF448AFF.copy(alpha = 0.38f * flashT)
                     }
                     drawPath(path = path, color = flashColor)
                 }
@@ -1061,11 +1064,11 @@ fun RiskWorldMapCanvas(
 
                 val strokeColor = when {
                     isOrigin -> BurnishedGoldBright
-                    isTarget -> Color(0xFFE53935)
-                    isAttackable -> Color(0xFFE53935).copy(alpha = 0.65f + 0.35f * pulseVal)
-                    isFortifiable -> Color(0xFF1E9B72).copy(alpha = 0.70f + 0.30f * pulseVal)
+                    isTarget -> RiskPalette.Crimson_FFE53935
+                    isAttackable -> RiskPalette.Crimson_FFE53935.copy(alpha = 0.65f + 0.35f * pulseVal)
+                    isFortifiable -> RiskPalette.Teal_FF1E9B72.copy(alpha = 0.70f + 0.30f * pulseVal)
                     isCapitalPick -> BurnishedGoldBright.copy(alpha = 0.65f + 0.35f * pulseVal)
-                    isAirfieldPick -> Color(0xFF29B6F6).copy(alpha = 0.65f + 0.35f * pulseVal)
+                    isAirfieldPick -> RiskPalette.Teal_FF29B6F6.copy(alpha = 0.65f + 0.35f * pulseVal)
                     isJustConquered -> BurnishedGoldBright.copy(alpha = 0.75f + 0.25f * pulseVal)
                     enemyTurnAdded > 0 -> lerpColor(ownerColor ?: BurnishedGold, BurnishedGoldBright, 0.35f + 0.55f * pulseVal)
                     isClaimable -> BurnishedGold.copy(alpha = 0.55f + 0.35f * pulseVal)
@@ -1088,8 +1091,8 @@ fun RiskWorldMapCanvas(
             // 5D. Pass 4 — Bold Inter-Continental Frontier Dividers (e.g. Europe–Asia Ural/Caucasus & Europe–Africa)
             // Detects polygon edges shared by two territories belonging to different continents and strokes a
             // bold dark-mahogany + gold double-frontier line so continents never visually merge.
-            val interContinentalInk = if (isDark) Color(0xFFF3D99B) else Color(0xFF2B180D)
-            val interContinentalGlow = if (isDark) Color(0xCC0C0907) else Color(0xB8F8EED8)
+            val interContinentalInk = if (isDark) RiskPalette.Gold_FFF3D99B else RiskPalette.Amber_FF2B180D
+            val interContinentalGlow = if (isDark) RiskPalette.AlphaCCSepia_CC0C0907 else RiskPalette.AlphaB8Sepia_B8F8EED8
             val frontierW = (3.4f * effectiveScale).coerceIn(2.2f, 5.5f)
             for (edge in RiskInterContinentalEdges) {
                 val p1 = toScreen(edge.first)
@@ -1114,7 +1117,7 @@ fun RiskWorldMapCanvas(
             //     crossings like Egypt <-> Middle East, East Africa <-> Middle East, Baltic, and
             //     Okhotsk are never hidden beneath shallow-water halos or landmass drop shadows).
             val seaDash = PathEffect.dashPathEffect(floatArrayOf(6.5f, 4.5f), 0f)
-            val seaLaneHalo = if (isDark) Color(0xCC120D0A) else Color(0xDDFBF4E2)
+            val seaLaneHalo = if (isDark) RiskPalette.AlphaCCSepia_CC120D0A else RiskPalette.AlphaDDIvory_DDFBF4E2
             val portDotRadius = (2.6f * effectiveScale).coerceIn(1.8f, 4.2f)
             for (route in RiskSeaLaneRoutes) {
                 if (route.isWrapAround) {
@@ -1177,7 +1180,7 @@ fun RiskWorldMapCanvas(
                                 drawCurvedTacticalArrow(
                                     start = pFrom,
                                     end = pTo,
-                                    color = if (isChosen) Color(0xFFD32F2F) else Color(0xBBE53935),
+                                    color = if (isChosen) RiskPalette.Crimson_FFD32F2F else RiskPalette.AlphaBBCrimson_BBE53935,
                                     strokeWidth = if (isChosen) 4.2f else 2.4f,
                                     dashed = !isChosen,
                                     arrowSize = (if (isChosen) 10f else 7f) * effectiveScale.coerceIn(0.75f, 1.5f),
@@ -1190,7 +1193,7 @@ fun RiskWorldMapCanvas(
                             drawCurvedTacticalArrow(
                                 start = pFrom,
                                 end = toScreen(tDef.center),
-                                color = Color(0xFF1E9B72),
+                                color = RiskPalette.Teal_FF1E9B72,
                                 strokeWidth = 3.8f,
                                 dashed = true,
                                 arrowSize = 9f * effectiveScale.coerceIn(0.75f, 1.5f),
@@ -1210,7 +1213,7 @@ fun RiskWorldMapCanvas(
                 Triple(RiskContinent.ASIA, MapPoint(768f, 40f), if (strings.isPersian) "آسیا +۷" else "ASIA +7"),
                 Triple(RiskContinent.AUSTRALIA, MapPoint(878f, 532f), if (strings.isPersian) "استرالیا +۲" else "AUSTRALIA +2"),
             )
-            val bannerHalo = if (isDark) Color(0xCC120C08) else Color(0xDDF7EFE0)
+            val bannerHalo = if (isDark) RiskPalette.AlphaCCAmber_CC120C08 else RiskPalette.AlphaDDIvory_DDF7EFE0
             for ((cont, pt, label) in continentAnchors) {
                 val sp = toScreen(pt)
                 val accent = riskContinentFrontierAccent(cont, isDark)
@@ -1219,7 +1222,7 @@ fun RiskWorldMapCanvas(
                 val pillW = textWidth + 16f * effectiveScale.coerceIn(0.8f, 1.4f)
                 val pillTopLeft = Offset(sp.x - pillW / 2f, sp.y - pillH * 0.72f)
                 drawRoundRect(
-                    color = if (isDark) Color(0xCC1A130F) else Color(0xDDF9F2E2),
+                    color = if (isDark) RiskPalette.AlphaCCSepia_CC1A130F else RiskPalette.AlphaDDIvory_DDF9F2E2,
                     topLeft = pillTopLeft,
                     size = Size(pillW, pillH),
                     cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
@@ -1245,14 +1248,14 @@ fun RiskWorldMapCanvas(
             val badgeRadius = (11.6f * effectiveScale).coerceIn(10.5f, 22f)
             armyCountPaint.textSize = (badgeRadius * 1.14f).coerceIn(10.5f, 23f)
             territoryLabelPaint.textSize = (8.8f * effectiveScale).coerceIn(9.5f, 16f)
-            territoryLabelPaint.color = if (isDark) IvoryCardSurface.toArgb() else Color(0xFF1F140C).toArgb()
-            val labelHaloArgb = if (isDark) android.graphics.Color.BLACK else Color(0xE6F6ECD4).toArgb()
+            territoryLabelPaint.color = if (isDark) IvoryCardSurface.toArgb() else RiskPalette.Amber_FF1F140C.toArgb()
+            val labelHaloArgb = if (isDark) android.graphics.Color.BLACK else RiskPalette.AlphaE6Gold_E6F6ECD4.toArgb()
 
             for (def in RiskWorldAtlas.territories) {
                 val tState = state.territories[def.id]
                 val armies = tState?.armies ?: 0
                 val owner = tState?.ownerId?.let { playerByIdMap[it] }
-                val ownerColor = owner?.let { playerColorMap[it.id] } ?: Color(0xFF6B5D4D)
+                val ownerColor = owner?.let { playerColorMap[it.id] } ?: RiskPalette.Sepia_FF6B5D4D
                 val center = toScreen(def.center)
 
                 val isSelected = def.id == effectiveOriginId || def.id == effectiveTargetId
@@ -1325,8 +1328,8 @@ fun RiskWorldMapCanvas(
                 drawCircle(
                     color = when {
                         isChargingTarget || isSelected || enemyTurnAdded > 0 -> BurnishedGoldBright
-                        stagedAdded > 0 -> Color(0xFF58F0B6)
-                        else -> Color(0xFFFFF8E8)
+                        stagedAdded > 0 -> RiskPalette.Emerald_FF58F0B6
+                        else -> RiskPalette.Ivory_FFFFF8E8
                     },
                     radius = r,
                     center = center,
@@ -1625,7 +1628,7 @@ fun RiskWorldMapCanvas(
                                     Text(
                                         text = landmarkSuffix,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF90E0EF),
+                                        color = RiskPalette.Teal_FF90E0EF,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -1654,6 +1657,8 @@ fun RiskWorldMapCanvas(
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
+                .displayCutoutPadding()
+                .navigationBarsPadding()
                 .padding(start = 8.dp, bottom = 8.dp, end = 64.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1794,6 +1799,8 @@ fun RiskWorldMapCanvas(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
+                .displayCutoutPadding()
+                .navigationBarsPadding()
                 .padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -1813,7 +1820,7 @@ fun RiskWorldMapCanvas(
             }
             MapZoomButton(
                 icon = Icons.Default.Add,
-                contentDescription = "Zoom In",
+                contentDescription = strings.zoomInDesc,
                 testTag = "risk_map_zoom_in",
                 onClick = {
                     haptics.cardTap()
@@ -1823,7 +1830,7 @@ fun RiskWorldMapCanvas(
             )
             MapZoomButton(
                 icon = Icons.Default.Remove,
-                contentDescription = "Zoom Out",
+                contentDescription = strings.zoomOutDesc,
                 testTag = "risk_map_zoom_out",
                 onClick = {
                     haptics.cardTap()
@@ -1877,12 +1884,12 @@ private fun DrawScope.drawOnMapCombatAnimation(
             val muzzleT = (progress / 0.30f).coerceIn(0f, 1f)
             val muzzleR = (10f + 22f * muzzleT) * s
             drawCircle(
-                color = Color(0xFFFFB300).copy(alpha = (1f - muzzleT) * 0.72f),
+                color = RiskPalette.Gold_FFFFB300.copy(alpha = (1f - muzzleT) * 0.72f),
                 radius = muzzleR,
                 center = fromScreen,
             )
             drawCircle(
-                color = Color(0xFFFF3D00).copy(alpha = (1f - muzzleT) * 0.85f),
+                color = RiskPalette.Crimson_FFFF3D00.copy(alpha = (1f - muzzleT) * 0.85f),
                 radius = muzzleR * 0.65f,
                 center = fromScreen,
                 style = Stroke(width = 3f * s),
@@ -1913,12 +1920,12 @@ private fun DrawScope.drawOnMapCombatAnimation(
             }
             drawPath(
                 path = trailPath,
-                color = Color(0xFFFF6D00).copy(alpha = 0.55f * fadeArc),
+                color = RiskPalette.Amber_FFFF6D00.copy(alpha = 0.55f * fadeArc),
                 style = Stroke(width = 5.5f * s, cap = StrokeCap.Round),
             )
             drawPath(
                 path = trailPath,
-                color = Color(0xFFFFD54F).copy(alpha = 0.92f * fadeArc),
+                color = RiskPalette.Gold_FFFFD54F.copy(alpha = 0.92f * fadeArc),
                 style = Stroke(width = 2.4f * s, cap = StrokeCap.Round),
             )
 
@@ -1930,19 +1937,19 @@ private fun DrawScope.drawOnMapCombatAnimation(
                     val sparkT = (arcT - k * 0.055f).coerceAtLeast(0f)
                     val sp = quadPt(sparkT)
                     drawCircle(
-                        color = Color(0xFFFFAB00).copy(alpha = (0.75f - k * 0.2f)),
+                        color = RiskPalette.Amber_FFFFAB00.copy(alpha = (0.75f - k * 0.2f)),
                         radius = (5.2f - k * 1.1f) * s,
                         center = sp,
                     )
                 }
                 // Core fiery projectile
                 drawCircle(
-                    color = Color(0xFFFF3D00).copy(alpha = 0.6f),
+                    color = RiskPalette.Crimson_FFFF3D00.copy(alpha = 0.6f),
                     radius = 10.5f * s,
                     center = head,
                 )
                 drawCircle(
-                    color = Color(0xFFFFF176),
+                    color = RiskPalette.Gold_FFFFF176,
                     radius = 5.2f * s,
                     center = head,
                 )
@@ -1962,9 +1969,9 @@ private fun DrawScope.drawOnMapCombatAnimation(
                     fromScreen.x + (edgeTarget.x - fromScreen.x) * subT,
                     fromScreen.y - sin(subT * PI).toFloat() * 16f * s,
                 )
-                drawLine(Color(0xFFFFAB00).copy(alpha = 0.85f * fadeArc), fromScreen, head, strokeWidth = 3.2f * s, cap = StrokeCap.Round)
-                drawCircle(Color(0xFFFF3D00), radius = 8f * s, center = head)
-                drawCircle(Color(0xFFFFF176), radius = 4f * s, center = head)
+                drawLine(RiskPalette.Amber_FFFFAB00.copy(alpha = 0.85f * fadeArc), fromScreen, head, strokeWidth = 3.2f * s, cap = StrokeCap.Round)
+                drawCircle(RiskPalette.Crimson_FFFF3D00, radius = 8f * s, center = head)
+                drawCircle(RiskPalette.Gold_FFFFF176, radius = 4f * s, center = head)
             } else {
                 val subT = (arcT - 0.5f) * 2f
                 val edgeStart = Offset(if (goingWest) rightEdgeX else leftEdgeX, toScreen.y)
@@ -1972,9 +1979,9 @@ private fun DrawScope.drawOnMapCombatAnimation(
                     edgeStart.x + (toScreen.x - edgeStart.x) * subT,
                     toScreen.y - sin(subT * PI).toFloat() * 16f * s,
                 )
-                drawLine(Color(0xFFFFAB00).copy(alpha = 0.85f * fadeArc), edgeStart, head, strokeWidth = 3.2f * s, cap = StrokeCap.Round)
-                drawCircle(Color(0xFFFF3D00), radius = 8f * s, center = head)
-                drawCircle(Color(0xFFFFF176), radius = 4f * s, center = head)
+                drawLine(RiskPalette.Amber_FFFFAB00.copy(alpha = 0.85f * fadeArc), edgeStart, head, strokeWidth = 3.2f * s, cap = StrokeCap.Round)
+                drawCircle(RiskPalette.Crimson_FFFF3D00, radius = 8f * s, center = head)
+                drawCircle(RiskPalette.Gold_FFFFF176, radius = 4f * s, center = head)
             }
         }
     }
@@ -1987,7 +1994,7 @@ private fun DrawScope.drawOnMapCombatAnimation(
         // Concentric shockwave ring around defender
         val ringR1 = (14f + 36f * impactT) * s
         val ringR2 = (8f + 24f * impactT) * s
-        val ringColor = if (report.conquered) BurnishedGoldBright else Color(0xFFFF5252)
+        val ringColor = if (report.conquered) BurnishedGoldBright else RiskPalette.Crimson_FFFF5252
         drawCircle(
             color = ringColor.copy(alpha = fadeImpact * 0.85f),
             radius = ringR1,
@@ -1995,7 +2002,7 @@ private fun DrawScope.drawOnMapCombatAnimation(
             style = Stroke(width = (3.4f * fadeImpact + 1f) * s),
         )
         drawCircle(
-            color = Color(0xFFFFD54F).copy(alpha = fadeImpact * 0.72f),
+            color = RiskPalette.Gold_FFFFD54F.copy(alpha = fadeImpact * 0.72f),
             radius = ringR2,
             center = toScreen,
             style = Stroke(width = 2.2f * s),
@@ -2015,7 +2022,7 @@ private fun DrawScope.drawOnMapCombatAnimation(
         if (report.attackerLosses > 0) {
             val recoilR = (12f + 24f * impactT) * s
             drawCircle(
-                color = Color(0xFF42A5F5).copy(alpha = fadeImpact * 0.82f),
+                color = RiskPalette.Cobalt_FF42A5F5.copy(alpha = fadeImpact * 0.82f),
                 radius = recoilR,
                 center = fromScreen,
                 style = Stroke(width = 2.8f * s),
@@ -2064,7 +2071,7 @@ private fun DrawScope.drawOnMapCombatAnimation(
             drawFloatingCasualtyPill(
                 center = Offset(toScreen.x, toScreen.y - riseY),
                 label = "-${strings.digits(report.defenderLosses)}",
-                bgColor = Color(0xFFD32F2F).copy(alpha = alpha * 0.95f),
+                bgColor = RiskPalette.Crimson_FFD32F2F.copy(alpha = alpha * 0.95f),
                 borderColor = BurnishedGoldBright.copy(alpha = alpha),
                 textColor = IvoryCardSurface.copy(alpha = alpha),
                 scale = s,
@@ -2074,8 +2081,8 @@ private fun DrawScope.drawOnMapCombatAnimation(
             drawFloatingCasualtyPill(
                 center = Offset(toScreen.x, toScreen.y - riseY),
                 label = if (strings.isPersian) "دفاع موفق" else "HELD!",
-                bgColor = Color(0xFF1D4E89).copy(alpha = alpha * 0.95f),
-                borderColor = Color(0xFF90CAF9).copy(alpha = alpha),
+                bgColor = RiskPalette.Cobalt_FF1D4E89.copy(alpha = alpha * 0.95f),
+                borderColor = RiskPalette.Cobalt_FF90CAF9.copy(alpha = alpha),
                 textColor = IvoryCardSurface.copy(alpha = alpha),
                 scale = s,
                 paint = badgePaint,
@@ -2086,8 +2093,8 @@ private fun DrawScope.drawOnMapCombatAnimation(
             drawFloatingCasualtyPill(
                 center = Offset(fromScreen.x, fromScreen.y - riseY),
                 label = "-${strings.digits(report.attackerLosses)}",
-                bgColor = Color(0xFF8E1B1B).copy(alpha = alpha * 0.95f),
-                borderColor = Color(0xFFFFAB91).copy(alpha = alpha),
+                bgColor = RiskPalette.Crimson_FF8E1B1B.copy(alpha = alpha * 0.95f),
+                borderColor = RiskPalette.Crimson_FFFFAB91.copy(alpha = alpha),
                 textColor = IvoryCardSurface.copy(alpha = alpha),
                 scale = s,
                 paint = badgePaint,
@@ -2210,7 +2217,7 @@ private fun DrawScope.drawOnMapTerritoryChargeAnimation(
             if (fadeRing > 0.01f) {
                 val radius = (14f + (50f + ringIdx * 10f) * ringT) * s
                 val ringColor = when (ringIdx) {
-                    0 -> Color(0xFFFFF8E1)
+                    0 -> RiskPalette.Ivory_FFFFF8E1
                     1 -> BurnishedGoldBright
                     else -> factionColor
                 }
@@ -2286,8 +2293,8 @@ private fun DrawScope.drawDefenderShieldCrest(
         lineTo(center.x - radius * 0.82f, center.y - radius * 0.55f)
         close()
     }
-    val fill = if (breached) Color(0xFF1E88E5).copy(alpha = alpha * 0.26f) else Color(0xFF1976D2).copy(alpha = alpha * 0.40f)
-    val rim = if (breached) Color(0xFFFFB74D).copy(alpha = alpha) else Color(0xFF82B1FF).copy(alpha = alpha)
+    val fill = if (breached) RiskPalette.Cobalt_FF1E88E5.copy(alpha = alpha * 0.26f) else RiskPalette.Cobalt_FF1976D2.copy(alpha = alpha * 0.40f)
+    val rim = if (breached) RiskPalette.Amber_FFFFB74D.copy(alpha = alpha) else RiskPalette.Cobalt_FF82B1FF.copy(alpha = alpha)
     drawPath(path = shieldPath, color = fill)
     drawPath(path = shieldPath, color = rim, style = Stroke(width = (radius * 0.14f).coerceIn(2f, 4.5f), join = StrokeJoin.Round))
 }
@@ -2471,7 +2478,7 @@ private fun RiskMiniMapIndicator(
             // Miniature territory dots colored by owner
             for (def in RiskWorldAtlas.territories) {
                 val ownerId = state.territories[def.id]?.ownerId
-                val dotColor = ownerId?.let { playerColorMap[it] } ?: Color(0xFF7D705F)
+                val dotColor = ownerId?.let { playerColorMap[it] } ?: RiskPalette.Sepia_FF7D705F
                 drawCircle(
                     color = dotColor,
                     radius = 2.2f,
@@ -2632,7 +2639,7 @@ private fun DrawScope.drawOwnerFlagPennant(
 
     // Brass flagpole
     drawLine(
-        color = if (highlighted) BurnishedGoldBright else Color(0xFFE7CFA0),
+        color = if (highlighted) BurnishedGoldBright else RiskPalette.Sepia_FFE7CFA0,
         start = anchor + Offset(0f, 1.5f),
         end = poleTop,
         strokeWidth = (1.7f * scale).coerceIn(1.3f, 2.8f),
@@ -2702,21 +2709,21 @@ private fun lerpColor(a: Color, b: Color, t: Float): Color {
  * separate instantaneously at a glance in both Light and Dark themes.
  */
 private fun riskContinentLandFill(continent: RiskContinent, isDark: Boolean): Color = when (continent) {
-    RiskContinent.NORTH_AMERICA -> if (isDark) Color(0xFF6B5524) else Color(0xFFE7C574)
-    RiskContinent.SOUTH_AMERICA -> if (isDark) Color(0xFF6D3829) else Color(0xFFE39C81)
-    RiskContinent.EUROPE -> if (isDark) Color(0xFF284D72) else Color(0xFF93BCE0)
-    RiskContinent.AFRICA -> if (isDark) Color(0xFF644324) else Color(0xFFD9AE73)
-    RiskContinent.ASIA -> if (isDark) Color(0xFF245742) else Color(0xFF8CC9A2)
-    RiskContinent.AUSTRALIA -> if (isDark) Color(0xFF56325C) else Color(0xFFCDA0CC)
+    RiskContinent.NORTH_AMERICA -> if (isDark) RiskPalette.Amber_FF6B5524 else RiskPalette.Gold_FFE7C574
+    RiskContinent.SOUTH_AMERICA -> if (isDark) RiskPalette.Mahogany_FF6D3829 else RiskPalette.Crimson_FFE39C81
+    RiskContinent.EUROPE -> if (isDark) RiskPalette.Cobalt_FF284D72 else RiskPalette.Cobalt_FF93BCE0
+    RiskContinent.AFRICA -> if (isDark) RiskPalette.Amber_FF644324 else RiskPalette.Amber_FFD9AE73
+    RiskContinent.ASIA -> if (isDark) RiskPalette.Jade_FF245742 else RiskPalette.Emerald_FF8CC9A2
+    RiskContinent.AUSTRALIA -> if (isDark) RiskPalette.Plum_FF56325C else RiskPalette.Plum_FFCDA0CC
 }
 
 private fun riskContinentFrontierAccent(continent: RiskContinent, isDark: Boolean): Color = when (continent) {
-    RiskContinent.NORTH_AMERICA -> if (isDark) Color(0xFFE2B04B) else Color(0xFFB57C14)
-    RiskContinent.SOUTH_AMERICA -> if (isDark) Color(0xFFE57C58) else Color(0xFFB84222)
-    RiskContinent.EUROPE -> if (isDark) Color(0xFF6BB0F0) else Color(0xFF225C9C)
-    RiskContinent.AFRICA -> if (isDark) Color(0xFFD9984A) else Color(0xFF8D521B)
-    RiskContinent.ASIA -> if (isDark) Color(0xFF54C796) else Color(0xFF1A7A53)
-    RiskContinent.AUSTRALIA -> if (isDark) Color(0xFFC87CE0) else Color(0xFF7D3478)
+    RiskContinent.NORTH_AMERICA -> if (isDark) RiskPalette.Amber_FFE2B04B else RiskPalette.Amber_FFB57C14
+    RiskContinent.SOUTH_AMERICA -> if (isDark) RiskPalette.Crimson_FFE57C58 else RiskPalette.Crimson_FFB84222
+    RiskContinent.EUROPE -> if (isDark) RiskPalette.Cobalt_FF6BB0F0 else RiskPalette.Cobalt_FF225C9C
+    RiskContinent.AFRICA -> if (isDark) RiskPalette.Amber_FFD9984A else RiskPalette.Amber_FF8D521B
+    RiskContinent.ASIA -> if (isDark) RiskPalette.Emerald_FF54C796 else RiskPalette.Emerald_FF1A7A53
+    RiskContinent.AUSTRALIA -> if (isDark) RiskPalette.Plum_FFC87CE0 else RiskPalette.Plum_FF7D3478
 }
 
 private fun pointToSegmentDist(p: MapPoint, a: MapPoint, b: MapPoint): Float {
@@ -2887,7 +2894,7 @@ private fun DrawScope.drawRevisedCapitalCrownBadge(
         center = anchor,
     )
     drawCircle(
-        color = if (isCaptured) Color(0xFFFF8A80) else BurnishedGoldBright,
+        color = if (isCaptured) RiskPalette.Crimson_FFFF8A80 else BurnishedGoldBright,
         radius = bgR,
         center = anchor,
         style = Stroke(width = (1.5f * badgeScale).coerceIn(1.1f, 2.0f)),
@@ -2926,7 +2933,7 @@ private fun DrawScope.drawRevisedCityCitadelBadge(
         center = anchor + Offset(0f, 0.9f),
     )
     drawCircle(
-        color = Color(0xFF2B221C),
+        color = RiskPalette.Sepia_FF2B221C,
         radius = bgR,
         center = anchor,
     )
@@ -2965,8 +2972,8 @@ private fun DrawScope.drawRevisedAirfieldBadge(
     isMajor: Boolean,
 ) {
     val badgeScale = bgR / 7.8f
-    val fillBg = if (isMajor) LacquerRed else Color(0xFF1A5276)
-    val rimColor = if (isMajor) BurnishedGoldBright else Color(0xFF81D4FA)
+    val fillBg = if (isMajor) LacquerRed else RiskPalette.Cobalt_FF1A5276
+    val rimColor = if (isMajor) BurnishedGoldBright else RiskPalette.Teal_FF81D4FA
 
     drawCircle(
         color = Color.Black.copy(alpha = 0.50f),

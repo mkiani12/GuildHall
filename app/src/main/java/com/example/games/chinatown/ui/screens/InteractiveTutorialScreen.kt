@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.screens
 
+import com.example.core.theme.ChinatownPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -91,12 +92,12 @@ import com.example.core.theme.BoardWoodFrame
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.BurnishedGoldContainer
-import com.example.core.theme.GuildHallTheme
 import com.example.core.theme.HairlineSepia
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.ImperialJadeContainer
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.OnBurnishedGold
 import com.example.core.theme.ParchmentSurface
@@ -152,9 +153,8 @@ fun InteractiveTutorialScreen(
         }
     }
 
-    GuildHallTheme(isPersian = strings.isPersian, darkTheme = false) {
     Scaffold(
-        containerColor = RicePaperBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             Surface(
@@ -214,7 +214,7 @@ fun InteractiveTutorialScreen(
                                 targetValue = when {
                                     idx < currentStep -> ImperialJade
                                     idx == currentStep -> BurnishedGoldBright
-                                    else -> Color(0xFF47332C)
+                                    else -> ChinatownPalette.Mahogany_FF47332C
                                 },
                                 label = "stepRailColor",
                             )
@@ -232,8 +232,8 @@ fun InteractiveTutorialScreen(
         },
         bottomBar = {
             Surface(
-                color = ParchmentSurface,
-                border = BorderStroke(1.dp, HairlineSepia),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 shadowElevation = 6.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -260,11 +260,11 @@ fun InteractiveTutorialScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = null,
-                                tint = MahoganyInk,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text(strings.tutorialBackButton, color = MahoganyInk)
+                            Text(strings.tutorialBackButton, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
 
@@ -283,7 +283,7 @@ fun InteractiveTutorialScreen(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isLastStep) LacquerRed else ImperialJade,
-                            disabledContainerColor = HairlineSepia,
+                            disabledContainerColor = MaterialTheme.colorScheme.outlineVariant,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -293,13 +293,13 @@ fun InteractiveTutorialScreen(
                         Text(
                             text = if (isLastStep) strings.tutorialStartPlayingButton else strings.tutorialNextButton,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (canAdvanceCurrentStep) IvoryCardSurface else MahoganyInk.copy(alpha = 0.55f),
+                            color = if (canAdvanceCurrentStep) IvoryCardSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.width(6.dp))
                         Icon(
                             imageVector = if (isLastStep) Icons.Default.EmojiEvents else Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = null,
-                            tint = if (canAdvanceCurrentStep) IvoryCardSurface else MahoganyInk.copy(alpha = 0.55f),
+                            tint = if (canAdvanceCurrentStep) IvoryCardSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -399,7 +399,6 @@ fun InteractiveTutorialScreen(
             }
         }
     }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -468,7 +467,7 @@ private fun YearTrackTutorialStep(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Color(0xFF5A1111))
+                    .background(ChinatownPalette.Mahogany_FF5A1111)
                     .border(1.5.dp, BurnishedGold.copy(alpha = 0.8f), RoundedCornerShape(26.dp))
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
@@ -532,7 +531,7 @@ private fun YearTrackTutorialStep(
                                             when {
                                                 isCurrent -> LacquerRed
                                                 isPast -> ImperialJade
-                                                else -> Color(0xFF3A1A16)
+                                                else -> ChinatownPalette.Mahogany_FF3A1A16
                                             }
                                         )
                                         .border(
@@ -564,7 +563,7 @@ private fun YearTrackTutorialStep(
             // Dynamic Year Detail Card
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF2B1C17),
+                color = ChinatownPalette.Mahogany_FF2B1C17,
                 border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -586,7 +585,7 @@ private fun YearTrackTutorialStep(
                         Text(
                             text = strings.tutYearFinaleNote,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF7BE0B8),
+                            color = ChinatownPalette.Emerald_FF7BE0B8,
                         )
                     }
                     OutlinedButton(
@@ -608,8 +607,8 @@ private fun YearTrackTutorialStep(
     // Annual 5-Phase Cycle Pills
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = IvoryCardSurface,
-        border = BorderStroke(1.dp, HairlineSepia),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -619,7 +618,7 @@ private fun YearTrackTutorialStep(
             Text(
                 text = strings.sixAnnualPhasesHeader,
                 style = MaterialTheme.typography.labelLarge,
-                color = LacquerRed,
+                color = MaterialTheme.colorScheme.primary,
             )
             val annualPhases = listOf(
                 GamePhase.DEAL_LOTS,
@@ -635,13 +634,13 @@ private fun YearTrackTutorialStep(
                 annualPhases.forEachIndexed { idx, ph ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = ParchmentSurface,
-                        border = BorderStroke(1.dp, HairlineSepia),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     ) {
                         Text(
                             text = "${strings.digits(idx + 1)}. ${strings.phaseTitle(ph)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MahoganyInk,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                         )
                     }
@@ -749,7 +748,7 @@ private fun PlaceShopTutorialStep(
     // Miniature Sandstone Mott Street City Block (2x3 plots)
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF4A4E52),
+        color = ChinatownPalette.Slate_FF4A4E52,
         border = BorderStroke(2.dp, BurnishedGold),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -768,8 +767,8 @@ private fun PlaceShopTutorialStep(
             // Sandstone curb deck
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFF2E6CE),
-                border = BorderStroke(2.dp, Color(0xFFC3AE8C)),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -858,8 +857,8 @@ private fun PlaceShopTutorialStep(
     // Player's Shop Tile Hand
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = IvoryCardSurface,
-        border = BorderStroke(1.dp, HairlineSepia),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -912,9 +911,9 @@ private fun TutorialShopPlotCell(
 
     val borderColor = when {
         completedChain -> BurnishedGoldBright
-        highlightedTarget -> ImperialJade.copy(alpha = pulseAlpha)
+        highlightedTarget -> MaterialTheme.colorScheme.secondary.copy(alpha = pulseAlpha)
         ownedByPlayer && businessType != null -> playerClanColor
-        else -> Color(0xFFA99375)
+        else -> MaterialTheme.colorScheme.outline
     }
     val borderWidth = when {
         completedChain || highlightedTarget -> 2.5.dp
@@ -924,9 +923,9 @@ private fun TutorialShopPlotCell(
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = when {
-            businessType != null -> IvoryCardSurface
-            highlightedTarget -> ImperialJadeContainer.copy(alpha = 0.65f + 0.35f * pulseAlpha)
-            else -> Color(0xFFFAF3E3)
+            businessType != null -> MaterialTheme.colorScheme.surface
+            highlightedTarget -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f + 0.35f * pulseAlpha)
+            else -> MaterialTheme.colorScheme.surface
         },
         border = BorderStroke(borderWidth, borderColor),
         shadowElevation = if (businessType != null || highlightedTarget) 3.dp else 0.dp,
@@ -978,7 +977,7 @@ private fun TutorialShopPlotCell(
                     text = strings.businessShort(businessType),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     fontWeight = FontWeight.Bold,
-                    color = MahoganyInk,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(bottom = 3.dp),
                 )
             }
@@ -1011,7 +1010,7 @@ private fun TutorialShopPlotCell(
                             Text(
                                 text = strings.tutVacantPlotHint,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                color = ImperialJade,
+                                color = MaterialTheme.colorScheme.secondary,
                                 fontWeight = FontWeight.ExtraBold,
                             )
                         }
@@ -1020,7 +1019,7 @@ private fun TutorialShopPlotCell(
                     Text(
                         text = strings.digits(lotId),
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF7B6753),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -1062,7 +1061,7 @@ private fun TradeDeskTutorialStep(
     // Parchment Trade Desk Mini-Ledger
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = Color(0xFFF3E6CA),
+        color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(2.dp, BurnishedGold),
         shadowElevation = 5.dp,
         modifier = Modifier.fillMaxWidth(),
@@ -1090,7 +1089,7 @@ private fun TradeDeskTutorialStep(
                     Text(
                         text = "${strings.cashLabel}: ${strings.formatUsd(playerCashAfter)}",
                         style = MaterialTheme.typography.titleSmall,
-                        color = MahoganyInk,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -1130,10 +1129,10 @@ private fun TradeDeskTutorialStep(
                 // YOU GIVE Tray
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = IvoryCardSurface.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     border = BorderStroke(
                         width = if (cashOffered >= 20_000) 1.5.dp else 1.dp,
-                        color = if (cashOffered >= 20_000) LacquerRed else HairlineSepia,
+                        color = if (cashOffered >= 20_000) LacquerRed else MaterialTheme.colorScheme.outline,
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -1147,20 +1146,20 @@ private fun TradeDeskTutorialStep(
                         Text(
                             text = strings.youGiveHeader,
                             style = MaterialTheme.typography.labelSmall,
-                            color = LacquerRed,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
                         )
                         if (cashOffered > 0) {
                             Surface(
                                 onClick = { if (!dealAccepted) onClearCash() },
                                 shape = RoundedCornerShape(8.dp),
-                                color = BurnishedGoldContainer,
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
                                 border = BorderStroke(1.dp, BurnishedGold),
                             ) {
                                 Text(
                                     text = strings.formatUsd(cashOffered),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = OnBurnishedGold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 )
@@ -1178,10 +1177,10 @@ private fun TradeDeskTutorialStep(
                 // YOU RECEIVE Tray
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = IvoryCardSurface.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     border = BorderStroke(
                         width = if (plot27Requested) 1.5.dp else 1.dp,
-                        color = if (plot27Requested) ImperialJade else HairlineSepia,
+                        color = if (plot27Requested) ImperialJade else MaterialTheme.colorScheme.outline,
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -1195,20 +1194,20 @@ private fun TradeDeskTutorialStep(
                         Text(
                             text = strings.youReceiveHeader,
                             style = MaterialTheme.typography.labelSmall,
-                            color = ImperialJade,
+                            color = MaterialTheme.colorScheme.secondary,
                             fontWeight = FontWeight.Bold,
                         )
                         if (plot27Requested) {
                             Surface(
                                 onClick = { if (!dealAccepted) onTogglePlot27() },
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (dealAccepted) clanColor(0).copy(alpha = 0.16f) else ImperialJadeContainer,
+                                color = if (dealAccepted) clanColor(0).copy(alpha = 0.16f) else MaterialTheme.colorScheme.secondaryContainer,
                                 border = BorderStroke(1.dp, if (dealAccepted) clanColor(0) else ImperialJade),
                             ) {
                                 Text(
                                     text = strings.plotNumber(27),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MahoganyInk,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 )
@@ -1225,13 +1224,13 @@ private fun TradeDeskTutorialStep(
             }
 
             if (!dealAccepted) {
-                HorizontalDivider(color = HairlineSepia)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 // Your Cash Banknotes
                 Text(
                     text = "${strings.yourAssetsTab} · ${strings.cashBillsLabel}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MahoganyInk,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TutorialBanknoteChip(
@@ -1296,10 +1295,10 @@ private fun TutorialBanknoteChip(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
-        color = if (highlighted) BurnishedGoldContainer else IvoryCardSurface,
+        color = if (highlighted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = if (highlighted) 2.dp else 1.2.dp,
-            color = if (highlighted) BurnishedGold else HairlineSepia,
+            color = if (highlighted) BurnishedGold else MaterialTheme.colorScheme.outline,
         ),
         shadowElevation = if (highlighted) 3.dp else 1.dp,
         modifier = modifier.heightIn(min = 48.dp),
@@ -1312,13 +1311,13 @@ private fun TutorialBanknoteChip(
             Icon(
                 imageVector = Icons.Default.AccountBalanceWallet,
                 contentDescription = null,
-                tint = ImperialJade,
+                tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.size(16.dp),
             )
             Text(
                 text = "+${strings.formatShortUsd(amount)}",
                 style = MaterialTheme.typography.titleSmall,
-                color = MahoganyInk,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.ExtraBold,
             )
         }
@@ -1380,8 +1379,8 @@ private fun ReadyToPlayTutorialStep() {
     recapItems.forEach { (icon, accent, text) ->
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = IvoryCardSurface,
-            border = BorderStroke(1.dp, HairlineSepia),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -1406,7 +1405,7 @@ private fun ReadyToPlayTutorialStep() {
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MahoganyInk,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1423,8 +1422,8 @@ private fun TutorialStepHeaderCard(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = IvoryCardSurface,
-        border = BorderStroke(1.2.dp, HairlineSepia),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -1453,7 +1452,7 @@ private fun TutorialStepHeaderCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MahoganyInk,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
@@ -1473,19 +1472,24 @@ private fun TutorialCoachBanner(
     isWarning: Boolean = false,
 ) {
     val bgColor = when {
-        completed -> ImperialJadeContainer
-        isWarning -> Color(0xFFF6D6D2)
-        else -> BurnishedGoldContainer
+        completed -> MaterialTheme.colorScheme.secondaryContainer
+        isWarning -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.tertiaryContainer
     }
     val borderColor = when {
-        completed -> ImperialJade
-        isWarning -> LacquerRed
+        completed -> MaterialTheme.colorScheme.secondary
+        isWarning -> MaterialTheme.colorScheme.primary
         else -> BurnishedGold
     }
     val iconColor = when {
-        completed -> ImperialJade
-        isWarning -> LacquerRed
-        else -> OnBurnishedGold
+        completed -> MaterialTheme.colorScheme.secondary
+        isWarning -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onTertiaryContainer
+    }
+    val contentColor = when {
+        completed -> MaterialTheme.colorScheme.onSecondaryContainer
+        isWarning -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onTertiaryContainer
     }
 
     Surface(
@@ -1510,7 +1514,7 @@ private fun TutorialCoachBanner(
             Text(
                 text = instruction,
                 style = MaterialTheme.typography.labelLarge,
-                color = MahoganyInk,
+                color = contentColor,
                 modifier = Modifier.weight(1f),
             )
         }

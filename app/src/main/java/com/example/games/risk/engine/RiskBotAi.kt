@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.random.Random
 
+typealias RiskSmartBotEngine = RiskBotAi
+
 /**
  * 3-tier Tactical AI Commander for Risk: Global Conquest (Classic, Secret Missions, & Revised Edition 2008).
  * Features exact Risk dice-probability combat evaluation, full 13-objective / 5-mission planning,

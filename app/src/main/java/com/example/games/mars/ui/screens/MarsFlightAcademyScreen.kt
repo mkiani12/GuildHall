@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.screens
 
+import com.example.core.theme.MarsPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -146,7 +147,6 @@ fun MarsInteractiveTutorialScreen(
                     .widthIn(max = 600.dp)
                     .align(Alignment.TopCenter)
                     .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -237,9 +237,9 @@ fun MarsInteractiveTutorialScreen(
                             haptics.cardTap()
                             if (step < stageLabels.lastIndex) step++ else onComplete()
                         },
-                        accentStart = if (step == stageLabels.lastIndex) ImperialJade else Color(0xFFC22723),
-                        accentEnd = if (step == stageLabels.lastIndex) Color(0xFF104936) else Color(0xFF7D1111),
-                        bevelBottomColor = if (step == stageLabels.lastIndex) Color(0xFF07281D) else Color(0xFF4E0A0A),
+                        accentStart = if (step == stageLabels.lastIndex) ImperialJade else MarsPalette.Crimson_FFC22723,
+                        accentEnd = if (step == stageLabels.lastIndex) MarsPalette.Teal_FF104936 else MarsPalette.Crimson_FF7D1111,
+                        bevelBottomColor = if (step == stageLabels.lastIndex) MarsPalette.Teal_FF07281D else MarsPalette.Mahogany_FF4E0A0A,
                         cornerRadius = 14.dp,
                         modifier = Modifier
                             .weight(1.35f)
@@ -328,7 +328,7 @@ private fun TutorialGlobalTracksInteractive(isFa: Boolean) {
             }
             Text(
                 text = "TR $tr",
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = MarsTokens.uiAccentGold,
@@ -376,7 +376,15 @@ private fun TutorialGlobalTracksInteractive(isFa: Boolean) {
             colors = ButtonDefaults.buttonColors(containerColor = MarsTokens.OceanCerulean, contentColor = Color.White),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.weight(1f),
-        ) { Text("+1 Ocean", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+        ) {
+            Text(
+                text = if (isFa) "+۱ اقیانوس" else "+1 Ocean",
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -422,8 +430,17 @@ private fun TutorialResourcesInteractive(isFa: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(Icons.Default.Park, contentDescription = null, tint = MarsTokens.ResPlants, modifier = Modifier.size(22.dp))
-                Text("$plants Plants", fontFamily = MarsTokens.TelemetryMono, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
-                Text(if (plants >= 8) "TAP: 8 → Greenery" else "Need 8 Plants", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MarsTokens.ResPlants)
+                Text(if (isFa) "$plants گیاه" else "$plants Plants", fontFamily = MarsTokens.telemetryMonoFont(), fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text = if (plants >= 8) {
+                        if (isFa) "لمس: ۸ ← فضای سبز" else "TAP: 8 → Greenery"
+                    } else {
+                        if (isFa) "نیاز به ۸ گیاه" else "Need 8 Plants"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MarsTokens.ResPlants,
+                )
             }
         }
 
@@ -446,8 +463,17 @@ private fun TutorialResourcesInteractive(isFa: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = MarsTokens.ResHeat, modifier = Modifier.size(22.dp))
-                Text("$heat Heat", fontFamily = MarsTokens.TelemetryMono, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
-                Text(if (heat >= 8) "TAP: 8 → +2°C" else "Need 8 Heat", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MarsTokens.ResHeat)
+                Text(if (isFa) "$heat گرما" else "$heat Heat", fontFamily = MarsTokens.telemetryMonoFont(), fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text = if (heat >= 8) {
+                        if (isFa) "لمس: ۸ ← ۲°C+" else "TAP: 8 → +2°C"
+                    } else {
+                        if (isFa) "نیاز به ۸ گرما" else "Need 8 Heat"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MarsTokens.ResHeat,
+                )
             }
         }
     }

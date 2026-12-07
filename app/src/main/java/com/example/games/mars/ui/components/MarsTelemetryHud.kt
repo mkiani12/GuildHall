@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.components
 
+import com.example.core.theme.MarsPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -21,11 +22,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.LocalIsDarkTheme
@@ -73,6 +81,7 @@ fun MarsSpaceTabletopBackdrop(
     scrimAlpha: Float = 0.42f,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
     Box(modifier = modifier.fillMaxSize()) {
         Image(
             painter = painterResource(id = R.drawable.img_mars_space_backdrop),
@@ -83,7 +92,13 @@ fun MarsSpaceTabletopBackdrop(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF070B12).copy(alpha = scrimAlpha)),
+                .background(
+                    if (isDark) {
+                        MarsPalette.Navy_FF070B12.copy(alpha = scrimAlpha)
+                    } else {
+                        MaterialTheme.colorScheme.background.copy(alpha = (scrimAlpha * 0.45f).coerceIn(0.10f, 0.28f))
+                    },
+                ),
         )
     }
 }
@@ -114,9 +129,15 @@ fun MarsTelemetryHud(
     onOpenPhaseTracker: () -> Unit = {},
     onOpenProjectDeck: () -> Unit = {},
     onOpenGlobalTracks: () -> Unit = {},
+    soundEnabled: Boolean = true,
+    onToggleSound: (() -> Unit)? = null,
+    showRoomChat: Boolean = false,
+    unreadChatCount: Int = 0,
+    onOpenRoomChat: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
+    val haptics = rememberBoardHaptics()
     val goldBezelBrush = remember {
         Brush.horizontalGradient(
             colors = listOf(
@@ -167,14 +188,17 @@ fun MarsTelemetryHud(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 IconButton(
-                    onClick = onBack,
+                    onClick = {
+                        haptics.cardTap()
+                        onBack()
+                    },
                     modifier = Modifier
                         .size(34.dp)
                         .testTag("mars_hud_back_btn"),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = strings.backDesc,
                         tint = MarsTokens.uiAccentGold,
                         modifier = Modifier.size(19.dp),
                     )
@@ -194,13 +218,12 @@ fun MarsTelemetryHud(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            // Player Acrylic Cube Indicator
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(Color(active.colorHex))
-                                    .border(0.8.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(2.dp)),
+                            PixelAvatarMedallion(
+                                avatarId = active.avatarId,
+                                ringColor = Color(active.colorHex),
+                                size = 20.dp,
+                                isActive = active.id == viewingPlayer.id,
+                                isBot = active.isBot,
                             )
                             Text(
                                 text = "${active.name} · ${strings.phaseLabel(state.phase)}",
@@ -219,7 +242,10 @@ fun MarsTelemetryHud(
 
                 // Compact Copper Project Deck Quick-Access Pill
                 Surface(
-                    onClick = onOpenProjectDeck,
+                    onClick = {
+                        haptics.cardTap()
+                        onOpenProjectDeck()
+                    },
                     shape = RoundedCornerShape(8.dp),
                     color = MarsTokens.uiCopperCompletedBg,
                     border = BorderStroke(1.1.dp, MarsTokens.TrackCopperLight),
@@ -240,7 +266,7 @@ fun MarsTelemetryHud(
                         )
                         Text(
                             text = "${state.deckIds.size}",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.uiCopperAccentText,
@@ -268,6 +294,32 @@ fun MarsTelemetryHud(
                     tint = MarsTokens.uiAccentGold,
                     onClick = onOpenRules,
                 )
+                if (showRoomChat) {
+                    BadgedBox(
+                        badge = {
+                            if (unreadChatCount > 0) {
+                                Badge(containerColor = MaterialTheme.colorScheme.error) {
+                                    Text("$unreadChatCount", fontSize = 9.sp)
+                                }
+                            }
+                        },
+                    ) {
+                        HudActionIconButton(
+                            icon = Icons.Default.Forum,
+                            contentDesc = if (strings.isPersian) "گفتگوی اتاق" else "Room Chat",
+                            tint = MarsTokens.uiAccentGold,
+                            onClick = onOpenRoomChat,
+                        )
+                    }
+                }
+                if (onToggleSound != null) {
+                    HudActionIconButton(
+                        icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        contentDesc = if (strings.isPersian) "صدا" else "Sound",
+                        tint = if (soundEnabled) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = onToggleSound,
+                    )
+                }
             }
 
             // 2. Physical Copper-Accented Generation & Turn Phase Tracker (Research -> Action -> Prod -> Solar)
@@ -345,7 +397,7 @@ fun MarsTelemetryHud(
                         MarsTrGlobeIcon(size = 18.dp)
                         Text(
                             text = "${viewingPlayer.tr}",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.uiAccentGold,
@@ -374,7 +426,7 @@ fun MarsTelemetryHud(
                             )
                             Text(
                                 text = "$liveSelfVp VP",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
                                 color = MarsTokens.uiAccentGold,
@@ -394,7 +446,7 @@ fun MarsTelemetryHud(
                         MarsOfficialResourceCube(type = MarsResourceType.MC, size = 16.dp)
                         Text(
                             text = "${if (mcIncomePerGen >= 0) "+" else ""}$mcIncomePerGen/${if (strings.isPersian) "نسل" else "g"}",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = MarsTokens.uiAccentGold,
@@ -424,7 +476,7 @@ fun MarsTelemetryHud(
                             } else {
                                 "$ownedTileCount tiles · $playedCount played"
                             },
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 8.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -444,14 +496,14 @@ fun MarsTelemetryHud(
                         ) {
                             Text(
                                 text = if (strings.isPersian) "مریخ" else "TERRA",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MarsTokens.uiAccentGold,
                             )
                             Text(
                                 text = "$overallGlobalPct%",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
                                 color = if (overallGlobalPct == 100) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.onSurface,
@@ -525,7 +577,7 @@ fun CopperTemperatureTracker(
     onClick: (() -> Unit)? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
-    val trackBg = if (isDark) Color(0xFF2B1E1A) else Color(0xFFD9CAB0)
+    val trackBg = if (isDark) MarsPalette.Mahogany_FF2B1E1A else MarsPalette.Sepia_FFD9CAB0
     val bonus = remember(temperature) { computeTempBonusStatus(temperature) }
     val nearBonus = !isMaxed && bonus.nextBonusTemp != null && bonus.stepsRemaining == 1
 
@@ -560,7 +612,7 @@ fun CopperTemperatureTracker(
                     MarsThermometerIcon(size = 14.dp)
                     Text(
                         text = "${temperature}°C",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
                         color = if (isMaxed) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurface,
@@ -568,11 +620,16 @@ fun CopperTemperatureTracker(
                     )
                 }
                 if (isMaxed) {
-                    Icon(Icons.Default.Check, contentDescription = "Max Temp", tint = MarsTokens.uiJadeAccent, modifier = Modifier.size(12.dp))
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = LocalAppStrings.current.let { if (it.isPersian) "حداکثر دما" else "Max Temp" },
+                        tint = MarsTokens.uiJadeAccent,
+                        modifier = Modifier.size(12.dp),
+                    )
                 } else {
                     Text(
                         text = "+8°",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 8.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -659,7 +716,7 @@ fun CopperTemperatureTracker(
                         )
                     }
                     drawCircle(
-                        color = if (claimed) Color(0xFF28A866) else col,
+                        color = if (claimed) MarsPalette.Emerald_FF28A866 else col,
                         radius = if (isNext) size.height * 0.30f else size.height * 0.24f,
                         center = Offset(cx, cy),
                     )
@@ -702,7 +759,7 @@ fun CopperTemperatureTracker(
                         isMaxed -> {
                             Text(
                                 text = if (isPersian) "حداکثر +۸°C ✓" else "MAX +8°C ✓",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Black,
                                 color = MarsTokens.uiJadeAccent,
@@ -714,7 +771,7 @@ fun CopperTemperatureTracker(
                         bonus.nextBonusTemp == null -> {
                             Text(
                                 text = if (isPersian) "✓ پاداش‌ها · ${bonus.stepsToMax}→+۸°" else "✓ All · ${bonus.stepsToMax}→+8°",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MarsTokens.uiJadeAccent,
@@ -731,7 +788,7 @@ fun CopperTemperatureTracker(
                             }
                             Text(
                                 text = labelText,
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Black,
                                 color = if (nearBonus) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurface,
@@ -762,7 +819,7 @@ fun CopperOxygenTracker(
     onClick: (() -> Unit)? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
-    val trackBg = if (isDark) Color(0xFF1F2622) else Color(0xFFD6CEBC)
+    val trackBg = if (isDark) MarsPalette.Jade_FF1F2622 else MarsPalette.Sepia_FFD6CEBC
     val o2Bonus = remember(oxygen) { computeOxygenBonusStatus(oxygen) }
     val nearBonus = !o2Bonus.bonusClaimed && o2Bonus.stepsRemaining == 1
 
@@ -797,7 +854,7 @@ fun CopperOxygenTracker(
                     MarsOxygenBadgeIcon(size = 14.dp)
                     Text(
                         text = "$oxygen%",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
                         color = if (isMaxed) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.onSurface,
@@ -805,11 +862,16 @@ fun CopperOxygenTracker(
                     )
                 }
                 if (isMaxed) {
-                    Icon(Icons.Default.Check, contentDescription = "Max O2", tint = MarsTokens.uiJadeAccent, modifier = Modifier.size(12.dp))
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = LocalAppStrings.current.let { if (it.isPersian) "حداکثر اکسیژن" else "Max O2" },
+                        tint = MarsTokens.uiJadeAccent,
+                        modifier = Modifier.size(12.dp),
+                    )
                 } else {
                     Text(
                         text = "14%",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 8.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -844,7 +906,7 @@ fun CopperOxygenTracker(
                     val cellColor = when {
                         i <= oxygen -> MarsTokens.OxygenEmerald
                         !o2Bonus.bonusClaimed && i <= 8 -> MarsTokens.TempCoral.copy(alpha = if (nearBonus) 0.58f else 0.36f)
-                        else -> if (isDark) Color(0xFF2D3832) else Color(0xFFC2B7A3)
+                        else -> if (isDark) MarsPalette.Jade_FF2D3832 else MarsPalette.Sepia_FFC2B7A3
                     }
                     drawRoundRect(
                         color = cellColor,
@@ -874,7 +936,7 @@ fun CopperOxygenTracker(
                     )
                 }
                 drawCircle(
-                    color = if (o2Bonus.bonusClaimed) Color(0xFF28A866) else MarsTokens.TempCoral,
+                    color = if (o2Bonus.bonusClaimed) MarsPalette.Emerald_FF28A866 else MarsTokens.TempCoral,
                     radius = size.height * 0.28f,
                     center = Offset(pinX, pinY),
                 )
@@ -916,7 +978,7 @@ fun CopperOxygenTracker(
                         isMaxed -> {
                             Text(
                                 text = if (isPersian) "حداکثر ۱۴٪ ✓" else "MAX 14% ✓",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Black,
                                 color = MarsTokens.uiJadeAccent,
@@ -927,7 +989,7 @@ fun CopperOxygenTracker(
                         o2Bonus.bonusClaimed -> {
                             Text(
                                 text = if (isPersian) "۸٪ ✓ · ${o2Bonus.stepsToMax}٪ باقی" else "8% ✓ · ${o2Bonus.stepsToMax}% left",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MarsTokens.uiJadeAccent,
@@ -939,7 +1001,7 @@ fun CopperOxygenTracker(
                         else -> {
                             Text(
                                 text = if (isPersian) "${o2Bonus.stepsRemaining}٪ → ۸٪" else "${o2Bonus.stepsRemaining}% → 8%",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Black,
                                 color = if (nearBonus) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurface,
@@ -949,7 +1011,7 @@ fun CopperOxygenTracker(
                             MarsThermometerIcon(size = 10.dp)
                             Text(
                                 text = if (isPersian) "+۲°" else "+2°",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Black,
                                 color = MarsTokens.TempCoral,
@@ -974,8 +1036,8 @@ fun CopperOceanTracker(
     onClick: (() -> Unit)? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
-    val trackBg = if (isDark) Color(0xFF1D222B) else Color(0xFFD5CAB5)
-    val emptyPip = if (isDark) Color(0xFF333B49) else Color(0xFFBFB198)
+    val trackBg = if (isDark) MarsPalette.Navy_FF1D222B else MarsPalette.Sepia_FFD5CAB5
+    val emptyPip = if (isDark) MarsPalette.Navy_FF333B49 else MarsPalette.Sepia_FFBFB198
     val remaining = (MarsRulesEngine.MAX_OCEANS - oceansPlaced).coerceAtLeast(0)
     val adjMc = if (lakefrontBonus) 3 else 2
 
@@ -1006,7 +1068,7 @@ fun CopperOceanTracker(
                     MarsMiniHexTileIcon(tileType = MarsTileType.OCEAN, size = 14.dp)
                     Text(
                         text = "$oceansPlaced/9",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
                         color = if (isMaxed) MarsTokens.OceanCerulean else MaterialTheme.colorScheme.onSurface,
@@ -1014,7 +1076,12 @@ fun CopperOceanTracker(
                     )
                 }
                 if (isMaxed) {
-                    Icon(Icons.Default.Check, contentDescription = "Max Oceans", tint = MarsTokens.uiJadeAccent, modifier = Modifier.size(12.dp))
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = if (isPersian) "حداکثر اقیانوس‌ها" else "Max Oceans",
+                        tint = MarsTokens.uiJadeAccent,
+                        modifier = Modifier.size(12.dp),
+                    )
                 }
             }
             // 9 Discrete Gold-Framed Ocean Tile Pips aligned vertically with Temperature/Oxygen bars
@@ -1071,7 +1138,7 @@ fun CopperOceanTracker(
                         isPersian -> "$remaining مانده · +${adjMc}M€"
                         else -> "$remaining left · +${adjMc}M€"
                     },
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (isMaxed) MarsTokens.OceanCerulean else MaterialTheme.colorScheme.onSurfaceVariant,

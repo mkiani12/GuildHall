@@ -1,5 +1,6 @@
 package com.example.hub
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -75,7 +76,7 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.core.ui.GlowingBrassProgressBar
 import com.example.core.ui.PressableTabletopCard
-import com.example.games.chinatown.viewmodel.OnlineUiState
+import com.example.core.multiplayer.model.OnlineUiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -401,7 +402,7 @@ private fun LeaderboardHeroHeader(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1D1412), Color(0xFF331815), Color(0xFF471C17))
+                    colors = listOf(HubPalette.Mahogany_FF1D1412, HubPalette.Mahogany_FF331815, HubPalette.Mahogany_FF471C17)
                 )
             )
             .statusBarsPadding(),
@@ -488,7 +489,7 @@ private fun LeaderboardPodium(
                 rank = 2,
                 entry = second,
                 filter = filter,
-                medalColor = Color(0xFFC8D0D8),
+                medalColor = HubPalette.Stone_FFC8D0D8,
                 elevated = false,
                 onClick = { onPlayerClick(second.uid) },
                 modifier = Modifier.weight(1f),
@@ -514,7 +515,7 @@ private fun LeaderboardPodium(
                 rank = 3,
                 entry = third,
                 filter = filter,
-                medalColor = Color(0xFFCD8B52),
+                medalColor = HubPalette.Amber_FFCD8B52,
                 elevated = false,
                 onClick = { onPlayerClick(third.uid) },
                 modifier = Modifier.weight(1f),
@@ -544,15 +545,15 @@ private fun PodiumSlotCard(
         else -> 18.dp
     }
     val pedestalGradient = when (rank) {
-        1 -> listOf(Color(0xFF7A1715), Color(0xFF2E110E))
-        2 -> listOf(Color(0xFF47505A), Color(0xFF23282E))
-        else -> listOf(Color(0xFF5D3A21), Color(0xFF29180D))
+        1 -> listOf(HubPalette.Crimson_FF7A1715, HubPalette.Mahogany_FF2E110E)
+        2 -> listOf(HubPalette.Navy_FF47505A, HubPalette.Navy_FF23282E)
+        else -> listOf(HubPalette.Amber_FF5D3A21, HubPalette.Amber_FF29180D)
     }
 
     PressableTabletopCard(
         onClick = onClick,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 14.dp, bottomEnd = 14.dp),
-        containerColor = if (elevated) Color(0xFF2B1613) else Color(0xFF211715),
+        containerColor = if (elevated) HubPalette.Mahogany_FF2B1613 else HubPalette.Mahogany_FF211715,
         borderBrush = Brush.verticalGradient(
             colors = listOf(medalColor, medalColor.copy(alpha = 0.45f))
         ),
@@ -675,7 +676,7 @@ private fun LeaderboardRowCard(
         containerColor = if (isCurrentUser) {
             MaterialTheme.colorScheme.tertiaryContainer
         } else if (isDark) {
-            Color(0xFF251A17)
+            HubPalette.Mahogany_FF251A17
         } else {
             IvoryCardSurface
         },
@@ -756,7 +757,7 @@ private fun LeaderboardRowCard(
                 border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
             ) {
                 Text(
-                    text = "${strings.digits(pts)} pts",
+                    text = "${strings.digits(pts)} ${strings.ptsUnit}",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.ExtraBold,
                         fontFeatureSettings = "tnum",
@@ -825,7 +826,7 @@ private fun YourRankStickyBar(
             Text(
                 text = if (strings.isPersian) "پروفایل" else "Profile",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF7AF0C5),
+                color = HubPalette.Emerald_FF7AF0C5,
             )
         }
     }

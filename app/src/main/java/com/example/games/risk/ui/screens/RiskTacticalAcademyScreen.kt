@@ -255,8 +255,7 @@ fun RiskInteractiveTutorialScreen(
                         .fillMaxWidth()
                         .widthIn(max = 620.dp)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .navigationBarsPadding(),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     // Stage Selector Chip Strip

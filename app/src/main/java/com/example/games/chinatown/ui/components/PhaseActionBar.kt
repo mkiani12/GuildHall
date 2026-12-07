@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -235,8 +236,8 @@ fun PhaseActionBar(
 
     val barBg by animateColorAsState(
         targetValue = when {
-            isFullScreen -> Color(0xFF2B1C17)
-            isDark -> Color(0xFF231815)
+            isFullScreen -> ChinatownPalette.Mahogany_FF2B1C17
+            isDark -> ChinatownPalette.Mahogany_FF231815
             else -> MaterialTheme.colorScheme.surface
         },
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
@@ -244,8 +245,8 @@ fun PhaseActionBar(
     )
     val tabTrackBg by animateColorAsState(
         targetValue = when {
-            isFullScreen -> Color(0xFF1C120F)
-            isDark -> Color(0xFF1A110E)
+            isFullScreen -> ChinatownPalette.Mahogany_FF1C120F
+            isDark -> ChinatownPalette.Mahogany_FF1A110E
             else -> MaterialTheme.colorScheme.surfaceVariant
         },
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
@@ -327,7 +328,7 @@ fun PhaseActionBar(
             // 2. Tactile Drag Grabber Strip in Portrait (tap cycles Split <-> Expanded, or Peek -> Split)
             if (!isWide) {
                 val grabberDesc = when (consoleDetent) {
-                    ConsoleDetent.PEEK -> if (strings.isPersian) "باز کردن پنل ابزارها" else "Expand tools drawer"
+                    ConsoleDetent.PEEK -> strings.expandToolsDrawerLabel
                     ConsoleDetent.SPLIT -> strings.fullScreenConsoleLabel
                     ConsoleDetent.EXPANDED -> strings.defaultSplitConsoleLabel
                 }
@@ -430,11 +431,7 @@ fun PhaseActionBar(
 
                     // Portrait Map-Focus (Peek) / Restore Split button
                     if (!isWide && consoleDetent != ConsoleDetent.EXPANDED) {
-                        val peekDesc = if (isPeek) {
-                            if (strings.isPersian) "نمایش ابزارها" else "Show tools"
-                        } else {
-                            if (strings.isPersian) "تمرکز روی نقشه" else "Focus map"
-                        }
+                        val peekDesc = if (isPeek) strings.showToolsLabel else strings.focusMapLabel
                         Surface(
                             onClick = {
                                 haptics.cardTap()
@@ -500,7 +497,7 @@ fun PhaseActionBar(
                 }
 
                 // 4. Clean 4-Tab Segmented Rail (Hand, Trade, Log, Clans)
-                val clansLabel = if (strings.isPersian) "خاندان" else "Clans"
+                val clansLabel = strings.clansSummaryLabel
                 Surface(
                     shape = RoundedCornerShape(11.dp),
                     color = tabTrackBg,

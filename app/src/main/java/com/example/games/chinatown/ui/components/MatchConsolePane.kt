@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
+import com.example.core.i18n.AppStrings
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.profile.BotChipTag
 import com.example.core.profile.PixelAvatarMedallion
@@ -139,7 +141,7 @@ fun MatchConsolePane(
     val isFullScreen = consoleDetent == ConsoleDetent.EXPANDED
     val isPeek = consoleDetent == ConsoleDetent.PEEK && !isWide
 
-    val consoleSurfaceColor = if (isDark) Color(0xFF1F1613) else IvoryCardSurface
+    val consoleSurfaceColor = if (isDark) ChinatownPalette.Mahogany_FF1F1613 else IvoryCardSurface
     val consoleBorderColor by animateColorAsState(
         targetValue = if (isFullScreen) BurnishedGold else if (isDark) BurnishedGold.copy(alpha = 0.42f) else HairlineSepia,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
@@ -207,7 +209,7 @@ fun MatchConsolePane(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (isDark) Color(0xFF2A1D19) else ParchmentSurface)
+                            .background(if (isDark) ChinatownPalette.Mahogany_FF2A1D19 else ParchmentSurface)
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -480,7 +482,7 @@ private fun PhaseAndHandPanel(
             } else {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isDark) Color(0xFF31221B) else BurnishedGoldContainer.copy(alpha = 0.5f),
+                    color = if (isDark) ChinatownPalette.Sepia_FF31221B else BurnishedGoldContainer.copy(alpha = 0.5f),
                     border = BorderStroke(1.2.dp, BurnishedGold),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -595,7 +597,7 @@ private fun PhaseAndHandPanel(
                 val maxHistory = BuildingPlacementState.MAX_UNDO_HISTORY
                 Surface(
                     shape = RoundedCornerShape(11.dp),
-                    color = if (isDark) Color(0xFF30231B) else BurnishedGoldContainer.copy(alpha = 0.42f),
+                    color = if (isDark) ChinatownPalette.Sepia_FF30231B else BurnishedGoldContainer.copy(alpha = 0.42f),
                     border = BorderStroke(1.dp, BurnishedGold),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -629,11 +631,11 @@ private fun PhaseAndHandPanel(
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = if (strings.isPersian) {
-                                    "برگشت (${strings.digits(placementState.undoCount)}/${strings.digits(maxHistory)})"
-                                } else {
-                                    "Undo (${placementState.undoCount}/$maxHistory)"
-                                },
+                                text = String.format(
+                                    strings.undoCountFormat,
+                                    strings.digits(placementState.undoCount),
+                                    strings.digits(maxHistory),
+                                ),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = if (isDark) IvoryCardSurface else MahoganyInk,
                                 maxLines = 1,
@@ -662,7 +664,7 @@ private fun PhaseAndHandPanel(
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = if (strings.isPersian) "برگشت همه" else "Reset All",
+                                    text = strings.resetAllLabel,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = LacquerRed,
                                     maxLines = 1,
@@ -691,7 +693,7 @@ private fun PhaseAndHandPanel(
         )
         if (phase == GamePhase.BUILD && viewingPlayer.shopHand.isNotEmpty() && !viewingPlayer.doneBuilding) {
             Text(
-                text = if (strings.isPersian) "برای ساخت لمس کنید" else "Tap tile to build",
+                text = strings.tapTileToBuildHint,
                 style = MaterialTheme.typography.labelSmall,
                 color = ImperialJade,
                 fontWeight = FontWeight.SemiBold,
@@ -702,7 +704,7 @@ private fun PhaseAndHandPanel(
     if (viewingPlayer.shopHand.isEmpty()) {
         Surface(
             shape = RoundedCornerShape(11.dp),
-            color = if (isDark) Color(0xFF281D19) else ParchmentSurface,
+            color = if (isDark) ChinatownPalette.Mahogany_FF281D19 else ParchmentSurface,
             border = BorderStroke(0.8.dp, if (isDark) BurnishedGold.copy(alpha = 0.25f) else HairlineSepia),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -798,7 +800,7 @@ private fun PhaseAndHandPanel(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = if (strings.isPersian) "لمس برای نمایش روی نقشه" else "Tap to locate on map",
+                text = strings.tapToLocateOnMapHint,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -868,7 +870,7 @@ private fun PortfolioSummaryRibbon(
     val isDark = LocalIsDarkTheme.current
     Surface(
         shape = RoundedCornerShape(11.dp),
-        color = if (isDark) Color(0xFF2B1E1A) else ParchmentSurface,
+        color = if (isDark) ChinatownPalette.Mahogany_FF2B1E1A else ParchmentSurface,
         border = BorderStroke(0.9.dp, if (isDark) BurnishedGold.copy(alpha = 0.35f) else HairlineSepia),
         modifier = Modifier
             .fillMaxWidth()
@@ -904,7 +906,7 @@ private fun PortfolioSummaryRibbon(
                 PortfolioStatChip(
                     icon = Icons.Default.TrendingUp,
                     text = "+${strings.formatShortUsd(projectedIncome)}",
-                    tint = if (isDark) Color(0xFF7BE0B8) else ImperialJade,
+                    tint = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade,
                 )
             }
         }
@@ -955,9 +957,9 @@ private fun CompactShopInventoryCard(
     val maxPayout = ChinatownEngine.payoutFor(businessType, businessType.maxSize)
 
     val containerColor = when {
-        selected && isDark -> Color(0xFF3E291D)
+        selected && isDark -> ChinatownPalette.Amber_FF3E291D
         selected -> BurnishedGoldContainer
-        isDark -> Color(0xFF291D19)
+        isDark -> ChinatownPalette.Mahogany_FF291D19
         else -> IvoryCardSurface
     }
     val borderColor = when {
@@ -1067,7 +1069,7 @@ private fun CompactShopInventoryCard(
                 } else if (count > 1) {
                     Surface(
                         shape = RoundedCornerShape(7.dp),
-                        color = if (isDark) Color(0xFF19110E) else MahoganyInk.copy(alpha = 0.9f),
+                        color = if (isDark) ChinatownPalette.Mahogany_FF19110E else MahoganyInk.copy(alpha = 0.9f),
                     ) {
                         Text(
                             text = "×${strings.digits(count)}",
@@ -1110,9 +1112,9 @@ private fun ClansStandingsPanel(
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = when {
-                isMe && isDark -> Color(0xFF34221B)
+                isMe && isDark -> ChinatownPalette.Mahogany_FF34221B
                 isMe -> BurnishedGoldContainer.copy(alpha = 0.45f)
-                isDark -> Color(0xFF281D19)
+                isDark -> ChinatownPalette.Mahogany_FF281D19
                 else -> ParchmentSurface
             },
             border = BorderStroke(
@@ -1179,7 +1181,7 @@ private fun ClansStandingsPanel(
                         Text(
                             text = "+${strings.formatShortUsd(inc)}${strings.perYearSuffix}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isDark) Color(0xFF7BE0B8) else ImperialJade,
+                            color = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade,
                         )
                     }
                 }
@@ -1203,7 +1205,7 @@ private fun LedgerFeedPanel(gameState: GameState) {
     gameState.ledger.asReversed().forEach { entry ->
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = if (isDark) Color(0xFF281D19) else ParchmentSurface,
+            color = if (isDark) ChinatownPalette.Mahogany_FF281D19 else ParchmentSurface,
             border = BorderStroke(0.8.dp, if (isDark) BurnishedGold.copy(alpha = 0.22f) else HairlineSepia),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -1219,13 +1221,70 @@ private fun LedgerFeedPanel(gameState: GameState) {
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = strings.digits(entry.summary),
+                    text = formatLedgerSummary(entry.summary, strings),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
     }
+}
+
+private fun formatLedgerSummary(rawSummary: String, strings: AppStrings): String {
+    if (!strings.isPersian) return rawSummary
+    var translated = rawSummary
+    val yearBeginMatch = Regex("^Year (\\d+) begins on Mott Street\\. Each family starts with \\$50,000\\.$").matchEntire(translated)
+    if (yearBeginMatch != null) {
+        return "سال ${strings.digits(yearBeginMatch.groupValues[1])} در خیابان مات آغاز شد. هر خاندان با ۵۰٬۰۰۰ دلار شروع می‌کند."
+    }
+    val claimedMatch = Regex("^(.+?) claimed plots (.+)\\.$").matchEntire(translated)
+    if (claimedMatch != null) {
+        val plots = claimedMatch.groupValues[2].replace("#", "زمین ")
+        return "${claimedMatch.groupValues[1]} قطعات $plots را تصاحب کرد."
+    }
+    val drewMatch = Regex("^(.+?) drew (\\d+) shop tiles from the bag\\.$").matchEntire(translated)
+    if (drewMatch != null) {
+        return "${drewMatch.groupValues[1]} تعداد ${strings.digits(drewMatch.groupValues[2])} کاشی مغازه از کیسه کشید."
+    }
+    val proposeMatch = Regex("^(.+?) proposed a deal to (.+)\\.$").matchEntire(translated)
+    if (proposeMatch != null) {
+        return "${proposeMatch.groupValues[1]} پیشنهاد معامله به ${proposeMatch.groupValues[2]} داد."
+    }
+    val declineMatch = Regex("^(.+?) declined (.+?)'s offer\\.$").matchEntire(translated)
+    if (declineMatch != null) {
+        return "${declineMatch.groupValues[1]} پیشنهاد ${declineMatch.groupValues[2]} را رد کرد."
+    }
+    val reconnectResumeMatch = Regex("^(.+?) reconnected and resumed control from Smart Bot\\.$").matchEntire(translated)
+    if (reconnectResumeMatch != null) {
+        return "${reconnectResumeMatch.groupValues[1]} دوباره متصل شد و کنترل را از ربات هوشمند پس گرفت."
+    }
+    val reconnectMatch = Regex("^(.+?) reconnected to Mott Street\\.$").matchEntire(translated)
+    if (reconnectMatch != null) {
+        return "${reconnectMatch.groupValues[1]} دوباره به خیابان مات متصل شد."
+    }
+    val disconnectMatch = Regex("^(.+?) disconnected \\(1:30 grace countdown started\\)\\.$").matchEntire(translated)
+    if (disconnectMatch != null) {
+        return "${disconnectMatch.groupValues[1]} قطع ارتباط کرد (مهلت بازگشت ۱:۳۰ آغاز شد)."
+    }
+    val timeoutBotMatch = Regex("^(.+?) timed out \\(1:30\\) — Smart Bot took over their empire\\.$").matchEntire(translated)
+    if (timeoutBotMatch != null) {
+        return "مهلت ${timeoutBotMatch.groupValues[1]} (۱:۳۰) تمام شد — ربات هوشمند اداره امپراتوری را بر عهده گرفت."
+    }
+    val winMatch = Regex("^Year 6 concluded! (.+?) wins with \\$([\\d,]+)!$").matchEntire(translated)
+    if (winMatch != null) {
+        return "سال ۶ به پایان رسید! ${winMatch.groupValues[1]} با ${strings.digits(winMatch.groupValues[2])} دلار پیروز شد!"
+    }
+    translated = translated
+        .replace("Deal closed:", "معامله بسته شد:")
+        .replace(" payouts:", " درآمد:")
+        .replace(" Payouts:", " درآمد:")
+        .replace("Year ", "سال ")
+        .replace(" opened ", " افتتاح کرد: ")
+        .replace(" on #", " در زمین ")
+    BusinessType.entries.forEach { biz ->
+        translated = translated.replace(biz.displayName, strings.businessName(biz))
+    }
+    return strings.digits(translated)
 }
 
 @Composable

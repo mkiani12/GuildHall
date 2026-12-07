@@ -1,7 +1,7 @@
 package com.example.games.risk.ui.components
 
 import androidx.compose.runtime.Immutable
-import com.example.games.chinatown.model.GameMode
+import com.example.core.multiplayer.model.GameMode
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 

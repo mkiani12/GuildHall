@@ -1,5 +1,6 @@
 package com.example.core.ui
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -294,7 +295,7 @@ fun SavedLocalMatchBannerCard(
                 .fillMaxWidth()
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF2B1814), Color(0xFF1D110F)),
+                        colors = listOf(HubPalette.Mahogany_FF2B1814, HubPalette.Mahogany_FF1D110F),
                     ),
                 ),
         ) {
@@ -314,7 +315,7 @@ fun SavedLocalMatchBannerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    LiveBeaconDot(color = Color(0xFF6CE5BE), size = 8.dp)
+                    LiveBeaconDot(color = HubPalette.Teal_FF6CE5BE, size = 8.dp)
                     Text(
                         text = if (isPersian) "بازی ذخیره شده آماده ادامه" else "Saved Local Match In Progress",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
@@ -325,8 +326,8 @@ fun SavedLocalMatchBannerCard(
                     )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF284D3D),
-                        border = BorderStroke(1.dp, Color(0xFF6CE5BE).copy(alpha = 0.7f)),
+                        color = HubPalette.Jade_FF284D3D,
+                        border = BorderStroke(1.dp, HubPalette.Teal_FF6CE5BE.copy(alpha = 0.7f)),
                     ) {
                         Text(
                             text = "${strings.digits(summary.playerCount)} ${strings.playersUnit}",
@@ -429,7 +430,7 @@ fun HomeResumeLocalMatchesBanner(
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1F2A24), Color(0xFF151917)),
+                    colors = listOf(HubPalette.Jade_FF1F2A24, HubPalette.Jade_FF151917),
                 ),
             )
             .border(1.5.dp, BurnishedGoldBright, shape)
@@ -456,7 +457,7 @@ fun HomeResumeLocalMatchesBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    LiveBeaconDot(color = Color(0xFF6CE5BE), size = 8.dp)
+                    LiveBeaconDot(color = HubPalette.Teal_FF6CE5BE, size = 8.dp)
                     Text(
                         text = if (strings.isPersian) "ادامه بازی‌های آفلاین" else "Resume Saved Local Matches",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
@@ -482,7 +483,7 @@ fun HomeResumeLocalMatchesBanner(
                 val progressText = if (strings.isPersian) summary.progressFa else summary.progressEn
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF1C231F),
+                    color = HubPalette.Jade_FF1C231F,
                     border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -604,7 +605,7 @@ fun MatchRecoveryOverlay(
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = if (isDark) Color(0xF5211310) else IvoryCardSurface,
+                color = if (isDark) HubPalette.AlphaF5Mahogany_F5211310 else IvoryCardSurface,
                 border = BorderStroke(1.6.dp, BurnishedGoldBright),
                 shadowElevation = 12.dp,
                 modifier = Modifier

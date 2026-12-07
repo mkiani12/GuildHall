@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.components
 
+import com.example.core.theme.MarsPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,6 +77,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.core.audio.rememberBoardHaptics
+import com.example.core.theme.IvoryCardSurface
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.games.mars.engine.TharsisAtlas
 import com.example.games.mars.model.HexBonus
 import com.example.games.mars.model.MarsHexSpace
@@ -171,6 +176,7 @@ fun TharsisHexBoardCanvas(
     onHexTapped: (MarsHexSpace) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberBoardHaptics()
     var zoom by remember { mutableFloatStateOf(TharsisMapViewportMath.DEFAULT_ZOOM) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
@@ -187,7 +193,7 @@ fun TharsisHexBoardCanvas(
     )
 
     val playerColorById = remember(players) {
-        players.associate { it.id to Color(it.colorHex) } + ("neutral" to Color(0xFFB5BDC9))
+        players.associate { it.id to Color(it.colorHex) } + ("neutral" to MarsPalette.Stone_FFB5BDC9)
     }
     val onMarsHexes = remember(hexes) { hexes.filterNot { it.isOffBoard } }
     val latestOnMarsHexes by rememberUpdatedState(onMarsHexes)
@@ -293,9 +299,9 @@ fun TharsisHexBoardCanvas(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFE06D38).copy(alpha = 0.55f),
-                            Color(0xFF943318).copy(alpha = 0.28f),
-                            Color(0xFF28588A).copy(alpha = 0.14f),
+                            MarsPalette.Amber_FFE06D38.copy(alpha = 0.55f),
+                            MarsPalette.Crimson_FF943318.copy(alpha = 0.28f),
+                            MarsPalette.Cobalt_FF28588A.copy(alpha = 0.14f),
                             Color.Transparent,
                         ),
                         center = origin,
@@ -331,8 +337,8 @@ fun TharsisHexBoardCanvas(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color(0xFF1A0804).copy(alpha = 0.22f),
-                                Color(0xFF0E0503).copy(alpha = 0.55f),
+                                MarsPalette.Mahogany_FF1A0804.copy(alpha = 0.22f),
+                                MarsPalette.Mahogany_FF0E0503.copy(alpha = 0.55f),
                             ),
                             center = Offset(origin.x - planetRadius * 0.14f, origin.y - planetRadius * 0.14f),
                             radius = planetRadius * 1.05f,
@@ -391,7 +397,10 @@ fun TharsisHexBoardCanvas(
                     label = if (isPersian) "فوبوس" else "Phobos",
                     ownerColor = phobos.ownerId?.let { playerColorById[it] },
                     highlighted = phobos.id in validHighlightHexIds,
-                    onClick = { onHexTapped(phobos) },
+                    onClick = {
+                        haptics.cardTap()
+                        onHexTapped(phobos)
+                    },
                 )
             }
             ganymedeHex?.let { gany ->
@@ -399,7 +408,10 @@ fun TharsisHexBoardCanvas(
                     label = if (isPersian) "گانیمد" else "Ganymede",
                     ownerColor = gany.ownerId?.let { playerColorById[it] },
                     highlighted = gany.id in validHighlightHexIds,
-                    onClick = { onHexTapped(gany) },
+                    onClick = {
+                        haptics.cardTap()
+                        onHexTapped(gany)
+                    },
                 )
             }
             stanfordHex?.let { stanford ->
@@ -407,16 +419,22 @@ fun TharsisHexBoardCanvas(
                     label = if (isPersian) "استنفورد" else "Stanford",
                     ownerColor = stanford.ownerId?.let { playerColorById[it] },
                     highlighted = false,
-                    onClick = { onHexTapped(stanford) },
+                    onClick = {
+                        haptics.cardTap()
+                        onHexTapped(stanford)
+                    },
                 )
             }
         }
 
         // 4. Map Key Toggle Button — Top-Right
         Surface(
-            onClick = { showLegend = !showLegend },
+            onClick = {
+                haptics.cardTap()
+                showLegend = !showLegend
+            },
             shape = RoundedCornerShape(999.dp),
-            color = if (showLegend) MarsTokens.CopperPrimary else Color(0xFF171317).copy(alpha = 0.92f),
+            color = if (showLegend) MarsTokens.CopperPrimary else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
             border = BorderStroke(1.2.dp, if (showLegend) MarsTokens.CopperBright else MarsTokens.CopperPrimary.copy(alpha = 0.7f)),
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -431,16 +449,16 @@ fun TharsisHexBoardCanvas(
             ) {
                 Icon(
                     imageVector = if (showLegend) Icons.Default.Close else Icons.Default.HelpOutline,
-                    contentDescription = "Map Key",
-                    tint = if (showLegend) Color(0xFF140B06) else MarsTokens.CopperBright,
+                    contentDescription = if (isPersian) "راهنمای نقشه" else "Map Key",
+                    tint = if (showLegend) IvoryCardSurface else MarsTokens.uiAccentGold,
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
                     text = if (isPersian) "راهنما" else "Key",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.monoFont(isPersian),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (showLegend) Color(0xFF140B06) else MarsTokens.ParchmentIvory,
+                    color = if (showLegend) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -468,9 +486,10 @@ fun TharsisHexBoardCanvas(
         ) {
             MapToolCircleButton(
                 icon = Icons.Default.ZoomIn,
-                contentDesc = "Zoom in",
+                contentDesc = if (isPersian) "بزرگ‌نمایی" else "Zoom in",
                 modifier = Modifier.testTag("mars_map_zoom_in"),
                 onClick = {
+                    haptics.cardTap()
                     val nextZoom = (zoom * 1.25f).coerceAtMost(TharsisMapViewportMath.MAX_ZOOM)
                     zoom = nextZoom
                     pan = TharsisMapViewportMath.clampPan(
@@ -483,9 +502,10 @@ fun TharsisHexBoardCanvas(
             )
             MapToolCircleButton(
                 icon = Icons.Default.ZoomOut,
-                contentDesc = "Zoom out",
+                contentDesc = if (isPersian) "کوچک‌نمایی" else "Zoom out",
                 modifier = Modifier.testTag("mars_map_zoom_out"),
                 onClick = {
+                    haptics.cardTap()
                     val nextZoom = (zoom / 1.25f).coerceAtLeast(TharsisMapViewportMath.MIN_ZOOM)
                     zoom = nextZoom
                     pan = TharsisMapViewportMath.clampPan(
@@ -498,9 +518,10 @@ fun TharsisHexBoardCanvas(
             )
             MapToolCircleButton(
                 icon = Icons.Default.CenterFocusStrong,
-                contentDesc = "Recenter",
+                contentDesc = if (isPersian) "نمای مرکزی" else "Recenter",
                 modifier = Modifier.testTag("mars_map_recenter"),
                 onClick = {
+                    haptics.cardTap()
                     zoom = TharsisMapViewportMath.DEFAULT_ZOOM
                     pan = Offset.Zero
                 },
@@ -513,7 +534,7 @@ fun TharsisHexBoardCanvas(
 private fun MapKeyOverlayCard(isPersian: Boolean) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF151218).copy(alpha = 0.96f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         border = BorderStroke(1.2.dp, MarsTokens.CopperPrimary),
         shadowElevation = 6.dp,
         modifier = Modifier
@@ -528,40 +549,40 @@ private fun MapKeyOverlayCard(isPersian: Boolean) {
         ) {
             Text(
                 text = if (isPersian) "راهنمای نقشه تارسیس" else "THARSIS BOARD KEY",
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.monoFont(isPersian),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Black,
-                color = MarsTokens.CopperBright,
+                color = MarsTokens.uiAccentGold,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 MarsMiniHexTileIcon(tileType = MarsTileType.OCEAN, size = 16.dp)
-                Text(if (isPersian) "اقیانوس (+۲ M€ به همسایه)" else "Ocean (+2 M€ adjacent)", fontSize = 11.sp, color = MarsTokens.ParchmentIvory)
+                Text(if (isPersian) "اقیانوس (+۲ M€ به همسایه)" else "Ocean (+2 M€ adjacent)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 MarsOfficialResourceCube(type = MarsResourceType.PLANTS, size = 15.dp)
-                Text(if (isPersian) "پاداش گیاه" else "Plant placement bonus", fontSize = 11.sp, color = MarsTokens.ParchmentIvory)
+                Text(if (isPersian) "پاداش گیاه" else "Plant placement bonus", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 MarsOfficialResourceCube(type = MarsResourceType.STEEL, size = 15.dp)
-                Text(if (isPersian) "پاداش فولاد" else "Steel placement bonus", fontSize = 11.sp, color = MarsTokens.ParchmentIvory)
+                Text(if (isPersian) "پاداش فولاد" else "Steel placement bonus", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 MarsOfficialResourceCube(type = MarsResourceType.TITANIUM, size = 15.dp)
-                Text(if (isPersian) "پاداش تیتانیوم" else "Titanium placement bonus", fontSize = 11.sp, color = MarsTokens.ParchmentIvory)
+                Text(if (isPersian) "پاداش تیتانیوم" else "Titanium placement bonus", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Box(
                     modifier = Modifier
                         .size(14.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(Color(0xFFF0ECE3))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                         .border(1.dp, MarsTokens.CopperPrimary, RoundedCornerShape(3.dp)),
                 )
-                Text(if (isPersian) "پاداش کشیدن کارت" else "Draw Card bonus", fontSize = 11.sp, color = MarsTokens.ParchmentIvory)
+                Text(if (isPersian) "پاداش کشیدن کارت" else "Draw Card bonus", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 MarsMiniHexTileIcon(tileType = MarsTileType.CITY, size = 16.dp)
-                Text(if (isPersian) "رزرو شهر نوکتیس" else "Noctis City reserved", fontSize = 11.sp, color = MarsTokens.ParchmentIvory)
+                Text(if (isPersian) "رزرو شهر نوکتیس" else "Noctis City reserved", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -668,7 +689,7 @@ fun MarsHexInspectorCard(
                                 }
                                 Text(
                                     text = label,
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = col,
@@ -689,10 +710,15 @@ private fun OrbitalCityChip(
     highlighted: Boolean,
     onClick: () -> Unit,
 ) {
+    val isDark = LocalIsDarkTheme.current
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
-        color = if (ownerColor != null) ownerColor.copy(alpha = 0.28f) else Color(0xFF171317).copy(alpha = 0.90f),
+        color = if (ownerColor != null) {
+            ownerColor.copy(alpha = if (isDark) 0.34f else 0.22f)
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+        },
         border = BorderStroke(
             width = if (highlighted) 2.dp else 1.1.dp,
             color = when {
@@ -712,14 +738,14 @@ private fun OrbitalCityChip(
                     .size(9.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(ownerColor ?: MarsTokens.DustMuted.copy(alpha = 0.45f))
-                    .border(0.7.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(2.dp)),
+                    .border(0.7.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp)),
             )
             Text(
                 text = label,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = MarsTokens.ParchmentIvory,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -734,16 +760,16 @@ private fun MapToolCircleButton(
 ) {
     Surface(
         shape = CircleShape,
-        color = Color(0xFF171317).copy(alpha = 0.90f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, MarsTokens.CopperPrimary.copy(alpha = 0.7f)),
         shadowElevation = 3.dp,
-        modifier = modifier.size(38.dp),
+        modifier = modifier.size(48.dp),
     ) {
         IconButton(onClick = onClick, modifier = Modifier.fillMaxSize()) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDesc,
-                tint = MarsTokens.CopperBright,
+                tint = MarsTokens.uiAccentGold,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -767,42 +793,42 @@ private fun DrawScope.drawTharsisHex(
     //    - Ocean Reserved: Translucent cerulean water hex overlay
     val baseFill = when {
         hex.isOceanTile -> Brush.radialGradient(
-            colors = listOf(Color(0xFF56C9FF), MarsTokens.OceanCerulean, Color(0xFF0E4473)),
+            colors = listOf(MarsPalette.Teal_FF56C9FF, MarsTokens.OceanCerulean, MarsPalette.Cobalt_FF0E4473),
             center = Offset(center.x - radius * 0.15f, center.y - radius * 0.15f),
             radius = radius * 1.2f,
         )
         hex.isGreeneryTile -> Brush.radialGradient(
-            colors = listOf(Color(0xFF6AE896), Color(0xFF289652), Color(0xFF14522D)),
+            colors = listOf(MarsPalette.Emerald_FF6AE896, MarsPalette.Emerald_FF289652, MarsPalette.Jade_FF14522D),
             center = Offset(center.x - radius * 0.12f, center.y - radius * 0.12f),
             radius = radius * 1.2f,
         )
         hex.isCityTile -> Brush.radialGradient(
-            colors = listOf(Color(0xFFE3EAF4), Color(0xFF7B8B9E), Color(0xFF2E3A48)),
+            colors = listOf(MarsPalette.Ivory_FFE3EAF4, MarsPalette.Cobalt_FF7B8B9E, MarsPalette.Navy_FF2E3A48),
             center = center,
             radius = radius * 1.2f,
         )
         hex.tileType != null -> Brush.radialGradient(
-            colors = listOf(Color(0xFFE8A954), Color(0xFF9C5427), Color(0xFF42200E)),
+            colors = listOf(MarsPalette.Amber_FFE8A954, MarsPalette.Amber_FF9C5427, MarsPalette.Amber_FF42200E),
             center = center,
             radius = radius * 1.2f,
         )
         hex.isOceanReserved -> Brush.radialGradient(
-            colors = listOf(Color(0xFF2494E0).copy(alpha = 0.56f), Color(0xFF0E4A7A).copy(alpha = 0.62f)),
+            colors = listOf(MarsPalette.Cobalt_FF2494E0.copy(alpha = 0.56f), MarsPalette.Cobalt_FF0E4A7A.copy(alpha = 0.62f)),
             center = center,
             radius = radius * 1.15f,
         )
         hex.isNoctisReserved -> Brush.radialGradient(
-            colors = listOf(Color(0xFF8C3D64).copy(alpha = 0.54f), Color(0xFF3E182B).copy(alpha = 0.58f)),
+            colors = listOf(MarsPalette.Rose_FF8C3D64.copy(alpha = 0.54f), MarsPalette.Rose_FF3E182B.copy(alpha = 0.58f)),
             center = center,
             radius = radius * 1.15f,
         )
         hex.isVolcanic -> Brush.radialGradient(
-            colors = listOf(Color(0xFFD94B24).copy(alpha = 0.28f), Color(0xFF5C180B).copy(alpha = 0.30f)),
+            colors = listOf(MarsPalette.Crimson_FFD94B24.copy(alpha = 0.28f), MarsPalette.Mahogany_FF5C180B.copy(alpha = 0.30f)),
             center = center,
             radius = radius * 1.15f,
         )
         else -> Brush.radialGradient(
-            colors = listOf(Color(0xFF4F1D0E).copy(alpha = 0.12f), Color(0xFF2A0D06).copy(alpha = 0.20f)),
+            colors = listOf(MarsPalette.Mahogany_FF4F1D0E.copy(alpha = 0.12f), MarsPalette.Mahogany_FF2A0D06.copy(alpha = 0.20f)),
             center = center,
             radius = radius * 1.15f,
         )
@@ -839,33 +865,33 @@ private fun DrawScope.drawTharsisHex(
         }
         MarsTileType.GREENERY -> {
             drawCircle(
-                color = Color(0xFFC8FFDC).copy(alpha = 0.30f),
+                color = MarsPalette.Emerald_FFC8FFDC.copy(alpha = 0.30f),
                 radius = radius * 0.54f,
                 center = center,
             )
             drawCircle(
-                color = Color(0xFF155C30),
+                color = MarsPalette.Jade_FF155C30,
                 radius = radius * 0.25f,
                 center = Offset(center.x - radius * 0.20f, center.y + radius * 0.10f),
             )
             drawCircle(
-                color = Color(0xFF217A42),
+                color = MarsPalette.Emerald_FF217A42,
                 radius = radius * 0.26f,
                 center = Offset(center.x + radius * 0.18f, center.y + radius * 0.08f),
             )
             drawCircle(
-                color = Color(0xFF4AD97C),
+                color = MarsPalette.Emerald_FF4AD97C,
                 radius = radius * 0.25f,
                 center = Offset(center.x, center.y - radius * 0.16f),
             )
         }
         MarsTileType.CITY, MarsTileType.CAPITAL -> {
             val isCap = hex.tileType == MarsTileType.CAPITAL
-            val domeColor = if (isCap) MarsTokens.CopperBright else Color(0xFFF0F5FB)
-            drawCircle(color = Color(0xFF1E2733), radius = radius * 0.48f, center = center)
+            val domeColor = if (isCap) MarsTokens.CopperBright else MarsPalette.Ivory_FFF0F5FB
+            drawCircle(color = MarsPalette.Navy_FF1E2733, radius = radius * 0.48f, center = center)
             drawCircle(color = domeColor, radius = radius * 0.37f, center = center)
             drawCircle(
-                color = Color(0xFF243140),
+                color = MarsPalette.Navy_FF243140,
                 radius = radius * 0.20f,
                 center = center,
                 style = Stroke(width = (radius * 0.08f).coerceAtLeast(1.2f)),
@@ -875,18 +901,18 @@ private fun DrawScope.drawTharsisHex(
             }
         }
         MarsTileType.NUCLEAR_ZONE -> {
-            drawCircle(color = Color(0xFFFFD54F), radius = radius * 0.40f, center = center)
-            drawCircle(color = Color(0xFF1A120E), radius = radius * 0.17f, center = center)
+            drawCircle(color = MarsPalette.Gold_FFFFD54F, radius = radius * 0.40f, center = center)
+            drawCircle(color = MarsPalette.Amber_FF1A120E, radius = radius * 0.17f, center = center)
         }
         MarsTileType.LAVA_FLOWS -> {
-            drawCircle(color = Color(0xFFFF5722), radius = radius * 0.44f, center = center)
-            drawCircle(color = Color(0xFFFFCA28), radius = radius * 0.22f, center = center)
+            drawCircle(color = MarsPalette.Crimson_FFFF5722, radius = radius * 0.44f, center = center)
+            drawCircle(color = MarsPalette.Gold_FFFFCA28, radius = radius * 0.22f, center = center)
         }
         null -> {
             if (hex.isOceanReserved) {
                 val w = radius * 0.36f
                 drawLine(
-                    color = Color(0xFFA2E2FF).copy(alpha = 0.85f),
+                    color = MarsPalette.Teal_FFA2E2FF.copy(alpha = 0.85f),
                     start = Offset(center.x - w, center.y + radius * 0.35f),
                     end = Offset(center.x + w, center.y + radius * 0.35f),
                     strokeWidth = (radius * 0.08f).coerceAtLeast(1.2f),
@@ -939,7 +965,7 @@ private fun DrawScope.drawTharsisHex(
         val cubeSize = (radius * 0.42f).coerceAtLeast(5.5f)
         val cubeTopLeft = Offset(center.x + radius * 0.16f, center.y + radius * 0.16f)
         drawRoundRect(
-            color = Color(0xFF0E0A08),
+            color = MarsPalette.Sepia_FF0E0A08,
             topLeft = Offset(cubeTopLeft.x - 1.2f, cubeTopLeft.y - 1.2f),
             size = Size(cubeSize + 2.4f, cubeSize + 2.4f),
             cornerRadius = CornerRadius(2.5f, 2.5f),
@@ -962,10 +988,10 @@ private fun DrawScope.drawTharsisHex(
     val strokeColor = when {
         isSelected -> Color.White
         isHighlighted -> MarsTokens.CopperBright.copy(alpha = beaconPulse)
-        hex.isOceanReserved && hex.isEmpty -> Color(0xFF7FD3FF).copy(alpha = 0.92f)
+        hex.isOceanReserved && hex.isEmpty -> MarsPalette.Cobalt_FF7FD3FF.copy(alpha = 0.92f)
         hex.isNoctisReserved && hex.isEmpty -> MarsTokens.CopperBright.copy(alpha = 0.92f)
-        hex.tileType != null -> Color(0xFF1A100B).copy(alpha = 0.95f)
-        else -> Color(0xFFF7E4CE).copy(alpha = 0.48f)
+        hex.tileType != null -> MarsPalette.Amber_FF1A100B.copy(alpha = 0.95f)
+        else -> MarsPalette.Sepia_FFF7E4CE.copy(alpha = 0.48f)
     }
     val strokeWidth = when {
         isSelected -> 2.8.dp.toPx()
@@ -1007,38 +1033,38 @@ private fun DrawScope.drawOfficialHexBonusCubes(
         when (bonus) {
             HexBonus.STEEL -> {
                 drawRoundRect(
-                    color = Color(0xFF1E1007),
+                    color = MarsPalette.Amber_FF1E1007,
                     topLeft = Offset(c.x - half - 1f, c.y - half - 1f),
                     size = Size(cube + 2f, cube + 2f),
                     cornerRadius = CornerRadius(2.5f, 2.5f),
                 )
                 drawRoundRect(
-                    color = Color(0xFF9E5D30),
+                    color = MarsPalette.Amber_FF9E5D30,
                     topLeft = Offset(c.x - half, c.y - half),
                     size = Size(cube, cube),
                     cornerRadius = CornerRadius(2f, 2f),
                 )
                 // Mini hammer
                 drawRect(
-                    color = Color(0xFF281307),
+                    color = MarsPalette.Amber_FF281307,
                     topLeft = Offset(c.x - half * 0.56f, c.y - half * 0.50f),
                     size = Size(cube * 0.56f, cube * 0.22f),
                 )
                 drawRect(
-                    color = Color(0xFF281307),
+                    color = MarsPalette.Amber_FF281307,
                     topLeft = Offset(c.x - half * 0.16f, c.y - half * 0.28f),
                     size = Size(cube * 0.16f, cube * 0.48f),
                 )
             }
             HexBonus.TITANIUM -> {
                 drawRoundRect(
-                    color = Color(0xFF4A4E59),
+                    color = MarsPalette.Navy_FF4A4E59,
                     topLeft = Offset(c.x - half - 1f, c.y - half - 1f),
                     size = Size(cube + 2f, cube + 2f),
                     cornerRadius = CornerRadius(2.5f, 2.5f),
                 )
                 drawRoundRect(
-                    color = Color(0xFF10131A),
+                    color = MarsPalette.Navy_FF10131A,
                     topLeft = Offset(c.x - half, c.y - half),
                     size = Size(cube, cube),
                     cornerRadius = CornerRadius(2f, 2f),
@@ -1053,17 +1079,17 @@ private fun DrawScope.drawOfficialHexBonusCubes(
                     if (i == 0) star.moveTo(px, py) else star.lineTo(px, py)
                 }
                 star.close()
-                drawPath(star, color = Color(0xFFFAD048))
+                drawPath(star, color = MarsPalette.Gold_FFFAD048)
             }
             HexBonus.PLANT -> {
                 drawRoundRect(
-                    color = Color(0xFF0D2E15),
+                    color = MarsPalette.Jade_FF0D2E15,
                     topLeft = Offset(c.x - half - 1f, c.y - half - 1f),
                     size = Size(cube + 2f, cube + 2f),
                     cornerRadius = CornerRadius(2.5f, 2.5f),
                 )
                 drawRoundRect(
-                    color = Color(0xFF39B858),
+                    color = MarsPalette.Emerald_FF39B858,
                     topLeft = Offset(c.x - half, c.y - half),
                     size = Size(cube, cube),
                     cornerRadius = CornerRadius(2f, 2f),
@@ -1074,19 +1100,19 @@ private fun DrawScope.drawOfficialHexBonusCubes(
                     quadraticBezierTo(c.x - half * 0.54f, c.y - half * 0.08f, c.x, c.y - half * 0.56f)
                     close()
                 }
-                drawPath(leaf, color = Color(0xFF0D3816))
+                drawPath(leaf, color = MarsPalette.Jade_FF0D3816)
             }
             HexBonus.CARD -> {
                 val cw = cube * 0.86f
                 val ch = cube * 1.10f
                 drawRoundRect(
-                    color = Color(0xFF141820),
+                    color = MarsPalette.Navy_FF141820,
                     topLeft = Offset(c.x - cw / 2f - 1f, c.y - ch / 2f - 1f),
                     size = Size(cw + 2f, ch + 2f),
                     cornerRadius = CornerRadius(2.5f, 2.5f),
                 )
                 drawRoundRect(
-                    color = Color(0xFFF0ECE3),
+                    color = MarsPalette.Ivory_FFF0ECE3,
                     topLeft = Offset(c.x - cw / 2f, c.y - ch / 2f),
                     size = Size(cw, ch),
                     cornerRadius = CornerRadius(2f, 2f),

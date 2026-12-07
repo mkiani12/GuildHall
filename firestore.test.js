@@ -1458,7 +1458,7 @@ test("Terraforming Mars online room, actions, solo matchHistory, mission rewards
     )
   );
 
-  // 2. Bob joins lobby, Alice starts match -> MARS_ACTION
+  // 2. Bob joins lobby, Alice starts match -> MARS_PRELUDE (Prelude Expansion)
   await assertSucceeds(
     bobDb.collection("onlineRooms").doc(marsRoom).update({
       memberUids: [ALICE_UID, BOB_UID],
@@ -1475,30 +1475,104 @@ test("Terraforming Mars online room, actions, solo matchHistory, mission rewards
     aliceDb.collection("onlineRooms").doc(marsRoom).update({
       status: "IN_PROGRESS",
       year: 1,
-      phase: "MARS_ACTION",
+      phase: "MARS_PRELUDE",
       revision: 1,
-      boardState: { json: "{\"generation\":1}" },
-      updatedAt: nowPast(1600),
+      boardState: { marsStateJson: "{\"generation\":1,\"phase\":\"MARS_PRELUDE\"}" },
+      updatedAt: nowPast(1700),
     })
   );
 
-  // 3. Bob submits MARS_PLAY_PROJECT_CARD action
+  // 3. Bob submits MARS_PLAY_PRELUDE_CARD, expansion prompt actions, Undo, and lifecycle actions
+  const marsValidActions = [
+    "MARS_PLAY_PRELUDE_CARD",
+    "MARS_PLAY_PROJECT_CARD",
+    "MARS_UNDO_MILESTONE_OR_AWARD",
+    "MARS_RESOLVE_AWARD_PROMPT",
+    "MARS_RESOLVE_PRODUCTION_PROMPT",
+    "MARS_RESOLVE_OPTION_PROMPT",
+    "MARS_RESOLVE_KEEP_CARDS_PROMPT",
+    "MARS_RESOLVE_REFRESH_ACTION_PROMPT",
+    "MARS_HEARTBEAT",
+    "MARS_DISCONNECT",
+    "MARS_RECLAIM_SEAT",
+  ];
+  for (let i = 0; i < marsValidActions.length; i++) {
+    const actionType = marsValidActions[i];
+    await assertSucceeds(
+      bobDb
+        .collection("onlineRooms")
+        .doc(marsRoom)
+        .collection("actions")
+        .doc(`mars_act_${i + 1}`)
+        .set({
+          roomId: marsRoom,
+          senderUid: BOB_UID,
+          hostUid: ALICE_UID,
+          memberUids: [ALICE_UID, BOB_UID],
+          actionType,
+          payload: { marsActionJson: JSON.stringify({ kind: actionType }) },
+          processed: false,
+          createdAt: nowPast(1500 - i * 10),
+          updatedAt: nowPast(1500 - i * 10),
+        })
+    );
+  }
+
+  // Host transitions to MARS_ACTION and then MARS_GAME_OVER + FINISHED
   await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(marsRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "MARS_ACTION",
+      revision: 2,
+      boardState: { marsStateJson: "{\"generation\":1,\"phase\":\"MARS_ACTION\"}" },
+      updatedAt: nowPast(1350),
+    })
+  );
+
+  // Negative check: unregistered phase & invalid actionType & outsider write REJECTED!
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(marsRoom).update({
+      phase: "MARS_UNKNOWN_PHASE",
+      revision: 3,
+      updatedAt: nowPast(1300),
+    })
+  );
+  await assertFails(
     bobDb
       .collection("onlineRooms")
       .doc(marsRoom)
       .collection("actions")
-      .doc("mars_act_1")
+      .doc("mars_bad_act")
       .set({
         roomId: marsRoom,
         senderUid: BOB_UID,
         hostUid: ALICE_UID,
         memberUids: [ALICE_UID, BOB_UID],
-        actionType: "MARS_PLAY_PROJECT_CARD",
-        payload: { actionJson: "{\"kind\":\"PLAY_PROJECT_CARD\"}" },
+        actionType: "MARS_HACK_TR",
+        payload: { marsActionJson: "{}" },
         processed: false,
-        createdAt: nowPast(1400),
-        updatedAt: nowPast(1400),
+        createdAt: nowPast(1300),
+        updatedAt: nowPast(1300),
+      })
+  );
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  await assertFails(
+    carolDb
+      .collection("onlineRooms")
+      .doc(marsRoom)
+      .collection("actions")
+      .doc("mars_outsider_act")
+      .set({
+        roomId: marsRoom,
+        senderUid: CAROL_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "MARS_PLAY_PROJECT_CARD",
+        payload: { marsActionJson: "{}" },
+        processed: false,
+        createdAt: nowPast(1300),
+        updatedAt: nowPast(1300),
       })
   );
 
@@ -1508,9 +1582,32 @@ test("Terraforming Mars online room, actions, solo matchHistory, mission rewards
       status: "FINISHED",
       year: 11,
       phase: "MARS_GAME_OVER",
-      revision: 2,
-      boardState: { json: "{\"generation\":11,\"phase\":\"MARS_GAME_OVER\"}" },
+      revision: 3,
+      boardState: { marsStateJson: "{\"generation\":11,\"phase\":\"MARS_GAME_OVER\"}" },
       updatedAt: nowPast(1200),
+    })
+  );
+
+  // Negative check: unverified Mars leaderboard increment without receipt REJECTED!
+  await assertFails(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      avatarId: 0,
+      totalOnlineWins: 1,
+      totalOnlineMatches: 1,
+      ratingPoints: 120,
+      riskWins: 0,
+      riskMatches: 0,
+      riskPoints: 0,
+      chinatownWins: 0,
+      chinatownMatches: 0,
+      chinatownPoints: 0,
+      marsWins: 1,
+      marsMatches: 1,
+      marsPoints: 120,
+      lastMatchRoomId: marsRoom,
+      updatedAt: nowPast(1100),
     })
   );
 
@@ -1599,5 +1696,235 @@ test("Terraforming Mars online room, actions, solo matchHistory, mission rewards
     updatedAt: nowPast(600),
   });
   await assertSucceeds(missionBatch.commit());
+});
+
+test("Risk online room lifecycle, SETUP_CAPITALS / PLACE_AIRFIELD phases, RISK_SELECT_ATTACK_FOCUS, lifecycle actions, missions, and negative guards", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const riskRoom = "RISK88";
+  const today = utcDayKey(0);
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(riskRoom).set(
+      makeRoomPayload({
+        gameId: "risk_world",
+        roomCode: riskRoom,
+        phase: "REINFORCE",
+      })
+    )
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(riskRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1800),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(riskRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "SETUP_CAPITALS",
+      revision: 1,
+      boardState: { riskStateJson: "{\"phase\":\"SETUP_CAPITALS\"}" },
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(riskRoom).update({
+      phase: "ATTACK",
+      revision: 2,
+      boardState: { riskStateJson: "{\"phase\":\"ATTACK\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // Guest submits RISK_SELECT_ATTACK_FOCUS, PLACE_AIRFIELD, and lifecycle actions
+  const riskValidActions = [
+    "RISK_SELECT_ATTACK_FOCUS",
+    "RISK_ATTACK",
+    "RISK_PLACE_AIRFIELD",
+    "RISK_FORTIFY",
+    "RISK_HEARTBEAT",
+    "RISK_DISCONNECT",
+    "RISK_RECLAIM_SEAT",
+  ];
+  for (let i = 0; i < riskValidActions.length; i++) {
+    await assertSucceeds(
+      bobDb
+        .collection("onlineRooms")
+        .doc(riskRoom)
+        .collection("actions")
+        .doc(`risk_act_${i + 1}`)
+        .set({
+          roomId: riskRoom,
+          senderUid: BOB_UID,
+          hostUid: ALICE_UID,
+          memberUids: [ALICE_UID, BOB_UID],
+          actionType: riskValidActions[i],
+          payload: { territoryId: "alaska" },
+          processed: false,
+          createdAt: nowPast(1500 - i * 10),
+          updatedAt: nowPast(1500 - i * 10),
+        })
+    );
+  }
+
+  // Negative checks: unknown Risk action, bad phase, outsider write REJECTED!
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(riskRoom)
+      .collection("actions")
+      .doc("risk_bad_action")
+      .set({
+        roomId: riskRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "RISK_NUKE_MAP",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1300),
+        updatedAt: nowPast(1300),
+      })
+  );
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(riskRoom).update({
+      phase: "RISK_UNKNOWN_PHASE",
+      revision: 3,
+      updatedAt: nowPast(1250),
+    })
+  );
+  await assertFails(
+    carolDb.collection("onlineRooms").doc(riskRoom).get()
+  );
+
+  // Risk daily mission claim (risk_win_1_match = 170 coins)
+  const walletRef = aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current");
+  await assertSucceeds(walletRef.set(makeInitialMissionsPayload(ALICE_UID)));
+  const riskSlotId = `${today}_slot0`;
+  const batch = aliceDb.batch();
+  batch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc(riskSlotId),
+    {
+      userId: ALICE_UID,
+      dayKey: today,
+      rewardType: "MISSION_CLAIM",
+      slotIndex: 0,
+      templateId: "risk_win_1_match",
+      gameId: "risk_world",
+      missionTitle: "Global Domination",
+      coinsAwarded: 170,
+      createdAt: nowPast(500),
+    }
+  );
+  batch.update(walletRef, {
+    guildCoins: 170,
+    totalMissionsCompleted: 1,
+    streakDays: 1,
+    lastCompletedDayKey: today,
+    lastRewardId: riskSlotId,
+    updatedAt: nowPast(500),
+  });
+  await assertSucceeds(batch.commit());
+});
+
+test("Chinatown extended actions (UNDO_BUILD, CHINATOWN_HEARTBEAT/DISCONNECT/RECLAIM_SEAT), matchHistory, and invalid action guards", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ctRoom = "CHIN99";
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(ctRoom).set(makeRoomPayload({ roomCode: ctRoom }))
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(ctRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(ctRoom).update({
+      status: "IN_PROGRESS",
+      year: 2,
+      phase: "BUILD",
+      revision: 1,
+      boardState: { phase: "BUILD" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  for (const act of ["UNDO_BUILD", "CHINATOWN_HEARTBEAT", "CHINATOWN_DISCONNECT", "CHINATOWN_RECLAIM_SEAT"]) {
+    await assertSucceeds(
+      bobDb
+        .collection("onlineRooms")
+        .doc(ctRoom)
+        .collection("actions")
+        .doc(`ct_${act}`)
+        .set({
+          roomId: ctRoom,
+          senderUid: BOB_UID,
+          hostUid: ALICE_UID,
+          memberUids: [ALICE_UID, BOB_UID],
+          actionType: act,
+          payload: {},
+          processed: false,
+          createdAt: nowPast(1400),
+          updatedAt: nowPast(1400),
+        })
+    );
+  }
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(ctRoom)
+      .collection("actions")
+      .doc("ct_invalid")
+      .set({
+        roomId: ctRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "CHINATOWN_PRINT_MONEY",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1300),
+        updatedAt: nowPast(1300),
+      })
+  );
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("ct_match_1")
+      .set({
+        gameId: "chinatown_1965",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 920000,
+        rank: 1,
+        playerCount: 4,
+        completedBusinesses: 5,
+        createdAt: nowPast(500),
+      })
+  );
 });
 

@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.components
 
+import com.example.core.theme.RiskPalette
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -800,7 +801,7 @@ fun RiskRewardRevealOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC8120B08))
+            .background(RiskPalette.AlphaC8Amber_C8120B08)
             .padding(16.dp)
             .testTag("risk_reward_reveal_overlay"),
         contentAlignment = Alignment.Center,
@@ -892,7 +893,7 @@ fun RiskRewardRevealOverlay(
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF281C16),
+                        color = RiskPalette.Sepia_FF281C16,
                         border = BorderStroke(1.5.dp, BurnishedGoldBright),
                         modifier = Modifier.fillMaxWidth(),
                     ) {

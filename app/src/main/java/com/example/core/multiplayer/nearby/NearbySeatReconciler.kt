@@ -1,12 +1,21 @@
 package com.example.core.multiplayer.nearby
 
-import com.example.games.chinatown.model.LobbySeat
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.profile.PlayerNameUtils
 
 /**
  * Pure, testable seat reconciliation & deduplication rules for Nearby Local multiplayer
  * (both Lobby pre-match seating and Live-Match reconnect reclamation).
  */
 object NearbySeatReconciler {
+
+    fun deduplicateLobbySeats(seats: List<LobbySeat>): List<LobbySeat> =
+        PlayerNameUtils.deduplicateNames(
+            items = seats,
+            nameSelector = { it.name },
+            fallbackPrefix = "Player",
+            updater = { seat, finalName -> seat.copy(name = finalName) },
+        )
 
     data class LiveSeatCandidate(
         val playerId: String,
@@ -45,26 +54,30 @@ object NearbySeatReconciler {
         val existingIdx = currentSeats.indexOfFirst { it.id == incomingPlayerId }
         if (existingIdx >= 0) {
             val existing = currentSeats[existingIdx]
-            return currentSeats.toMutableList().apply {
-                this[existingIdx] = existing.copy(
-                    name = cleanName,
-                    avatarId = incomingAvatarId,
-                    ready = true,
-                    onlineUid = cleanOnlineUid ?: existing.onlineUid,
-                )
-            }
+            return deduplicateLobbySeats(
+                currentSeats.toMutableList().apply {
+                    this[existingIdx] = existing.copy(
+                        name = cleanName,
+                        avatarId = incomingAvatarId,
+                        ready = true,
+                        onlineUid = cleanOnlineUid ?: existing.onlineUid,
+                    )
+                },
+            )
         }
-        if (currentSeats.size >= maxPlayers) return currentSeats
+        if (currentSeats.size >= maxPlayers) return deduplicateLobbySeats(currentSeats)
         val usedColors = currentSeats.map { it.colorIndex }.toSet()
         val nextColor = (0 until maxPlayers).firstOrNull { it !in usedColors } ?: (currentSeats.size % maxPlayers)
-        return currentSeats + LobbySeat(
-            id = incomingPlayerId,
-            name = cleanName,
-            colorIndex = nextColor,
-            ready = true,
-            host = false,
-            avatarId = incomingAvatarId,
-            onlineUid = cleanOnlineUid,
+        return deduplicateLobbySeats(
+            currentSeats + LobbySeat(
+                id = incomingPlayerId,
+                name = cleanName,
+                colorIndex = nextColor,
+                ready = true,
+                host = false,
+                avatarId = incomingAvatarId,
+                onlineUid = cleanOnlineUid,
+            ),
         )
     }
 

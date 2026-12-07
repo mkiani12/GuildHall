@@ -1,5 +1,6 @@
 package com.example.games.mars.engine
 
+import com.example.core.profile.PlayerNameUtils
 import com.example.games.mars.data.MarsCardCatalog
 import com.example.games.mars.data.MarsCardSpec
 import com.example.games.mars.data.MarsCorpCatalog
@@ -131,7 +132,7 @@ object MarsRulesEngine {
         val maxSoloGens = if (isSolo && preludeEnabled) 12 else 14
         val baseProd = if (effectiveCorpEra) MarsResourceBundle() else MarsResourceBundle(1, 1, 1, 1, 1, 1)
 
-        val players = seats.mapIndexed { idx, seat ->
+        val rawPlayers = seats.mapIndexed { idx, seat ->
             val offeredCorps = buildList {
                 repeat(2) {
                     if (corpsPool.isNotEmpty()) add(corpsPool.removeAt(0))
@@ -165,6 +166,12 @@ object MarsRulesEngine {
                 offeredPreludeIds = offeredPreludes,
             )
         }
+        val players = PlayerNameUtils.deduplicateNames(
+            items = rawPlayers,
+            nameSelector = { it.name },
+            fallbackPrefix = "Corp",
+            updater = { player, finalName -> player.copy(name = finalName) },
+        )
 
         val baseHexes = TharsisAtlas.createInitialHexes()
         val hexes = if (isSolo) TharsisAtlas.placeSoloNeutralTiles(baseHexes, seed) else baseHexes
@@ -198,7 +205,7 @@ object MarsRulesEngine {
 
         return MarsMatchState(
             matchId = matchId,
-            mode = if (isSolo) MarsPlayMode.SOLO_14_GEN else mode,
+            mode = if (isSolo && mode != MarsPlayMode.ONLINE) MarsPlayMode.SOLO_14_GEN else mode,
             corporateEra = effectiveCorpEra,
             preludeEnabled = preludeEnabled,
             bonusExpansionsEnabled = bonusExpansionsEnabled,
@@ -625,7 +632,7 @@ object MarsRulesEngine {
         }
 
     fun canClaimMilestone(state: MarsMatchState, player: MarsPlayerState, milestone: MarsMilestone): Boolean {
-        if (state.mode == MarsPlayMode.SOLO_14_GEN) return false
+        if (state.isSolo) return false
         if (state.claimedMilestones.size >= MAX_MILESTONES) return false
         if (milestone in state.claimedMilestones) return false
         if (maxBuyingPower(player, allowSteel = false, allowTitanium = false) < MILESTONE_COST) return false
@@ -637,7 +644,7 @@ object MarsRulesEngine {
         AWARD_COSTS.getOrNull(state.fundedAwards.size)
 
     fun hasActionsRemaining(state: MarsMatchState, player: MarsPlayerState): Boolean =
-        state.mode == MarsPlayMode.SOLO_14_GEN || player.actionsTakenThisTurn < 2
+        state.isSolo || player.actionsTakenThisTurn < 2
 
     fun draftPassTargetPlayer(state: MarsMatchState, playerId: String): MarsPlayerState? {
         val count = state.players.size
@@ -660,7 +667,7 @@ object MarsRulesEngine {
     }
 
     fun canFundAward(state: MarsMatchState, player: MarsPlayerState, award: MarsAward): Boolean {
-        if (state.mode == MarsPlayMode.SOLO_14_GEN) return false
+        if (state.isSolo) return false
         if (award in state.fundedAwards) return false
         val cost = nextAwardCost(state) ?: return false
         return maxBuyingPower(player, allowSteel = false, allowTitanium = false) >= cost
@@ -1282,7 +1289,7 @@ object MarsRulesEngine {
                 }
             }
             MarsCorpCatalog.VITOR -> {
-                if (state.mode != MarsPlayMode.SOLO_14_GEN && state.fundedAwards.size < MAX_AWARDS) {
+                if (!state.isSolo && state.fundedAwards.size < MAX_AWARDS) {
                     return updatePlayer(state, active.id) { it.copy(corpFirstActionDone = true) }.copy(
                         mandatoryFirstActionPending = true,
                         pendingPrompt = MarsPendingPrompt(
@@ -1480,7 +1487,7 @@ object MarsRulesEngine {
         if (active.id != playerId) {
             return Result.failure(IllegalStateException("It is ${active.name}'s turn."))
         }
-        if (active.actionsTakenThisTurn >= 2 && state.mode != MarsPlayMode.SOLO_14_GEN) {
+        if (active.actionsTakenThisTurn >= 2 && !state.isSolo) {
             return Result.failure(IllegalStateException("You have already taken 2 actions this turn."))
         }
         return Result.success(active)
@@ -3352,7 +3359,7 @@ object MarsRulesEngine {
 
     private fun maybeAutoAdvanceTurn(state: MarsMatchState): MarsMatchState {
         if (state.phase != MarsPhase.MARS_ACTION || state.pendingPrompt != null) return state
-        if (state.mode == MarsPlayMode.SOLO_14_GEN) return state // Solo takes unlimited actions until Pass
+        if (state.isSolo) return state // Solo takes unlimited actions until Pass
         val active = state.activePlayer ?: return state
         return if (active.actionsTakenThisTurn >= 2) {
             advanceToNextActivePlayer(state)
@@ -3413,11 +3420,11 @@ object MarsRulesEngine {
         )
 
         // 2. Check endgame trigger!
-        val isSoloEnd = working.mode == MarsPlayMode.SOLO_14_GEN && working.generation >= working.maxSoloGenerations
-        val isMultiEnd = working.mode != MarsPlayMode.SOLO_14_GEN && working.isTerraformingComplete
+        val isSoloEnd = working.isSolo && working.generation >= working.maxSoloGenerations
+        val isMultiEnd = !working.isSolo && working.isTerraformingComplete
 
         if (isSoloEnd || isMultiEnd) {
-            val soloWon = if (working.mode == MarsPlayMode.SOLO_14_GEN) working.isTerraformingComplete else null
+            val soloWon = if (working.isSolo) working.isTerraformingComplete else null
             return beginFinalGreeneryPhase(working.copy(soloVictory = soloWon))
         }
 
@@ -3547,14 +3554,14 @@ object MarsRulesEngine {
     fun finalizeMatch(state: MarsMatchState): MarsMatchState {
         val standings = calculateVpStandings(state)
         val winner = standings.firstOrNull()
-        val summary = if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+        val summary = if (state.isSolo) {
             val won = state.soloVictory == true
             if (won) "SOLO VICTORY! Mars terraformed in ${state.generation} gens — Score: ${winner?.totalVp ?: 0} VP."
             else "SOLO MISSION FAILED — Mars not fully terraformed by Gen ${state.maxSoloGenerations} (${winner?.totalVp ?: 0} VP)."
         } else {
             "Terraforming Complete! Winner: ${winner?.playerName ?: ""} with ${winner?.totalVp ?: 0} VP."
         }
-        val summaryFa = if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+        val summaryFa = if (state.isSolo) {
             val won = state.soloVictory == true
             if (won) "پیروزی تک‌نفره در نسل ${state.generation} با امتیاز ${winner?.totalVp ?: 0} VP."
             else "پایان نسل ${state.maxSoloGenerations} — ماموریت تک‌نفره ناتمام ماند (${winner?.totalVp ?: 0} VP)."
@@ -3623,7 +3630,7 @@ object MarsRulesEngine {
     fun calculateDetailedVpStandings(state: MarsMatchState): List<MarsDetailedVpBreakdown> {
         val awardVpByPlayer = mutableMapOf<String, Int>().withDefault { 0 }
         val awardItemsByPlayer = mutableMapOf<String, MutableList<MarsAwardVpItem>>()
-        if (state.mode != MarsPlayMode.SOLO_14_GEN) {
+        if (!state.isSolo) {
             for (award in state.fundedAwards) {
                 val scores = state.players.map { it to awardScoreForPlayer(state, it, award) }
                     .sortedByDescending { it.second }
@@ -3656,7 +3663,7 @@ object MarsRulesEngine {
 
         val raw = state.players.map { p ->
             val trVp = p.tr
-            val playerMilestones = if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+            val playerMilestones = if (state.isSolo) {
                 emptyList()
             } else {
                 MarsMilestone.entries.filter { state.claimedMilestones[it] == p.id }
@@ -4520,7 +4527,7 @@ object MarsRulesEngine {
         resType: MarsResourceType,
         amount: Int,
     ): MarsMatchState {
-        if (state.mode == MarsPlayMode.SOLO_14_GEN) return state // Optional/neutral in Solo
+        if (state.isSolo) return state // Optional/neutral in Solo
         val targets = state.players.filter { p ->
             p.id != actorId &&
                 p.resources[resType] > 0 &&
@@ -4599,7 +4606,7 @@ object MarsRulesEngine {
         resType: MarsResourceType,
         amount: Int,
     ): MarsMatchState {
-        if (state.mode == MarsPlayMode.SOLO_14_GEN) return state // Neutral opponent absorbs it in Solo
+        if (state.isSolo) return state // Neutral opponent absorbs it in Solo
         val minVal = if (resType == MarsResourceType.MC) -5 else 0
         val targets = state.players.filter { p ->
             p.id != actorId && p.production[resType] - amount >= minVal
@@ -4757,4 +4764,19 @@ object MarsRulesEngine {
             }
         },
     )
+
+    fun markPlayerDisconnected(state: MarsMatchState, playerId: String, nowMs: Long = System.currentTimeMillis()): MarsMatchState =
+        MarsDisconnectManager.markPlayerDisconnected(state, playerId, nowMs)
+
+    fun markPlayerReconnected(state: MarsMatchState, playerId: String): MarsMatchState =
+        MarsDisconnectManager.markPlayerReconnected(state, playerId)
+
+    fun replacePlayerWithBot(state: MarsMatchState, playerId: String, reasonEn: String? = null, reasonFa: String? = null): MarsMatchState =
+        MarsDisconnectManager.replacePlayerWithBot(state, playerId, reasonEn, reasonFa)
+
+    fun reclaimSeatFromBot(state: MarsMatchState, playerId: String): MarsMatchState =
+        MarsDisconnectManager.reclaimSeatFromBot(state, playerId)
+
+    fun processExpiredDisconnects(state: MarsMatchState, nowMs: Long = System.currentTimeMillis()): MarsMatchState =
+        MarsDisconnectManager.processExpiredDisconnects(state, nowMs)
 }

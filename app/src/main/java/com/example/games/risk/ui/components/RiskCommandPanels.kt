@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.components
 
+import com.example.core.theme.RiskPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -183,7 +185,7 @@ fun RiskTopWarHud(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Exit",
+                        contentDescription = strings.exitActionDesc,
                         tint = IvoryCardSurface,
                     )
                 }
@@ -287,7 +289,7 @@ fun RiskTopWarHud(
                             "${strings.commandersRosterBtn} (${strings.digits(state.players.count { !it.isEliminated })})"
                         },
                         highlighted = reconnectingCount > 0,
-                        accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
+                        accent = if (reconnectingCount > 0) BurnishedGoldBright else RiskPalette.Sepia_FFD2B48C,
                         onClick = onOpenCommanders,
                         testTag = "risk_hud_commanders_btn",
                     )
@@ -295,7 +297,7 @@ fun RiskTopWarHud(
                         icon = Icons.Default.History,
                         label = "${strings.battleLogLabel} (${strings.digits(state.battleLog.size)})",
                         highlighted = isBattleLogExpanded,
-                        accent = if (isBattleLogExpanded) BurnishedGoldBright else Color(0xFFB5A38F),
+                        accent = if (isBattleLogExpanded) BurnishedGoldBright else RiskPalette.Sepia_FFB5A38F,
                         onClick = onOpenBattleLog,
                         testTag = "risk_hud_log_btn",
                     )
@@ -317,7 +319,7 @@ fun RiskTopWarHud(
                 ) {
                     Icon(
                         imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = "Sound",
+                        contentDescription = strings.soundToggleDesc,
                         tint = IvoryCardSurface.copy(alpha = 0.88f),
                         modifier = Modifier.size(20.dp),
                     )
@@ -345,7 +347,7 @@ fun RiskTopWarHud(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Exit",
+                            contentDescription = strings.exitActionDesc,
                             tint = IvoryCardSurface,
                         )
                     }
@@ -410,7 +412,7 @@ fun RiskTopWarHud(
                     ) {
                         Icon(
                             imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = "Sound",
+                            contentDescription = strings.soundToggleDesc,
                             tint = IvoryCardSurface.copy(alpha = 0.85f),
                             modifier = Modifier.size(20.dp),
                         )
@@ -463,7 +465,7 @@ fun RiskTopWarHud(
                         icon = Icons.Default.Groups,
                         label = strings.commandersRosterBtn,
                         highlighted = reconnectingCount > 0,
-                        accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
+                        accent = if (reconnectingCount > 0) BurnishedGoldBright else RiskPalette.Sepia_FFD2B48C,
                         onClick = onOpenCommanders,
                         testTag = "risk_hud_commanders_btn",
                     )
@@ -471,7 +473,7 @@ fun RiskTopWarHud(
                         icon = Icons.Default.History,
                         label = strings.battleLogLabel,
                         highlighted = isBattleLogExpanded,
-                        accent = Color(0xFF9E8D7B),
+                        accent = RiskPalette.Sepia_FF9E8D7B,
                         onClick = onOpenBattleLog,
                         testTag = "risk_hud_log_btn",
                     )
@@ -496,7 +498,7 @@ private fun OnlineChatHudButton(
         ) {
             Icon(
                 imageVector = Icons.Default.Forum,
-                contentDescription = "Room Chat",
+                contentDescription = strings.roomChatActionDesc,
                 tint = BurnishedGoldBright,
                 modifier = Modifier.size(20.dp),
             )
@@ -535,7 +537,7 @@ private fun HudPillChip(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
-        color = if (highlighted) LacquerRed else Color(0xFF2D211D),
+        color = if (highlighted) LacquerRed else RiskPalette.Mahogany_FF2D211D,
         border = BorderStroke(1.dp, if (highlighted) BurnishedGoldBright else accent.copy(alpha = 0.65f)),
         modifier = Modifier.testTag(testTag),
     ) {
@@ -605,7 +607,10 @@ fun RiskSideCommandDock(
             .testTag("risk_bottom_command_dock"),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+                .navigationBarsPadding(),
         ) {
             // Sleek Dock Header with Phase Pill & Collapse Chevron
             Row(
@@ -899,13 +904,13 @@ private fun RiskPhaseStepperAndMicroHint(
         Surface(
             shape = RoundedCornerShape(11.dp),
             color = if (mustTrade) {
-                Color(0xFF451212)
+                RiskPalette.Mahogany_FF451212
             } else {
                 MahoganyInk.copy(alpha = 0.92f)
             },
             border = BorderStroke(
                 1.dp,
-                if (mustTrade) Color(0xFFFF8A80) else BurnishedGoldBright.copy(alpha = 0.58f),
+                if (mustTrade) RiskPalette.Crimson_FFFF8A80 else BurnishedGoldBright.copy(alpha = 0.58f),
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -917,7 +922,7 @@ private fun RiskPhaseStepperAndMicroHint(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 LiveBeaconDot(
-                    color = if (mustTrade) Color(0xFFFF8A80) else BurnishedGoldBright,
+                    color = if (mustTrade) RiskPalette.Crimson_FFFF8A80 else BurnishedGoldBright,
                     size = 6.dp,
                 )
                 Text(
@@ -926,7 +931,7 @@ private fun RiskPhaseStepperAndMicroHint(
                         fontWeight = FontWeight.Bold,
                         lineHeight = 14.sp,
                     ),
-                    color = if (mustTrade) Color(0xFFFFD6D1) else IvoryCardSurface,
+                    color = if (mustTrade) RiskPalette.Crimson_FFFFD6D1 else IvoryCardSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -988,7 +993,7 @@ private fun RiskCommandPhaseBody(
         ) {
             Text(
                 text = if (active?.isBot == true || uiState.isBotThinking) {
-                    "${active?.name ?: "Bot"} — ${strings.botThinkingLabel}"
+                    "${active?.name ?: strings.botLabel} — ${strings.botThinkingLabel}"
                 } else {
                     "${strings.waitingForCommander} (${active?.name ?: ""})"
                 },
@@ -1090,8 +1095,8 @@ private fun RiskCommandPhaseBody(
             val isMajor = state.pendingAirfieldIsMajor == true
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = (if (isMajor) LacquerRed else Color(0xFF1A5276)).copy(alpha = 0.16f),
-                border = BorderStroke(1.5.dp, if (isMajor) BurnishedGoldBright else Color(0xFF4FC3F7)),
+                color = (if (isMajor) LacquerRed else RiskPalette.Cobalt_FF1A5276).copy(alpha = 0.16f),
+                border = BorderStroke(1.5.dp, if (isMajor) BurnishedGoldBright else RiskPalette.Teal_FF4FC3F7),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -1775,7 +1780,7 @@ private fun DiePipBox(
 ) {
     Surface(
         shape = RoundedCornerShape(if (boxSize <= 18.dp) 5.dp else 6.dp),
-        color = if (isAttacker) LacquerRed else Color(0xFF1D4E89),
+        color = if (isAttacker) LacquerRed else RiskPalette.Cobalt_FF1D4E89,
         border = BorderStroke(
             width = if (isBoosted) 1.4.dp else 1.dp,
             color = when {
@@ -1940,7 +1945,7 @@ fun RiskWarCardsSheet(
                         if (isValidSelection) {
                             strings.tradeStarsCta(selectedStars, nextBonus)
                         } else {
-                            "${strings.confirmTrade} (2★–10★)"
+                            "${strings.confirmTrade} (${strings.digits(2)}★–${strings.digits(10)}★)"
                         }
                     } else {
                         "${strings.confirmTrade} (+${strings.digits(nextBonus)})"
@@ -2022,7 +2027,7 @@ private fun WarCardTile(
                     color = ImperialJade,
                 ) {
                     Text(
-                        text = "+2 ★",
+                        text = "+${strings.digits(2)} ★",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = IvoryCardSurface,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -2186,7 +2191,7 @@ fun RiskBattleLogSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "T${strings.digits(entry.turn)}",
+                                text = strings.turnPrefix(entry.turn),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -2215,7 +2220,7 @@ fun RiskPrivacyCurtainOverlay(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xF5191210), Color(0xFA120C0A))
+                    listOf(RiskPalette.AlphaF5Mahogany_F5191210, RiskPalette.AlphaFAMahogany_FA120C0A)
                 )
             )
             .padding(18.dp),
@@ -2291,7 +2296,7 @@ fun RiskVictoryCeremonyOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xDD150E0C))
+            .background(RiskPalette.AlphaDDMahogany_DD150E0C)
             .padding(16.dp),
         contentAlignment = Alignment.Center,
     ) {

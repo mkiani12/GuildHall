@@ -73,7 +73,11 @@ class MarsStringBundle(val isPersian: Boolean) {
     val logTitle: String get() = if (isPersian) "گزارش تله‌متری ماموریت" else "Mission Telemetry Log"
     val rivalsTitle: String get() = if (isPersian) "شرکت‌های رقیب" else "Rival Megacorporations"
     val victoryTitle: String get() = if (isPersian) "زمینی‌سازی مریخ تکمیل شد!" else "Mars Terraforming Complete!"
-    val soloDefeatTitle: String get() = if (isPersian) "پایان نسل ۱۴ — ماموریت ناتمام" else "Gen 14 Reached — Mission Incomplete"
+    fun soloDefeatTitle(maxGen: Int = 14): String = if (isPersian) {
+        "پایان نسل $maxGen — ماموریت ناتمام"
+    } else {
+        "Gen $maxGen Reached — Mission Incomplete"
+    }
     val playAgainBtn: String get() = if (isPersian) "ماموریت جدید" else "New Mission"
     val exitHubBtn: String get() = if (isPersian) "بازگشت به گیلدهال" else "Return to GuildHall"
 
@@ -306,4 +310,16 @@ class MarsStringBundle(val isPersian: Boolean) {
     }
     val playPreludeBtn: String get() = if (isPersian) "اجرای پیش‌درآمد" else "Play Prelude"
     val discardPreludeFor15McBtn: String get() = if (isPersian) "دور انداختن (+۱۵ M€)" else "Discard (+15 M€)"
+    val backDesc: String get() = if (isPersian) "بازگشت" else "Back"
+    val closeDesc: String get() = if (isPersian) "بستن" else "Close"
+    val decreaseDesc: String get() = if (isPersian) "کاهش" else "Decrease"
+    val increaseDesc: String get() = if (isPersian) "افزایش" else "Increase"
+    val toggleHandTrayDesc: String get() = if (isPersian) "تغییر وضعیت پنل کارت‌ها" else "Toggle Hand Tray"
+    val mapKeyDesc: String get() = if (isPersian) "راهنمای نقشه" else "Map Key"
+    val zoomInDesc: String get() = if (isPersian) "بزرگ‌نمایی" else "Zoom in"
+    val zoomOutDesc: String get() = if (isPersian) "کوچک‌نمایی" else "Zoom out"
+    val recenterDesc: String get() = if (isPersian) "نمای مرکزی" else "Recenter"
+    val maxTempDesc: String get() = if (isPersian) "حداکثر دما" else "Max Temp"
+    val maxO2Desc: String get() = if (isPersian) "حداکثر اکسیژن" else "Max O2"
+    val maxOceansDesc: String get() = if (isPersian) "حداکثر اقیانوس‌ها" else "Max Oceans"
 }

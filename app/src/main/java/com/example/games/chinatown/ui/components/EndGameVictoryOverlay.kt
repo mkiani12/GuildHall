@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -278,7 +279,7 @@ fun EndGameVictoryOverlay(
                     Brush.verticalGradient(
                         colors = listOf(
                             MahoganyInk.copy(alpha = 0.88f),
-                            Color(0xFF281210).copy(alpha = 0.80f),
+                            ChinatownPalette.Mahogany_FF281210.copy(alpha = 0.80f),
                             MahoganyInk.copy(alpha = 0.86f),
                         )
                     )
@@ -307,8 +308,8 @@ fun EndGameVictoryOverlay(
         ) {
             Card(
                 colors = CardDefaults.cardColors(
-                    containerColor = IvoryCardSurface.copy(alpha = 0.96f),
-                    contentColor = MahoganyInk,
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
                 border = BorderStroke(2.2.dp, BurnishedGold),
                 shape = RoundedCornerShape(24.dp),
@@ -334,7 +335,7 @@ fun EndGameVictoryOverlay(
                                 Brush.verticalGradient(
                                     colors = listOf(
                                         MahoganyInk,
-                                        Color(0xFF471614),
+                                        ChinatownPalette.Mahogany_FF471614,
                                         LacquerRed.copy(alpha = 0.94f),
                                     )
                                 )
@@ -598,7 +599,7 @@ fun EndGameVictoryOverlay(
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 0.6.sp,
                                 ),
-                                color = LacquerRed,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -653,7 +654,7 @@ fun EndGameVictoryOverlay(
                             val biz = BusinessType.fromNameSafe(jewel.businessType)
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = BurnishedGoldContainer.copy(alpha = 0.55f),
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
                                 border = BorderStroke(1.2.dp, BurnishedGold),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -671,7 +672,7 @@ fun EndGameVictoryOverlay(
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
-                                            color = IvoryCardSurface,
+                                            color = MaterialTheme.colorScheme.surface,
                                             border = BorderStroke(1.dp, BurnishedGold),
                                             modifier = Modifier.size(38.dp),
                                         ) {
@@ -690,7 +691,7 @@ fun EndGameVictoryOverlay(
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
                                                 ),
-                                                color = LacquerRed,
+                                                color = MaterialTheme.colorScheme.primary,
                                             )
                                             val bizTitle = biz?.let { strings.businessName(it) } ?: jewel.businessType
                                             val sizeNote = if (jewel.complete) strings.completeStar
@@ -698,7 +699,7 @@ fun EndGameVictoryOverlay(
                                             Text(
                                                 text = "$bizTitle · $sizeNote",
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MahoganyInk,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -707,7 +708,7 @@ fun EndGameVictoryOverlay(
                                     Text(
                                         text = "${strings.formatUsd(jewel.payout)}${strings.perYearSuffix}",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = ImperialJade,
+                                        color = MaterialTheme.colorScheme.secondary,
                                     )
                                 }
                             }
@@ -724,8 +725,8 @@ fun EndGameVictoryOverlay(
                         // 4. Table-Wide Highlights Bar
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = ParchmentSurface,
-                            border = BorderStroke(1.dp, HairlineSepia),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
@@ -738,7 +739,7 @@ fun EndGameVictoryOverlay(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.5.sp,
                                     ),
-                                    color = MutedSepiaText,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -774,7 +775,7 @@ fun EndGameVictoryOverlay(
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 0.6.sp,
                                 ),
-                                color = MahoganyInk,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             val topCash = winner.player.cash.coerceAtLeast(1)
                             summary.rankedPlayers.forEach { entry ->
@@ -785,7 +786,7 @@ fun EndGameVictoryOverlay(
                             }
                         }
 
-                        HorizontalDivider(color = HairlineSepia)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                         // 6. Action Footer (all touch targets >= 48.dp)
                         Column(
@@ -835,13 +836,13 @@ fun EndGameVictoryOverlay(
                                     Icon(
                                         imageVector = Icons.Default.Map,
                                         contentDescription = null,
-                                        tint = MahoganyInk,
+                                        tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = strings.victoryInspectBoardButton,
-                                        color = MahoganyInk,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -853,7 +854,7 @@ fun EndGameVictoryOverlay(
                                         onExitToHub()
                                     },
                                     shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.2.dp, HairlineSepia),
+                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                     modifier = Modifier
                                         .weight(1f)
@@ -863,13 +864,13 @@ fun EndGameVictoryOverlay(
                                     Icon(
                                         imageVector = Icons.Default.Home,
                                         contentDescription = null,
-                                        tint = LacquerRed,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = strings.returnToHomeHub,
-                                        color = MahoganyInk,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -905,8 +906,8 @@ private fun WinnerStatCard(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = ParchmentSurface,
-        border = BorderStroke(1.dp, HairlineSepia),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier.semantics(mergeDescendants = true) {
             contentDescription = "$label: $value ($subValue)"
         },
@@ -934,14 +935,14 @@ private fun WinnerStatCard(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = MutedSepiaText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = value,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MahoganyInk,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
                 Text(
@@ -964,8 +965,8 @@ private fun TableHighlightPill(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = IvoryCardSurface,
-        border = BorderStroke(1.dp, HairlineSepia),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier,
     ) {
         Column(
@@ -976,13 +977,13 @@ private fun TableHighlightPill(
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = LacquerRed,
+                color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = MutedSepiaText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -999,18 +1000,18 @@ private fun StandingLeaderboardRow(
     val isFirst = entry.rank == 1
     val rankBadgeColor = when (entry.rank) {
         1 -> BurnishedGold
-        2 -> Color(0xFF7D8B99)
-        3 -> Color(0xFFB56B38)
-        else -> HairlineSepia
+        2 -> ChinatownPalette.Cobalt_FF7D8B99
+        3 -> ChinatownPalette.Amber_FFB56B38
+        else -> MaterialTheme.colorScheme.outlineVariant
     }
     val progress = (entry.player.cash.toFloat() / maxCash.toFloat()).coerceIn(0.05f, 1f)
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isFirst) BurnishedGoldContainer.copy(alpha = 0.65f) else ParchmentSurface.copy(alpha = 0.72f),
+        color = if (isFirst) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         border = BorderStroke(
             width = if (isFirst) 1.8.dp else 1.dp,
-            color = if (isFirst) BurnishedGold else HairlineSepia,
+            color = if (isFirst) BurnishedGold else MaterialTheme.colorScheme.outline,
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -1039,7 +1040,7 @@ private fun StandingLeaderboardRow(
                             Text(
                                 text = "#${strings.digits(entry.rank)}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (entry.rank <= 3) IvoryCardSurface else MahoganyInk,
+                                color = if (entry.rank <= 3) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
@@ -1060,7 +1061,7 @@ private fun StandingLeaderboardRow(
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = if (isFirst) FontWeight.ExtraBold else FontWeight.Bold,
                                 ),
-                                color = MahoganyInk,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1071,7 +1072,7 @@ private fun StandingLeaderboardRow(
                                 "${strings.digits(entry.ownedPlots)} ${strings.plotsUnit} · " +
                                 "${strings.digits(entry.dealsClosed)} ${strings.dealsUnit}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MutedSepiaText,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1081,12 +1082,12 @@ private fun StandingLeaderboardRow(
                     Text(
                         text = strings.formatUsd(entry.player.cash),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (isFirst) LacquerRed else MahoganyInk,
+                        color = if (isFirst) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = "+${strings.formatShortUsd(entry.year6Income)}${strings.perYearSuffix}",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = ImperialJade,
+                        color = MaterialTheme.colorScheme.secondary,
                     )
                 }
             }
@@ -1094,7 +1095,7 @@ private fun StandingLeaderboardRow(
             LinearProgressIndicator(
                 progress = { progress },
                 color = if (isFirst) BurnishedGold else clanColor(entry.player.colorIndex).copy(alpha = 0.72f),
-                trackColor = IvoryCardSurface.copy(alpha = 0.7f),
+                trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(5.dp)

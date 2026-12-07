@@ -276,6 +276,8 @@ data class MarsPlayerState(
     val colorHex: Long = 0xFFE08E45L,
     val isBot: Boolean = false,
     val onlineUid: String? = null,
+    val disconnectedAtEpochMs: Long? = null,
+    val replacedByBotFromHuman: Boolean = false,
     val corporationId: String = "",
     val tr: Int = 20,
     val resources: MarsResourceBundle = MarsResourceBundle(),
@@ -362,6 +364,9 @@ data class MarsMatchState(
     val finalStandings: List<MarsVpBreakdown> = emptyList(),
     val mandatoryFirstActionPending: Boolean = false,
 ) {
+    val isSolo: Boolean
+        get() = mode == MarsPlayMode.SOLO_14_GEN || players.size == 1
+
     val isTerraformingComplete: Boolean
         get() = temperature >= 8 && oxygen >= 14 && oceansPlaced >= 9
 
@@ -425,3 +430,9 @@ data class MarsSeatConfig(
     val isBot: Boolean = false,
     val onlineUid: String? = null,
 )
+
+object MarsLifecycleActionTypes {
+    const val HEARTBEAT = "MARS_HEARTBEAT"
+    const val DISCONNECT = "MARS_DISCONNECT"
+    const val RECLAIM_SEAT = "MARS_RECLAIM_SEAT"
+}

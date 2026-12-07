@@ -99,10 +99,10 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.core.ui.HostLeaveOrTerminateDialog
+import com.example.core.multiplayer.model.OnlineUiState
+import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.games.chinatown.ui.screens.SeatRowCard
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
-import com.example.games.chinatown.viewmodel.OnlineUiState
-import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskVictoryMode
@@ -245,7 +245,7 @@ fun OnlineLoungeScreen(
                             },
                             modifier = Modifier.testTag("sign_out_button"),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign Out", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = strings.signOutLabel, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
@@ -337,8 +337,7 @@ fun OnlineLoungeScreen(
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp)
-                        .navigationBarsPadding(),
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text(
@@ -719,7 +718,7 @@ fun OnlineLoungeScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
                                                         Text(
-                                                            text = "#${strings.digits(rec.rank)} of ${strings.digits(rec.playerCount)} · ${strings.winnerLabel}: ${rec.winnerName}",
+                                                            text = "${String.format(strings.rankOfFormat, strings.digits(rec.rank), strings.digits(rec.playerCount))} · ${strings.winnerLabel}: ${rec.winnerName}",
                                                             style = MaterialTheme.typography.titleSmall,
                                                             color = MaterialTheme.colorScheme.onSurface,
                                                         )
@@ -730,14 +729,14 @@ fun OnlineLoungeScreen(
                                                     ) {
                                                         GameTagPill(gameId = rec.gameId)
                                                         Text(
-                                                            text = "${strings.digits(rec.completedBusinesses)} ${strings.completedShopsUnit}",
+                                                            text = strings.matchHistorySubtext(rec.gameId, rec.completedBusinesses),
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         )
                                                     }
                                                 }
                                                 Text(
-                                                    text = strings.formatUsd(rec.finalCash),
+                                                    text = strings.matchHistoryScoreHeadline(rec.gameId, rec.completedBusinesses, rec.finalCash),
                                                     style = MaterialTheme.typography.titleMedium,
                                                     color = MaterialTheme.colorScheme.secondary,
                                                 )

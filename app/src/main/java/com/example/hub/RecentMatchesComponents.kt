@@ -618,7 +618,7 @@ fun LocalMatchHistoryRow(
                         )
                     }
                     Text(
-                        text = "${strings.digits(record.completedBusinesses)} ${strings.completedShopsUnit}",
+                        text = strings.matchHistorySubtext(record.gameId, record.completedBusinesses),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -633,7 +633,7 @@ fun LocalMatchHistoryRow(
             }
 
             Text(
-                text = strings.formatUsd(record.finalCash),
+                text = strings.matchHistoryScoreHeadline(record.gameId, record.completedBusinesses, record.finalCash),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.secondary,
             )

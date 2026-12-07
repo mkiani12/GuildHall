@@ -1,5 +1,6 @@
 package com.example.hub
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -110,7 +111,7 @@ import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
-import com.example.games.chinatown.viewmodel.OnlineUiState
+import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -284,7 +285,7 @@ fun PlayerProfileScreen(
                     errorMessage = if (resolvedProfile != null) null else inspected.errorMessage,
                     displayName = resolvedProfile?.displayName
                         ?: inspected.leaderboardEntry?.displayName
-                        ?: "Guild Player",
+                        ?: LocalAppStrings.current.guildPlayerFallback,
                     avatarId = resolvedProfile?.avatarId
                         ?: inspected.leaderboardEntry?.avatarId
                         ?: 0,
@@ -405,7 +406,7 @@ private fun OwnProfileGuestGate(
             isActive = true,
         )
         Text(
-            text = displayName.ifBlank { "Guild Player" },
+            text = displayName.ifBlank { LocalAppStrings.current.guildPlayerFallback },
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
         )
         OutlinedButton(
@@ -578,7 +579,7 @@ private fun OwnAuthenticatedProfileContent(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color(0xFF1E1412), Color(0xFF391915))
+                            colors = listOf(HubPalette.Mahogany_FF1E1412, HubPalette.Mahogany_FF391915)
                         )
                     )
                     .padding(16.dp),
@@ -628,7 +629,7 @@ private fun OwnAuthenticatedProfileContent(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = displayName.ifBlank { "Guild Player" },
+                                text = displayName.ifBlank { LocalAppStrings.current.guildPlayerFallback },
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                                 color = IvoryCardSurface,
                                 maxLines = 1,
@@ -636,8 +637,8 @@ private fun OwnAuthenticatedProfileContent(
                             )
                             Icon(
                                 imageVector = Icons.Default.VerifiedUser,
-                                contentDescription = "Google Verified",
-                                tint = Color(0xFF7AF0C5),
+                                contentDescription = LocalAppStrings.current.googleVerifiedLabel,
+                                tint = HubPalette.Emerald_FF7AF0C5,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -720,7 +721,7 @@ private fun OwnAuthenticatedProfileContent(
                     Icon(
                         imageVector = Icons.Default.Security,
                         contentDescription = null,
-                        tint = Color(0xFF7AF0C5),
+                        tint = HubPalette.Emerald_FF7AF0C5,
                         modifier = Modifier.size(17.dp),
                     )
                     Spacer(Modifier.width(7.dp))
@@ -1005,7 +1006,7 @@ private fun RivalProfileContent(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color(0xFF1E1412), Color(0xFF391915))
+                            colors = listOf(HubPalette.Mahogany_FF1E1412, HubPalette.Mahogany_FF391915)
                         )
                     )
                     .padding(18.dp),
@@ -1025,7 +1026,7 @@ private fun RivalProfileContent(
                             .align(Alignment.BottomEnd)
                             .clip(CircleShape)
                             .background(if (isOnline) ImperialJade else Color.Gray)
-                            .border(2.dp, Color(0xFF1E1412), CircleShape),
+                            .border(2.dp, HubPalette.Mahogany_FF1E1412, CircleShape),
                     )
                 }
                 Text(

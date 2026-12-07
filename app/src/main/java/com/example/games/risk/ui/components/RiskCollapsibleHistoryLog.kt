@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.components
 
+import com.example.core.theme.RiskPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -115,7 +116,7 @@ fun RiskCollapsibleHistoryLog(
         label = "risk_history_chevron",
     )
 
-    val containerBg = if (isDark) Color(0xFF1E1613) else MaterialTheme.colorScheme.surface
+    val containerBg = if (isDark) RiskPalette.Mahogany_FF1E1613 else MaterialTheme.colorScheme.surface
     val borderColor = BurnishedGold.copy(alpha = if (expanded) 0.78f else 0.45f)
 
     Surface(
@@ -190,7 +191,7 @@ fun RiskCollapsibleHistoryLog(
                         }
                     }
                     Text(
-                        text = latestEntry?.let { "T${strings.digits(it.turn)} · ${it.summary}" }
+                        text = latestEntry?.let { "${strings.turnPrefix(it.turn)} · ${it.summary}" }
                             ?: strings.emptyHistoryLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -309,8 +310,8 @@ private fun categoryVisual(category: String): CategoryVisual = when (category) {
     "CONQUEST" -> CategoryVisual(Icons.Default.Flag, BurnishedGoldBright)
     "VICTORY" -> CategoryVisual(Icons.Default.EmojiEvents, BurnishedGoldBright)
     "REINFORCE" -> CategoryVisual(Icons.Default.Shield, ImperialJade)
-    "CARD" -> CategoryVisual(Icons.Default.Style, Color(0xFFD99B29))
-    "MOVE" -> CategoryVisual(Icons.AutoMirrored.Filled.CompareArrows, Color(0xFF3E6FA8))
+    "CARD" -> CategoryVisual(Icons.Default.Style, RiskPalette.Amber_FFD99B29)
+    "MOVE" -> CategoryVisual(Icons.AutoMirrored.Filled.CompareArrows, RiskPalette.Cobalt_FF3E6FA8)
     else -> CategoryVisual(Icons.Default.Info, BurnishedGold)
 }
 
@@ -361,7 +362,7 @@ private fun HistoryEntryRow(
                 color = visual.accent.copy(alpha = 0.16f),
             ) {
                 Text(
-                    text = "T${strings.digits(entry.turn)}",
+                    text = strings.turnPrefix(entry.turn),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 10.sp,

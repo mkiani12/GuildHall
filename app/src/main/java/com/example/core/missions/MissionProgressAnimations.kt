@@ -1,5 +1,6 @@
 package com.example.core.missions
 
+import com.example.core.theme.HubPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -262,7 +263,7 @@ fun AnimatedMissionProgressBar(
         label = "linear_bar_start_color",
     )
     val endColor by animateColorAsState(
-        targetValue = if (isCompleted) Color(0xFF2FA37A) else BurnishedGoldBright,
+        targetValue = if (isCompleted) HubPalette.Emerald_FF2FA37A else BurnishedGoldBright,
         animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         label = "linear_bar_end_color",
     )

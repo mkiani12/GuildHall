@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.screens
 
+import com.example.core.theme.MarsPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,12 +42,16 @@ import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -74,8 +80,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
+import com.example.core.achievements.EndGameAchievementPopupDialog
+import com.example.core.achievements.UnlockedBadgeAward
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.registry.GameCatalog
@@ -85,11 +94,14 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BeveledLacquerCtaButton
+import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.MatchRecoveryOverlay
 import com.example.core.ui.TabletopAtmosphereBackground
+import com.example.hub.RoomChatModalSheet
 import com.example.games.mars.data.MarsCardCatalog
 import com.example.games.mars.data.MarsPromptOptionCatalog
 import com.example.games.mars.engine.MarsRulesEngine
@@ -141,6 +153,14 @@ fun MarsMatchWorkspaceScreen(
     currentOnlineUid: String? = null,
     savedLocalMatch: SavedLocalMatchSummary? = uiState.savedLocalMatch,
     isReconnectingOnline: Boolean = false,
+    soundEnabled: Boolean = true,
+    onToggleSound: (() -> Unit)? = null,
+    roomChatState: RoomChatUiState = RoomChatUiState(),
+    onSendRoomChat: (String) -> Unit = {},
+    onSetRoomChatOpen: (Boolean) -> Unit = {},
+    onClearRoomChatError: () -> Unit = {},
+    pendingEndGameAwards: List<UnlockedBadgeAward> = emptyList(),
+    onDismissEndGameAwards: () -> Unit = {},
     onResumeSavedMatch: () -> Unit = { viewModel.resumeSavedLocalMatch() },
     onRestartLocalMatch: () -> Unit = { viewModel.restartLocalMatch() },
     onExitToHub: () -> Unit,
@@ -149,6 +169,7 @@ fun MarsMatchWorkspaceScreen(
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { MarsStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
+    GameImmersiveFullscreenEffect()
     val state = uiState.matchState
 
     var selectedHexInfo by remember { mutableStateOf<MarsHexSpace?>(null) }
@@ -278,6 +299,7 @@ fun MarsMatchWorkspaceScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .displayCutoutPadding()
                 .testTag("mars_match_workspace"),
         ) {
             MarsSpaceTabletopBackdrop(scrimAlpha = 0.34f)
@@ -305,8 +327,111 @@ fun MarsMatchWorkspaceScreen(
                         haptics.cardTap()
                         showGlobalTracksDialog = true
                     },
+                    soundEnabled = soundEnabled,
+                    onToggleSound = onToggleSound,
+                    showRoomChat = state.mode == MarsPlayMode.ONLINE && uiState.activeOnlineRoomCode != null,
+                    unreadChatCount = roomChatState.unreadCount,
+                    onOpenRoomChat = { onSetRoomChatOpen(true) },
                     modifier = Modifier.zIndex(2f),
                 )
+
+                val showNearbyGuestReconnect = state.mode == MarsPlayMode.NEARBY_LOCAL &&
+                    nearbyState.role == NearbyRole.GUEST &&
+                    nearbyState.hostEndpointId == null &&
+                    state.phase != MarsPhase.MARS_GAME_OVER
+                if (showNearbyGuestReconnect) {
+                    Surface(
+                        color = MahoganyInk.copy(alpha = 0.94f),
+                        border = BorderStroke(1.2.dp, BurnishedGoldBright),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(2f)
+                            .testTag("mars_nearby_reconnect_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WifiOff,
+                                contentDescription = appStrings.nearbyLostConnectionTitle,
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = if (nearbyState.reconnecting) appStrings.nearbyReconnectingLabel else appStrings.nearbyLostConnectionTitle,
+                                color = IvoryCardSurface,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = {
+                                    haptics.cardTap()
+                                    viewModel.reconnectToNearbyMatch()
+                                },
+                                enabled = !nearbyState.reconnecting,
+                                colors = ButtonDefaults.buttonColors(containerColor = ImperialJade, contentColor = IvoryCardSurface),
+                                modifier = Modifier.testTag("mars_nearby_reconnect_btn"),
+                            ) {
+                                if (nearbyState.reconnecting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = IvoryCardSurface)
+                                } else {
+                                    Icon(Icons.Default.Refresh, contentDescription = appStrings.nearbyReconnectBtn, modifier = Modifier.size(15.dp))
+                                    Text(" ${appStrings.nearbyReconnectBtn}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val isNetworkBotReplaced = (state.mode == MarsPlayMode.ONLINE || state.mode == MarsPlayMode.NEARBY_LOCAL) &&
+                    viewingPlayer.isBot && viewingPlayer.replacedByBotFromHuman && state.phase != MarsPhase.MARS_GAME_OVER
+                if (isNetworkBotReplaced) {
+                    Surface(
+                        color = MahoganyInk.copy(alpha = 0.95f),
+                        border = BorderStroke(1.2.dp, BurnishedGoldBright),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(2f)
+                            .testTag("mars_reclaim_seat_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SmartToy,
+                                contentDescription = if (strings.isPersian) "کنترل ربات" else "Smart Bot Control",
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = if (strings.isPersian) "ربات هوشمند موقتاً هدایت شرکت شما را بر عهده دارد." else "Mars Smart Bot is temporarily piloting your corporation.",
+                                color = IvoryCardSurface,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = {
+                                    haptics.cardTap()
+                                    viewModel.reclaimLocalSeat()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = MahoganyInk),
+                                modifier = Modifier.testTag("mars_reclaim_seat_btn"),
+                            ) {
+                                Text(
+                                    text = if (strings.isPersian) "بازپس‌گیری کنترل" else "Reclaim Seat",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // 2. Contextual Action Guidance / Error / Hex Placement Strip
                 uiState.bannerMessage?.let { msg ->
@@ -338,26 +463,26 @@ fun MarsMatchWorkspaceScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Default.Place, contentDescription = null, tint = Color(0xFF140B06), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Place, contentDescription = null, tint = MarsPalette.Amber_FF140B06, modifier = Modifier.size(16.dp))
                             Text(
                                 text = if (strings.isPersian) activePrompt.titleFa else activePrompt.titleEn,
                                 fontFamily = MarsTokens.displayFont(strings.isPersian),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF140B06),
+                                color = MarsPalette.Amber_FF140B06,
                                 modifier = Modifier.weight(1f),
                             )
                             if (activePrompt.remainingCount > 1) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFF140B06).copy(alpha = 0.2f),
+                                    color = MarsPalette.Amber_FF140B06.copy(alpha = 0.2f),
                                 ) {
                                     Text(
                                         text = "×${activePrompt.remainingCount}",
-                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF140B06),
+                                        color = MarsPalette.Amber_FF140B06,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }
@@ -723,11 +848,33 @@ fun MarsMatchWorkspaceScreen(
     }
 
     if (uiState.showOpponentsSheet) {
+        val canHostKick = (state.mode == MarsPlayMode.NEARBY_LOCAL && nearbyState.role == NearbyRole.HOST) ||
+            (state.mode == MarsPlayMode.ONLINE && !activeOnlineHostUid.isNullOrBlank() && activeOnlineHostUid == currentOnlineUid)
         MarsRivalsDetailDialog(
             state = state,
             viewingPlayerId = viewingPlayer.id,
             strings = strings,
+            canHostKick = canHostKick,
+            onKickPlayerToBot = { pid -> viewModel.kickPlayerAndReplaceWithBot(pid) },
             onDismiss = { viewModel.setOpponentsSheetVisible(false) },
+        )
+    }
+
+    if (state.mode == MarsPlayMode.ONLINE && roomChatState.isChatOpen && uiState.activeOnlineRoomCode != null) {
+        RoomChatModalSheet(
+            roomCode = uiState.activeOnlineRoomCode,
+            currentUid = currentOnlineUid ?: viewingPlayer.id,
+            chatState = roomChatState,
+            onSendMessage = onSendRoomChat,
+            onClearError = onClearRoomChatError,
+            onDismiss = { onSetRoomChatOpen(false) },
+        )
+    }
+
+    if (state.phase == MarsPhase.MARS_GAME_OVER && pendingEndGameAwards.isNotEmpty()) {
+        EndGameAchievementPopupDialog(
+            awards = pendingEndGameAwards,
+            onDismiss = onDismissEndGameAwards,
         )
     }
 
@@ -1108,7 +1255,7 @@ private fun MarsNonHexPromptDialog(
                                             )
                                             Text(
                                                 text = "$effCost M€",
-                                                fontFamily = MarsTokens.TelemetryMono,
+                                                fontFamily = MarsTokens.telemetryMonoFont(),
                                                 fontWeight = FontWeight.Black,
                                                 fontSize = 12.sp,
                                                 color = MarsTokens.uiAccentGold,

@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.mars.engine.MarsRulesEngine
@@ -133,6 +134,7 @@ fun MarsCopperTurnPhaseTracker(
     modifier: Modifier = Modifier,
 ) {
     val activeStage = overrideStage ?: MarsTurnTrackerStage.fromMatchPhase(state.phase)
+    val haptics = rememberBoardHaptics()
     val isDark = LocalIsDarkTheme.current
     val copperBezelBrush = remember {
         Brush.horizontalGradient(
@@ -165,7 +167,10 @@ fun MarsCopperTurnPhaseTracker(
 
     val baseShape = RoundedCornerShape(10.dp)
     val clickableModifier = if (onClick != null) {
-        Modifier.clickable(onClick = onClick)
+        Modifier.clickable {
+            haptics.cardTap()
+            onClick()
+        }
     } else {
         Modifier
     }
@@ -210,7 +215,7 @@ fun MarsCopperTurnPhaseTracker(
                 // Left Embossed Generation Medallion with Physical Generation Cube
                 GenerationMedallionBadge(
                     generation = state.generation,
-                    isSolo = state.mode == MarsPlayMode.SOLO_14_GEN,
+                    isSolo = state.isSolo,
                     maxSoloGenerations = state.maxSoloGenerations,
                     strings = strings,
                     compact = compact,
@@ -284,7 +289,7 @@ fun MarsCopperTurnPhaseTracker(
                 ) {
                     Text(
                         text = rolloverText.orEmpty(),
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MarsTokens.ParchmentEdgeHighlight,
@@ -332,7 +337,7 @@ private fun GenerationMedallionBadge(
                 GenerationMarkerCube(size = if (compact) 11.dp else 13.dp)
                 Text(
                     text = genText,
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = if (compact) 9.5.sp else 10.5.sp,
                     fontWeight = FontWeight.Black,
                     color = MarsTokens.uiCopperAccentText,
@@ -440,7 +445,7 @@ private fun PhaseStepPill(
             )
             Text(
                 text = label,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = if (compact) 7.sp else 7.5.sp,
                 fontWeight = if (isActive) FontWeight.Black else FontWeight.Bold,
                 color = contentColor,
@@ -526,7 +531,8 @@ fun MarsPhaseTrackerDetailDialog(
     onDismiss: () -> Unit,
 ) {
     val activeStage = overrideStage ?: MarsTurnTrackerStage.fromMatchPhase(state.phase)
-    val isSolo = state.mode == MarsPlayMode.SOLO_14_GEN
+    val haptics = rememberBoardHaptics()
+    val isSolo = state.isSolo
     val trackEnd = if (isSolo) state.maxSoloGenerations else maxOf(10, state.generation + 2)
     val firstPlayer = state.players.getOrNull(state.firstPlayerIndex)
     val passedCount = state.players.count { it.passedThisGeneration }
@@ -576,14 +582,20 @@ fun MarsPhaseTrackerDetailDialog(
                         val firstText = firstPlayer?.let { "${strings.firstPlayerLabel}: ${it.name}" } ?: ""
                         Text(
                             text = "${strings.generationLabel} ${state.generation}${if (isSolo) "/${state.maxSoloGenerations}" else ""} · $firstText",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             color = MarsTokens.TrackCopperSheen,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    IconButton(
+                        onClick = {
+                            haptics.cardTap()
+                            onDismiss()
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Default.Close, contentDescription = strings.cancelBtn, tint = MarsTokens.ParchmentEdgeHighlight)
                     }
                 }
@@ -605,7 +617,7 @@ fun MarsPhaseTrackerDetailDialog(
                         ) {
                             Text(
                                 text = strings.generationLabel.uppercase(),
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Black,
                                 color = MarsTokens.uiCopperAccentText,
@@ -641,7 +653,7 @@ fun MarsPhaseTrackerDetailDialog(
                                             }
                                             Text(
                                                 text = "$gen",
-                                                fontFamily = MarsTokens.TelemetryMono,
+                                                fontFamily = MarsTokens.telemetryMonoFont(),
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Black,
                                                 color = if (isCurrent) MarsTokens.ParchmentEdgeHighlight else MaterialTheme.colorScheme.onSurface,
@@ -712,7 +724,7 @@ fun MarsPhaseTrackerDetailDialog(
                                         MarsOfficialResourceCube(type = type, size = 15.dp)
                                         Text(
                                             text = "${if (amt >= 0) "+" else ""}$amt",
-                                            fontFamily = MarsTokens.TelemetryMono,
+                                            fontFamily = MarsTokens.telemetryMonoFont(),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Black,
                                             color = MarsTokens.uiAccentGold,
@@ -758,7 +770,10 @@ fun MarsPhaseTrackerDetailDialog(
                     }
 
                     BeveledLacquerCtaButton(
-                        onClick = onDismiss,
+                        onClick = {
+                            haptics.cardTap()
+                            onDismiss()
+                        },
                         shimmer = false,
                         cornerRadius = 14.dp,
                         modifier = Modifier.fillMaxWidth(),
@@ -818,7 +833,7 @@ private fun PhaseDetailCard(
                 )
                 Text(
                     text = title,
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -858,7 +873,7 @@ private fun SolarCheckBadge(
             Spacer(Modifier.width(4.dp))
             Text(
                 text = label,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Black,
                 color = MaterialTheme.colorScheme.onSurface,

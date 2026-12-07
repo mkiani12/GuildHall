@@ -2,11 +2,7 @@ package com.example.games.chinatown.model
 
 import com.squareup.moshi.JsonClass
 
-enum class GameMode {
-    PASS_AND_PLAY,
-    NEARBY_LOCAL,
-    ONLINE,
-}
+typealias GameMode = com.example.core.multiplayer.model.GameMode
 
 enum class GamePhase(val displayTitle: String, val shortHint: String) {
     DEAL_LOTS("Year Lot Selection", "Select your building plots to claim"),
@@ -91,6 +87,8 @@ data class PlayerState(
     val cashSpentInTrades: Int = 0,
     val avatarId: Int = 0,
     val isBot: Boolean = false,
+    val disconnectedAtEpochMs: Long? = null,
+    val replacedByBotFromHuman: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -167,18 +165,7 @@ data class GameState(
         BuildingPlacementState.fromStagedBuilds(stagedBuilds, playerId)
 }
 
-@JsonClass(generateAdapter = true)
-data class LobbySeat(
-    val id: String,
-    val name: String,
-    val colorIndex: Int,
-    val ready: Boolean = true,
-    val host: Boolean = false,
-    val avatarId: Int = 0,
-    val isBot: Boolean = false,
-    val botDifficulty: String? = null,
-    val onlineUid: String? = null,
-)
+typealias LobbySeat = com.example.core.multiplayer.model.LobbySeat
 
 @JsonClass(generateAdapter = true)
 data class PlayerAction(
@@ -205,4 +192,7 @@ object ActionTypes {
     const val UNDO_BUILD = "UNDO_BUILD"
     const val TOGGLE_DONE_BUILDING = "TOGGLE_DONE_BUILDING"
     const val ADVANCE_INCOME = "ADVANCE_INCOME"
+    const val CHINATOWN_HEARTBEAT = "CHINATOWN_HEARTBEAT"
+    const val CHINATOWN_DISCONNECT = "CHINATOWN_DISCONNECT"
+    const val CHINATOWN_RECLAIM_SEAT = "CHINATOWN_RECLAIM_SEAT"
 }

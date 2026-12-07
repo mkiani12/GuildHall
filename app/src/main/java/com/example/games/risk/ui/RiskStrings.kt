@@ -1,5 +1,6 @@
 package com.example.games.risk.ui
 
+import com.example.core.theme.RiskPalette
 import androidx.compose.ui.graphics.Color
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
@@ -10,12 +11,12 @@ import com.example.games.risk.model.RiskVictoryMode
  * 6 high-contrast vintage brass-and-enamel faction colors tailored for Risk: Global Conquest.
  */
 val RiskFactionColors = listOf(
-    Color(0xFFB71C1C), // 0: Lacquer Crimson
-    Color(0xFF1B6B52), // 1: Imperial Jade
-    Color(0xFF1D5293), // 2: Admiral Cobalt
-    Color(0xFFC98A12), // 3: Burnished Amber
-    Color(0xFF743282), // 4: Royal Plum
-    Color(0xFF9E5128), // 5: Copper Bronze
+    RiskPalette.Crimson_FFB71C1C, // 0: Lacquer Crimson
+    RiskPalette.Teal_FF1B6B52, // 1: Imperial Jade
+    RiskPalette.Cobalt_FF1D5293, // 2: Admiral Cobalt
+    RiskPalette.Amber_FFC98A12, // 3: Burnished Amber
+    RiskPalette.Plum_FF743282, // 4: Royal Plum
+    RiskPalette.Amber_FF9E5128, // 5: Copper Bronze
 )
 
 val RiskFactionNamesEn = listOf(
@@ -420,4 +421,12 @@ data class RiskStringBundle(
     val tutorialNext: String get() = if (isPersian) "گام بعدی" else "Next Briefing"
     val tutorialPrev: String get() = if (isPersian) "قبلی" else "Previous"
     val tutorialFinish: String get() = if (isPersian) "تکمیل آموزش و بازگشت" else "Complete Briefing"
+    val exitActionDesc: String get() = if (isPersian) "خروج" else "Exit"
+    val soundToggleDesc: String get() = if (isPersian) "صدا" else "Sound"
+    val roomChatActionDesc: String get() = if (isPersian) "گفتگوی اتاق" else "Room Chat"
+    val zoomInDesc: String get() = if (isPersian) "بزرگ‌نمایی" else "Zoom In"
+    val zoomOutDesc: String get() = if (isPersian) "کوچک‌نمایی" else "Zoom Out"
+    val vsLabel: String get() = if (isPersian) "در برابر" else "VS"
+    val vsCompactLabel: String get() = if (isPersian) "ب" else "VS"
+    fun turnPrefix(turn: Int): String = if (isPersian) "ن${digits(turn)}" else "T${digits(turn)}"
 }
