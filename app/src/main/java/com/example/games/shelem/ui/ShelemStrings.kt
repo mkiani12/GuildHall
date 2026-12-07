@@ -130,6 +130,29 @@ class ShelemStringBundle(val isPersian: Boolean) {
         "۲۵ امتیاز دارد، از جوکر قرمز بالاتر است و فقط در میز پنج‌نفره ظاهر می‌شود.",
     )
 
+    // Look studio (Cinema Majlis projection booth)
+    val themeStudio: String get() = t("Theme studio", "استودیوی تم")
+    val lookPickerTitle: String get() = t("The projection booth", "اتاق نمایش")
+    val lookPickerHint: String get() = t(
+        "Faces, backs, stacks and the table recolour together.",
+        "رو، پشت، دسته‌ها، دست حریفان و میز با هم رنگ می‌گیرند.",
+    )
+    val cardFront: String get() = t("Card front", "روی کارت")
+    val cardBack: String get() = t("Card back", "پشت کارت")
+    val frontAndBack: String get() = t("Front and back", "رو و پشت")
+    val flipCard: String get() = t("Flip card", "برگرداندن کارت")
+    val showBack: String get() = t("Show back", "نمایش پشت")
+    val showFront: String get() = t("Show front", "نمایش رو")
+    val selectedState: String get() = t("Selected", "انتخاب‌شده")
+    val applyLook: String get() = t("Apply look", "اعمال ظاهر")
+    val done: String get() = t("Done", "انجام شد")
+
+    fun deckStyleDescription(name: String): String =
+        t("$name, front and back", "$name، رو و پشت")
+
+    fun tableThemeDescription(name: String): String =
+        t("$name, table theme", "$name، تم میز")
+
     val trump: String get() = t("Trump", "حکم")
     val noTrumpYet: String get() = t("Trump not named yet", "حکم هنوز مشخص نشده")
     val declarer: String get() = t("Declarer", "حاکم")
@@ -172,6 +195,60 @@ class ShelemStringBundle(val isPersian: Boolean) {
     val partnerDeclined: String get() = t("Partner declined", "شریک رد کرد")
     val recommended: String get() = t("Recommended", "پیشنهادی")
     val previousHighest: String get() = t("Previous highest bidder", "بالاترین تعهد قبلی")
+    val highestBidderLabel: String get() = t("Highest bidder", "بالاترین پیشنهاددهنده")
+
+    // Phase console / bid stepper
+    val consoleAuction: String get() = t("The auction", "حراج")
+    val consolePlay: String get() = t("The play", "بازی")
+    val consoleBury: String get() = t("The bury", "دفن")
+    val minimumBid: String get() = t("Minimum", "کمینه")
+    val maximumBid: String get() = t("Maximum", "بیشینه")
+    val bidStepLabel: String get() = t("Step", "گام")
+    val decreaseBid: String get() = t("Decrease bid", "کاهش تعهد")
+    val increaseBid: String get() = t("Increase bid", "افزایش تعهد")
+    val confirmBid: String get() = t("Confirm bid", "ثبت تعهد")
+    val shelemShortcut: String get() = t("SHELEM", "شلم")
+    val yourCue: String get() = t("Your cue", "نوبت شما")
+    val burySelectedShort: String get() = t("Bury selected", "دفن انتخاب‌شده‌ها")
+    val noLegalBid: String get() = t(
+        "No legal bid remains at this table.",
+        "در این میز تعهد مجاز دیگری نمانده است.",
+    )
+    val highestBidderCannotPass: String get() = t(
+        "The highest bidder cannot pass.",
+        "بالاترین پیشنهاددهنده نمی‌تواند پاس کند.",
+    )
+
+    fun minMaxLine(minimum: Int, maximum: Int): String = t(
+        "MIN ${digits(minimum)} · MAX ${digits(maximum)}",
+        "کمینه ${digits(minimum)} · بیشینه ${digits(maximum)}",
+    )
+
+    fun toBid(playerName: String): String =
+        t("$playerName to bid", "نوبت $playerName")
+
+    fun waitingForPlayer(playerName: String): String =
+        t("Waiting · $playerName", "در انتظار · $playerName")
+
+    fun buryCount(count: Int): String =
+        t("Bury ${digits(count)}", "دفن ${digits(count)}")
+
+    fun yourCueFollow(suit: String): String =
+        t("Your cue · follow ${suit.uppercase()}", "نوبت شما · $suit را دنبال کن")
+
+    fun bidValueAnnouncement(value: Int, minimum: Int, maximum: Int): String = t(
+        "Bid ${digits(value)}, minimum ${digits(minimum)}, maximum ${digits(maximum)}",
+        "تعهد ${digits(value)}، کمینه ${digits(minimum)}، بیشینه ${digits(maximum)}",
+    )
+
+    fun confirmBidValue(value: Int): String =
+        t("Confirm bid ${digits(value)}", "ثبت تعهد ${digits(value)}")
+
+    fun decreaseBidBy(step: Int): String =
+        t("Decrease bid by ${digits(step)}", "کاهش تعهد به اندازه ${digits(step)}")
+
+    fun increaseBidBy(step: Int): String =
+        t("Increase bid by ${digits(step)}", "افزایش تعهد به اندازه ${digits(step)}")
 
     val widow: String get() = t("Widow", "زمین")
     val widowHint: String get() = t(
@@ -218,6 +295,26 @@ class ShelemStringBundle(val isPersian: Boolean) {
     val youWonTrick: String get() = t("You won the trick", "دست را بردید")
     val mazo: String get() = t("Counter-clockwise", "خلاف عقربه‌های ساعت")
 
+    // Stage, plaques and identity strip
+    val scene: String get() = t("SCENE", "صحنه")
+    val take: String get() = t("TAKE", "برداشت")
+    val dealer: String get() = t("Dealer", "پخش‌کننده")
+    val dealing: String get() = t("Dealing…", "در حال پخش…")
+    val dealInProgress: String get() = t(
+        "Deal in progress",
+        "پخش دست در جریان است",
+    )
+    val stock: String get() = t("Stock", "دسته")
+    val scores: String get() = t("Scores", "امتیازها")
+    val seatLabel: String get() = t("Seat", "صندلی")
+    val passed: String get() = t("Passed", "پاس‌شده")
+    val revealed: String get() = t("Revealed", "روشده")
+    val defender: String get() = t("Defender", "مدافع")
+    val cardsShort: String get() = t("Cards", "کارت")
+    val pointsShort: String get() = t("Pts", "امتیاز")
+    val tricksShort: String get() = t("Tricks", "دست")
+    val tableTotal: String get() = t("Table total", "مجموع میز")
+
     val handScoring: String get() = t("Hand scored", "امتیاز دست")
     val contractMade: String get() = t("Contract made", "تعهد انجام شد")
     val contractFailed: String get() = t("Contract failed", "تعهد انجام نشد")
@@ -242,6 +339,52 @@ class ShelemStringBundle(val isPersian: Boolean) {
     val earned: String get() = t("Earned", "کسب‌شده")
     val delta: String get() = t("This hand", "این دست")
     val cumulative: String get() = t("Match total", "مجموع مسابقه")
+
+    // Score ribbon, standings and penalty band
+    val declaringShort: String get() = t("Declaring", "حاکم")
+    val defendingShort: String get() = t("Defending", "مدافع")
+    val leadingBid: String get() = t("Leading bid", "تعهد پیشرو")
+    val fieldLabel: String get() = t("Field", "میدان")
+    val contractShort: String get() = t("Contract", "تعهد")
+    val highBid: String get() = t("High bid", "بالاترین تعهد")
+    val roundShort: String get() = t("Round", "دست")
+    val targetLabel: String get() = t("Target", "هدف")
+    val standings: String get() = t("Standings", "رتبه‌بندی")
+    val penaltyThreshold: String get() = t("Penalty threshold", "آستانه جریمه")
+    val penaltyZones: String get() = t("Penalty zones", "بازه‌های جریمه")
+    val simplePenalty: String get() = t("Simple penalty", "جریمه ساده")
+    val doublePenalty: String get() = t("Double penalty", "جریمه دوبرابر")
+    val noDouble: String get() = t("No double", "بدون دوبرابر")
+    val cardPointsShort: String get() = t("CP", "امتیاز کارت")
+
+    fun defendersAtOrAbove(threshold: Int): String =
+        t("DEF ≥ ${digits(threshold)} CP", "مدافع ≥ ${digits(threshold)} امتیاز کارت")
+
+    fun declarerBelow(threshold: Int): String =
+        t("DECL < ${digits(threshold)} CP", "حاکم < ${digits(threshold)} امتیاز کارت")
+
+    fun simplePenaltyAmount(amount: Int): String =
+        t("Simple −${digits(amount)}", "ساده −${digits(amount)}")
+
+    fun doublePenaltyAmount(amount: Int): String =
+        t("Double −${digits(amount)}", "دوبرابر −${digits(amount)}")
+
+    fun simplePenaltyAnnouncement(amount: Int): String =
+        t("Simple penalty ${digits(amount)}", "جریمه ساده ${digits(amount)}")
+
+    fun doublePenaltyAnnouncement(amount: Int): String =
+        t("Double penalty ${digits(amount)}", "جریمه دوبرابر ${digits(amount)}")
+
+    fun scoreBarDescription(
+        leftName: String,
+        leftScore: Int,
+        rightName: String,
+        rightScore: Int,
+        target: Int,
+    ): String = t(
+        "$leftName ${digits(leftScore)}, $rightName ${digits(rightScore)}, target ${digits(target)}",
+        "$leftName ${digits(leftScore)}، $rightName ${digits(rightScore)}، هدف ${digits(target)}",
+    )
 
     val privacyCurtainTitle: String get() = t("Pass the device", "دستگاه را رد کنید")
     val privacyCurtainBody: String get() = t(
@@ -269,6 +412,11 @@ class ShelemStringBundle(val isPersian: Boolean) {
     val connectionLost: String get() = t("Connection lost", "ارتباط قطع شد")
     val reconnecting: String get() = t("Reconnecting…", "در حال اتصال…")
     val reconnect: String get() = t("Reconnect", "اتصال دوباره")
+    val reconnectHint: String get() = t(
+        "The table resyncs automatically when the link returns.",
+        "با بازگشت ارتباط، میز به‌طور خودکار هم‌گام می‌شود.",
+    )
+    val waitingForHost: String get() = t("Waiting for the host", "در انتظار میزبان")
     val youAreHost: String get() = t("You are the host", "شما میزبان هستید")
 
     val rulesIntro: String get() = t(

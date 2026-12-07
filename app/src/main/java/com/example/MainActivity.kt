@@ -1765,6 +1765,10 @@ fun GuildHallApp(
                             }
                             null -> false
                         },
+                        // Fresh-hand signals from the ViewModel: the screen
+                        // animates one block deal per hand and never replays
+                        // a resume or a mid-hand snapshot.
+                        dealEvents = shelemViewModel.dealEvents,
                     )
                 }
             }

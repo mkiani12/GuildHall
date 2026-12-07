@@ -23,6 +23,7 @@ import com.example.games.shelem.engine.ShelemStateCodec
 import com.example.games.shelem.model.ShelemDeckVariant
 import com.example.games.shelem.model.ShelemDifficulty
 import com.example.games.shelem.model.ShelemLobbyConfig
+import com.example.games.shelem.model.ShelemLogKind
 import com.example.games.shelem.model.ShelemMatchState
 import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlayMode
@@ -30,13 +31,16 @@ import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.model.ShelemRules
 import com.example.games.shelem.model.ShelemSeatDraft
 import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.games.shelem.ui.screens.ShelemDealEvent
 import com.example.games.shelem.ui.theme.ShelemCosmetics
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import com.example.games.shelem.ui.theme.ShelemTableTheme
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -44,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,6 +110,11 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
 
     private val cosmeticPrefs = application.getSharedPreferences("shelem_cosmetics", Application.MODE_PRIVATE)
 
+    // Stored values are read through ShelemCosmetics, so a missing key falls
+    // back to the current default (Cinema Majlis after the redesign) without
+    // writing anything on startup. Players who stored a legacy skin keep it:
+    // the old default and a deliberate choice are indistinguishable, so this
+    // deliberately does not migrate them.
     private val _uiState = MutableStateFlow(
         ShelemUiState(
             deckSkin = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null)),
@@ -119,7 +129,17 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private val _matchCompletions = MutableSharedFlow<ShelemMatchCompletion>(extraBufferCapacity = 4)
     val matchCompletions: SharedFlow<ShelemMatchCompletion> = _matchCompletions.asSharedFlow()
 
+    /**
+     * One block-deal signal per fresh BIDDING hand. CONFLATED so an event
+     * emitted from the lobby still reaches the match screen if it is composed
+     * a moment later, while a newer hand replaces a stale event instead of
+     * queueing a replay. Only the UI consumes this; it never gates dispatch.
+     */
+    private val dealChannel = Channel<ShelemDealEvent>(Channel.CONFLATED)
+    val dealEvents: Flow<ShelemDealEvent> = dealChannel.receiveAsFlow()
+
     private var soundManager: GuildSoundManager? = null
+    private var lastDealEventToken: String? = null
     private var devicePlayerId: String = ""
     private var botTurnJob: Job? = null
     private var onlineActionsJob: Job? = null
@@ -214,18 +234,41 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setDeckSkin(skin: ShelemDeckSkin) {
-        cosmeticPrefs.edit().putString(KEY_DECK, skin.storageKey).apply()
+        persistLook(deck = skin, table = null)
         _uiState.update { it.copy(deckSkin = skin) }
     }
 
     fun setTableTheme(theme: ShelemTableTheme) {
-        cosmeticPrefs.edit().putString(KEY_TABLE, theme.storageKey).apply()
+        persistLook(deck = null, table = theme)
         _uiState.update { it.copy(tableTheme = theme) }
     }
 
     fun applyCosmetics(skin: ShelemDeckSkin, theme: ShelemTableTheme) {
-        setDeckSkin(skin)
-        setTableTheme(theme)
+        applyLook(skin, theme)
+    }
+
+    /**
+     * Commits a whole look (deck + table) in one write so the in-match
+     * projection booth cannot leave the two preferences out of sync.
+     */
+    fun applyLook(skin: ShelemDeckSkin, theme: ShelemTableTheme) {
+        persistLook(deck = skin, table = theme)
+        _uiState.update { it.copy(deckSkin = skin, tableTheme = theme) }
+    }
+
+    /**
+     * Keeps the original `deck_skin` / `table_theme` keys byte-for-byte and
+     * stamps `look_version` only on the first cosmetics write after the
+     * redesign. Existing values are never rewritten by this helper.
+     */
+    private fun persistLook(deck: ShelemDeckSkin?, table: ShelemTableTheme?) {
+        val editor = cosmeticPrefs.edit()
+        deck?.let { editor.putString(KEY_DECK, it.storageKey) }
+        table?.let { editor.putString(KEY_TABLE, it.storageKey) }
+        if (!cosmeticPrefs.contains(KEY_LOOK_VERSION)) {
+            editor.putInt(KEY_LOOK_VERSION, LOOK_VERSION)
+        }
+        editor.apply()
     }
 
     fun updatePassAndPlaySeatName(seatIndex: Int, name: String) {
@@ -291,6 +334,9 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             random = Random.Default,
         )
         installLocalState(state)
+        // The opening hand: queued on the conflated channel so the match
+        // screen receives it even though navigation happens after this call.
+        emitDealEvent(state)
         playSfx(BoardSfx.MILESTONE_FANFARE)
         syncLocalPersistence(state)
         scheduleBotsIfNeeded()
@@ -423,6 +469,49 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    /**
+     * Emits at most one block-deal event for a fresh hand. The token is the
+     * hand identity (`session:round:revision:dealer`), so a duplicate emission
+     * from an online/nearby sync is ignored by [lastDealEventToken] and again
+     * by the screen's exactly-once token.
+     */
+    private fun emitDealEvent(state: ShelemMatchState) {
+        if (state.phase != ShelemPhase.BIDDING) return
+        val seatCount = state.seatCount
+        if (seatCount <= 0 || state.players.none { it.hand.isNotEmpty() }) return
+        val dealerSeat = state.dealerSeat.coerceIn(0, seatCount - 1)
+        val token = "${state.sessionId}:${state.roundNumber}:${state.revision}:$dealerSeat"
+        if (token == lastDealEventToken) return
+        lastDealEventToken = token
+        dealChannel.trySend(
+            ShelemDealEvent(
+                token = token,
+                seatCount = seatCount,
+                dealerSeat = dealerSeat,
+                startSeat = (dealerSeat + 1) % seatCount,
+                cardsPerPlayer = state.rules.cardsPerPlayer,
+                widowSize = state.rules.widowSize,
+            ),
+        )
+    }
+
+    /**
+     * True when a snapshot delivers a fresh deal this client has not seen:
+     * a first BIDDING snapshot, a new round in BIDDING, or a redeal entry
+     * appended since [previous]. A guest joining mid-hand is not a deal.
+     */
+    private fun isNewDealSnapshot(
+        previous: ShelemMatchState?,
+        next: ShelemMatchState,
+    ): Boolean {
+        if (next.phase != ShelemPhase.BIDDING) return false
+        if (next.players.none { it.hand.isNotEmpty() }) return false
+        if (previous == null || previous.sessionId != next.sessionId) return true
+        if (next.roundNumber > previous.roundNumber) return true
+        val known = previous.log.mapTo(HashSet()) { it.id }
+        return next.log.any { it.kind == ShelemLogKind.REDEAL && it.id !in known }
+    }
+
     private fun applyAuthoritativeAction(
         action: ShelemAction,
         broadcastNearby: Boolean = false,
@@ -449,6 +538,15 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 lastErrorEn = null,
                 lastErrorFa = null,
             )
+        }
+        // A fresh hand is the only deal trigger: an accepted NextHand/Redeal,
+        // or the all-pass redeal the engine appends after a Pass. Mid-hand
+        // actions never emit, so resume and snapshots cannot replay a deal.
+        if (action is ShelemAction.NextHand ||
+            action is ShelemAction.Redeal ||
+            next.log.lastOrNull()?.kind == ShelemLogKind.REDEAL
+        ) {
+            emitDealEvent(next)
         }
         playActionSfx(action, next)
         syncLocalPersistence(next)
@@ -763,6 +861,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         val viewingSeat = decoded.players.firstOrNull {
             it.id == uid || it.id == _uiState.value.localPlayerId
         }?.seat
+        val freshDeal = isNewDealSnapshot(current, decoded)
         _uiState.update {
             it.copy(
                 matchState = decoded,
@@ -773,6 +872,10 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 lastErrorFa = null,
             )
         }
+        // A guest joining during BIDDING (or a guest whose host opened the
+        // next hand / redealt) gets exactly one block deal for the snapshot
+        // it just received. Mid-hand snapshots never emit.
+        if (freshDeal) emitDealEvent(decoded)
         latestOnlineStateRevision = decoded.revision
         ensureOnlineHostRuntime(room, uid)
         if (decoded.phase == ShelemPhase.MATCH_OVER) emitCompletion(decoded)
@@ -835,6 +938,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 lastErrorFa = null,
             )
         }
+        emitDealEvent(state)
         viewModelScope.launch {
             try {
                 firestoreRepo.publishHostRawBoardState(
@@ -1102,6 +1206,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 botThinking = state.playerAt(state.currentSeat)?.isBot == true,
             )
         }
+        emitDealEvent(state)
         nearbyManager.updateHostMatchStatus(true)
         sendNearbyStateToAll(state)
         nearbyManager.broadcastRoster(
@@ -1157,6 +1262,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                         }
                         val localId = _uiState.value.localPlayerId
                         val view = remote.players.firstOrNull { it.id == localId }?.seat
+                        val freshDeal = isNewDealSnapshot(previous, remote)
                         _uiState.update {
                             it.copy(
                                 matchState = remote,
@@ -1165,6 +1271,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                                 botThinking = remote.playerAt(remote.currentSeat)?.isBot == true,
                             )
                         }
+                        if (freshDeal) emitDealEvent(remote)
                         if (remote.phase == ShelemPhase.MATCH_OVER) emitCompletion(remote)
                     }
                     "PLAYER_ACTION" -> {
@@ -1575,5 +1682,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private companion object {
         const val KEY_DECK = "deck_skin"
         const val KEY_TABLE = "table_theme"
+        const val KEY_LOOK_VERSION = "look_version"
+        const val LOOK_VERSION = 2
     }
 }
