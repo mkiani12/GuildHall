@@ -1239,6 +1239,13 @@ fun GuildHallApp(
                         onPickPrepColor = viewModel::pickPreparationColor,
                         onLaunchPreparedMatch = viewModel::launchPreparedMatch,
                         onCancelPreparation = viewModel::cancelPreparation,
+                        botDifficulty = uiState.chinatownBotDifficulty,
+                        onSelectBotDifficulty = viewModel::setChinatownBotDifficulty,
+                        onCycleSeatBotDifficulty = { idx ->
+                            uiState.passAndPlaySeats.getOrNull(idx)?.let { seat ->
+                                viewModel.cyclePassAndPlaySeatBotDifficulty(seat.id)
+                            }
+                        },
                     )
                 }
 
@@ -1265,6 +1272,13 @@ fun GuildHallApp(
                         onPickPrepColor = viewModel::pickPreparationColor,
                         onLaunchPreparedMatch = viewModel::launchPreparedMatch,
                         onCancelPreparation = viewModel::cancelPreparation,
+                        botDifficulty = uiState.chinatownBotDifficulty,
+                        onSelectBotDifficulty = viewModel::setChinatownBotDifficulty,
+                        onCycleSeatBotDifficulty = { idx ->
+                            uiState.passAndPlaySeats.getOrNull(idx)?.let { seat ->
+                                viewModel.cyclePassAndPlaySeatBotDifficulty(seat.id)
+                            }
+                        },
                     )
                 }
 

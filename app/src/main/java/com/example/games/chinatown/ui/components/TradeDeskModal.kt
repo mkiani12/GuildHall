@@ -1332,6 +1332,13 @@ private fun CompactParchmentOfferChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            offer.offerIntentEnum()?.let { intent ->
+                ChinatownOfferIntentBadge(
+                    intent = intent,
+                    isPersian = strings.isPersian,
+                    compact = true,
+                )
+            }
             Text(
                 text = "${strings.givesLabel}: ${compactAssetsLine(strings, offer.offeredCash, offer.offeredLots, offer.offeredShops)}",
                 style = MaterialTheme.typography.bodySmall,

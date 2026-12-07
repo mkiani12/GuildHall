@@ -84,6 +84,7 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.clanColor
 import com.example.games.chinatown.engine.ChinatownBoardLayout
+import com.example.games.chinatown.engine.ChinatownBotDiplomacy
 import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.model.BuildingPlacementState
 import com.example.games.chinatown.model.BusinessType
@@ -1166,6 +1167,13 @@ private fun ClansStandingsPanel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                         )
+                        if (p.isBot) {
+                            ChinatownBotMetaRow(
+                                bot = p,
+                                stance = ChinatownBotDiplomacy.resolveStance(gameState, p, viewingPlayerId),
+                                isPersian = strings.isPersian,
+                            )
+                        }
                     }
                 }
                 Column(horizontalAlignment = Alignment.End) {
@@ -1249,6 +1257,10 @@ private fun formatLedgerSummary(rawSummary: String, strings: AppStrings): String
     val proposeMatch = Regex("^(.+?) proposed a deal to (.+)\\.$").matchEntire(translated)
     if (proposeMatch != null) {
         return "${proposeMatch.groupValues[1]} پیشنهاد معامله به ${proposeMatch.groupValues[2]} داد."
+    }
+    val counterMatch = Regex("^(.+?) countered (.+?)'s offer\\.$").matchEntire(translated)
+    if (counterMatch != null) {
+        return "${counterMatch.groupValues[1]} به پیشنهاد ${counterMatch.groupValues[2]} پیشنهاد متقابل داد."
     }
     val declineMatch = Regex("^(.+?) declined (.+?)'s offer\\.$").matchEntire(translated)
     if (declineMatch != null) {

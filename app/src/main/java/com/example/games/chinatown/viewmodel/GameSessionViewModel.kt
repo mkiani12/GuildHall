@@ -81,6 +81,7 @@ import com.example.games.chinatown.engine.ChinatownSmartBotEngine
 import com.example.games.chinatown.engine.ChinatownStateCodec
 import com.example.games.chinatown.model.ActionTypes
 import com.example.games.chinatown.model.BusinessType
+import com.example.games.chinatown.model.ChinatownBotDifficulty
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.risk.model.RiskMatchOptions
@@ -197,6 +198,7 @@ data class SessionUiState(
     val isGoogleSignedIn: Boolean = false,
     val signedInUid: String? = null,
     // Pass-and-play setup
+    val chinatownBotDifficulty: ChinatownBotDifficulty = ChinatownBotDifficulty.MEDIUM,
     val passAndPlaySeats: List<LobbySeat> = listOf(
         LobbySeat("p1", "Mei Lin", 0, ready = true, host = true, avatarId = 0),
         LobbySeat("p2", "Raymond", 1, ready = true, avatarId = 7),
@@ -1431,9 +1433,43 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             // Always keep at least 1 human player at the table
             val humanCount = state.passAndPlaySeats.count { !it.isBot }
             if (!target.isBot && humanCount <= 1) return@update state
+            val nextIsBot = !target.isBot
             state.copy(
                 passAndPlaySeats = state.passAndPlaySeats.map {
-                    if (it.id == seatId) it.copy(isBot = !it.isBot) else it
+                    if (it.id == seatId) {
+                        it.copy(
+                            isBot = nextIsBot,
+                            botDifficulty = if (nextIsBot) state.chinatownBotDifficulty.name else null,
+                        )
+                    } else {
+                        it
+                    }
+                }
+            )
+        }
+    }
+
+    fun setChinatownBotDifficulty(difficulty: ChinatownBotDifficulty) {
+        _uiState.update { state ->
+            state.copy(
+                chinatownBotDifficulty = difficulty,
+                passAndPlaySeats = state.passAndPlaySeats.map { seat ->
+                    if (seat.isBot) seat.copy(botDifficulty = difficulty.name) else seat
+                },
+            )
+        }
+    }
+
+    fun cyclePassAndPlaySeatBotDifficulty(seatId: String) {
+        _uiState.update { state ->
+            state.copy(
+                passAndPlaySeats = state.passAndPlaySeats.map { seat ->
+                    if (seat.id == seatId && seat.isBot) {
+                        val nextDiff = ChinatownBotDifficulty.fromNameSafe(seat.botDifficulty).next()
+                        seat.copy(botDifficulty = nextDiff.name)
+                    } else {
+                        seat
+                    }
                 }
             )
         }
@@ -5027,13 +5063,6 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             postBanner("Select a trading partner first.")
             return
         }
-        // If countering an existing pending offer, decline it first so the desk stays tidy
-        draft.counteringOfferId?.let { originalId ->
-            val orig = state.tradeOffers.firstOrNull { it.offerId == originalId && it.status == TradeStatus.PENDING.name }
-            if (orig != null && orig.toPlayerId == activeId) {
-                respondToTradeOffer(originalId, accept = false)
-            }
-        }
         val offer = TradeOffer(
             offerId = UUID.randomUUID().toString(),
             fromPlayerId = activeId,
@@ -5045,6 +5074,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             requestedLots = draft.requestedLots.sorted(),
             requestedShops = draft.requestedShops,
             createdYear = state.year,
+            counteringOfferId = draft.counteringOfferId,
         )
         dispatchAction(
             PlayerAction(

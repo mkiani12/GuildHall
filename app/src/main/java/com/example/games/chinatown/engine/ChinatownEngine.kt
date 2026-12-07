@@ -5,6 +5,8 @@ import com.example.games.chinatown.model.ActionTypes
 import com.example.games.chinatown.model.BuildingPlacementState
 import com.example.games.chinatown.model.BusinessChainSummary
 import com.example.games.chinatown.model.BusinessType
+import com.example.games.chinatown.model.ChinatownBotDifficulty
+import com.example.games.chinatown.model.ChinatownBotPersona
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
@@ -81,13 +83,22 @@ object ChinatownEngine {
         state: GameState,
         playerId: String,
         reason: String? = null,
+        difficulty: ChinatownBotDifficulty = ChinatownBotDifficulty.MEDIUM,
     ): GameState {
         val target = state.playerById(playerId) ?: return state
         if (target.isBot) return state
-        val updatedPlayers = state.players.map { p ->
+        val updatedPlayers = state.players.mapIndexed { idx, p ->
             if (p.id == playerId) {
+                val persona = p.botPersona?.let { ChinatownBotPersona.fromNameSafe(it) }
+                    ?: ChinatownBotPersona.forSeat(idx, p.id)
+                val initialTrust = p.diplomacyTrust.ifEmpty {
+                    state.players.filter { it.id != p.id }.associate { it.id to persona.initialTrust }
+                }
                 p.copy(
                     isBot = true,
+                    botDifficulty = difficulty.name,
+                    botPersona = persona.name,
+                    diplomacyTrust = initialTrust,
                     disconnectedAtEpochMs = null,
                     replacedByBotFromHuman = true,
                 )
@@ -158,6 +169,12 @@ object ChinatownEngine {
         }
 
         val initialPlayers = normalizedSeats.mapIndexed { idx, seat ->
+            val persona = if (seat.isBot) ChinatownBotPersona.forSeat(idx, seat.id) else null
+            val initialTrust = if (persona != null) {
+                normalizedSeats.filter { it.id != seat.id }.associate { it.id to persona.initialTrust }
+            } else {
+                emptyMap()
+            }
             PlayerState(
                 id = seat.id,
                 name = seat.name,
@@ -165,6 +182,9 @@ object ChinatownEngine {
                 cash = STARTING_CASH,
                 avatarId = seat.avatarId.takeIf { it in 0..29 } ?: (idx % 30),
                 isBot = seat.isBot,
+                botDifficulty = if (seat.isBot) ChinatownBotDifficulty.fromNameSafe(seat.botDifficulty).name else null,
+                botPersona = persona?.name,
+                diplomacyTrust = initialTrust,
             )
         }
 
@@ -425,17 +445,38 @@ object ChinatownEngine {
             } else p
         }
 
+        // Atomically mark the countered incoming offer as COUNTERED when responding with a counter
+        var didCounterOriginal = false
+        val updatedExistingOffers = offer.counteringOfferId?.let { targetOfferId ->
+            state.tradeOffers.map { existing ->
+                if (existing.offerId == targetOfferId &&
+                    existing.status == TradeStatus.PENDING.name &&
+                    existing.toPlayerId == senderId
+                ) {
+                    didCounterOriginal = true
+                    existing.copy(status = TradeStatus.COUNTERED.name)
+                } else {
+                    existing
+                }
+            }
+        } ?: state.tradeOffers
+
+        val summary = if (didCounterOriginal) {
+            "${fromPlayer.name} countered ${toPlayer.name}'s offer."
+        } else {
+            "${fromPlayer.name} proposed a deal to ${toPlayer.name}."
+        }
         val event = LedgerEvent(
             id = UUID.randomUUID().toString(),
             year = state.year,
-            summary = "${fromPlayer.name} proposed a deal to ${toPlayer.name}.",
+            summary = summary,
             category = "TRADE",
         )
 
         return Result.success(
             state.copy(
                 players = updatedPlayers,
-                tradeOffers = state.tradeOffers + offer,
+                tradeOffers = updatedExistingOffers + offer,
                 ledger = (state.ledger + event).takeLast(60),
             )
         )
@@ -472,6 +513,7 @@ object ChinatownEngine {
             val updatedOffers = state.tradeOffers.map {
                 if (it.offerId == offerId) it.copy(status = TradeStatus.DECLINED.name) else it
             }
+            val updatedPlayers = ChinatownBotDiplomacy.applyTradeDeclinedTrust(state.players, offer)
             val toPlayer = state.playerById(offer.toPlayerId)?.name ?: "Player"
             val fromPlayer = state.playerById(offer.fromPlayerId)?.name ?: "Player"
             val event = LedgerEvent(
@@ -482,6 +524,7 @@ object ChinatownEngine {
             )
             return Result.success(
                 state.copy(
+                    players = updatedPlayers,
                     tradeOffers = updatedOffers,
                     ledger = (state.ledger + event).takeLast(60),
                 )
@@ -525,7 +568,12 @@ object ChinatownEngine {
             }
         }
 
-        val tempState = state.copy(players = updatedPlayers, boardLots = updatedBoard)
+        val trustedPlayers = ChinatownBotDiplomacy.applyTradeAcceptedTrust(
+            players = updatedPlayers,
+            fromId = offer.fromPlayerId,
+            toId = offer.toPlayerId,
+        )
+        val tempState = state.copy(players = trustedPlayers, boardLots = updatedBoard)
 
         // Mark this offer accepted and auto-cancel any conflicting pending offers whose assets moved
         val updatedOffers = state.tradeOffers.map { existing ->
@@ -833,7 +881,8 @@ object ChinatownEngine {
             )
         }
 
-        val nextYearState = state.copy(year = state.year + 1)
+        val decayedPlayers = ChinatownBotDiplomacy.decayTrustAtYearEnd(state.players)
+        val nextYearState = state.copy(year = state.year + 1, players = decayedPlayers)
         return Result.success(dealLotsForYear(nextYearState))
     }
 

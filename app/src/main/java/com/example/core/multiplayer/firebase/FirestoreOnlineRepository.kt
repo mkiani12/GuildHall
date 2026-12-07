@@ -1350,6 +1350,9 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 put("colorIndex", p.colorIndex)
                 put("avatarId", p.avatarId)
                 put("isBot", p.isBot)
+                p.botDifficulty?.let { put("botDifficulty", it) }
+                p.botPersona?.let { put("botPersona", it) }
+                if (p.diplomacyTrust.isNotEmpty()) put("diplomacyTrust", p.diplomacyTrust)
                 put("replacedByBotFromHuman", p.replacedByBotFromHuman)
                 p.disconnectedAtEpochMs?.let { put("disconnectedAtEpochMs", it) }
                 put("cash", p.cash)
@@ -1421,6 +1424,13 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 colorIndex = (m["colorIndex"] as? Number)?.toInt() ?: 0,
                 avatarId = (m["avatarId"] as? Number)?.toInt() ?: 0,
                 isBot = m["isBot"] as? Boolean ?: false,
+                botDifficulty = m["botDifficulty"] as? String,
+                botPersona = m["botPersona"] as? String,
+                diplomacyTrust = (m["diplomacyTrust"] as? Map<*, *>)?.mapNotNull { (k, v) ->
+                    val key = k as? String ?: return@mapNotNull null
+                    val score = (v as? Number)?.toInt() ?: return@mapNotNull null
+                    key to score
+                }?.toMap() ?: emptyMap(),
                 disconnectedAtEpochMs = (m["disconnectedAtEpochMs"] as? Number)?.toLong(),
                 replacedByBotFromHuman = m["replacedByBotFromHuman"] as? Boolean ?: false,
                 cash = (m["cash"] as? Number)?.toInt() ?: 50_000,
@@ -1502,7 +1512,9 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         "requestedShops" to offer.requestedShops,
         "status" to offer.status,
         "createdYear" to offer.createdYear,
-    )
+        "offerIntent" to offer.offerIntent,
+        "counteringOfferId" to offer.counteringOfferId,
+    ).filterValues { it != null }.mapValues { it.value!! }
 
     private fun decodeTradeOffer(m: Map<String, Any?>): TradeOffer? {
         val offerId = m["offerId"] as? String ?: return null
@@ -1520,6 +1532,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             requestedShops = (m["requestedShops"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
             status = m["status"] as? String ?: TradeStatus.PENDING.name,
             createdYear = (m["createdYear"] as? Number)?.toInt() ?: 1,
+            offerIntent = m["offerIntent"] as? String,
+            counteringOfferId = m["counteringOfferId"] as? String,
         )
     }
 }

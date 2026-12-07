@@ -88,9 +88,18 @@ data class PlayerState(
     val cashSpentInTrades: Int = 0,
     val avatarId: Int = 0,
     val isBot: Boolean = false,
+    val botDifficulty: String? = null,
+    val botPersona: String? = null,
+    val diplomacyTrust: Map<String, Int> = emptyMap(),
     val disconnectedAtEpochMs: Long? = null,
     val replacedByBotFromHuman: Boolean = false,
-)
+) {
+    fun botDifficultyEnum(): ChinatownBotDifficulty =
+        ChinatownBotDifficulty.fromNameSafe(botDifficulty)
+
+    fun botPersonaEnum(): ChinatownBotPersona =
+        ChinatownBotPersona.fromNameSafe(botPersona)
+}
 
 @JsonClass(generateAdapter = true)
 data class TradeOffer(
@@ -105,7 +114,12 @@ data class TradeOffer(
     val requestedShops: List<String> = emptyList(),
     val status: String = TradeStatus.PENDING.name,
     val createdYear: Int = 1,
-)
+    val offerIntent: String? = null,
+    val counteringOfferId: String? = null,
+) {
+    fun offerIntentEnum(): TradeOfferIntent? =
+        TradeOfferIntent.fromNameSafe(offerIntent)
+}
 
 @JsonClass(generateAdapter = true)
 data class LedgerEvent(

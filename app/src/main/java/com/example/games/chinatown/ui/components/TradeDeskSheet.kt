@@ -65,6 +65,7 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.clanColor
+import com.example.games.chinatown.engine.ChinatownBotDiplomacy
 import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.model.BusinessType
 import com.example.games.chinatown.model.GamePhase
@@ -357,7 +358,19 @@ fun TradeDeskPanel(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(partner.name)
-                                    if (partner.isBot) BotChipTag()
+                                    if (partner.isBot) {
+                                        val stance = ChinatownBotDiplomacy.resolveStance(
+                                            state = gameState,
+                                            bot = partner,
+                                            partnerId = viewingPlayer.id,
+                                        )
+                                        Text(
+                                            text = "· ${stance.label(strings.isPersian)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        BotChipTag()
+                                    }
                                 }
                             },
                             modifier = Modifier.testTag("trade_partner_${partner.id}"),
@@ -942,6 +955,24 @@ private fun TradeOfferCard(
                 if (counterparty?.isBot == true) {
                     BotChipTag()
                 }
+            }
+
+            if (counterparty?.isBot == true) {
+                val viewerIdForOffer = if (isIncoming) offer.toPlayerId else offer.fromPlayerId
+                val stance = ChinatownBotDiplomacy.resolveStance(gameState, counterparty, viewerIdForOffer)
+                ChinatownBotMetaRow(
+                    bot = counterparty,
+                    stance = stance,
+                    isPersian = strings.isPersian,
+                )
+            }
+
+            offer.offerIntentEnum()?.let { intent ->
+                ChinatownOfferIntentBadge(
+                    intent = intent,
+                    isPersian = strings.isPersian,
+                    modifier = Modifier.testTag("trade_offer_intent_${offer.offerId}"),
+                )
             }
 
             // Side-by-side balance sheet box with guaranteed high contrast in both Light & Dark themes

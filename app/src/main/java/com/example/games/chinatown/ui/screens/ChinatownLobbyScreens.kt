@@ -1,6 +1,7 @@
 package com.example.games.chinatown.ui.screens
 
 import com.example.core.theme.ChinatownPalette
+import androidx.compose.foundation.layout.defaultMinSize
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -94,7 +95,9 @@ import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.core.theme.clanColor
 import com.example.core.ui.ResumeOrRestartMatchDialog
+import com.example.games.chinatown.model.ChinatownBotDifficulty
 import com.example.games.chinatown.model.LobbySeat
+import com.example.games.chinatown.ui.components.ChinatownBotDifficultySelectorCard
 
 // ==================== 1. PASS-AND-PLAY LOBBY ====================
 
@@ -120,6 +123,9 @@ fun PassAndPlayLobbyScreen(
     onPickPrepColor: (String, Int) -> Unit = { _, _ -> },
     onLaunchPreparedMatch: () -> Unit = {},
     onCancelPreparation: () -> Unit = {},
+    botDifficulty: ChinatownBotDifficulty = ChinatownBotDifficulty.MEDIUM,
+    onSelectBotDifficulty: (ChinatownBotDifficulty) -> Unit = {},
+    onCycleSeatBotDifficulty: (Int) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
@@ -254,9 +260,40 @@ fun PassAndPlayLobbyScreen(
                             if (idx > 0) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    if (seat.isBot) {
+                                        val seatDiff = ChinatownBotDifficulty.fromNameSafe(seat.botDifficulty)
+                                        val diffAccent = when (seatDiff) {
+                                            ChinatownBotDifficulty.EASY -> ImperialJade
+                                            ChinatownBotDifficulty.MEDIUM -> BurnishedGold
+                                            ChinatownBotDifficulty.HARD -> LacquerRed
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                haptics.cardTap()
+                                                onCycleSeatBotDifficulty(idx)
+                                            },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = diffAccent.copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, diffAccent),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("seat_bot_diff_$idx"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = seatDiff.title(strings.isPersian),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = diffAccent,
+                                                )
+                                            }
+                                        }
+                                    }
                                     Surface(
                                         onClick = {
                                             haptics.cardTap()
@@ -268,10 +305,12 @@ fun PassAndPlayLobbyScreen(
                                             1.dp,
                                             if (seat.isBot) BurnishedGold else MaterialTheme.colorScheme.outline,
                                         ),
-                                        modifier = Modifier.testTag("seat_bot_toggle_$idx"),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("seat_bot_toggle_$idx"),
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
@@ -308,6 +347,14 @@ fun PassAndPlayLobbyScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("${strings.addPlayerLabel} (${strings.digits(seats.size)}/5)", color = MaterialTheme.colorScheme.primary)
                     }
+                }
+
+                if (seats.any { it.isBot }) {
+                    ChinatownBotDifficultySelectorCard(
+                        selectedDifficulty = botDifficulty,
+                        onSelectDifficulty = onSelectBotDifficulty,
+                        isPersian = strings.isPersian,
+                    )
                 }
 
                 GamePreparationToggleCard(
@@ -422,6 +469,9 @@ fun NearbyLocalLobbyScreen(
     onPickPrepColor: (String, Int) -> Unit = { _, _ -> },
     onLaunchPreparedMatch: () -> Unit = {},
     onCancelPreparation: () -> Unit = {},
+    botDifficulty: ChinatownBotDifficulty = ChinatownBotDifficulty.MEDIUM,
+    onSelectBotDifficulty: (ChinatownBotDifficulty) -> Unit = {},
+    onCycleSeatBotDifficulty: (Int) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
