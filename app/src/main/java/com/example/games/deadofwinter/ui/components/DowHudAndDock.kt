@@ -101,7 +101,8 @@ fun DowGameHud(
             .background(Brush.verticalGradient(listOf(Color(0xFF17130F), Color(0xFF0C0A08))))
             .border(1.dp, DowTokens.Brass.copy(alpha = 0.22f)),
     ) {
-        if (maxWidth < 600.dp) {
+        val narrowTitle = maxWidth < 620.dp
+        if (maxWidth < 480.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().height(42.dp),
@@ -164,13 +165,13 @@ fun DowGameHud(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 HudIcon(Icons.Outlined.Close, strings.t("Leave", "خروج"), onExit)
-                Column(Modifier.width(148.dp)) {
+                Column(Modifier.width(if (narrowTitle) 116.dp else 148.dp)) {
                     Text(
                         strings.title.uppercase(),
                         color = DowTokens.ParchmentLight,
                         fontWeight = FontWeight.Black,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.1.sp,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 1.0.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

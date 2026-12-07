@@ -118,7 +118,7 @@ fun DowMatchWorkspaceScreen(
     var showMore by remember { mutableStateOf(false) }
     var showRoster by remember { mutableStateOf(false) }
 
-    val compactLayout = LocalConfiguration.current.screenWidthDp < 600
+    val compactLayout = LocalConfiguration.current.screenWidthDp < 480
     val state = uiState.gameState
     if (state == null) {
         DowRecoveryOverlay(

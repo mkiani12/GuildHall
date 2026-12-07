@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -137,8 +138,11 @@ fun DowBoardCanvas(
     ) {
         val pxW = constraints.maxWidth.toFloat()
         val pxH = constraints.maxHeight.toFloat()
-        val baseScale = remember(constraints.maxWidth, constraints.maxHeight) {
-            (min(pxW / BOARD_W, pxH / BOARD_H) * 0.985f).coerceIn(0.16f, 0.92f)
+        val density = LocalDensity.current.density
+        val boardPxW = BOARD_W * density
+        val boardPxH = BOARD_H * density
+        val baseScale = remember(constraints.maxWidth, constraints.maxHeight, density) {
+            (min(pxW / boardPxW, pxH / boardPxH) * 0.985f).coerceIn(0.12f, 0.92f)
         }
         val wideLayout = pxW / pxH > 2.0f
         val slots = if (wideLayout) wideLocationSlots else locationSlots
@@ -148,12 +152,14 @@ fun DowBoardCanvas(
                 1f
             } else {
                 if (wideLayout) {
-                    max(pxW / (BOARD_W * baseScale), pxH / (BOARD_H * baseScale)).coerceAtMost(3.2f)
+                    val cover = max(pxW / (boardPxW * baseScale), pxH / (boardPxH * baseScale))
+                    val contentFit = pxH / (580f * density * baseScale)
+                    min(cover, contentFit).coerceAtMost(3.2f)
                 } else if (pxH <= pxW) {
                     1f
                 } else {
-                    val cover = max(pxW / (BOARD_W * baseScale), pxH / (BOARD_H * baseScale))
-                    val colonyFit = pxW / ((colonySlot.w + 36f) * baseScale)
+                    val cover = max(pxW / (boardPxW * baseScale), pxH / (boardPxH * baseScale))
+                    val colonyFit = pxW / ((colonySlot.w + 36f) * density * baseScale)
                     val framed = min(cover, colonyFit).coerceAtMost(3.2f)
                     if (framed > 1.45f) framed else 1f
                 }
@@ -161,12 +167,11 @@ fun DowBoardCanvas(
         }
         var zoomFactor by remember(constraints.maxWidth, constraints.maxHeight) { mutableFloatStateOf(initialZoom) }
         var pan by remember(constraints.maxWidth, constraints.maxHeight) { mutableStateOf(Offset.Zero) }
-        var lastFocusedLocation by remember(constraints.maxWidth, constraints.maxHeight) { mutableStateOf<String?>(null) }
 
         fun clampPan(candidate: Offset, zoom: Float = zoomFactor): Offset {
             if (pxW <= 1f || pxH <= 1f) return candidate
-            val renderedW = BOARD_W * baseScale * zoom
-            val renderedH = BOARD_H * baseScale * zoom
+            val renderedW = boardPxW * baseScale * zoom
+            val renderedH = boardPxH * baseScale * zoom
             val maxX = max(0f, (renderedW - pxW) * 0.5f) + 24f
             val maxY = max(0f, (renderedH - pxH) * 0.5f) + 24f
             return Offset(candidate.x.coerceIn(-maxX, maxX), candidate.y.coerceIn(-maxY, maxY))
@@ -177,8 +182,8 @@ fun DowBoardCanvas(
             val targetZoom = max(zoomFactor, if (wideLayout) 2.45f else 1.7f).coerceAtMost(3.2f)
             val effectiveScale = baseScale * targetZoom
             val center = Offset(
-                (slot.centerX / BOARD_W - 0.5f) * BOARD_W * effectiveScale,
-                (slot.centerY / BOARD_H - 0.5f) * BOARD_H * effectiveScale,
+                (slot.centerX / BOARD_W - 0.5f) * boardPxW * effectiveScale,
+                (slot.centerY / BOARD_H - 0.5f) * boardPxH * effectiveScale,
             )
             val targetPan = clampPan(Offset(-center.x, -center.y), targetZoom)
             scope.launch {
@@ -196,14 +201,6 @@ fun DowBoardCanvas(
             }
         }
 
-        LaunchedEffect(selectedLocationId) {
-            val id = selectedLocationId ?: return@LaunchedEffect
-            if (id != lastFocusedLocation) {
-                lastFocusedLocation = id
-                focus(id)
-            }
-        }
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -214,14 +211,12 @@ fun DowBoardCanvas(
                         val effective = zoomFactor / old
                         val center = Offset(size.width / 2f, size.height / 2f)
                         pan = clampPan((pan - (centroid - center)) * effective + (centroid - center) + panChange)
-                        lastFocusedLocation = selectedLocationId
                     }
                 }
                 .pointerInput(Unit) {
                     detectTapGestures(onDoubleTap = {
                         zoomFactor = 1f
                         pan = Offset.Zero
-                        lastFocusedLocation = null
                     })
                 },
         ) {
@@ -252,7 +247,10 @@ fun DowBoardCanvas(
                             selected = selectedLocationId == locationId,
                             selectedSurvivorId = selectedSurvivorId,
                             strings = strings,
-                            onClick = { onLocationTap(locationId) },
+                            onClick = {
+                                focus(locationId)
+                                onLocationTap(locationId)
+                            },
                             onSurvivorTap = onSurvivorTap,
                             modifier = Modifier.offset(slot.x.dp, slot.y.dp).size(slot.w.dp, slot.h.dp),
                             compactCard = wideLayout,
@@ -263,7 +261,10 @@ fun DowBoardCanvas(
                     strings = strings,
                     selected = selectedLocationId == DowBoard.COLONY_ID,
                     selectedSurvivorId = selectedSurvivorId,
-                    onClick = { onLocationTap(DowBoard.COLONY_ID) },
+                    onClick = {
+                        focus(DowBoard.COLONY_ID)
+                        onLocationTap(DowBoard.COLONY_ID)
+                    },
                     onSurvivorTap = onSurvivorTap,
                     modifier = Modifier.offset(activeColonySlot.x.dp, activeColonySlot.y.dp).size(activeColonySlot.w.dp, activeColonySlot.h.dp),
                 )
@@ -280,7 +281,7 @@ fun DowBoardCanvas(
 
             Column(
                 modifier = if (wideLayout) {
-                    Modifier.align(Alignment.CenterEnd).padding(end = 180.dp)
+                    Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)
                 } else {
                     Modifier.align(Alignment.BottomEnd).padding(10.dp)
                 },
@@ -295,7 +296,6 @@ fun DowBoardCanvas(
                 BoardZoomButton(strings.t("FIT", "کامل")) {
                     zoomFactor = 1f
                     pan = Offset.Zero
-                    lastFocusedLocation = null
                 }
             }
             if (!wideLayout) {
@@ -321,15 +321,15 @@ fun DowBoardCanvas(
 private fun BoardZoomButton(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(40.dp)
-            .shadow(4.dp, CircleShape)
+            .size(34.dp)
+            .shadow(3.dp, CircleShape)
             .clip(CircleShape)
-            .background(DowTokens.ParchmentWarm)
+            .background(DowTokens.ParchmentWarm.copy(alpha = 0.9f))
             .border(1.dp, DowTokens.Ink.copy(alpha = 0.6f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = DowTokens.Ink, fontWeight = FontWeight.Black, fontSize = 11.sp)
+        Text(label, color = DowTokens.Ink, fontWeight = FontWeight.Black, fontSize = 9.sp)
     }
 }
 
