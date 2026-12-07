@@ -1,5 +1,18 @@
 package com.example.core.preparation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +48,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
@@ -49,6 +66,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,8 +80,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -76,6 +102,7 @@ import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.core.ui.TabletopAtmosphereBackground
+import com.example.games.risk.ui.components.Risk3DTumblingDie
 
 /**
  * Shared lobby configuration toggle for the Dice Roll -> Color Draft -> Reverse Turn Order stage.
@@ -836,6 +863,593 @@ fun GamePreparationOverlay(
     }
 }
 
+/**
+ * Risk map-first preparation dock: keeps the live match board visible on the left while the
+ * dice roll-off and color draft run in a docked panel on the right. Because it lives in the match
+ * route (not a full-screen dialog), players can study the real map before making any choice.
+ */
+@Composable
+fun GamePreparationMapDock(
+    state: GamePreparationState,
+    localSeatId: String?,
+    isPassAndPlay: Boolean,
+    isHostOrLocal: Boolean,
+    isPersian: Boolean,
+    isBusy: Boolean = false,
+    allowCancel: Boolean = true,
+    onRollDie: (seatId: String) -> Unit,
+    onRollAllRemaining: (() -> Unit)? = null,
+    onPickColor: (seatId: String, colorIndex: Int) -> Unit,
+    onLaunchMatch: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberBoardHaptics()
+    val phase = state.phaseEnum()
+    val isDark = LocalIsDarkTheme.current
+    val listState = rememberLazyListState()
+    LaunchedEffect(phase) { listState.scrollToItem(0) }
+
+    var isCollapsed by rememberSaveable { mutableStateOf(false) }
+    val activePicker = state.seatById(state.activePickerSeatId ?: "")
+    val canActNow = when (phase) {
+        PreparationPhase.DICE_ROLL_OFF -> state.seats.any { seat ->
+            !seat.isBot && state.canSeatRoll(seat.seatId) && (isPassAndPlay || seat.seatId == localSeatId)
+        }
+        PreparationPhase.COLOR_DRAFT -> activePicker?.let { picker ->
+            !picker.isBot && (isPassAndPlay || picker.seatId == localSeatId)
+        } == true
+        PreparationPhase.ORDER_REVEAL -> isHostOrLocal
+    }
+    val collapsedBadge = when (phase) {
+        PreparationPhase.DICE_ROLL_OFF -> if (state.roundNumber > 1) {
+            "R${state.roundNumber}"
+        } else {
+            state.seats.count { !it.isBot && state.canSeatRoll(it.seatId) }.toString()
+        }
+        PreparationPhase.COLOR_DRAFT -> activePicker?.resolvedPickRank?.let { "#$it" }
+        PreparationPhase.ORDER_REVEAL -> if (isHostOrLocal) "GO" else null
+    }
+    val turnPulseTransition = rememberInfiniteTransition(label = "prepTurnPulse")
+    val turnPulse by turnPulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "prepTurnPulseAlpha",
+    )
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (isCollapsed) 0f else 1f,
+        animationSpec = tween(durationMillis = 220),
+        label = "prepScrimAlpha",
+    )
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("prep_overlay"),
+    ) {
+        val panelWidth = (maxWidth * 0.48f)
+            .coerceIn(320.dp, 520.dp)
+            .coerceAtMost(maxWidth)
+        // Soft gradient scrim only while the panel is open; collapsing restores a clean map view.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.38f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.20f * scrimAlpha),
+                        1f to Color.Black.copy(alpha = 0.38f * scrimAlpha),
+                    ),
+                ),
+        )
+        AnimatedVisibility(
+            visible = !isCollapsed,
+            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                border = BorderStroke(
+                    width = if (canActNow) 1.6.dp else 1.2.dp,
+                    color = if (canActNow) {
+                        BurnishedGoldBright.copy(alpha = 0.55f + 0.45f * turnPulse)
+                    } else {
+                        BurnishedGold.copy(alpha = 0.72f)
+                    },
+                ),
+                shadowElevation = if (canActNow) 26.dp else 18.dp,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(panelWidth)
+                    .testTag("prep_map_dock_panel")
+                    .pointerInput(Unit) {
+                        // Keep map gestures from firing underneath the docked panel.
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
+                            }
+                        }
+                    },
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF281512), MahoganyInk, Color(0xFF22110E)),
+                            ),
+                        )
+                        .border(1.dp, BurnishedGold.copy(alpha = 0.6f))
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(BurnishedGold.copy(alpha = 0.18f))
+                                .border(1.dp, BurnishedGoldBright, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Map,
+                                contentDescription = null,
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isPersian) "آماده‌سازی روی نقشه زنده" else "Live Map Preparation",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (isPersian) {
+                                    "نقشه واقعی پشت این پنل است — اول ببینید."
+                                } else {
+                                    "Real board behind this panel — study it first."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BurnishedGoldBright,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (canActNow) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = BurnishedGoldBright.copy(alpha = 0.12f + 0.10f * turnPulse),
+                                border = BorderStroke(
+                                    1.dp,
+                                    BurnishedGoldBright.copy(alpha = 0.45f + 0.55f * turnPulse),
+                                ),
+                            ) {
+                                Text(
+                                    text = if (isPersian) "نوبت شما" else "YOUR TURN",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp,
+                                    ),
+                                    color = BurnishedGoldBright,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.cardTap()
+                                isCollapsed = true
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("prep_map_dock_collapse_btn"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = if (isPersian) {
+                                    "جمع کردن پنل آماده‌سازی"
+                                } else {
+                                    "Collapse preparation panel"
+                                },
+                                tint = IvoryCardSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        if (allowCancel && isHostOrLocal) {
+                            IconButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onCancel()
+                                },
+                                enabled = !isBusy,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("prep_close_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = if (isPersian) "انصراف" else "Cancel",
+                                    tint = IvoryCardSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                PreparationStepProgressBar(
+                    phase = phase,
+                    isPersian = isPersian,
+                    compact = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                )
+
+                PrepEventBannerSurface(
+                    state = state,
+                    phase = phase,
+                    isDark = isDark,
+                    isPersian = isPersian,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
+                )
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .testTag("prep_overlay_list"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    when (phase) {
+                        PreparationPhase.DICE_ROLL_OFF -> {
+                            items(state.seats, key = { it.seatId }) { seat ->
+                                val isWaitingToRoll = state.canSeatRoll(seat.seatId)
+                                val canTapRoll = !isBusy && isWaitingToRoll && !seat.isBot &&
+                                    (isPassAndPlay || seat.seatId == localSeatId)
+                                val activeBracket = state.activeBrackets.firstOrNull { seat.seatId in it.seatIds }
+                                PrepDiceRollSeatCard(
+                                    seat = seat,
+                                    isSelf = seat.seatId == localSeatId,
+                                    canRoll = canTapRoll,
+                                    isTiedBracket = activeBracket != null && activeBracket.seatIds.size > 1 && state.roundNumber > 1,
+                                    tieRangeLabel = activeBracket?.let { "#${it.startRank}–#${it.endRank}" },
+                                    isPersian = isPersian,
+                                    onRoll = {
+                                        haptics.cardTap()
+                                        onRollDie(seat.seatId)
+                                    },
+                                    useRisk3DDice = true,
+                                )
+                            }
+                        }
+
+                        PreparationPhase.COLOR_DRAFT -> {
+                            item {
+                                val picker = state.seatById(state.activePickerSeatId ?: "")
+                                val canLocalPick = !isBusy && picker != null && !picker.isBot &&
+                                    (isPassAndPlay || picker.seatId == localSeatId)
+                                PrepColorPickerBoard(
+                                    state = state,
+                                    activePicker = picker,
+                                    canPick = canLocalPick,
+                                    isPersian = isPersian,
+                                    compactLandscape = true,
+                                    onPickColor = { colorIndex ->
+                                        val pickerId = picker?.seatId ?: return@PrepColorPickerBoard
+                                        haptics.cardTap()
+                                        onPickColor(pickerId, colorIndex)
+                                    },
+                                )
+                            }
+                            items(state.seatsInPickOrder(), key = { it.seatId }) { seat ->
+                                val total = state.seats.size
+                                val expectedTurn = seat.resolvedPickRank?.let { (total - it) + 1 }
+                                PrepPickLadderCard(
+                                    seat = seat,
+                                    isActivePicker = seat.seatId == state.activePickerSeatId,
+                                    chosenColor = state.colorOptionFor(seat.chosenColorIndex),
+                                    previewTurnOrder = expectedTurn,
+                                    isPersian = isPersian,
+                                    compact = true,
+                                )
+                            }
+                        }
+
+                        PreparationPhase.ORDER_REVEAL -> {
+                            items(state.seatsInFinalTurnOrder(), key = { it.seatId }) { seat ->
+                                PrepFinalTurnOrderCard(
+                                    seat = seat,
+                                    totalPlayers = state.seats.size,
+                                    chosenColor = state.colorOptionFor(seat.chosenColorIndex),
+                                    isSelf = seat.seatId == localSeatId,
+                                    isPersian = isPersian,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .displayCutoutPadding()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        when (phase) {
+                            PreparationPhase.DICE_ROLL_OFF -> {
+                                val pendingHumans = state.seats.count { !it.isBot && state.canSeatRoll(it.seatId) }
+                                if (isPassAndPlay && onRollAllRemaining != null && pendingHumans > 0) {
+                                    BeveledLacquerCtaButton(
+                                        onClick = {
+                                            haptics.cardTap()
+                                            onRollAllRemaining()
+                                        },
+                                        enabled = !isBusy,
+                                        cornerRadius = 14.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 46.dp)
+                                            .testTag("prep_roll_all_btn"),
+                                    ) {
+                                        Icon(Icons.Default.Casino, contentDescription = null, tint = IvoryCardSurface)
+                                        Text(
+                                            text = if (isPersian) "تاس ریختن همگانی" else "Roll All Remaining",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = IvoryCardSurface,
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = if (isPersian) {
+                                            "هر بازیکن منتظر باید تاس خود را بیندازد تا ترتیب انتخاب رنگ مشخص شود."
+                                        } else {
+                                            "Each waiting player must roll their die to set the color pick order."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+
+                            PreparationPhase.COLOR_DRAFT -> {
+                                val picker = state.seatById(state.activePickerSeatId ?: "")
+                                Text(
+                                    text = if (isPersian) {
+                                        "در انتظار انتخاب رنگ توسط ${picker?.name ?: "..."} — نفر آخرِ انتخاب، نفر اول بازی است."
+                                    } else {
+                                        "Waiting for ${picker?.name ?: "..."} to pick a color — last picker starts Turn #1."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            PreparationPhase.ORDER_REVEAL -> {
+                                if (isHostOrLocal) {
+                                    BeveledLacquerCtaButton(
+                                        onClick = {
+                                            haptics.cardTap()
+                                            onLaunchMatch()
+                                        },
+                                        enabled = !isBusy,
+                                        cornerRadius = 14.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("prep_launch_match_btn"),
+                                    ) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = IvoryCardSurface)
+                                        Text(
+                                            text = if (isPersian) "شروع بازی با همین ترتیب" else "Start Match",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = IvoryCardSurface,
+                                        )
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = ImperialJade.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, ImperialJade),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("prep_waiting_host_banner"),
+                                    ) {
+                                        Text(
+                                            text = if (isPersian) {
+                                                "ترتیب بازی مشخص شد! منتظر تایید میزبان برای شروع بازی..."
+                                            } else {
+                                                "Turn order locked! Waiting for host to launch the match..."
+                                            },
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = ImperialJade,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                    }
+
+                // Polished edge accent for the docked panel.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .width(3.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    BurnishedGoldBright.copy(alpha = 0.95f),
+                                    BurnishedGold.copy(alpha = 0.25f),
+                                    BurnishedGoldBright.copy(alpha = 0.95f),
+                                ),
+                            ),
+                        ),
+                )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isCollapsed,
+                enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                PrepCollapsedMapDock(
+                    phase = phase,
+                    badgeText = collapsedBadge,
+                    canActNow = canActNow,
+                    pulseAlpha = turnPulse,
+                    isPersian = isPersian,
+                    onExpand = {
+                        haptics.cardTap()
+                        isCollapsed = false
+                    },
+                )
+            }
+        }
+    }
+
+@Composable
+private fun PrepCollapsedMapDock(
+    phase: PreparationPhase,
+    badgeText: String?,
+    canActNow: Boolean,
+    pulseAlpha: Float,
+    isPersian: Boolean,
+    onExpand: () -> Unit,
+) {
+    val phaseIcon = when (phase) {
+        PreparationPhase.DICE_ROLL_OFF -> Icons.Default.Casino
+        PreparationPhase.COLOR_DRAFT -> Icons.Default.Palette
+        PreparationPhase.ORDER_REVEAL -> Icons.Default.PlayArrow
+    }
+    val phaseLabel = when (phase) {
+        PreparationPhase.DICE_ROLL_OFF -> if (isPersian) "تاس" else "ROLL"
+        PreparationPhase.COLOR_DRAFT -> if (isPersian) "رنگ" else "COLOR"
+        PreparationPhase.ORDER_REVEAL -> if (isPersian) "ترتیب" else "ORDER"
+    }
+    val accent = if (canActNow) BurnishedGoldBright else BurnishedGold
+    Surface(
+        onClick = onExpand,
+        shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        border = BorderStroke(
+            width = if (canActNow) 1.6.dp else 1.1.dp,
+            color = if (canActNow) {
+                BurnishedGoldBright.copy(alpha = 0.50f + 0.50f * pulseAlpha)
+            } else {
+                BurnishedGold.copy(alpha = 0.70f)
+            },
+        ),
+        shadowElevation = if (canActNow) 22.dp else 12.dp,
+        modifier = Modifier
+            .width(54.dp)
+            .heightIn(min = 200.dp, max = 300.dp)
+            .testTag("prep_map_dock_collapsed"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(vertical = 10.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.ChevronLeft,
+                contentDescription = if (isPersian) {
+                    "باز کردن پنل آماده‌سازی"
+                } else {
+                    "Expand preparation panel"
+                },
+                tint = BurnishedGoldBright,
+                modifier = Modifier
+                    .size(20.dp)
+                    .testTag("prep_map_dock_expand_btn"),
+            )
+            if (canActNow) {
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(BurnishedGoldBright.copy(alpha = 0.30f + 0.70f * pulseAlpha)),
+                )
+            }
+            Icon(
+                imageVector = phaseIcon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = phaseLabel,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+            if (badgeText != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, accent),
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp),
+                        color = accent,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            Text(
+                text = if (isPersian) "آماده‌سازی" else "PREP",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 @Composable
 private fun PrepEventBannerSurface(
     state: GamePreparationState,
@@ -957,6 +1571,7 @@ private fun PrepDiceRollSeatCard(
     tieRangeLabel: String?,
     isPersian: Boolean,
     onRoll: () -> Unit,
+    useRisk3DDice: Boolean = false,
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -1045,10 +1660,14 @@ private fun PrepDiceRollSeatCard(
                 }
             }
 
-            DicePipFace(
-                value = seat.currentRoundRoll,
-                size = 42.dp,
-            )
+            if (useRisk3DDice) {
+                PrepAnimatedRiskDie(seat = seat)
+            } else {
+                DicePipFace(
+                    value = seat.currentRoundRoll,
+                    size = 42.dp,
+                )
+            }
 
             if (canRoll) {
                 Button(
@@ -1401,6 +2020,66 @@ private fun PrepBadgePill(
             color = accent,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+/**
+ * Risk preparation dice use the exact same 3D tumbling die as attack rolls. A roll is animated
+ * when a new result arrives (human or bot); re-composed cards with an old result rest landed.
+ */
+@Composable
+private fun PrepAnimatedRiskDie(
+    seat: PreparationSeatState,
+    size: Dp = 38.dp,
+) {
+    val rollCount = seat.rollHistory.size
+    val currentRoll = seat.currentRoundRoll
+    var lastAnimatedRollCount by remember(seat.seatId) { mutableStateOf(rollCount) }
+    var tumbleProgress by remember(seat.seatId) {
+        mutableStateOf(if (currentRoll != null) 1f else 0f)
+    }
+    var isLanded by remember(seat.seatId) {
+        mutableStateOf(currentRoll != null)
+    }
+
+    LaunchedEffect(seat.seatId, rollCount, currentRoll) {
+        if (currentRoll == null) {
+            tumbleProgress = 0f
+            isLanded = false
+            return@LaunchedEffect
+        }
+        if (rollCount > lastAnimatedRollCount) {
+            lastAnimatedRollCount = rollCount
+            tumbleProgress = 0f
+            isLanded = false
+            animate(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 760, easing = FastOutSlowInEasing),
+            ) { value, _ -> tumbleProgress = value }
+            tumbleProgress = 1f
+            isLanded = true
+        } else {
+            tumbleProgress = 1f
+            isLanded = true
+        }
+    }
+
+    if (currentRoll == null) {
+        DicePipFace(value = null, size = size + 4.dp)
+    } else {
+        Risk3DTumblingDie(
+            value = currentRoll,
+            isAttacker = true,
+            dieIndex = 0,
+            tumbleProgress = tumbleProgress,
+            isLanded = isLanded,
+            isWinner = false,
+            isLoser = false,
+            isManualDrop = false,
+            size = size,
+            outerPad = 4.dp,
         )
     }
 }

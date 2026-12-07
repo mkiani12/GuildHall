@@ -454,6 +454,27 @@ object RiskMapBadgeLayout {
         center + Offset(medallionRadius + 2.2f, -medallionRadius * 0.10f)
 }
 
+/**
+ * Guards the on-map attack/defense salvo (cannonball arcs, shield sparks, casualty pills).
+ *
+ * The rendered event is the authority while the 1280 ms choreography is in flight: the transient
+ * state-driven `activeBattleAnimation` is cleared by the ViewModel as soon as the center dice
+ * overlay hands off (or when the app is foregrounded), so gating the salvo on that event would
+ * make the on-map half of the two-stage attack animation disappear. Rendering only depends on the
+ * rendered snapshot and its progress, and tears down exactly once progress completes.
+ */
+object RiskBattleFxDetector {
+    const val COMPLETE_PROGRESS = 0.995f
+
+    fun isBattleFxRenderable(
+        renderedEvent: RiskBattleAnimationEvent?,
+        progress: Float,
+    ): Boolean =
+        renderedEvent != null &&
+            progress >= 0f &&
+            progress < COMPLETE_PROGRESS
+}
+
 private val ContinentFocusCenters = mapOf(
     RiskContinent.NORTH_AMERICA to MapPoint(195f, 170f),
     RiskContinent.SOUTH_AMERICA to MapPoint(260f, 410f),
@@ -508,8 +529,12 @@ fun RiskWorldMapCanvas(
     LaunchedEffect(activeBattleAnimation?.eventId) {
         val event = activeBattleAnimation
         if (event == null) {
-            renderedBattleEvent = null
-            battleFxProgress.snapTo(1f)
+            // Never abort an in-flight salvo when the transient state-driven event is cleared
+            // (dice handoff, foreground dismissal, preparation transition). The rendered snapshot
+            // owns the FX until its 1280 ms progress completes.
+            if (!RiskBattleFxDetector.isBattleFxRenderable(renderedBattleEvent, battleFxProgress.value)) {
+                renderedBattleEvent = null
+            }
             return@LaunchedEffect
         }
         renderedBattleEvent = event
@@ -947,7 +972,10 @@ fun RiskWorldMapCanvas(
             // 5C. Pass 3 — Distinct 6-Continent Vintage Parchment Fills (Europe cool blue vs Asia emerald vs Africa ochre)
             //     with crisp inter-continental frontier separation + faction rings & heraldic flags for ownership.
             val activeFx = renderedBattleEvent?.takeIf {
-                activeBattleAnimation?.eventId == it.eventId && battleFxProgress.value < 0.995f
+                RiskBattleFxDetector.isBattleFxRenderable(
+                    renderedEvent = it,
+                    progress = battleFxProgress.value,
+                )
             }
             val fxProgress = battleFxProgress.value
             val activeChargeFx = renderedChargeEvent?.takeIf {

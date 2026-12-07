@@ -86,6 +86,130 @@ object RiskEngine {
         }
     }
 
+    /**
+     * Recolors the live board while the preparation stage is still running.
+     * Territory ownership is untouched, so the map visibly follows each drafted color.
+     * Returns the same instance when nothing changed to avoid needless syncs/recompositions.
+     */
+    fun applyPreparationColors(
+        state: RiskGameState,
+        colorsBySeatId: Map<String, Int>,
+    ): RiskGameState {
+        if (colorsBySeatId.isEmpty()) return state
+        var changed = false
+        val recolored = state.players.map { player ->
+            val requested = colorsBySeatId[player.id] ?: return@map player
+            val normalized = requested.coerceIn(0, 5)
+            if (normalized == player.colorIndex) {
+                player
+            } else {
+                changed = true
+                player.copy(colorIndex = normalized)
+            }
+        }
+        if (!changed) return state
+        return state.copy(
+            players = recolored,
+            revision = state.revision + 1,
+        )
+    }
+
+    /**
+     * Applies the finished preparation draft (final turn order + colors) to the live match that was
+     * already created and shown behind the draft panel. Ownership stays on the same map — only the
+     * player order, colors, phase entry state, and first-turn reinforcements are finalized.
+     */
+    fun applyPreparedTurnOrder(
+        state: RiskGameState,
+        orderedSeats: List<LobbySeat>,
+    ): RiskGameState {
+        require(orderedSeats.size == state.players.size) {
+            "Preparation completed with ${orderedSeats.size} seats but the match has ${state.players.size} players."
+        }
+        val seatById = orderedSeats.associateBy { it.id }
+        require(seatById.size == orderedSeats.size) { "Duplicate seat ids in prepared turn order." }
+        val orderedPlayers = orderedSeats.map { seat ->
+            state.players.firstOrNull { it.id == seat.id }
+                ?: error("Prepared seat ${seat.id} is not part of the live match.")
+        }
+        val recoloredPlayers = orderedPlayers.map { player ->
+            val seat = seatById.getValue(player.id)
+            val seatColor = seat.colorIndex.coerceIn(0, 5)
+            val safeName = seat.name.ifBlank { player.name }
+            if (seatColor == player.colorIndex &&
+                safeName == player.name &&
+                seat.avatarId == player.avatarId
+            ) {
+                player
+            } else {
+                player.copy(
+                    colorIndex = seatColor,
+                    name = safeName,
+                    avatarId = seat.avatarId,
+                )
+            }
+        }
+        val firstPlayer = recoloredPlayers.first()
+        val isRevised = state.isRevisedMode()
+        val isManualDraft = !isRevised && state.setupStyleEnum() == RiskSetupStyle.MANUAL_DRAFT
+        val startingArmies = startingArmiesPerPlayer(recoloredPlayers.size)
+
+        val nextPhase: RiskPhase
+        val finalizedPlayers: List<RiskPlayerState>
+        when {
+            isManualDraft -> {
+                nextPhase = RiskPhase.SETUP_CLAIM
+                finalizedPlayers = recoloredPlayers.map { player ->
+                    player.copy(reinforcementsRemaining = startingArmies)
+                }
+            }
+            isRevised -> {
+                nextPhase = RiskPhase.SETUP_CAPITALS
+                finalizedPlayers = recoloredPlayers.map { player ->
+                    player.copy(reinforcementsRemaining = 0)
+                }
+            }
+            else -> {
+                nextPhase = RiskPhase.REINFORCE
+                val firstTurnBonus = calculateTurnReinforcements(
+                    territories = state.territories,
+                    playerId = firstPlayer.id,
+                ).total
+                finalizedPlayers = recoloredPlayers.mapIndexed { index, player ->
+                    player.copy(reinforcementsRemaining = if (index == 0) firstTurnBonus else 0)
+                }
+            }
+        }
+
+        val readyLog = RiskLogEntry(
+            id = "log_prep_${state.revision + 1}",
+            turn = 1,
+            summary = "Preparation complete — ${firstPlayer.name} wins the draft and opens the war.",
+            category = "INFO",
+        )
+
+        return withRefreshedActiveBotMind(
+            state.copy(
+                phase = nextPhase.name,
+                turnNumber = 1,
+                activePlayerIndex = 0,
+                revision = state.revision + 1,
+                players = finalizedPlayers,
+                conqueredTerritoryThisTurn = false,
+                fortifiedThisTurn = false,
+                pendingOccupy = null,
+                lastBattleReport = null,
+                winnerId = null,
+                winReasonEn = null,
+                winReasonFa = null,
+                activeAttackOriginId = null,
+                activeAttackTargetId = null,
+                turnReinforcements = emptyList(),
+                battleLog = state.battleLog + readyLog,
+            ),
+        )
+    }
+
     fun createNewMatch(
         seats: List<LobbySeat>,
         mode: GameMode,

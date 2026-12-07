@@ -1097,6 +1097,12 @@ private fun DiceFaceValueChip(
  * - Extruded 3D side & bottom beveled cube facets that shift dynamically with tilt angle
  * - Enameled crimson (Attacker) or cobalt (Defender) sheen, recessed concave face dish,
  *   carved 3D pips, bonus `+1` airfield crest, and landing impact shock ring
+ *
+ * Reusable across the app (battle overlay, preparation dice roll-off, previews). Drive the roll by
+ * animating `tumbleProgress` from `0f` (airborne, spinning) to `1f` (landed); pass
+ * `isLanded = tumbleProgress >= 0.98f && shuffleTick == 0`, `isWinner`/`isLoser` only for the
+ * pairwise comparison badges, and leave the defaults for a plain roll. `value` is the final face
+ * while `tumbleProgress < 1f`; callers that shuffle faces mid-air can pass a temporary value.
  */
 @Composable
 fun Risk3DTumblingDie(

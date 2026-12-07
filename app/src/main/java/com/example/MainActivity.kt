@@ -40,6 +40,7 @@ import com.example.core.i18n.AppLanguage
 import com.example.core.missions.MissionRewardCelebrationOverlay
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.preparation.GamePreparationEngine
+import com.example.core.preparation.GamePreparationMapDock
 import com.example.core.preparation.GamePreparationOverlay
 import com.example.core.preparation.PreparationPhase
 import com.example.core.registry.GameCatalog
@@ -1382,96 +1383,99 @@ fun GuildHallApp(
                 }
 
                 composable(GuildHallRoutes.RISK_MATCH) {
-                    RiskMatchWorkspaceScreen(
-                        uiState = riskUiState,
-                        soundEnabled = uiState.soundEnabled,
-                        canHostKickPlayers = canHostKickRiskPlayers,
-                        roomChatState = uiState.roomChatState,
-                        onToggleSound = viewModel::toggleSoundEnabled,
-                        onTerritoryTapped = riskViewModel::onTerritoryTapped,
-                        onSetDeployBatch = riskViewModel::setDeployBatchSize,
-                        onUndoLastReinforce = riskViewModel::undoLastReinforcement,
-                        onUndoAllReinforce = riskViewModel::undoAllReinforcements,
-                        onConfirmReinforce = riskViewModel::confirmReinforcements,
-                        onDismissBattleAnimation = riskViewModel::dismissBattleAnimation,
-                        onSelectAttackDice = riskViewModel::setSelectedAttackDice,
-                        onRollAttack = riskViewModel::executeManualAttack,
-                        onAutoBlitz = { keep -> riskViewModel.executeAutoBlitz(stopAtArmies = keep) },
-                        onAutoBlitzWithRounds = riskViewModel::executeAutoBlitz,
-                        onConfirmOccupy = riskViewModel::confirmOccupyArmies,
-                        onEndAttack = riskViewModel::endAttackPhase,
-                        onConfirmFortify = riskViewModel::confirmFortify,
-                        onSkipFortify = riskViewModel::skipFortifyAndEndTurn,
-                        onSkipStartingManeuver = riskViewModel::skipStartingManeuver,
-                        onToggleCardSelection = riskViewModel::toggleCardSelection,
-                        onAutoPickCardSet = riskViewModel::autoSelectBestCardSet,
-                        onConfirmTradeCards = riskViewModel::confirmTradeSelectedCards,
-                        onSetCardsSheetOpen = riskViewModel::setCardsSheetOpen,
-                        onSetObjectivesSheetOpen = riskViewModel::setObjectivesSheetOpen,
-                        onClaimObjective = riskViewModel::claimObjective,
-                        onDismissRevealedObjective = riskViewModel::dismissRevealedObjective,
-                        onSetMissionDialogOpen = riskViewModel::setMissionDialogOpen,
-                        onSetRulesDialogOpen = riskViewModel::setRulesDialogOpen,
-                        onToggleBattleLog = riskViewModel::toggleBattleLogExpanded,
-                        onToggleMapAutoZoom = riskViewModel::toggleMapAutoZoom,
-                        onToggleOtherPlayersDiceRolls = riskViewModel::toggleShowOtherPlayersDiceRolls,
-                        onSetCommandersSheetOpen = riskViewModel::setCommandersSheetOpen,
-                        onKickPlayerToBot = riskViewModel::kickPlayerAndReplaceWithBot,
-                        onReclaimLocalSeat = riskViewModel::reclaimLocalSeat,
-                        onRevealPrivacyCurtain = riskViewModel::revealPrivacyCurtain,
-                        onClearSelection = riskViewModel::clearSelection,
-                        onSendRoomChat = viewModel::sendRoomChatMessage,
-                        onSetRoomChatOpen = viewModel::setRoomChatOpen,
-                        onClearRoomChatError = viewModel::clearRoomChatError,
-                        onRematchPassAndPlay = { riskViewModel.startPassAndPlayMatch() },
-                        nearbyState = riskNearbyState,
-                        onReconnectNearby = riskViewModel::reconnectToNearbyMatch,
-                        friendUids = friendUids,
-                        pendingFriendUids = pendingFriendUids,
-                        blockedUids = uiState.blockedUids,
-                        onSendFriendRequest = viewModel::sendFriendRequestToPlayer,
-                        onViewPlayerProfile = { uid ->
-                            navController.navigate(GuildHallRoutes.playerProfile(uid)) {
-                                launchSingleTop = true
-                            }
-                        },
-                        savedLocalMatch = riskUiState.savedLocalMatch,
-                        isReconnectingOnline = uiState.isReconnectingOnlineMatch,
-                        onResumeSavedMatch = { riskViewModel.resumeSavedLocalMatch() },
-                        onRestartLocalMatch = { riskViewModel.restartLocalMatch() },
-                        onExitToHub = {
-                            riskViewModel.exitMatchToHub()
-                            viewModel.clearOnlineRecoveryPointer()
-                            val room = uiState.activeOnlineRoom
-                            if (room?.gameId == GameCatalog.RISK_ID) {
-                                if (room.status == "IN_PROGRESS") {
-                                    viewModel.detachActiveOnlineRoomToBackground()
-                                } else {
-                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        RiskMatchWorkspaceScreen(
+                            uiState = riskUiState,
+                            soundEnabled = uiState.soundEnabled,
+                            canHostKickPlayers = canHostKickRiskPlayers,
+                            roomChatState = uiState.roomChatState,
+                            onToggleSound = viewModel::toggleSoundEnabled,
+                            onTerritoryTapped = riskViewModel::onTerritoryTapped,
+                            onSetDeployBatch = riskViewModel::setDeployBatchSize,
+                            onUndoLastReinforce = riskViewModel::undoLastReinforcement,
+                            onUndoAllReinforce = riskViewModel::undoAllReinforcements,
+                            onConfirmReinforce = riskViewModel::confirmReinforcements,
+                            onDismissBattleAnimation = riskViewModel::dismissBattleAnimation,
+                            onSelectAttackDice = riskViewModel::setSelectedAttackDice,
+                            onRollAttack = riskViewModel::executeManualAttack,
+                            onAutoBlitz = { keep -> riskViewModel.executeAutoBlitz(stopAtArmies = keep) },
+                            onAutoBlitzWithRounds = riskViewModel::executeAutoBlitz,
+                            onConfirmOccupy = riskViewModel::confirmOccupyArmies,
+                            onEndAttack = riskViewModel::endAttackPhase,
+                            onConfirmFortify = riskViewModel::confirmFortify,
+                            onSkipFortify = riskViewModel::skipFortifyAndEndTurn,
+                            onSkipStartingManeuver = riskViewModel::skipStartingManeuver,
+                            onToggleCardSelection = riskViewModel::toggleCardSelection,
+                            onAutoPickCardSet = riskViewModel::autoSelectBestCardSet,
+                            onConfirmTradeCards = riskViewModel::confirmTradeSelectedCards,
+                            onSetCardsSheetOpen = riskViewModel::setCardsSheetOpen,
+                            onSetObjectivesSheetOpen = riskViewModel::setObjectivesSheetOpen,
+                            onClaimObjective = riskViewModel::claimObjective,
+                            onDismissRevealedObjective = riskViewModel::dismissRevealedObjective,
+                            onSetMissionDialogOpen = riskViewModel::setMissionDialogOpen,
+                            onSetRulesDialogOpen = riskViewModel::setRulesDialogOpen,
+                            onToggleBattleLog = riskViewModel::toggleBattleLogExpanded,
+                            onToggleMapAutoZoom = riskViewModel::toggleMapAutoZoom,
+                            onToggleOtherPlayersDiceRolls = riskViewModel::toggleShowOtherPlayersDiceRolls,
+                            onSetCommandersSheetOpen = riskViewModel::setCommandersSheetOpen,
+                            onKickPlayerToBot = riskViewModel::kickPlayerAndReplaceWithBot,
+                            onReclaimLocalSeat = riskViewModel::reclaimLocalSeat,
+                            onRevealPrivacyCurtain = riskViewModel::revealPrivacyCurtain,
+                            onClearSelection = riskViewModel::clearSelection,
+                            onSendRoomChat = viewModel::sendRoomChatMessage,
+                            onSetRoomChatOpen = viewModel::setRoomChatOpen,
+                            onClearRoomChatError = viewModel::clearRoomChatError,
+                            onRematchPassAndPlay = { riskViewModel.startPassAndPlayMatch() },
+                            nearbyState = riskNearbyState,
+                            onReconnectNearby = riskViewModel::reconnectToNearbyMatch,
+                            friendUids = friendUids,
+                            pendingFriendUids = pendingFriendUids,
+                            blockedUids = uiState.blockedUids,
+                            onSendFriendRequest = viewModel::sendFriendRequestToPlayer,
+                            onViewPlayerProfile = { uid ->
+                                navController.navigate(GuildHallRoutes.playerProfile(uid)) {
+                                    launchSingleTop = true
                                 }
-                            }
-                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
-                        },
-                        onTerminateMatchAsHost = {
-                            riskViewModel.exitMatchToHub()
-                            viewModel.terminateActiveOnlineRoomAsHost()
-                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
-                        },
-                    )
-                    riskUiState.activePreparation?.let { prep ->
-                        val isPassPlay = prep.mode == GameMode.PASS_AND_PLAY.name
-                        GamePreparationOverlay(
-                            state = prep,
-                            localSeatId = if (isPassPlay) null else riskUiState.localPlayerId,
-                            isPassAndPlay = isPassPlay,
-                            isHostOrLocal = isPassPlay || riskNearbyState.role == NearbyRole.HOST,
-                            isPersian = isPersian,
-                            onRollDie = riskViewModel::rollPreparationDie,
-                            onRollAllRemaining = if (isPassPlay) riskViewModel::rollAllPendingPreparationDice else null,
-                            onPickColor = riskViewModel::pickPreparationColor,
-                            onLaunchMatch = riskViewModel::launchPreparedMatch,
-                            onCancel = riskViewModel::cancelPreparation,
+                            },
+                            savedLocalMatch = riskUiState.savedLocalMatch,
+                            isReconnectingOnline = uiState.isReconnectingOnlineMatch,
+                            onResumeSavedMatch = { riskViewModel.resumeSavedLocalMatch() },
+                            onRestartLocalMatch = { riskViewModel.restartLocalMatch() },
+                            onExitToHub = {
+                                riskViewModel.exitMatchToHub()
+                                viewModel.clearOnlineRecoveryPointer()
+                                val room = uiState.activeOnlineRoom
+                                if (room?.gameId == GameCatalog.RISK_ID) {
+                                    if (room.status == "IN_PROGRESS") {
+                                        viewModel.detachActiveOnlineRoomToBackground()
+                                    } else {
+                                        viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                    }
+                                }
+                                navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                            },
+                            onTerminateMatchAsHost = {
+                                riskViewModel.exitMatchToHub()
+                                viewModel.terminateActiveOnlineRoomAsHost()
+                                navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                            },
                         )
+                        riskUiState.activePreparation?.let { prep ->
+                            val isPassPlay = prep.mode == GameMode.PASS_AND_PLAY.name
+                            GamePreparationMapDock(
+                                state = prep,
+                                localSeatId = if (isPassPlay) null else riskUiState.localPlayerId,
+                                isPassAndPlay = isPassPlay,
+                                isHostOrLocal = isPassPlay || riskNearbyState.role == NearbyRole.HOST,
+                                isPersian = isPersian,
+                                allowCancel = false,
+                                onRollDie = riskViewModel::rollPreparationDie,
+                                onRollAllRemaining = if (isPassPlay) riskViewModel::rollAllPendingPreparationDice else null,
+                                onPickColor = riskViewModel::pickPreparationColor,
+                                onLaunchMatch = riskViewModel::launchPreparedMatch,
+                                onCancel = riskViewModel::cancelPreparation,
+                            )
+                        }
                     }
                 }
 

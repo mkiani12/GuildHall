@@ -177,6 +177,8 @@ fun RiskMatchWorkspaceScreen(
     val strings = remember(appStrings.isPersian) { RiskStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
     val state = uiState.gameState
+    // The live-map preparation dock owns the right edge until the draft completes.
+    val isPreparationActive = uiState.activePreparation != null
     var showExitConfirm by remember { mutableStateOf(false) }
 
     // Auto-lock Risk match to horizontal landscape; cleanly restore when leaving match workspace
@@ -234,6 +236,10 @@ fun RiskMatchWorkspaceScreen(
     // remains on the pre-battle snapshot, then hand off to resolvedMapBattleEvent once the dice
     // simulation finishes so the map updates to the battle outcome alongside cannon & shield FX.
     var resolvedMapBattleEvent by remember(state.sessionId) { mutableStateOf<RiskBattleAnimationEvent?>(null) }
+    // Last battle event observed from state. Kept so an event that is cleared before the center dice
+    // overlay hands it off (e.g. onAppForegrounded -> dismissBattleAnimation, or any external
+    // dismissal) can still drive the on-map cannon/shield resolution instead of vanishing.
+    var lastActiveBattleEvent by remember(state.sessionId) { mutableStateOf<RiskBattleAnimationEvent?>(null) }
 
     val activeBattle = uiState.activeBattleAnimation
     val isLocalAttackersBattle = activeBattle != null && when (state.modeEnum()) {
@@ -243,20 +249,39 @@ fun RiskMatchWorkspaceScreen(
     }
     val shouldShowDiceOverlay = activeBattle != null &&
         (isLocalAttackersBattle || uiState.showOtherPlayersDiceRolls)
+    // Latched dice event: once the center overlay starts tumbling it must be allowed to finish its
+    // stage-1 choreography and hand off to the map, even if the ViewModel clears the state-driven
+    // activeBattleAnimation mid-roll (turn handoff, bot pacing, ON_RESUME dismissal, prep handoff).
+    var latchedDiceBattleEvent by remember(state.sessionId) { mutableStateOf<RiskBattleAnimationEvent?>(null) }
 
     LaunchedEffect(activeBattle?.eventId, shouldShowDiceOverlay) {
-        if (activeBattle != null && !shouldShowDiceOverlay) {
-            resolvedMapBattleEvent = activeBattle
-            onDismissBattleAnimation()
+        val current = activeBattle
+        if (current != null) {
+            lastActiveBattleEvent = current
+            if (shouldShowDiceOverlay) {
+                latchedDiceBattleEvent = current
+            } else {
+                // Rival dice display is off: skip the center tray and go straight to the map salvo.
+                latchedDiceBattleEvent = null
+                resolvedMapBattleEvent = current
+                onDismissBattleAnimation()
+            }
+        } else if (latchedDiceBattleEvent == null) {
+            // State-driven event vanished before the overlay ever started: promote the last seen
+            // event so the map attack animation still plays for its full choreography.
+            val orphaned = lastActiveBattleEvent
+            if (orphaned != null && resolvedMapBattleEvent?.eventId != orphaned.eventId) {
+                resolvedMapBattleEvent = orphaned
+            }
         }
     }
 
-    val isDiceSimulationPending = shouldShowDiceOverlay &&
-        activeBattle != null &&
-        resolvedMapBattleEvent?.eventId != activeBattle.eventId
+    val diceBattleEvent = if (shouldShowDiceOverlay) activeBattle else latchedDiceBattleEvent
+    val isDiceSimulationPending = diceBattleEvent != null &&
+        resolvedMapBattleEvent?.eventId != diceBattleEvent.eventId
 
-    val displayState = if (isDiceSimulationPending && activeBattle?.preBattleState != null) {
-        activeBattle.preBattleState
+    val displayState = if (isDiceSimulationPending && diceBattleEvent?.preBattleState != null) {
+        diceBattleEvent.preBattleState
     } else {
         state
     }
@@ -266,8 +291,8 @@ fun RiskMatchWorkspaceScreen(
     val displayUiState = if (isDiceSimulationPending) {
         uiState.copy(
             gameState = displayState,
-            selectedOriginId = activeBattle?.report?.fromTerritoryId ?: uiState.selectedOriginId,
-            selectedTargetId = activeBattle?.report?.toTerritoryId ?: uiState.selectedTargetId,
+            selectedOriginId = diceBattleEvent?.report?.fromTerritoryId ?: uiState.selectedOriginId,
+            selectedTargetId = diceBattleEvent?.report?.toTerritoryId ?: uiState.selectedTargetId,
             lastConqueredTerritoryId = null,
         )
     } else {
@@ -492,15 +517,18 @@ fun RiskMatchWorkspaceScreen(
                     // Center-of-Board 3D Tumbling Dice Overlay: tumbles & reveals rolled dice values FIRST,
                     // then hands off to RiskWorldMapCanvas to reveal the battle outcome with cannons & shields.
                     RiskBattleAnimationOverlay(
-                        event = if (shouldShowDiceOverlay) activeBattle else null,
+                        event = diceBattleEvent,
                         strings = strings,
                         onDiceResolved = { resolved -> resolvedMapBattleEvent = resolved },
-                        onDismiss = onDismissBattleAnimation,
+                        onDismiss = {
+                            latchedDiceBattleEvent = null
+                            onDismissBattleAnimation()
+                        },
                         modifier = Modifier.align(Alignment.Center),
                     )
 
                     // Gilded Edge Pull-Tab to re-open the Right Command Dock when collapsed
-                    if (!isCommandDockExpanded && displayPhase != RiskPhase.GAME_OVER) {
+                    if (!isCommandDockExpanded && displayPhase != RiskPhase.GAME_OVER && !isPreparationActive) {
                         val indicatorColor = displayActivePlayer?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
                         Surface(
                             onClick = {
@@ -538,7 +566,7 @@ fun RiskMatchWorkspaceScreen(
                 }
 
                 // Collapsible Right-Hand Tactical Command Dock
-                if (displayPhase != RiskPhase.GAME_OVER) {
+                if (displayPhase != RiskPhase.GAME_OVER && !isPreparationActive) {
                     AnimatedVisibility(
                         visible = isCommandDockExpanded,
                         enter = slideInHorizontally(
