@@ -1354,6 +1354,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 p.disconnectedAtEpochMs?.let { put("disconnectedAtEpochMs", it) }
                 put("cash", p.cash)
                 put("dealtLotIds", p.dealtLotIds)
+                put("pendingKeptLotIds", p.pendingKeptLotIds)
                 put("lotSelectionDone", p.lotSelectionDone)
                 put("shopsDrawnThisYear", p.shopsDrawnThisYear)
                 put("shopHand", p.shopHand)
@@ -1424,6 +1425,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 replacedByBotFromHuman = m["replacedByBotFromHuman"] as? Boolean ?: false,
                 cash = (m["cash"] as? Number)?.toInt() ?: 50_000,
                 dealtLotIds = (m["dealtLotIds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
+                pendingKeptLotIds = (m["pendingKeptLotIds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
                 lotSelectionDone = m["lotSelectionDone"] as? Boolean ?: false,
                 shopsDrawnThisYear = m["shopsDrawnThisYear"] as? Boolean ?: false,
                 shopHand = (m["shopHand"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),

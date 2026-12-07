@@ -642,9 +642,9 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     for (p in targetHumans) {
                         val oldP = prev.playerById(p.id) ?: continue
                         if (!oldP.lotSelectionDone && p.lotSelectionDone) {
-                            val oldOwned = prev.boardLots.values.count { it.ownerId == p.id }
-                            val newOwned = current.boardLots.values.count { it.ownerId == p.id }
-                            lotsClaimedDelta += (newOwned - oldOwned).coerceAtLeast(1)
+                            val oldTotal = prev.boardLots.values.count { it.ownerId == p.id } + oldP.pendingKeptLotIds.size
+                            val newTotal = current.boardLots.values.count { it.ownerId == p.id } + p.pendingKeptLotIds.size
+                            lotsClaimedDelta += (newTotal - oldTotal).coerceAtLeast(1)
                         }
                     }
                     if (lotsClaimedDelta > 0) {

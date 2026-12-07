@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,12 +38,17 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.AppStrings
@@ -365,239 +371,138 @@ fun TradeDeskPanel(
                     }
                     val myLots = ChinatownEngine.ownedLotsForPlayer(gameState, viewingPlayer.id)
                     val partnerLots = ChinatownEngine.ownedLotsForPlayer(gameState, selectedPartner.id)
+                    val giveCount = (if (tradeDraft.offeredCash > 0) 1 else 0) +
+                        tradeDraft.offeredLots.size +
+                        tradeDraft.offeredShops.size
+                    val receiveCount = (if (tradeDraft.requestedCash > 0) 1 else 0) +
+                        tradeDraft.requestedLots.size +
+                        tradeDraft.requestedShops.size
+                    var activeSideTab by rememberSaveable(selectedPartner.id) { mutableIntStateOf(0) }
 
                     HorizontalDivider(color = HairlineSepia)
 
-                    // YOU GIVE SECTION
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PixelAvatarMedallion(
+                        TradeSideTabButton(
+                            label = strings.youGiveHeader,
+                            countText = strings.digits(giveCount),
                             avatarId = viewingPlayer.avatarId,
                             ringColor = clanColor(viewingPlayer.colorIndex),
-                            size = 24.dp,
                             isBot = viewingPlayer.isBot,
+                            selected = activeSideTab == 0,
+                            accentColor = if (isDark) ChinatownPalette.Crimson_FFFF8A80 else LacquerRed,
+                            selectedContainerColor = LacquerRed,
+                            countTestTag = "trade_side_tab_give_count",
+                            onClick = {
+                                haptics.cardTap()
+                                activeSideTab = 0
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("trade_side_tab_give"),
                         )
-                        Text(
-                            text = "${strings.youGiveHeader} (${viewingPlayer.name})",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = if (isDark) ChinatownPalette.Crimson_FFFF8A80 else LacquerRed,
-                        )
-                    }
-                    CashSliderRow(
-                        label = strings.cashLabel,
-                        amount = tradeDraft.offeredCash,
-                        maxAmount = viewingPlayer.cash,
-                        onChange = { amt -> onUpdateDraft { it.copy(offeredCash = amt) } },
-                    )
-
-                    Text(strings.yourPlotsLabel, style = MaterialTheme.typography.labelSmall)
-                    if (myLots.isEmpty()) {
-                        Text(
-                            text = strings.noPlotsOwnedLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else if (isFullScreen) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.testTag("fullscreen_give_plot_cards"),
-                        ) {
-                            myLots.forEach { lot ->
-                                val biz = BusinessType.fromNameSafe(lot.businessType)
-                                val checked = lot.lotId in tradeDraft.offeredLots
-                                BuildingDeedCard(
-                                    lotId = lot.lotId,
-                                    selected = checked,
-                                    builtBusiness = biz,
-                                    selectedColor = LacquerRed,
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onUpdateDraft { d ->
-                                            val next = if (checked) d.offeredLots - lot.lotId else d.offeredLots + lot.lotId
-                                            d.copy(offeredLots = next)
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("trade_give_deed_${lot.lotId}"),
-                                )
-                            }
-                        }
-                    } else {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            myLots.forEach { lot ->
-                                val biz = BusinessType.fromNameSafe(lot.businessType)
-                                val checked = lot.lotId in tradeDraft.offeredLots
-                                FilterChip(
-                                    selected = checked,
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onUpdateDraft { d ->
-                                            val next = if (checked) d.offeredLots - lot.lotId else d.offeredLots + lot.lotId
-                                            d.copy(offeredLots = next)
-                                        }
-                                    },
-                                    label = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            if (biz != null) {
-                                                BusinessEmblemIcon(biz, Color(biz.colorHex), size = 14.dp)
-                                            }
-                                            Text(
-                                                text = if (biz != null) "${strings.digits(lot.lotId)} · ${strings.businessShort(biz)}"
-                                                else strings.plotNumber(lot.lotId),
-                                                style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    Text(strings.yourShopTilesLabel, style = MaterialTheme.typography.labelSmall)
-                    if (viewingPlayer.shopHand.isEmpty()) {
-                        Text(
-                            text = strings.noShopsInHandLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else if (isFullScreen) {
-                        FullShopCardSelector(
-                            availableHand = viewingPlayer.shopHand,
-                            selectedShops = tradeDraft.offeredShops,
-                            testTagPrefix = "trade_give_shop",
-                            onToggle = { updatedList -> onUpdateDraft { it.copy(offeredShops = updatedList) } },
-                        )
-                    } else {
-                        ShopSelectionChips(
-                            availableHand = viewingPlayer.shopHand,
-                            selectedShops = tradeDraft.offeredShops,
-                            onToggle = { updatedList -> onUpdateDraft { it.copy(offeredShops = updatedList) } },
-                        )
-                    }
-
-                    HorizontalDivider(color = HairlineSepia)
-
-                    // YOU RECEIVE SECTION
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PixelAvatarMedallion(
+                        TradeSideTabButton(
+                            label = strings.youReceiveHeader,
+                            countText = strings.digits(receiveCount),
                             avatarId = selectedPartner.avatarId,
                             ringColor = clanColor(selectedPartner.colorIndex),
-                            size = 24.dp,
                             isBot = selectedPartner.isBot,
-                        )
-                        Text(
-                            text = "${strings.youReceiveHeader} (${selectedPartner.name})",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade,
+                            selected = activeSideTab == 1,
+                            accentColor = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade,
+                            selectedContainerColor = ImperialJade,
+                            countTestTag = "trade_side_tab_receive_count",
+                            onClick = {
+                                haptics.cardTap()
+                                activeSideTab = 1
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("trade_side_tab_receive"),
                         )
                     }
-                    CashSliderRow(
-                        label = strings.cashLabel,
-                        amount = tradeDraft.requestedCash,
-                        maxAmount = selectedPartner.cash,
-                        onChange = { amt -> onUpdateDraft { it.copy(requestedCash = amt) } },
-                    )
 
-                    Text("${selectedPartner.name}${strings.partnerPlotsSuffix}", style = MaterialTheme.typography.labelSmall)
-                    if (partnerLots.isEmpty()) {
-                        Text(
-                            text = strings.noPlotsOwnedLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (activeSideTab == 0) {
+                        TradeSideAssetEditor(
+                            ownerLabel = "${strings.youGiveHeader} (${viewingPlayer.name})",
+                            ownerAvatarId = viewingPlayer.avatarId,
+                            ownerRingColor = clanColor(viewingPlayer.colorIndex),
+                            ownerIsBot = viewingPlayer.isBot,
+                            headerColor = if (isDark) ChinatownPalette.Crimson_FFFF8A80 else LacquerRed,
+                            cashAmount = tradeDraft.offeredCash,
+                            maxCash = viewingPlayer.cash,
+                            onCashChange = { amt -> onUpdateDraft { it.copy(offeredCash = amt) } },
+                            plotsTitle = strings.yourPlotsLabel,
+                            lots = myLots,
+                            selectedLotIds = tradeDraft.offeredLots,
+                            onToggleLot = { lotId ->
+                                onUpdateDraft { d ->
+                                    val next = if (lotId in d.offeredLots) d.offeredLots - lotId else d.offeredLots + lotId
+                                    d.copy(offeredLots = next)
+                                }
+                            },
+                            plotCardsTestTag = "fullscreen_give_plot_cards",
+                            deedTagPrefix = "trade_give_deed",
+                            shopsTitle = strings.yourShopTilesLabel,
+                            availableHand = viewingPlayer.shopHand,
+                            selectedShops = tradeDraft.offeredShops,
+                            onToggleShops = { updatedList -> onUpdateDraft { it.copy(offeredShops = updatedList) } },
+                            shopTagPrefix = "trade_give_shop",
+                            selectedAccentColor = LacquerRed,
+                            isFullScreen = isFullScreen,
+                            strings = strings,
                         )
-                    } else if (isFullScreen) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.testTag("fullscreen_receive_plot_cards"),
-                        ) {
-                            partnerLots.forEach { lot ->
-                                val biz = BusinessType.fromNameSafe(lot.businessType)
-                                val checked = lot.lotId in tradeDraft.requestedLots
-                                BuildingDeedCard(
-                                    lotId = lot.lotId,
-                                    selected = checked,
-                                    builtBusiness = biz,
-                                    selectedColor = ImperialJade,
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onUpdateDraft { d ->
-                                            val next = if (checked) d.requestedLots - lot.lotId else d.requestedLots + lot.lotId
-                                            d.copy(requestedLots = next)
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("trade_receive_deed_${lot.lotId}"),
-                                )
-                            }
-                        }
                     } else {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            partnerLots.forEach { lot ->
-                                val biz = BusinessType.fromNameSafe(lot.businessType)
-                                val checked = lot.lotId in tradeDraft.requestedLots
-                                FilterChip(
-                                    selected = checked,
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onUpdateDraft { d ->
-                                            val next = if (checked) d.requestedLots - lot.lotId else d.requestedLots + lot.lotId
-                                            d.copy(requestedLots = next)
-                                        }
-                                    },
-                                    label = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            if (biz != null) {
-                                                BusinessEmblemIcon(biz, Color(biz.colorHex), size = 14.dp)
-                                            }
-                                            Text(
-                                                text = if (biz != null) "${strings.digits(lot.lotId)} · ${strings.businessShort(biz)}"
-                                                else strings.plotNumber(lot.lotId),
-                                                style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        }
+                        TradeSideAssetEditor(
+                            ownerLabel = "${strings.youReceiveHeader} (${selectedPartner.name})",
+                            ownerAvatarId = selectedPartner.avatarId,
+                            ownerRingColor = clanColor(selectedPartner.colorIndex),
+                            ownerIsBot = selectedPartner.isBot,
+                            headerColor = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade,
+                            cashAmount = tradeDraft.requestedCash,
+                            maxCash = selectedPartner.cash,
+                            onCashChange = { amt -> onUpdateDraft { it.copy(requestedCash = amt) } },
+                            plotsTitle = "${selectedPartner.name}${strings.partnerPlotsSuffix}",
+                            lots = partnerLots,
+                            selectedLotIds = tradeDraft.requestedLots,
+                            onToggleLot = { lotId ->
+                                onUpdateDraft { d ->
+                                    val next = if (lotId in d.requestedLots) d.requestedLots - lotId else d.requestedLots + lotId
+                                    d.copy(requestedLots = next)
+                                }
+                            },
+                            plotCardsTestTag = "fullscreen_receive_plot_cards",
+                            deedTagPrefix = "trade_receive_deed",
+                            shopsTitle = "${selectedPartner.name}${strings.partnerShopsSuffix}",
+                            availableHand = selectedPartner.shopHand,
+                            selectedShops = tradeDraft.requestedShops,
+                            onToggleShops = { updatedList -> onUpdateDraft { it.copy(requestedShops = updatedList) } },
+                            shopTagPrefix = "trade_receive_shop",
+                            selectedAccentColor = ImperialJade,
+                            isFullScreen = isFullScreen,
+                            strings = strings,
+                        )
                     }
 
-                    Text("${selectedPartner.name}${strings.partnerShopsSuffix}", style = MaterialTheme.typography.labelSmall)
-                    if (selectedPartner.shopHand.isEmpty()) {
-                        Text(
-                            text = strings.noShopsInHandLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else if (isFullScreen) {
-                        FullShopCardSelector(
-                            availableHand = selectedPartner.shopHand,
-                            selectedShops = tradeDraft.requestedShops,
-                            testTagPrefix = "trade_receive_shop",
-                            onToggle = { updatedList -> onUpdateDraft { it.copy(requestedShops = updatedList) } },
-                        )
-                    } else {
-                        ShopSelectionChips(
-                            availableHand = selectedPartner.shopHand,
-                            selectedShops = tradeDraft.requestedShops,
-                            onToggle = { updatedList -> onUpdateDraft { it.copy(requestedShops = updatedList) } },
-                        )
+                    if (giveCount > 0 || receiveCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = subtleSurface,
+                            border = BorderStroke(1.dp, subtleBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("trade_counts_summary_strip"),
+                        ) {
+                            Text(
+                                text = "${strings.youGiveHeader} (${strings.digits(giveCount)}) ⇄ ${strings.youReceiveHeader} (${strings.digits(receiveCount)})",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(4.dp))
@@ -621,6 +526,205 @@ fun TradeDeskPanel(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TradeSideTabButton(
+    label: String,
+    countText: String,
+    avatarId: Int,
+    ringColor: Color,
+    isBot: Boolean,
+    selected: Boolean,
+    accentColor: Color,
+    selectedContainerColor: Color,
+    countTestTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) selectedContainerColor else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            width = if (selected) 1.6.dp else 1.dp,
+            color = if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outline,
+        ),
+        modifier = modifier.heightIn(min = 48.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PixelAvatarMedallion(
+                avatarId = avatarId,
+                ringColor = ringColor,
+                size = 20.dp,
+                isBot = isBot,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (selected) IvoryCardSurface else accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Surface(
+                shape = CircleShape,
+                color = if (selected) IvoryCardSurface.copy(alpha = 0.22f) else accentColor.copy(alpha = 0.16f),
+            ) {
+                Text(
+                    text = countText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = if (selected) IvoryCardSurface else accentColor,
+                    modifier = Modifier
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .testTag(countTestTag),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TradeSideAssetEditor(
+    ownerLabel: String,
+    ownerAvatarId: Int,
+    ownerRingColor: Color,
+    ownerIsBot: Boolean,
+    headerColor: Color,
+    cashAmount: Int,
+    maxCash: Int,
+    onCashChange: (Int) -> Unit,
+    plotsTitle: String,
+    lots: List<com.example.games.chinatown.model.LotState>,
+    selectedLotIds: Set<Int>,
+    onToggleLot: (Int) -> Unit,
+    plotCardsTestTag: String,
+    deedTagPrefix: String,
+    shopsTitle: String,
+    availableHand: List<String>,
+    selectedShops: List<String>,
+    onToggleShops: (List<String>) -> Unit,
+    shopTagPrefix: String,
+    selectedAccentColor: Color,
+    isFullScreen: Boolean,
+    strings: AppStrings,
+) {
+    val haptics = rememberBoardHaptics()
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PixelAvatarMedallion(
+                avatarId = ownerAvatarId,
+                ringColor = ownerRingColor,
+                size = 24.dp,
+                isBot = ownerIsBot,
+            )
+            Text(
+                text = ownerLabel,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = headerColor,
+            )
+        }
+        CashSliderRow(
+            label = strings.cashLabel,
+            amount = cashAmount,
+            maxAmount = maxCash,
+            onChange = onCashChange,
+        )
+
+        Text(plotsTitle, style = MaterialTheme.typography.labelSmall)
+        if (lots.isEmpty()) {
+            Text(
+                text = strings.noPlotsOwnedLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (isFullScreen) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.testTag(plotCardsTestTag),
+            ) {
+                lots.forEach { lot ->
+                    val biz = BusinessType.fromNameSafe(lot.businessType)
+                    val checked = lot.lotId in selectedLotIds
+                    BuildingDeedCard(
+                        lotId = lot.lotId,
+                        selected = checked,
+                        builtBusiness = biz,
+                        selectedColor = selectedAccentColor,
+                        onClick = {
+                            haptics.cardTap()
+                            onToggleLot(lot.lotId)
+                        },
+                        modifier = Modifier.testTag("${deedTagPrefix}_${lot.lotId}"),
+                    )
+                }
+            }
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                lots.forEach { lot ->
+                    val biz = BusinessType.fromNameSafe(lot.businessType)
+                    val checked = lot.lotId in selectedLotIds
+                    FilterChip(
+                        selected = checked,
+                        onClick = {
+                            haptics.cardTap()
+                            onToggleLot(lot.lotId)
+                        },
+                        label = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (biz != null) {
+                                    BusinessEmblemIcon(biz, Color(biz.colorHex), size = 14.dp)
+                                }
+                                Text(
+                                    text = if (biz != null) "${strings.digits(lot.lotId)} · ${strings.businessShort(biz)}"
+                                    else strings.plotNumber(lot.lotId),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        },
+                        modifier = Modifier.testTag("${deedTagPrefix}_${lot.lotId}"),
+                    )
+                }
+            }
+        }
+
+        Text(shopsTitle, style = MaterialTheme.typography.labelSmall)
+        if (availableHand.isEmpty()) {
+            Text(
+                text = strings.noShopsInHandLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (isFullScreen) {
+            FullShopCardSelector(
+                availableHand = availableHand,
+                selectedShops = selectedShops,
+                testTagPrefix = shopTagPrefix,
+                onToggle = onToggleShops,
+            )
+        } else {
+            ShopSelectionChips(
+                availableHand = availableHand,
+                selectedShops = selectedShops,
+                onToggle = onToggleShops,
+            )
         }
     }
 }

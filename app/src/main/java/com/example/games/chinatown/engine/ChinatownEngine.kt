@@ -212,6 +212,7 @@ object ChinatownEngine {
             }
             player.copy(
                 dealtLotIds = dealt.sorted(),
+                pendingKeptLotIds = emptyList(),
                 lotSelectionDone = false,
                 shopsDrawnThisYear = false,
                 doneTrading = false,
@@ -281,41 +282,68 @@ object ChinatownEngine {
             return Result.failure(IllegalArgumentException("Select exactly $requiredKeep dealt lots to keep."))
         }
 
-        val discarded = player.dealtLotIds.filterNot { it in uniqueKept }
-        val updatedBoard = state.boardLots.toMutableMap()
-        uniqueKept.forEach { lotId ->
-            val current = updatedBoard[lotId.toString()] ?: LotState(lotId)
-            updatedBoard[lotId.toString()] = current.copy(ownerId = playerId)
-        }
+        val sortedKept = uniqueKept.sorted()
+        val discarded = player.dealtLotIds.filterNot { it in sortedKept }
 
-        val updatedPlayers = state.players.map { p ->
+        val stagedPlayers = state.players.map { p ->
             if (p.id == playerId) {
-                p.copy(dealtLotIds = emptyList(), lotSelectionDone = true)
+                p.copy(
+                    dealtLotIds = emptyList(),
+                    pendingKeptLotIds = sortedKept,
+                    lotSelectionDone = true,
+                )
             } else p
         }
 
-        val event = LedgerEvent(
-            id = UUID.randomUUID().toString(),
-            year = state.year,
-            summary = "${player.name} claimed plots ${uniqueKept.sorted().joinToString(", ") { "#$it" }}.",
-            category = "INFO",
-        )
-
-        val allDone = updatedPlayers.all { it.lotSelectionDone }
-        val nextIndex = updatedPlayers.indexOfFirst { !it.lotSelectionDone }.coerceAtLeast(0)
-
-        var nextState = state.copy(
-            players = updatedPlayers,
-            boardLots = updatedBoard,
-            discardLotDeck = state.discardLotDeck + discarded,
-            ledger = (state.ledger + event).takeLast(60),
-            activeTurnPlayerIndex = if (allDone) 0 else nextIndex,
-        )
-
-        if (allDone) {
-            nextState = nextState.copy(phase = GamePhase.DRAW_SHOPS.name)
+        val allDone = stagedPlayers.all { it.lotSelectionDone }
+        if (!allDone) {
+            val waitEvent = LedgerEvent(
+                id = UUID.randomUUID().toString(),
+                year = state.year,
+                summary = "${player.name} finalized their plot selection (hidden until all players confirm).",
+                category = "INFO",
+            )
+            val nextIndex = stagedPlayers.indexOfFirst { !it.lotSelectionDone }.coerceAtLeast(0)
+            return Result.success(
+                state.copy(
+                    players = stagedPlayers,
+                    discardLotDeck = state.discardLotDeck + discarded,
+                    ledger = (state.ledger + waitEvent).takeLast(60),
+                    activeTurnPlayerIndex = nextIndex,
+                )
+            )
         }
-        return Result.success(nextState)
+
+        // Simultaneous reveal once every player has finalized their plot selection
+        val updatedBoard = state.boardLots.toMutableMap()
+        val revealEvents = mutableListOf<LedgerEvent>()
+        val revealedPlayers = stagedPlayers.map { p ->
+            val picks = p.pendingKeptLotIds.sorted()
+            picks.forEach { lotId ->
+                val current = updatedBoard[lotId.toString()] ?: LotState(lotId)
+                updatedBoard[lotId.toString()] = current.copy(ownerId = p.id)
+            }
+            if (picks.isNotEmpty()) {
+                revealEvents += LedgerEvent(
+                    id = UUID.randomUUID().toString(),
+                    year = state.year,
+                    summary = "${p.name} claimed plots ${picks.joinToString(", ") { "#$it" }}.",
+                    category = "INFO",
+                )
+            }
+            p.copy(pendingKeptLotIds = emptyList())
+        }
+
+        return Result.success(
+            state.copy(
+                phase = GamePhase.DRAW_SHOPS.name,
+                players = revealedPlayers,
+                boardLots = updatedBoard,
+                discardLotDeck = state.discardLotDeck + discarded,
+                ledger = (state.ledger + revealEvents).takeLast(60),
+                activeTurnPlayerIndex = 0,
+            )
+        )
     }
 
     private fun handleDrawShops(state: GameState, playerId: String): Result<GameState> {

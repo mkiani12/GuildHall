@@ -77,6 +77,7 @@ data class PlayerState(
     val colorIndex: Int,
     val cash: Int = 50_000,
     val dealtLotIds: List<Int> = emptyList(),
+    val pendingKeptLotIds: List<Int> = emptyList(),
     val lotSelectionDone: Boolean = false,
     val shopsDrawnThisYear: Boolean = false,
     val shopHand: List<String> = emptyList(), // List of BusinessType.name

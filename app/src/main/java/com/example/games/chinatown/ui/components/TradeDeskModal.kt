@@ -447,6 +447,13 @@ fun ParchmentTradeDeskModal(
 
                         // 3. PINNED DRAG-AND-DROP DEAL TABLE (YOU GIVE | YOU RECEIVE)
                         if (selectedPartner != null) {
+                            val giveCount = (if (tradeDraft.offeredCash > 0) 1 else 0) +
+                                tradeDraft.offeredLots.size +
+                                tradeDraft.offeredShops.size
+                            val receiveCount = (if (tradeDraft.requestedCash > 0) 1 else 0) +
+                                tradeDraft.requestedLots.size +
+                                tradeDraft.requestedShops.size
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -455,6 +462,7 @@ fun ParchmentTradeDeskModal(
                             ) {
                                 DealDropTray(
                                     title = "${strings.youGiveHeader} (${viewingPlayer.name})",
+                                    itemCount = giveCount,
                                     emptyHint = strings.dropHereToGive,
                                     accentColor = LacquerRed,
                                     isDragActiveForThisSide = activeDragPayload?.side == TradeSide.GIVE,
@@ -495,6 +503,7 @@ fun ParchmentTradeDeskModal(
 
                                 DealDropTray(
                                     title = "${strings.youReceiveHeader} (${selectedPartner.name})",
+                                    itemCount = receiveCount,
                                     emptyHint = strings.dropHereToReceive,
                                     accentColor = ImperialJade,
                                     isDragActiveForThisSide = activeDragPayload?.side == TradeSide.RECEIVE,
@@ -541,6 +550,8 @@ fun ParchmentTradeDeskModal(
                             ) {
                                 VaultSwitchTab(
                                     label = "${strings.yourAssetsTab} · ${strings.formatShortUsd(viewingPlayer.cash - tradeDraft.offeredCash)}",
+                                    countBadge = strings.digits(giveCount),
+                                    countTestTag = "vault_tab_yours_count",
                                     selected = activeVaultTab == 0,
                                     accentColor = LacquerRed,
                                     onClick = {
@@ -553,6 +564,8 @@ fun ParchmentTradeDeskModal(
                                 )
                                 VaultSwitchTab(
                                     label = "${selectedPartner.name} · ${strings.formatShortUsd(selectedPartner.cash - tradeDraft.requestedCash)}",
+                                    countBadge = strings.digits(receiveCount),
+                                    countTestTag = "vault_tab_partner_count",
                                     selected = activeVaultTab == 1,
                                     accentColor = ImperialJade,
                                     onClick = {
@@ -866,6 +879,7 @@ private fun ParchmentPaperBackdrop(
 @Composable
 private fun DealDropTray(
     title: String,
+    itemCount: Int,
     emptyHint: String,
     accentColor: Color,
     isDragActiveForThisSide: Boolean,
@@ -923,14 +937,32 @@ private fun DealDropTray(
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = accentColor,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = accentColor.copy(alpha = 0.16f),
+                ) {
+                    Text(
+                        text = strings.digits(itemCount),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = accentColor,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
 
             if (isEmpty) {
                 Box(
@@ -1223,6 +1255,8 @@ private fun MiniDraggableDeedChip(
 @Composable
 private fun VaultSwitchTab(
     label: String,
+    countBadge: String,
+    countTestTag: String,
     selected: Boolean,
     accentColor: Color,
     onClick: () -> Unit,
@@ -1233,9 +1267,13 @@ private fun VaultSwitchTab(
         shape = RoundedCornerShape(10.dp),
         color = if (selected) accentColor else MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.2.dp, if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outline),
-        modifier = modifier.height(36.dp),
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -1243,7 +1281,21 @@ private fun VaultSwitchTab(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            Surface(
+                shape = CircleShape,
+                color = if (selected) IvoryCardSurface.copy(alpha = 0.22f) else accentColor.copy(alpha = 0.16f),
+            ) {
+                Text(
+                    text = countBadge,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = if (selected) IvoryCardSurface else accentColor,
+                    modifier = Modifier
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .testTag(countTestTag),
+                )
+            }
         }
     }
 }

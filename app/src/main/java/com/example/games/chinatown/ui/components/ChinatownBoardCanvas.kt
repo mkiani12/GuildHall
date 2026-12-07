@@ -214,6 +214,13 @@ fun ChinatownBoardCanvas(
         if (viewingPlayer != null && !viewingPlayer.lotSelectionDone) viewingPlayer.dealtLotIds.toSet()
         else emptySet()
     }
+    val myPendingKeptSet = remember(viewingPlayer, gameState.phase) {
+        if (gameState.phaseEnum() == GamePhase.DEAL_LOTS && viewingPlayer != null && viewingPlayer.lotSelectionDone) {
+            viewingPlayer.pendingKeptLotIds.toSet()
+        } else {
+            emptySet()
+        }
+    }
     val stagedBuildLotIds = remember(gameState.stagedBuilds, viewingPlayerId, gameState.phase) {
         if (gameState.phaseEnum() == GamePhase.BUILD && viewingPlayerId != null && viewingPlayer?.doneBuilding == false) {
             gameState.buildingPlacementStateFor(viewingPlayerId).recentActions.map { it.lotId }.toSet()
@@ -752,6 +759,7 @@ fun ChinatownBoardCanvas(
                     val bizType = BusinessType.fromNameSafe(lotState.businessType)
                     val isDealt = spec.lotId in dealtLotSet
                     val isSelectedKeep = spec.lotId in selectedKeepLots
+                    val isMyPendingKept = spec.lotId in myPendingKeptSet
                     val isInspected = spec.lotId == inspectedLotId
                     val isCompleted = spec.lotId in completedLotIds
                     val isBuildableHighlight = gameState.phaseEnum() == GamePhase.BUILD &&
@@ -887,6 +895,7 @@ fun ChinatownBoardCanvas(
                             style = Stroke(width = cellSize * 0.032f),
                         )
 
+                        val myPendingColor = if (isMyPendingKept) viewingPlayer?.id?.let { playerColorMap[it] } else null
                         if (ownerColor != null) {
                             // Glossy 3D-shaded Lacquered Wooden Ownership Marker Disc
                             val discRadius = rect.width * 0.39f
@@ -914,6 +923,24 @@ fun ChinatownBoardCanvas(
                                 style = Stroke(width = cellSize * 0.032f),
                             )
                             numPaint.color = android.graphics.Color.rgb(255, 250, 240)
+                        } else if (myPendingColor != null) {
+                            // Viewing player's own finalized selection while others remain secret
+                            val discRadius = rect.width * 0.39f
+                            drawCircle(
+                                color = myPendingColor.copy(alpha = 0.45f),
+                                radius = discRadius,
+                                center = rect.center,
+                            )
+                            drawCircle(
+                                color = BurnishedGoldBright.copy(alpha = 0.85f),
+                                radius = discRadius * 0.88f,
+                                center = rect.center,
+                                style = Stroke(
+                                    width = (cellSize * 0.045f).coerceAtLeast(1.6f),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                                ),
+                            )
+                            numPaint.color = android.graphics.Color.rgb(66, 40, 20)
                         } else {
                             numPaint.color = if (isSelectedKeep) {
                                 android.graphics.Color.rgb(125, 17, 17)
