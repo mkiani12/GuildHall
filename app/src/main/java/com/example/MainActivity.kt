@@ -1718,9 +1718,9 @@ fun GuildHallApp(
                 )
             }
 
-            // Global GitHub Release Update Notification Dialog (user explicitly decides whether to update)
+            // Global GitHub Release Update Notification Dialog (suppressed in dev/debug builds)
             val availableUpdate = (uiState.updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
-            if (uiState.showUpdateDialog && availableUpdate != null) {
+            if (!BuildConfig.DEBUG && uiState.showUpdateDialog && availableUpdate != null) {
                 UpdateAvailableDialog(
                     currentVersion = uiState.currentAppVersion,
                     release = availableUpdate,

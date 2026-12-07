@@ -515,10 +515,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         currentOnlineUser()?.uid?.takeIf { it.isNotBlank() }?.let { signedInUid ->
             startOnlineObserversForSignedInUser(signedInUid)
         }
-        // Automatically check GitHub latest release in the background on startup
-        viewModelScope.launch {
-            delay(1_200L)
-            checkForAppUpdates(manual = false)
+        // Automatically check GitHub latest release in the background on startup (disabled in dev mode)
+        if (!BuildConfig.DEBUG) {
+            viewModelScope.launch {
+                delay(1_200L)
+                checkForAppUpdates(manual = false)
+            }
         }
     }
 
@@ -1312,7 +1314,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             val result = updateManager.checkForUpdates(currentVersion)
             _uiState.update { cur ->
-                val shouldPrompt = result is UpdateCheckState.UpdateAvailable &&
+                val shouldPrompt = !BuildConfig.DEBUG &&
+                    result is UpdateCheckState.UpdateAvailable &&
                     (manual || cur.skippedUpdateTag != result.release.tagName)
                 cur.copy(
                     updateCheckState = result,
@@ -1323,6 +1326,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun openUpdateDialogIfAvailable() {
+        if (BuildConfig.DEBUG) return
         val state = _uiState.value.updateCheckState
         if (state is UpdateCheckState.UpdateAvailable) {
             _uiState.update { it.copy(showUpdateDialog = true) }
