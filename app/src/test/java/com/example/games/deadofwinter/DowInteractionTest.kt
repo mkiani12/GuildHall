@@ -14,6 +14,7 @@ import com.example.core.theme.GuildHallTheme
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.engine.DowBiteChoice
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowModule
@@ -29,6 +30,7 @@ import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.deadofwinter.viewmodel.DowUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -105,6 +107,9 @@ class DowInteractionTest {
         render(vm)
         composeRule.onNodeWithText("End Turn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
+        // Unspent action dice make the deck ask for a second tap before the turn ends.
+        composeRule.onNodeWithText("End Turn").performClick()
+        composeRule.waitForIdle()
         val next = vm.uiState.value.gameState
         assertTrue(next != null)
         assertTrue(next!!.activePlayer()!!.id != activeId || next.phaseEnum() == DowPhase.COLONY_PHASE)
@@ -125,7 +130,7 @@ class DowInteractionTest {
             ),
         )
         render(vm)
-        composeRule.onNodeWithText("Play Item").performClick()
+        composeRule.onNodeWithText("Item").performClick()
         composeRule.onNodeWithText("Hand & Equipment").assertIsDisplayed()
     }
 
@@ -154,7 +159,7 @@ class DowInteractionTest {
         )
         render(vm)
         composeRule.onNodeWithText(card.titleEn).assertIsDisplayed()
-        composeRule.onAllNodesWithText("CHOOSE")[0].performClick()
+        composeRule.onAllNodesWithText("Choose")[0].performClick()
         composeRule.waitForIdle()
         assertNull(vm.uiState.value.gameState?.activeCrossroads)
     }
@@ -187,10 +192,36 @@ class DowInteractionTest {
         render(vm)
         composeRule.onNodeWithText("Search result").assertIsDisplayed()
         val handBefore = active.hand.size
+        // The drawer lifts a card on the first tap and keeps it on the second.
+        composeRule.onAllNodesWithText(DowContent.itemById(drawn.first())!!.name)[0].performClick()
+        composeRule.waitForIdle()
         composeRule.onAllNodesWithText(DowContent.itemById(drawn.first())!!.name)[0].performClick()
         composeRule.waitForIdle()
         assertNull(vm.uiState.value.gameState?.pendingSearch)
         assertEquals(handBefore + 1, vm.uiState.value.gameState?.playerById(active.id)?.hand?.size)
+    }
+
+    @Test
+    fun pendingBiteCanBeAnsweredWithoutSoftLock() {
+        val vm = DowSessionViewModel(application)
+        val base = humanState(9)
+        val active = base.activePlayer()!!
+        val source = active.livingSurvivors().first()
+        val withBite = DowEngine.beginBiteSpread(base, active.id, source.instanceId)
+        val pending = withBite.pendingBite
+        assertNotNull("Expected a spread candidate at the colony", pending)
+        val waiting = pending!!.waitingForPlayerId ?: pending.targetPlayerId
+        setState(
+            vm,
+            DowUiState(
+                localPlayerId = waiting,
+                localDisplayName = base.playerById(waiting)?.name ?: "Reza",
+                gameState = withBite,
+                viewingPlayerId = waiting,
+            ),
+        )
+        vm.chooseBiteSpread(DowBiteChoice.KILL)
+        assertNull(vm.uiState.value.gameState?.pendingBite)
     }
 
     @Test
@@ -217,7 +248,7 @@ class DowInteractionTest {
             ),
         )
         render(vm)
-        composeRule.onNodeWithText("Keep them").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("KEEP THEM").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         val after = vm.uiState.value.gameState
         assertTrue(after != null)
@@ -250,7 +281,7 @@ class DowInteractionTest {
         )
         render(vm) { exited = true }
         composeRule.onNodeWithText("The Colony Endures").assertIsDisplayed()
-        composeRule.onNodeWithText("Exit to Guild Hall").performClick()
+        composeRule.onNodeWithText("Return to Hall").performClick()
         assertTrue(exited)
     }
 
@@ -270,7 +301,7 @@ class DowInteractionTest {
         )
         render(vm)
         composeRule.onNodeWithTag("dead_of_winter_board").assertIsDisplayed()
-        composeRule.onNodeWithText("DEAD OF WINTER").assertIsDisplayed()
+        composeRule.onAllNodesWithText("THE COLONY")[0].assertIsDisplayed()
         composeRule.onNodeWithText("+").performClick()
         composeRule.onNodeWithText("−").performClick()
         composeRule.onNodeWithText("FIT").performClick()

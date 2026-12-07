@@ -83,6 +83,22 @@ class DowRenderSnapshotTest {
         shadowOf(Looper.getMainLooper()).idle()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
+        // The snapshot is still written for inspection, but a blank or single-color frame now
+        // fails instead of silently becoming a useless artifact.
+        val sampled = mutableSetOf<Int>()
+        var x = 0
+        while (x < width) {
+            var y = 0
+            while (y < height) {
+                sampled.add(bitmap.getPixel(x, y))
+                y += 16
+            }
+            x += 16
+        }
+        org.junit.Assert.assertTrue(
+            "$name rendered only ${sampled.size} sampled colors",
+            sampled.size > 8,
+        )
         val dir = File("/tmp/dow_shots").apply { mkdirs() }
         FileOutputStream(File(dir, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         controller.pause().stop().destroy()

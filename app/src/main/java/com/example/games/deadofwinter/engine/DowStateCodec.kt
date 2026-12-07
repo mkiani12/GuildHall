@@ -20,7 +20,8 @@ object DowStateCodec {
     private val actionAdapter = moshi.adapter(DowAction::class.java)
 
     fun stateToJson(state: DowGameState): String = stateAdapter.toJson(state)
-    fun stateFromJson(json: String): DowGameState? = runCatching { stateAdapter.fromJson(json) }.getOrNull()
+    fun stateFromJson(json: String): DowGameState? =
+        runCatching { stateAdapter.fromJson(json) }.getOrNull()?.let { DowEngine.migrateState(it) }
     fun actionToJson(action: DowAction): String = actionAdapter.toJson(action)
     fun actionFromJson(json: String): DowAction? = runCatching { actionAdapter.fromJson(json) }.getOrNull()
 
@@ -84,6 +85,9 @@ object DowStateCodec {
             voteYes = payload["voteYes"] as? Boolean ?: false,
             entranceIndex = (payload["entranceIndex"] as? Number)?.toInt() ?: -1,
             amount = (payload["amount"] as? Number)?.toInt() ?: 0,
+            dieId = payload["dieId"] as? String,
+            biteChoice = payload["biteChoice"] as? String,
+            autoPick = payload["autoPick"] as? Boolean ?: true,
         )
     }
 }

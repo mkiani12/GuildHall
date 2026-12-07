@@ -21,13 +21,34 @@ object DowBotAi {
 
     private data class Candidate(val action: DowAction, val score: Int)
 
-    fun chooseNextAction(state: DowGameState, random: Random = Random.Default): DowAction? {
+    fun chooseNextAction(state: DowGameState, random: Random? = null): DowAction? {
         if (state.isOver()) return null
+        val rng = random ?: Random(
+            state.sessionId.hashCode().toLong() * 31L + state.round * 131L + state.revision,
+        )
         if (state.players.isNotEmpty() && state.players.all { it.isEliminated }) {
             return DowAction(senderId = state.players.first().id, actionType = DowActionTypes.END_TURN)
         }
         if (state.activePlayer()?.isEliminated == true) {
             return DowAction(senderId = state.activePlayer()!!.id, actionType = DowActionTypes.END_TURN)
+        }
+
+        state.pendingBite?.let { pending ->
+            val waiting = pending.waitingForPlayerId ?: pending.targetPlayerId
+            val player = state.playerById(waiting) ?: return null
+            if (!player.isBot) return null
+            val target = player.survivorById(pending.targetSurvivorId)
+            val influence = target?.let { DowEngine.survivorInfluence(state, player, it) } ?: 0
+            val choice = if (state.colony.morale <= 2 || influence >= 5 || target?.isLeader == true) {
+                DowBiteChoice.KILL
+            } else {
+                DowBiteChoice.ROLL
+            }
+            return DowAction(
+                senderId = waiting,
+                actionType = DowActionTypes.CHOOSE_BITE_SPREAD,
+                biteChoice = choice.name,
+            )
         }
 
         state.pendingSearch?.let { pending ->
@@ -106,7 +127,7 @@ object DowBotAi {
             DowBotDifficulty.MEDIUM -> 3
             DowBotDifficulty.HARD -> 1
         }
-        return candidates.maxByOrNull { it.score + random.nextInt(0, jitter + 1) }?.action
+        return candidates.maxByOrNull { it.score + rng.nextInt(0, jitter + 1) }?.action
             ?: DowAction(senderId = active.id, actionType = DowActionTypes.END_TURN)
     }
 
@@ -256,6 +277,7 @@ object DowBotAi {
             val canPay = def.abilityCost == 0 || bot.unusedDice.any { it >= def.abilityCost }
             if (!canPay) return@mapNotNull null
             val zombies = zombiesAt(state, survivor.locationId)
+            var chosenDie = -1
             val score = when (def.abilityKind) {
                 DowAbilityKind.FREE_BARRICADE -> if (state.colony.morale <= 3 || zombies >= 1) 55 else 20
                 DowAbilityKind.KILL_ZOMBIES -> if (zombies > 0) 60 + zombies * 3 else 0
@@ -265,7 +287,25 @@ object DowBotAi {
                 DowAbilityKind.GAIN_MORALE -> if (state.colony.morale <= 4) 55 else 10
                 DowAbilityKind.SACRIFICE_MORALE -> if (state.colony.morale <= 3 && bot.livingSurvivors().size > 2) 35 else 0
                 DowAbilityKind.EXTRA_MOVE -> if (survivor.movedThisTurn) 35 else 10
-                DowAbilityKind.REROLL_DIE -> if (bot.unusedDice.any { it <= 2 }) 40 else 0
+                DowAbilityKind.REROLL_DIE -> {
+                    // 100 × (P(new >= 4) − P(old >= 4)) using the die's own face table.
+                    val threshold = 4
+                    val dice = DowDiceSystem.legacyDice(bot).filter { !it.spent }
+                    val best = dice.indices.maxByOrNull { index ->
+                        DowDiceSystem.pAtLeast(dice[index].kindId, threshold) -
+                            if (dice[index].rank >= threshold) 1.0 else 0.0
+                    }
+                    val gain = best?.let { index ->
+                        DowDiceSystem.pAtLeast(dice[index].kindId, threshold) -
+                            if (dice[index].rank >= threshold) 1.0 else 0.0
+                    } ?: 0.0
+                    if (gain > 0.1) {
+                        chosenDie = best ?: -1
+                        (gain * 100).toInt()
+                    } else {
+                        0
+                    }
+                }
                 DowAbilityKind.DRAW_ITEM -> if (survivor.locationId != DowBoard.COLONY_ID) 35 else 0
                 DowAbilityKind.CRISIS_STUDY -> if (state.currentCrisisId != null) 15 else 0
                 DowAbilityKind.REMOVE_NOISE -> if (survivor.locationId != DowBoard.COLONY_ID) 15 else 0
@@ -278,7 +318,11 @@ object DowBotAi {
                     senderId = bot.id,
                     actionType = DowActionTypes.USE_ABILITY,
                     survivorId = survivor.instanceId,
-                    dieIndex = if (def.abilityCost > 0) bot.unusedDice.indexOfFirst { it >= def.abilityCost } else -1,
+                    dieIndex = when {
+                        def.abilityKind == DowAbilityKind.REROLL_DIE && chosenDie >= 0 -> chosenDie
+                        def.abilityCost > 0 -> bot.unusedDice.indexOfFirst { it >= def.abilityCost }
+                        else -> -1
+                    },
                 ),
                 score,
             )
@@ -356,6 +400,9 @@ object DowBotAi {
             var score = zombies * 11 + if (atColony) 20 else 0
             if (goal?.type == DowGoalType.KILL_ZOMBIES) score += 25
             if (state.colony.morale <= 2) score += 15
+            if (!ignoresAttackExposure(survivor)) {
+                score -= riskPenalty(state, bot, survivor, DowExposureCause.ATTACK_ZOMBIE, difficulty, survivor.locationId)
+            }
             Candidate(
                 DowAction(
                     senderId = bot.id,
@@ -469,6 +516,9 @@ object DowBotAi {
                 if (destination == DowBoard.GROCERY && state.colony.food <= 2) score += 12
                 if (destination == DowBoard.HOSPITAL && bot.livingSurvivors().any { it.totalWounds() > 0 }) score += 10
                 if (location.zombies >= 2) score -= 4
+                if (!ignoresMoveExposure(bot, survivor)) {
+                    score -= riskPenalty(state, bot, survivor, DowExposureCause.MOVE, difficulty, destination)
+                }
                 Candidate(
                     DowAction(
                         senderId = bot.id,
@@ -568,4 +618,76 @@ object DowBotAi {
     private fun zombiesAt(state: DowGameState, locationId: String): Int =
         if (locationId == DowBoard.COLONY_ID) state.colony.entranceZombies.sum()
         else state.locations[locationId]?.let { it.zombies + it.specialZombies + it.bandits } ?: 0
+
+    // -----------------------------------------------------------------------
+    // Exposure risk (same odds for every difficulty; only chains/tolerance differ)
+    // -----------------------------------------------------------------------
+
+    private fun ignoresAttackExposure(survivor: DowSurvivorState): Boolean =
+        DowContent.survivorById(survivor.cardId)?.abilityKind == DowAbilityKind.ATTACK_NO_EXPOSURE
+
+    private fun ignoresMoveExposure(bot: DowPlayerState, survivor: DowSurvivorState): Boolean =
+        bot.freeMoves > 0 ||
+            DowContent.survivorById(survivor.cardId)?.abilityKind == DowAbilityKind.MOVE_NO_EXPOSURE
+
+    /**
+     * Raw expected deaths for one exposure roll, using the same dice at every difficulty.
+     * EASY is a flat 1/12 bite; MEDIUM uses the exact face table without chains; HARD adds the
+     * chain expectation and the survivor's wound limit.
+     */
+    fun exposureRisk(
+        state: DowGameState,
+        playerId: String,
+        survivorId: String,
+        cause: DowExposureCause,
+        difficulty: DowBotDifficulty,
+        locationId: String,
+    ): Double {
+        val player = state.playerById(playerId) ?: return 0.0
+        val survivor = player.survivorById(survivorId) ?: return 0.0
+        val definition = DowContent.survivorById(survivor.cardId)
+        val kindId = DowEngine.exposureKindFor(state, survivor, cause)
+        val basePolicy = DowDiceSystem.policyFor(definition)
+        val overrideCause = definition?.exposureOverrideCause
+        val overrideApplies = overrideCause.isNullOrBlank() ||
+            overrideCause.equals("ANY", ignoreCase = true) ||
+            overrideCause.equals(cause.name, ignoreCase = true)
+        val policy = if (overrideApplies) basePolicy else basePolicy.copy(faceOverride = emptyMap())
+        val others = state.survivorsAt(locationId).count { (_, other) ->
+            other.instanceId != survivor.instanceId &&
+                DowDiceSystem.canReceiveSpread(DowContent.survivorById(other.cardId))
+        }
+        return when (difficulty) {
+            DowBotDifficulty.EASY -> 1.0 / 12.0
+            DowBotDifficulty.MEDIUM -> DowDiceSystem.odds(kindId).pBitten
+            DowBotDifficulty.HARD -> DowDiceSystem.expectedDeaths(
+                kindId = kindId,
+                currentWounds = survivor.totalWounds(),
+                othersAtLocation = others,
+                policy = policy,
+            )
+        }
+    }
+
+    /**
+     * EASY uses a flat 1/12 bite and ignores chains; MEDIUM uses the exact face table but ignores
+     * chains; HARD uses the exact table plus chain deaths and morale weighting. No difficulty has
+     * different dice.
+     */
+    private fun riskPenalty(
+        state: DowGameState,
+        bot: DowPlayerState,
+        survivor: DowSurvivorState,
+        cause: DowExposureCause,
+        difficulty: DowBotDifficulty,
+        locationId: String,
+    ): Int {
+        val risk = exposureRisk(state, bot.id, survivor.instanceId, cause, difficulty, locationId)
+        if (risk <= 0.0) return 0
+        val influence = DowEngine.survivorInfluence(state, bot, survivor)
+        val strategic = risk *
+            (1.0 + influence / 4.0 + if (survivor.isLeader) 1.0 else 0.0) *
+            (if (state.colony.morale <= 2) 2.0 else 1.0)
+        return (strategic * 40).toInt()
+    }
 }

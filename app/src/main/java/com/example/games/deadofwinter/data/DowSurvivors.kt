@@ -108,6 +108,7 @@ object DowSurvivors {
         abilityKind = DowAbilityKind.FLAVOR, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = false, passive = true,
         abilityText = "It takes 4 or more wound tokens to kill Buddy instead of 3.", abilityTextFa = "توانایی روایی ویژه؛ در این نسخه دیجیتال اثر مکانیکی مستقیم ندارد.", tags = listOf(),
+        woundLimit = 4,
     ),
     DowSurvivorDef(
         id = "carla_thompson", name = "Carla Thompson", role = "Police Dispatcher", roleFa = "اپراتور پلیس",
@@ -276,6 +277,7 @@ object DowSurvivors {
         abilityKind = DowAbilityKind.FROSTBITE_TO_WOUND, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = false, passive = true,
         abilityText = "If Harman would receive a frostbite wound, he received a wound instead.", abilityTextFa = "سرمازدگی را به زخم معمولی تبدیل می‌کند.", tags = listOf(),
+        frostbitePolicy = DowSurvivorDef.POLICY_TO_WOUND,
     ),
     DowSurvivorDef(
         id = "hawk_wheeler", name = "Hawk Wheeler", role = "Cowgirl", roleFa = "گاوچران",
@@ -301,9 +303,11 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "hugo_valentine", name = "Hugo Valentine", role = "Bike Messenger", roleFa = "پیک دوچرخه",
         influence = 1, attack = 2, search = 2, set = DowSet.LONG_NIGHT,
-        abilityKind = DowAbilityKind.MOVE_NO_EXPOSURE, abilityValue = 1, abilityCost = 0,
+        abilityKind = DowAbilityKind.EXPOSURE_FACE_OVERRIDE, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = false, passive = true,
         abilityText = "When moving Hugo, all results on the exposure die count as blanks except for the Bitten symbol.", abilityTextFa = "هنگام حرکت، تاس مواجهه نمی‌ریزد.", tags = listOf(),
+        exposureFaceOverride = mapOf("WOUND" to "BLANK", "FROSTBITE" to "BLANK"),
+        exposureOverrideCause = "MOVE",
     ),
     DowSurvivorDef(
         id = "james_meyers", name = "James Meyers", role = "Psychiatrist", roleFa = "روان‌پزشک",
@@ -514,6 +518,8 @@ object DowSurvivors {
         abilityKind = DowAbilityKind.BITE_TO_WOUND, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = false, passive = true,
         abilityText = "When rolling for exposure with Sparky if you roll a bite, treat it as if you rolled a wound. When spreading a bite effect, ignore Sparky.", abilityTextFa = "نتیجه گاز گرفتن را به زخم تبدیل می‌کند.", tags = listOf(),
+        bitePolicy = DowSurvivorDef.POLICY_TO_WOUND,
+        biteSpreadPolicy = DowSurvivorDef.POLICY_IGNORED,
     ),
     DowSurvivorDef(
         id = "talia_jones", name = "Talia Jones", role = "Fortune Teller", roleFa = "فالگیر",

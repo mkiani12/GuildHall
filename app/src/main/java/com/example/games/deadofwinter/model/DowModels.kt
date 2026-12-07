@@ -5,7 +5,6 @@ import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.chinatown.model.GameMode
 import com.squareup.moshi.JsonClass
-
 /**
  * Dead of Winter: A Crossroads Game — digital table adaptation for GuildHall.
  *
@@ -76,6 +75,8 @@ enum class DowAbilityKind {
     MOVE_NO_EXPOSURE,
     BITE_TO_WOUND,
     BITE_SPREAD_IMMUNE,
+    BITE_SPREAD_IGNORED,
+    EXPOSURE_FACE_OVERRIDE,
     SEARCH_EXTRA,
     INFLUENCE_BONUS,
     FOOD_UPKEEP,
@@ -239,12 +240,14 @@ data class DowPlayerState(
     val votedThisTurn: Boolean = false,
     val privateIntel: List<String> = emptyList(),
     val stats: DowPlayerStats = DowPlayerStats(),
+    val dice: List<DowDieInstance> = emptyList(),
 ) {
     fun botDifficultyEnum(): DowBotDifficulty = DowBotDifficulty.fromNameSafe(botDifficulty)
     fun livingSurvivors(): List<DowSurvivorState> = survivors.filter { !it.isDead }
     fun survivorById(id: String?): DowSurvivorState? = survivors.firstOrNull { it.instanceId == id }
     fun leader(): DowSurvivorState? = survivors.firstOrNull { it.isLeader && !it.isDead }
     fun totalInfluence(): Int = livingSurvivors().sumOf { it.influenceOrDefault() }
+    fun unspentDice(): List<DowDieInstance> = dice.filter { !it.spent }
 }
 
 @Immutable
@@ -261,10 +264,14 @@ data class DowSurvivorState(
     val movedThisTurn: Boolean = false,
     val abilityUsedThisRound: Boolean = false,
     val isDead: Boolean = false,
+    val influence: Int = 0,
+    val woundLimit: Int = 3,
 ) {
     fun totalWounds(): Int = wounds + frostbite + despair
-    fun isAlive(): Boolean = !isDead && totalWounds() < 3
-    fun influenceOrDefault(): Int = 0
+    fun isAlive(): Boolean = !isDead && totalWounds() < woundLimit.coerceAtLeast(1)
+    fun influenceOrDefault(): Int = influence
+    /** True when one more wound token would kill this survivor. */
+    fun isAtDeathThreshold(): Boolean = totalWounds() >= woundLimit.coerceAtLeast(1) - 1
 }
 
 @Immutable
@@ -279,6 +286,7 @@ data class DowLocationState(
     val itemDeck: List<String> = emptyList(),
     val itemDiscard: List<String> = emptyList(),
     val traps: Int = 0,
+    val exposureDieKind: String? = null,
 )
 
 @Immutable
@@ -302,7 +310,16 @@ data class DowColonyState(
     val improvements: List<DowImprovementState> = emptyList(),
     val bullets: Int = 0,
     val explosionMarkers: Int = 0,
-)
+    val helplessPeople: List<DowHelplessState> = emptyList(),
+    val exposureDieKind: String? = null,
+) {
+    /**
+     * Number of named people in the care corner. Falls back to the legacy `helpless` mirror when
+     * an old save has no named tokens yet.
+     */
+    fun inCareCount(): Int =
+        if (helplessPeople.isNotEmpty()) helplessPeople.count { it.status == "IN_CARE" } else helpless.coerceAtLeast(0)
+}
 
 @Immutable
 @JsonClass(generateAdapter = true)
@@ -353,6 +370,78 @@ data class DowPendingExile(
 
 @Immutable
 @JsonClass(generateAdapter = true)
+data class DowRngState(
+    val seed: Long = 0L,
+    val draws: Long = 0L,
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DowDieInstance(
+    val id: String,
+    val kindId: String,
+    val faceId: String,
+    val rank: Int,
+    val spent: Boolean = false,
+    val origin: String = "TURN_ROLL",
+    val ownerSurvivorId: String? = null,
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DowPendingBite(
+    val locationId: String,
+    val sourceSurvivorId: String,
+    val sourceKindId: String,
+    val targetPlayerId: String,
+    val targetSurvivorId: String,
+    val depth: Int = 1,
+    val waitingForPlayerId: String? = null,
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DowHelplessState(
+    val instanceId: String,
+    val nameEn: String,
+    val nameFa: String,
+    val portraitSeed: Int,
+    val arrivedRound: Int = 1,
+    val takenInByPlayerId: String? = null,
+    val sourceCardId: String? = null,
+    val status: String = "IN_CARE",
+)
+
+/** Original names for the colony care corner; no copyrighted card text or names. */
+object DowHelplessPool {
+    val names: List<Pair<String, String>> = listOf(
+        "Ada Whitfield" to "آدا ویتفیلد",
+        "Milton Reyes" to "میلتون ریس",
+        "Cora Bell" to "کورا بل",
+        "Emmett Shaw" to "امت شاو",
+        "Iris Nakamura" to "آیریس ناکامورا",
+        "Walter Boone" to "والتر بون",
+        "Nellie Frost" to "نلی فراست",
+        "August Pike" to "آگوست پایک",
+        "Ruth Okafor" to "روث اوکافور",
+        "Silas Vance" to "سایلاس ونس",
+        "Dora Lindqvist" to "دورا لیندکویست",
+        "Henry Calloway" to "هنری کالووی",
+        "Mabel Ortiz" to "میبل اورتیز",
+        "Stanley Krupa" to "استنلی کروپا",
+        "Vera Haddad" to "ورا حداد",
+        "Amos Petrov" to "آموس پتروف",
+    )
+
+    fun forIndex(index: Int): Pair<String, String> = names[Math.floorMod(index, names.size)]
+
+    fun portraitSeedFor(index: Int): Int = 7000 + Math.floorMod(index, names.size) * 37
+
+    fun instanceIdFor(index: Int): String = "hl_$index"
+}
+
+@Immutable
+@JsonClass(generateAdapter = true)
 data class DowActiveCrossroads(
     val cardId: String,
     val playerId: String,
@@ -367,6 +456,8 @@ data class DowLogEntry(
     val summary: String,
     val category: String = "INFO",
     val privateToPlayerId: String? = null,
+    val key: String? = null,
+    val args: List<String> = emptyList(),
 )
 
 @Immutable
@@ -377,6 +468,12 @@ data class DowDiceRoll(
     val face: String? = null,
     val survivorId: String? = null,
     val playerId: String? = null,
+    val dieKind: String = "",
+    val sides: Int = 0,
+    val faceId: String? = null,
+    val rank: Int? = null,
+    val spreadDepth: Int = 0,
+    val targetSurvivorId: String? = null,
 )
 
 @Immutable
@@ -439,6 +536,14 @@ data class DowGameState(
     val totalHelplessLost: Int = 0,
     val colonyZombieEntranceCursor: Int = 0,
     val turnsCompletedThisRound: Int = 0,
+    val schemaVersion: Int = 0,
+    val diceProfile: String = "STANDARD",
+    val rng: DowRngState = DowRngState(),
+    val pendingBite: DowPendingBite? = null,
+    val nextDieSeq: Int = 0,
+    val nextLogSeq: Int = 0,
+    val rollFeed: List<DowDiceRoll> = emptyList(),
+    val nextHelplessSeq: Int = 0,
 ) {
     fun phaseEnum(): DowPhase = DowPhase.entries.firstOrNull { it.name == phase } ?: DowPhase.PLAYER_TURNS
     fun modeEnum(): GameMode = GameMode.entries.firstOrNull { it.name == mode } ?: GameMode.PASS_AND_PLAY
@@ -458,7 +563,7 @@ data class DowGameState(
         allSurvivors().filter { it.second.locationId == locationId && !it.second.isDead }
     fun occupiedSurvivorSpaces(locationId: String): Int {
         val active = survivorsAt(locationId).size
-        return if (locationId == DowBoard.COLONY_ID) active + colony.helpless else active
+        return if (locationId == DowBoard.COLONY_ID) active + colony.inCareCount() else active
     }
     fun survivorCard(cardId: String?): DowSurvivorDef? = cardId?.let(DowContent::survivorById)
     fun itemDef(itemId: String?): DowItemDef? = itemId?.let(DowContent::itemById)
@@ -491,6 +596,7 @@ object DowActionTypes {
     const val HEARTBEAT = "DOW_HEARTBEAT"
     const val DISCONNECT = "DOW_DISCONNECT"
     const val RECLAIM_SEAT = "DOW_RECLAIM_SEAT"
+    const val CHOOSE_BITE_SPREAD = "DOW_CHOOSE_BITE_SPREAD"
 }
 
 @Immutable
@@ -515,6 +621,9 @@ data class DowAction(
     val voteYes: Boolean = false,
     val entranceIndex: Int = -1,
     val autoFinalize: Boolean = true,
+    val dieId: String? = null,
+    val biteChoice: String? = null,
+    val autoPick: Boolean = true,
 )
 
 @Immutable
@@ -568,7 +677,22 @@ data class DowSurvivorDef(
     val abilityOncePerRound: Boolean = true,
     val passive: Boolean = false,
     val tags: List<String> = emptyList(),
-)
+    val woundLimit: Int = 3,
+    val portraitSeed: Int = id.hashCode(),
+    val exposureDieKind: String? = null,
+    val frostbitePolicy: String = POLICY_STANDARD,
+    val bitePolicy: String = POLICY_STANDARD,
+    val biteSpreadPolicy: String = POLICY_STANDARD,
+    val exposureFaceOverride: Map<String, String> = emptyMap(),
+    val exposureOverrideCause: String = "MOVE",
+) {
+    companion object {
+        const val POLICY_STANDARD = "STANDARD"
+        const val POLICY_TO_WOUND = "TO_WOUND"
+        const val POLICY_IGNORED = "IGNORED"
+        const val POLICY_IMMUNE = "IMMUNE"
+    }
+}
 
 @Immutable
 data class DowItemDef(

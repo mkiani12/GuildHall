@@ -24,6 +24,7 @@ import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowBotAi
+import com.example.games.deadofwinter.engine.DowBiteChoice
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.engine.DowStateCodec
 import com.example.games.deadofwinter.model.*
@@ -649,6 +650,19 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         DowAction(senderId = localActorId(), actionType = DowActionTypes.RESOLVE_COLONY_PHASE),
     )
 
+    /**
+     * Answers a pending bite spread. The engine auto-resolves chains during normal play, but a
+     * decoded or future state may pause on `pendingBite`; without this dispatcher the match would
+     * reject every other action and soft-lock.
+     */
+    fun chooseBiteSpread(choice: DowBiteChoice) = sendLocalAction(
+        DowAction(
+            senderId = localActorId(),
+            actionType = DowActionTypes.CHOOSE_BITE_SPREAD,
+            biteChoice = choice.name,
+        ),
+    )
+
     private fun localActorId(): String {
         val state = _uiState.value
         return when (state.gameState?.modeEnum()) {
@@ -847,8 +861,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         botTurnJob?.cancel()
         val state = _uiState.value.gameState ?: return
         if (state.isOver() || !isAuthoritative()) return
+        val pendingBitePlayer = state.pendingBite?.let { pending ->
+            pending.waitingForPlayerId ?: pending.targetPlayerId
+        }
+        val pendingBiteBot = pendingBitePlayer != null && state.playerById(pendingBitePlayer)?.isBot == true
         val shouldRun = state.activePlayer()?.isBot == true ||
             state.phaseEnum() == DowPhase.COLONY_PHASE ||
+            pendingBiteBot ||
             state.pendingExile?.waitingFor?.any { state.playerById(it)?.isBot == true } == true
         if (!shouldRun) return
         botTurnJob = viewModelScope.launch {
@@ -862,6 +881,14 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             } else {
                 // Never deadlock on a malformed bot decision: end the turn / resolve the phase.
                 val fallback = when {
+                    latest.pendingBite != null -> {
+                        val pending = latest.pendingBite
+                        DowAction(
+                            senderId = pending.waitingForPlayerId ?: pending.targetPlayerId,
+                            actionType = DowActionTypes.CHOOSE_BITE_SPREAD,
+                            biteChoice = DowBiteChoice.KILL.name,
+                        )
+                    }
                     latest.phaseEnum() == DowPhase.COLONY_PHASE -> DowAction(senderId = action.senderId, actionType = DowActionTypes.RESOLVE_COLONY_PHASE)
                     latest.activePlayer()?.isBot == true -> DowAction(senderId = latest.activePlayer()!!.id, actionType = DowActionTypes.END_TURN)
                     else -> null

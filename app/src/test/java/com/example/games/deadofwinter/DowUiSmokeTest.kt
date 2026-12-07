@@ -3,6 +3,8 @@ package com.example.games.deadofwinter
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -112,6 +114,106 @@ class DowUiSmokeTest {
     }
 
     @Test
+    @Config(qualifiers = "w533dp-h320dp-mdpi")
+    fun compactLandscapeHudKeepsASingleRow() {
+        val vm = DowSessionViewModel(application)
+        val state = matchState()
+        val uiState = DowUiState(
+            localPlayerId = state.players.first().id,
+            localDisplayName = state.players.first().name,
+            gameState = state,
+            viewingPlayerId = state.players.first().id,
+        )
+        composeRule.setContent {
+            GuildHallTheme {
+                DowMatchWorkspaceScreen(
+                    uiState = uiState,
+                    nearbyState = com.example.core.multiplayer.nearby.NearbyConnectionUiState(),
+                    strings = DowStrings(false),
+                    viewModel = vm,
+                    soundEnabled = true,
+                    onToggleSound = {},
+                    onExitToHub = {},
+                )
+            }
+        }
+        // 533x320 is the tight landscape phone target: the HUD must stay one 48dp row so the
+        // board keeps its 57.5% height budget. A two-row HUD puts the crisis badge ~48dp lower.
+        val turnTop = composeRule.onNodeWithTag("dow_hud_turn").fetchSemanticsNode().boundsInRoot.top
+        val crisisTop = composeRule.onNodeWithTag("dow_hud_crisis").fetchSemanticsNode().boundsInRoot.top
+        org.junit.Assert.assertTrue(
+            "HUD rows diverged: turn top $turnTop, crisis top $crisisTop",
+            kotlin.math.abs(turnTop - crisisTop) < 32f,
+        )
+        // The colony plan owns morale/food/waste/care; the HUD must not duplicate them.
+        org.junit.Assert.assertEquals(
+            0,
+            composeRule.onAllNodesWithTag("dow_hud_morale").fetchSemanticsNodes().size,
+        )
+        composeRule.onNodeWithText("Move").assertIsDisplayed()
+        composeRule.onNodeWithText("End Turn").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w533dp-h320dp-mdpi", fontScale = 2.0f)
+    fun largeTextLandscapeKeepsTheBoardAndDeckUsable() {
+        val vm = DowSessionViewModel(application)
+        val state = matchState()
+        val uiState = DowUiState(
+            localPlayerId = state.players.first().id,
+            localDisplayName = state.players.first().name,
+            gameState = state,
+            viewingPlayerId = state.players.first().id,
+        )
+        composeRule.setContent {
+            GuildHallTheme {
+                DowMatchWorkspaceScreen(
+                    uiState = uiState,
+                    nearbyState = com.example.core.multiplayer.nearby.NearbyConnectionUiState(),
+                    strings = DowStrings(false),
+                    viewModel = vm,
+                    soundEnabled = true,
+                    onToggleSound = {},
+                    onExitToHub = {},
+                )
+            }
+        }
+        val boardHeight = composeRule.onNodeWithTag("dead_of_winter_board")
+            .fetchSemanticsNode().boundsInRoot.height
+        // Robolectric reports non-immersive system-bar insets, so this is lower than a real
+        // device; the regression it guards is the old portrait deck collapsing the board to 0.
+        org.junit.Assert.assertTrue(
+            "At fontScale 2.0 the board must not collapse; height was $boardHeight",
+            boardHeight > 60f,
+        )
+        composeRule.onNodeWithText("Move").assertIsDisplayed()
+        composeRule.onNodeWithText("End Turn").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w533dp-h320dp-mdpi")
+    fun compactColonyDoorsShowStateAndOpenTheDoorInspector() {
+        val state = matchState()
+        composeRule.setContent {
+            GuildHallTheme {
+                DowBoardCanvas(
+                    state = state,
+                    strings = DowStrings(false),
+                    selectedSurvivorId = null,
+                    selectedLocationId = null,
+                    onLocationTap = {},
+                    onSurvivorTap = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("dead_of_winter_board").assertIsDisplayed()
+        val door = composeRule.onAllNodesWithContentDescription("Door 01", substring = true)[0]
+        door.assertIsDisplayed()
+        door.performClick()
+        composeRule.onNodeWithText("Six doors. One stove. Everyone eats.").assertIsDisplayed()
+    }
+
+    @Test
     fun matchWorkspaceRendersBoardHudAndActions() {
         val vm = DowSessionViewModel(application)
         val state = matchState()
@@ -135,7 +237,7 @@ class DowUiSmokeTest {
             }
         }
         composeRule.onNodeWithTag("dead_of_winter_board").assertIsDisplayed()
-        composeRule.onNodeWithText("DEAD OF WINTER").assertIsDisplayed()
+        composeRule.onAllNodesWithText("THE COLONY")[0].assertIsDisplayed()
         composeRule.onNodeWithText("Move").assertIsDisplayed()
         composeRule.onNodeWithText("End Turn").assertIsDisplayed()
     }
