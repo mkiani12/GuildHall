@@ -83,6 +83,7 @@ import com.example.games.chinatown.model.ActionTypes
 import com.example.games.chinatown.model.BusinessType
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.GamePhase
+import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.PlayerAction
@@ -2848,6 +2849,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         gameId: String,
         recipients: List<Pair<String, String>>,
         preparationStageEnabled: Boolean = false,
+        initialExtraBoardState: Map<String, Any> = emptyMap(),
         onRoomReady: (gameId: String, roomCode: String) -> Unit = { _, _ -> },
     ) {
         if (gameId !in GameCatalog.registeredGameIds) {
@@ -2896,6 +2898,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     avatarId = snap.localAvatarId,
                     gameId = gameId,
                     preparationStageEnabled = preparationStageEnabled,
+                    initialExtraBoardState = initialExtraBoardState,
                 ).onSuccess { roomCode ->
                     val initialSummary = onlineRepo.buildInitialHostRoomSummary(
                         roomCode = roomCode,
@@ -2904,6 +2907,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         avatarId = snap.localAvatarId,
                         gameId = gameId,
                         preparationStageEnabled = preparationStageEnabled,
+                        initialExtraBoardState = initialExtraBoardState,
                     )
                     openOnlineRoom(roomCode, preloadedRoom = initialSummary)
                     var sentCount = 0
@@ -3868,6 +3872,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun createOnlineRoom(
         gameId: String = GameCatalog.CHINATOWN_ID,
         preparationStageEnabled: Boolean = false,
+        initialExtraBoardState: Map<String, Any> = emptyMap(),
         onCreated: (String) -> Unit = {},
     ) {
         if (gameId !in GameCatalog.registeredGameIds) {
@@ -3895,6 +3900,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     avatarId = avatarId,
                     gameId = gameId,
                     preparationStageEnabled = preparationStageEnabled,
+                    initialExtraBoardState = initialExtraBoardState,
                 )
                     .onSuccess { code ->
                         val initialSummary = repo.buildInitialHostRoomSummary(
@@ -3904,6 +3910,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             avatarId = avatarId,
                             gameId = gameId,
                             preparationStageEnabled = preparationStageEnabled,
+                            initialExtraBoardState = initialExtraBoardState,
                         )
                         _uiState.update { it.copy(isOnlineBusy = false) }
                         openOnlineRoom(code, preloadedRoom = initialSummary)
@@ -4464,11 +4471,37 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     // ==================== ONLINE PREPARATION STAGE (SHARED ALL 3 GAMES) ====================
 
+    private fun preservedLobbyBoardEntries(room: OnlineRoomSummary): Map<String, Any> =
+        room.rawBoardState.mapNotNull { (k, v) ->
+            if (v != null && k != "prepEnabled" && k != "prepJson") k to v else null
+        }.toMap()
+
+    fun updateOnlineRiskMatchOptions(options: RiskMatchOptions) {
+        val repo = getFirestoreRepo() ?: return
+        val uid = currentOnlineUser()?.uid ?: return
+        val room = _uiState.value.activeOnlineRoom ?: return
+        if (room.hostUid != uid || room.status != "LOBBY" || room.gameId != GameCatalog.RISK_ID) return
+        val safe = options.normalized()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isOnlineBusy = true) }
+            repo.publishHostLobbyBoardOptions(
+                roomCode = room.roomCode,
+                roomRevision = room.revision,
+                currentBoardState = room.rawBoardState,
+                optionsEntries = safe.toBoardStateEntries(),
+            ).onFailure { err ->
+                postBanner(err.message ?: "Could not update Risk match options.")
+            }
+            _uiState.update { it.copy(isOnlineBusy = false) }
+        }
+    }
+
     fun setOnlinePreparationEnabled(enabled: Boolean) {
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         val room = _uiState.value.activeOnlineRoom ?: return
         if (room.hostUid != uid || room.status != "LOBBY") return
+        val preserved = preservedLobbyBoardEntries(room)
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
             repo.publishHostLobbyPreparation(
@@ -4476,6 +4509,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 roomRevision = room.revision,
                 prepEnabled = enabled,
                 prepState = null,
+                preservedBoardEntries = preserved,
             ).onFailure { err ->
                 postBanner(err.message ?: "Could not update preparation setting.")
             }
@@ -4500,6 +4534,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 seats = room.roster,
             ),
         )
+        val preserved = preservedLobbyBoardEntries(room)
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
             repo.publishHostLobbyPreparation(
@@ -4508,6 +4543,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 prepEnabled = true,
                 prepState = initial,
                 updatedRoster = room.roster,
+                preservedBoardEntries = preserved,
             ).onFailure { err ->
                 postBanner(err.message ?: "Failed to start preparation stage.")
             }
@@ -4520,6 +4556,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val uid = currentOnlineUser()?.uid ?: return
         val room = _uiState.value.activeOnlineRoom ?: return
         if (room.hostUid != uid || room.status != "LOBBY") return
+        val preserved = preservedLobbyBoardEntries(room)
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
             repo.publishHostLobbyPreparation(
@@ -4528,6 +4565,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 prepEnabled = room.isPreparationEnabled,
                 prepState = null,
                 updatedRoster = room.roster,
+                preservedBoardEntries = preserved,
             )
             _uiState.update { it.copy(isOnlineBusy = false) }
         }
@@ -4551,12 +4589,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 .map { GamePreparationEngine.autoAdvanceBots(it) }
                 .onSuccess { updated ->
                     soundManager.play(BoardSfx.DICE_ROLL)
+                    val preserved = preservedLobbyBoardEntries(room)
                     viewModelScope.launch {
                         repo.publishHostLobbyPreparation(
                             roomCode = room.roomCode,
                             roomRevision = room.revision,
                             prepEnabled = true,
                             prepState = updated,
+                            preservedBoardEntries = preserved,
                         )
                     }
                 }
@@ -4591,12 +4631,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 .map { GamePreparationEngine.autoAdvanceBots(it) }
                 .onSuccess { updated ->
                     soundManager.play(BoardSfx.BUTTON_CLICK)
+                    val preserved = preservedLobbyBoardEntries(room)
                     viewModelScope.launch {
                         repo.publishHostLobbyPreparation(
                             roomCode = room.roomCode,
                             roomRevision = room.revision,
                             prepEnabled = true,
                             prepState = updated,
+                            preservedBoardEntries = preserved,
                         )
                     }
                 }
@@ -4620,6 +4662,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val prepSeatIds = prep.seats.map { it.seatId }.toSet()
         val rosterIds = room.roster.map { it.id }.toSet()
         if (prepSeatIds != rosterIds) {
+            val preserved = preservedLobbyBoardEntries(room)
             viewModelScope.launch {
                 repo.publishHostLobbyPreparation(
                     roomCode = room.roomCode,
@@ -4627,6 +4670,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     prepEnabled = room.isPreparationEnabled,
                     prepState = null,
                     updatedRoster = room.roster,
+                    preservedBoardEntries = preserved,
                 )
             }
             return
@@ -4655,12 +4699,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 }
         }
         if (mutated) {
+            val preserved = preservedLobbyBoardEntries(room)
             viewModelScope.launch {
                 repo.publishHostLobbyPreparation(
                     roomCode = room.roomCode,
                     roomRevision = room.revision,
                     prepEnabled = true,
                     prepState = latestPrep,
+                    preservedBoardEntries = preserved,
                 )
             }
         }

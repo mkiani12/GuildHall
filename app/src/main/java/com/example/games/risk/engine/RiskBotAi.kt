@@ -398,58 +398,61 @@ object RiskBotAi {
             leaderThreat.playerId != bot.id &&
             leaderThreat.isImminentWinThreat
 
-        if (state.isRevisedMode()) {
-            val totalStars = bot.cards.sumOf { it.stars.coerceIn(1, 2) }
-            val homeCapLost = !RiskEngine.controlsHomeCapital(state, bot.id)
-            val closeToWin = bot.claimedObjectiveIds.size >= 2
-            val shouldTradeStars = when (difficulty) {
-                RiskBotDifficulty.EASY -> totalStars >= 4
-                RiskBotDifficulty.MEDIUM -> totalStars >= 6 || (totalStars >= 4 && (homeCapLost || closeToWin || stopImminentLoss))
-                RiskBotDifficulty.HARD -> totalStars >= 8 || (totalStars >= 5 && (homeCapLost || closeToWin || stopImminentLoss)) || totalStars >= 10
-            }
-            if (shouldTradeStars) {
-                val maxCap = when (difficulty) {
-                    RiskBotDifficulty.EASY -> 5
-                    RiskBotDifficulty.MEDIUM -> 8
-                    RiskBotDifficulty.HARD -> RiskEngine.REVISED_MAX_TRADE_STARS
+        val canReceiveSupply = state.remainingTroopSupplyForDraft(bot.id) > 0
+        if (canReceiveSupply) {
+            if (state.isRevisedMode()) {
+                val totalStars = bot.cards.sumOf { it.stars.coerceIn(1, 2) }
+                val homeCapLost = !RiskEngine.controlsHomeCapital(state, bot.id)
+                val closeToWin = bot.claimedObjectiveIds.size >= 2
+                val shouldTradeStars = when (difficulty) {
+                    RiskBotDifficulty.EASY -> totalStars >= 4
+                    RiskBotDifficulty.MEDIUM -> totalStars >= 6 || (totalStars >= 4 && (homeCapLost || closeToWin || stopImminentLoss))
+                    RiskBotDifficulty.HARD -> totalStars >= 8 || (totalStars >= 5 && (homeCapLost || closeToWin || stopImminentLoss)) || totalStars >= 10
                 }
-                val bestStarCards = RiskEngine.findBestRevisedStarCards(bot.cards, maxStars = maxCap)
-                if (bestStarCards != null) {
-                    return RiskAction(
-                        senderId = bot.id,
-                        actionType = RiskActionTypes.TRADE_CARDS,
-                        cardIds = bestStarCards.map { it.id },
-                    )
+                if (shouldTradeStars) {
+                    val maxCap = when (difficulty) {
+                        RiskBotDifficulty.EASY -> 5
+                        RiskBotDifficulty.MEDIUM -> 8
+                        RiskBotDifficulty.HARD -> RiskEngine.REVISED_MAX_TRADE_STARS
+                    }
+                    val bestStarCards = RiskEngine.findBestRevisedStarCards(bot.cards, maxStars = maxCap)
+                    if (bestStarCards != null) {
+                        return RiskAction(
+                            senderId = bot.id,
+                            actionType = RiskActionTypes.TRADE_CARDS,
+                            cardIds = bestStarCards.map { it.id },
+                        )
+                    }
                 }
-            }
-        } else {
-            val ownedIds = state.territories.values
-                .filter { it.ownerId == bot.id }
-                .map { it.territoryId }
-                .toSet()
+            } else {
+                val ownedIds = state.territories.values
+                    .filter { it.ownerId == bot.id }
+                    .map { it.territoryId }
+                    .toSet()
 
-            val shouldConsiderTrade = when (difficulty) {
-                RiskBotDifficulty.EASY -> bot.cards.size >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
-                RiskBotDifficulty.MEDIUM -> bot.cards.size >= 4 || (bot.cards.size >= 3 && stopImminentLoss)
-                RiskBotDifficulty.HARD -> {
-                    val nextBonus = RiskEngine.nextCardSetBonus(state.setsTradedCount)
+                val shouldConsiderTrade = when (difficulty) {
+                    RiskBotDifficulty.EASY -> bot.cards.size >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+                    RiskBotDifficulty.MEDIUM -> bot.cards.size >= 4 || (bot.cards.size >= 3 && stopImminentLoss)
+                    RiskBotDifficulty.HARD -> {
+                        val nextBonus = RiskEngine.nextCardSetBonus(state.setsTradedCount)
+                        val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)
+                        val hasOwnedBonus = bestSet?.any { it.territoryId != null && it.territoryId in ownedIds } == true
+                        val killTargetId = missionTargetPlayerId(state, bot, activeSecretMission(state, bot))
+                        val mind = RiskBotDiplomacy.effectiveBotMind(state, bot)
+                        val imminentMissionOrElim = stopImminentLoss || killTargetId != null || lucrativeEliminationTargetIds(state, bot.id, mind).isNotEmpty()
+                        bot.cards.size >= 4 || (bestSet != null && (nextBonus >= 8 || hasOwnedBonus || imminentMissionOrElim))
+                    }
+                }
+
+                if (shouldConsiderTrade) {
                     val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)
-                    val hasOwnedBonus = bestSet?.any { it.territoryId != null && it.territoryId in ownedIds } == true
-                    val killTargetId = missionTargetPlayerId(state, bot, activeSecretMission(state, bot))
-                    val mind = RiskBotDiplomacy.effectiveBotMind(state, bot)
-                    val imminentMissionOrElim = stopImminentLoss || killTargetId != null || lucrativeEliminationTargetIds(state, bot.id, mind).isNotEmpty()
-                    bot.cards.size >= 4 || (bestSet != null && (nextBonus >= 8 || hasOwnedBonus || imminentMissionOrElim))
-                }
-            }
-
-            if (shouldConsiderTrade) {
-                val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)
-                if (bestSet != null) {
-                    return RiskAction(
-                        senderId = bot.id,
-                        actionType = RiskActionTypes.TRADE_CARDS,
-                        cardIds = bestSet.map { it.id },
-                    )
+                    if (bestSet != null) {
+                        return RiskAction(
+                            senderId = bot.id,
+                            actionType = RiskActionTypes.TRADE_CARDS,
+                            cardIds = bestSet.map { it.id },
+                        )
+                    }
                 }
             }
         }
@@ -659,7 +662,7 @@ object RiskBotAi {
             .map { it.territoryId }
             .toSet()
 
-        if (!state.isRevisedMode()) {
+        if (!state.isRevisedMode() && state.remainingTroopSupplyForDraft(bot.id) > 0) {
             val midTurnTradeThreshold = if (difficulty == RiskBotDifficulty.HARD) 5 else 6
             if (bot.cards.size >= midTurnTradeThreshold) {
                 val bestSet = RiskEngine.findBestTradeableSet(bot.cards, ownedIds)

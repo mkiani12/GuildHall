@@ -93,6 +93,8 @@ import com.example.core.multiplayer.firebase.RoomInviteRecord
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.registry.GameCatalog
 import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -125,6 +127,9 @@ fun FriendsHubTabContent(
     activeOnlineRoom: OnlineRoomSummary?,
     isOnlineBusy: Boolean = false,
     riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    riskSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    riskRevisedStaticSetup: Boolean = false,
+    riskTroopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
     riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     marsCorporateEra: Boolean = true,
     marsDraftEnabled: Boolean = true,
@@ -784,6 +789,9 @@ fun FriendsHubTabContent(
             initialGameId = null,
             preselectedFriendUids = advanceDialogPreselectedUids,
             initialRiskVictoryMode = riskVictoryMode,
+            initialRiskSetupStyle = riskSetupStyle,
+            initialRiskRevisedStaticSetup = riskRevisedStaticSetup,
+            initialRiskTroopLimitMode = riskTroopLimitMode,
             initialRiskBotDifficulty = riskBotDifficulty,
             initialMarsCorporateEra = marsCorporateEra,
             initialMarsDraftEnabled = marsDraftEnabled,

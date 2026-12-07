@@ -10,6 +10,7 @@ import com.example.games.risk.model.RiskBotStrategicPlan
 import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskLogEntry
+import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.risk.model.RiskObjectiveCard
 import com.example.games.risk.model.RiskPendingOccupy
 import com.example.games.risk.model.RiskPhase
@@ -34,12 +35,18 @@ object RiskStateCodec {
         .build()
     private val stateAdapter = moshi.adapter(RiskGameState::class.java)
     private val actionAdapter = moshi.adapter(RiskAction::class.java)
+    private val optionsAdapter = moshi.adapter(RiskMatchOptions::class.java)
 
     fun stateToJson(state: RiskGameState): String = stateAdapter.toJson(state)
     fun stateFromJson(json: String): RiskGameState? = runCatching { stateAdapter.fromJson(json) }.getOrNull()
 
     fun actionToJson(action: RiskAction): String = actionAdapter.toJson(action)
     fun actionFromJson(json: String): RiskAction? = runCatching { actionAdapter.fromJson(json) }.getOrNull()
+
+    fun optionsToJson(options: RiskMatchOptions): String = optionsAdapter.toJson(options.normalized())
+    fun optionsFromJson(json: String): RiskMatchOptions? = runCatching {
+        optionsAdapter.fromJson(json)?.normalized()
+    }.getOrNull()
 
     fun encodeActionPayload(action: RiskAction): Map<String, Any> {
         val map = mutableMapOf<String, Any?>(
@@ -209,6 +216,8 @@ object RiskStateCodec {
             },
             "pendingAirfieldIsMajor" to state.pendingAirfieldIsMajor,
             "phaseBeforeAirfield" to state.phaseBeforeAirfield,
+            "revisedStaticSetup" to state.revisedStaticSetup,
+            "troopLimitPerPlayer" to state.troopLimitPerPlayer,
             "activeAttackOriginId" to state.activeAttackOriginId,
             "activeAttackTargetId" to state.activeAttackTargetId,
             "botMinds" to state.botMinds.mapValues { (_, mind) ->
@@ -468,6 +477,8 @@ object RiskStateCodec {
             objectives = objectives,
             pendingAirfieldIsMajor = map["pendingAirfieldIsMajor"] as? Boolean,
             phaseBeforeAirfield = map["phaseBeforeAirfield"] as? String,
+            revisedStaticSetup = map["revisedStaticSetup"] as? Boolean ?: false,
+            troopLimitPerPlayer = (map["troopLimitPerPlayer"] as? Number)?.toInt() ?: 0,
             activeAttackOriginId = map["activeAttackOriginId"] as? String,
             activeAttackTargetId = map["activeAttackTargetId"] as? String,
             botMinds = botMinds,

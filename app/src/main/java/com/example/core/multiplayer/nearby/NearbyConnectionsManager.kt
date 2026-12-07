@@ -79,6 +79,7 @@ data class NearbyWirePacket(
     val prepEnabled: Boolean? = null,
     val prepStateJson: String? = null,
     val prepActionJson: String? = null,
+    val riskOptionsJson: String? = null,
 )
 
 data class DiscoveredTable(
@@ -1256,6 +1257,7 @@ class NearbyConnectionsManager(context: Context) {
         roster: List<LobbySeat>,
         voiceChatEnabled: Boolean = true,
         prepEnabled: Boolean? = null,
+        riskOptionsJson: String? = null,
     ) {
         val endpoints = _state.value.connectedEndpoints.keys.toList()
         if (endpoints.isEmpty()) return
@@ -1267,6 +1269,7 @@ class NearbyConnectionsManager(context: Context) {
                 roster = roster,
                 voiceChatEnabled = voiceChatEnabled,
                 prepEnabled = prepEnabled,
+                riskOptionsJson = riskOptionsJson,
             ),
         )
     }

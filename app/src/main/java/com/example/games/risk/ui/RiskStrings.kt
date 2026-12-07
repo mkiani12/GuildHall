@@ -2,9 +2,12 @@ package com.example.games.risk.ui
 
 import com.example.core.theme.RiskPalette
 import androidx.compose.ui.graphics.Color
+import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskGameState
+import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
 
 /**
@@ -429,4 +432,71 @@ data class RiskStringBundle(
     val vsLabel: String get() = if (isPersian) "در برابر" else "VS"
     val vsCompactLabel: String get() = if (isPersian) "ب" else "VS"
     fun turnPrefix(turn: Int): String = if (isPersian) "ن${digits(turn)}" else "T${digits(turn)}"
+
+    // Unified Game Options Panel (Match Rules, Static 2008 Setup, Troop Supply Limit & Prep)
+    val matchOptionsHeader: String get() = if (isPersian) "تنظیمات بازی" else "GAME OPTIONS"
+    val optionsSummaryLabel: String get() = if (isPersian) "خلاصه قوانین" else "Ruleset Summary"
+    val hostReadOnlyOptionsNote: String get() = if (isPersian) "میزبان قوانین مسابقه را تنظیم می‌کند — همگام‌سازی زنده" else "Host controls match rules — synced live to all commanders"
+    val mapDeploymentHeader: String get() = if (isPersian) "چیدمان نقشه ۲۰۰۸" else "2008 MAP DEPLOYMENT"
+    val revisedDeploymentBalancedTitle: String get() = if (isPersian) "تصادفی متعادل" else "Balanced Random"
+    val revisedDeploymentBalancedDesc: String get() = if (isPersian) "۱۲ شهر متعادل، ۸ هدف تصادفی و انتخاب پایتخت توسط بازیکنان." else "12 balanced Cities, 8 Objectives & manual Home Capital placement."
+    val revisedDeploymentStaticTitle: String get() = if (isPersian) "چیدمان ثابت ۲۰۰۸ (رسمی)" else "Official 2008 Static Setup"
+    val revisedDeploymentStaticDesc: String get() = if (isPersian) "آرایش دقیق دفترچه برای ۳ تا ۵ نفر؛ ۱۵ شهر، پایتخت و کارت‌های آغازین از پیش مستقر." else "Exact Hasbro rulebook map for 3–5 players, 15 Cities & pre-placed Capitals."
+    val staticSetupRequires3To5Hint: String get() = if (isPersian) "چیدمان رسمی برای ۳ تا ۵ نفر است؛ با ۲ یا ۶ بازیکن به‌طور خودکار توزیع تصادفی متعادل اجرا می‌شود." else "Official chart is defined for 3–5 commanders; 2 or 6 players use Balanced Random."
+    val staticSetupShortTag: String get() = if (isPersian) "ثابت ۲۰۰۸" else "2008 Static"
+    val randomSetupShortTag: String get() = if (isPersian) "تصادفی متعادل" else "Balanced Random"
+    val prepOptionSectionHeader: String get() = if (isPersian) "تدارکات پیش از نبرد" else "PRE-MATCH PREPARATION"
+    val prepOnShortTag: String get() = if (isPersian) "تمرین تاس روشن" else "Dice Prep On"
+    val prepOffShortTag: String get() = if (isPersian) "شروع مستقیم" else "Instant Start"
+
+    // Troop Supply Limit
+    val troopLimitHeader: String get() = if (isPersian) "محدودیت تعداد نیرو" else "TROOP SUPPLY LIMIT"
+    val troopLimitSubnote: String get() = if (isPersian) "حداکثر مهره ارتش مجاز برای هر رنگ" else "Maximum army pieces allowed per color"
+
+    fun troopLimitTitle(mode: RiskTroopLimitMode): String = when (mode) {
+        RiskTroopLimitMode.UNLIMITED -> if (isPersian) "نامحدود" else "Unlimited"
+        RiskTroopLimitMode.OFFICIAL_REVISED_80 -> if (isPersian) "رسمی ۲۰۰۸ (${digits(80)})" else "Revised (${digits(80)})"
+        RiskTroopLimitMode.OFFICIAL_CLASSIC_180 -> if (isPersian) "کلاسیک (${digits(180)})" else "Classic (${digits(180)})"
+    }
+
+    fun troopLimitDesc(mode: RiskTroopLimitMode): String = when (mode) {
+        RiskTroopLimitMode.UNLIMITED -> if (isPersian) "بدون سقف نیرو برای هر رنگ — ارتش‌ها آزادانه افزایش می‌یابند." else "No army cap per color — unlimited reinforcement scaling."
+        RiskTroopLimitMode.OFFICIAL_REVISED_80 -> if (isPersian) "سقف جعبه ۲۰۰۸ (۳۵ مهره تکی + ۱۵ مهره سه‌تایی = ${digits(80)} نیرو برای هر رنگ)." else "Official 2008 box supply cap (${digits(80)} armies max per color)."
+        RiskTroopLimitMode.OFFICIAL_CLASSIC_180 -> if (isPersian) "سقف جعبه کلاسیک (${digits(180)} نیرو برای هر رنگ)." else "Official Classic box supply cap (${digits(180)} armies max per color)."
+    }
+
+    fun troopLimitShortTag(mode: RiskTroopLimitMode): String = when (mode) {
+        RiskTroopLimitMode.UNLIMITED -> if (isPersian) "نامحدود" else "Unlimited"
+        RiskTroopLimitMode.OFFICIAL_REVISED_80 -> if (isPersian) "سقف ${digits(80)}/رنگ" else "Cap ${digits(80)}/Color"
+        RiskTroopLimitMode.OFFICIAL_CLASSIC_180 -> if (isPersian) "سقف ${digits(180)}/رنگ" else "Cap ${digits(180)}/Color"
+    }
+
+    // In-Match Troop Supply HUD
+    fun supplyPillLabel(deployed: Int, limit: Int): String =
+        if (isPersian) "سقف ${digits(deployed)}/${digits(limit)}"
+        else "Supply ${digits(deployed)}/${digits(limit)}"
+
+    fun supplyAtLimitWarning(limit: Int): String =
+        if (isPersian) "سقف ${digits(limit)} نیرو پر شده — تا زمانی که نیرویی از دست ندهید ارتش جدیدی دریافت نمی‌کنید."
+        else "Troop supply cap (${digits(limit)}) reached — lose armies before deploying more."
+
+    fun supplyRemainingLabel(remaining: Int, limit: Int): String =
+        if (isPersian) "ظرفیت ارتش باقی‌مانده: ${digits(remaining)} از ${digits(limit)}"
+        else "Supply capacity left: ${digits(remaining)} / ${digits(limit)}"
+
+    fun setupShortSummary(options: RiskMatchOptions): List<String> {
+        val safe = options.normalized()
+        val setupTag = if (safe.victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM) {
+            if (safe.revisedStaticSetup) staticSetupShortTag else randomSetupShortTag
+        } else {
+            setupStyleTitle(safe.setupStyle)
+        }
+        return listOf(
+            victoryModeTitle(safe.victoryMode),
+            setupTag,
+            troopLimitShortTag(safe.troopLimitMode),
+            botDifficultyLabel(safe.botDifficulty),
+            if (safe.preparationStageEnabled) prepOnShortTag else prepOffShortTag,
+        )
+    }
 }

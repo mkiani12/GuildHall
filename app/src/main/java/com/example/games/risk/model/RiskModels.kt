@@ -28,6 +28,101 @@ enum class RiskSetupStyle {
     MANUAL_DRAFT,
 }
 
+/**
+ * Physical per-player troop miniature supply cap.
+ * 0 = unlimited; 80 = official 2008 Revised Edition box; 180 = Classic box.
+ */
+enum class RiskTroopLimitMode(
+    val limitPerPlayer: Int,
+) {
+    UNLIMITED(0),
+    OFFICIAL_REVISED_80(80),
+    OFFICIAL_CLASSIC_180(180);
+
+    companion object {
+        fun fromLimit(limit: Int): RiskTroopLimitMode =
+            entries.firstOrNull { it.limitPerPlayer == limit } ?: UNLIMITED
+
+        fun fromNameSafe(name: String?): RiskTroopLimitMode =
+            entries.firstOrNull { it.name == name } ?: UNLIMITED
+    }
+}
+
+/**
+ * Complete lobby configuration for a Risk match, shared across Pass-and-Play, Nearby, and Online modes.
+ */
+@Immutable
+@JsonClass(generateAdapter = true)
+data class RiskMatchOptions(
+    val victoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    val setupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    val revisedStaticSetup: Boolean = false,
+    val troopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
+    val botDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
+    val preparationStageEnabled: Boolean = false,
+) {
+    val troopLimitPerPlayer: Int
+        get() = troopLimitMode.limitPerPlayer
+
+    fun normalized(): RiskMatchOptions {
+        val isRevised = victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM
+        return copy(
+            revisedStaticSetup = isRevised && revisedStaticSetup,
+            setupStyle = if (isRevised && revisedStaticSetup) {
+                RiskSetupStyle.AUTO_DEAL
+            } else {
+                setupStyle
+            },
+        )
+    }
+
+    fun toBoardStateEntries(): Map<String, Any> {
+        val safe = normalized()
+        return mapOf(
+            BOARD_STATE_PREP_KEY to safe.preparationStageEnabled,
+            BOARD_STATE_VICTORY_KEY to safe.victoryMode.name,
+            BOARD_STATE_SETUP_KEY to safe.setupStyle.name,
+            BOARD_STATE_STATIC_SETUP_KEY to safe.revisedStaticSetup,
+            BOARD_STATE_TROOP_LIMIT_KEY to safe.troopLimitMode.name,
+            BOARD_STATE_BOT_DIFFICULTY_KEY to safe.botDifficulty.name,
+        )
+    }
+
+    companion object {
+        const val BOARD_STATE_PREP_KEY = "prepEnabled"
+        const val BOARD_STATE_VICTORY_KEY = "riskVictoryMode"
+        const val BOARD_STATE_SETUP_KEY = "riskSetupStyle"
+        const val BOARD_STATE_STATIC_SETUP_KEY = "riskRevisedStaticSetup"
+        const val BOARD_STATE_TROOP_LIMIT_KEY = "riskTroopLimitMode"
+        const val BOARD_STATE_BOT_DIFFICULTY_KEY = "riskBotDifficulty"
+
+        fun fromBoardState(rawBoardState: Map<String, Any>): RiskMatchOptions {
+            val victory = RiskVictoryMode.entries.firstOrNull {
+                it.name == (rawBoardState[BOARD_STATE_VICTORY_KEY] as? String)
+            } ?: RiskVictoryMode.WORLD_DOMINATION
+            val setup = RiskSetupStyle.entries.firstOrNull {
+                it.name == (rawBoardState[BOARD_STATE_SETUP_KEY] as? String)
+            } ?: RiskSetupStyle.AUTO_DEAL
+            val staticSetup = (rawBoardState[BOARD_STATE_STATIC_SETUP_KEY] as? Boolean) == true
+            val limit = RiskTroopLimitMode.fromNameSafe(
+                rawBoardState[BOARD_STATE_TROOP_LIMIT_KEY] as? String,
+            )
+            val difficulty = RiskBotDifficulty.fromNameSafe(
+                rawBoardState[BOARD_STATE_BOT_DIFFICULTY_KEY] as? String,
+            )
+            val prep = (rawBoardState[BOARD_STATE_PREP_KEY] as? Boolean) == true
+            return RiskMatchOptions(
+                victoryMode = victory,
+                setupStyle = setup,
+                revisedStaticSetup = staticSetup,
+                troopLimitMode = limit,
+                botDifficulty = difficulty,
+                preparationStageEnabled = prep,
+            ).normalized()
+        }
+    }
+}
+
 enum class RiskObjectiveTier(val titleEn: String, val titleFa: String) {
     MINOR("Minor Objective", "هدف فرعی"),
     MAJOR("Major Objective", "هدف اصلی");
@@ -620,6 +715,8 @@ data class RiskGameState(
     val objectives: List<RiskObjectiveCard> = emptyList(),
     val pendingAirfieldIsMajor: Boolean? = null,
     val phaseBeforeAirfield: String? = null,
+    val revisedStaticSetup: Boolean = false,
+    val troopLimitPerPlayer: Int = 0,
     // Synced live attack selection so remote players with Auto-Zoom ON follow the attacker's focus
     val activeAttackOriginId: String? = null,
     val activeAttackTargetId: String? = null,
@@ -643,6 +740,34 @@ data class RiskGameState(
 
     fun defaultBotDifficultyEnum(): RiskBotDifficulty =
         RiskBotDifficulty.fromNameSafe(defaultBotDifficulty)
+
+    fun troopLimitModeEnum(): RiskTroopLimitMode =
+        RiskTroopLimitMode.fromLimit(troopLimitPerPlayer)
+
+    fun hasTroopSupplyLimit(): Boolean = troopLimitPerPlayer > 0
+
+    fun totalDeployedTroops(playerId: String): Int =
+        territories.values
+            .asSequence()
+            .filter { it.ownerId == playerId }
+            .sumOf { it.armies }
+
+    fun totalAllocatedTroops(playerId: String): Int {
+        val pendingPool = playerById(playerId)?.reinforcementsRemaining?.coerceAtLeast(0) ?: 0
+        return totalDeployedTroops(playerId) + pendingPool
+    }
+
+    fun remainingTroopSupplyForDraft(playerId: String): Int {
+        if (troopLimitPerPlayer <= 0) return Int.MAX_VALUE
+        val allocated = totalAllocatedTroops(playerId)
+        return (troopLimitPerPlayer - allocated).coerceAtLeast(0)
+    }
+
+    fun remainingTroopSupplyOnBoard(playerId: String): Int {
+        if (troopLimitPerPlayer <= 0) return Int.MAX_VALUE
+        val deployed = totalDeployedTroops(playerId)
+        return (troopLimitPerPlayer - deployed).coerceAtLeast(0)
+    }
 
     fun activePlayer(): RiskPlayerState? = players.getOrNull(activePlayerIndex)
 

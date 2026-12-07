@@ -105,7 +105,13 @@ import com.example.games.chinatown.ui.screens.SeatRowCard
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskMatchOptions
+import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
+import com.example.games.risk.ui.RiskStringBundle
+import com.example.games.risk.ui.components.RiskMatchOptionsPanel
+import com.example.games.risk.ui.components.RiskOptionsTagMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -142,8 +148,15 @@ fun OnlineLoungeScreen(
     onClearRoomChatError: () -> Unit = {},
     riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
     onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit = {},
+    riskSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    onSelectRiskSetupStyle: (RiskSetupStyle) -> Unit = {},
+    riskRevisedStaticSetup: Boolean = false,
+    onSelectRiskRevisedStaticSetup: (Boolean) -> Unit = {},
+    riskTroopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
+    onSelectRiskTroopLimitMode: (RiskTroopLimitMode) -> Unit = {},
     riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit = {},
+    onUpdateOnlineRiskOptions: (RiskMatchOptions) -> Unit = {},
     marsCorporateEra: Boolean = true,
     marsDraftEnabled: Boolean = true,
     marsPreludeEnabled: Boolean = false,
@@ -377,8 +390,15 @@ fun OnlineLoungeScreen(
                             onToggleOnlinePreparation = onToggleOnlinePreparation,
                             riskVictoryMode = riskVictoryMode,
                             onSelectRiskVictoryMode = onSelectRiskVictoryMode,
+                            riskSetupStyle = riskSetupStyle,
+                            onSelectRiskSetupStyle = onSelectRiskSetupStyle,
+                            riskRevisedStaticSetup = riskRevisedStaticSetup,
+                            onSelectRiskRevisedStaticSetup = onSelectRiskRevisedStaticSetup,
+                            riskTroopLimitMode = riskTroopLimitMode,
+                            onSelectRiskTroopLimitMode = onSelectRiskTroopLimitMode,
                             riskBotDifficulty = riskBotDifficulty,
                             onSelectRiskBotDifficulty = onSelectRiskBotDifficulty,
+                            onUpdateOnlineRiskOptions = onUpdateOnlineRiskOptions,
                             onInviteFriend = onInviteFriendToActiveRoom,
                             onSendRoomChat = onSendRoomChat,
                             onSetRoomChatOpen = onSetRoomChatOpen,
@@ -770,6 +790,9 @@ fun OnlineLoungeScreen(
             friends = dialogFriends,
             initialGameId = initialGameId,
             initialRiskVictoryMode = riskVictoryMode,
+            initialRiskSetupStyle = riskSetupStyle,
+            initialRiskRevisedStaticSetup = riskRevisedStaticSetup,
+            initialRiskTroopLimitMode = riskTroopLimitMode,
             initialRiskBotDifficulty = riskBotDifficulty,
             initialMarsCorporateEra = marsCorporateEra,
             initialMarsDraftEnabled = marsDraftEnabled,
@@ -780,6 +803,9 @@ fun OnlineLoungeScreen(
                 showAdvanceCreateDialog = false
                 if (request.gameId == GameCatalog.RISK_ID) {
                     onSelectRiskVictoryMode(request.riskVictoryMode)
+                    onSelectRiskSetupStyle(request.riskSetupStyle)
+                    onSelectRiskRevisedStaticSetup(request.riskRevisedStaticSetup)
+                    onSelectRiskTroopLimitMode(request.riskTroopLimitMode)
                     onSelectRiskBotDifficulty(request.riskBotDifficulty)
                 }
                 if (onCreateRoomWithRequest != null) {
@@ -853,8 +879,15 @@ private fun OnlineWaitingRoomCard(
     onToggleOnlinePreparation: (Boolean) -> Unit = {},
     riskVictoryMode: RiskVictoryMode,
     onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit,
+    riskSetupStyle: RiskSetupStyle,
+    onSelectRiskSetupStyle: (RiskSetupStyle) -> Unit,
+    riskRevisedStaticSetup: Boolean,
+    onSelectRiskRevisedStaticSetup: (Boolean) -> Unit,
+    riskTroopLimitMode: RiskTroopLimitMode,
+    onSelectRiskTroopLimitMode: (RiskTroopLimitMode) -> Unit,
     riskBotDifficulty: RiskBotDifficulty,
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit,
+    onUpdateOnlineRiskOptions: (RiskMatchOptions) -> Unit,
     onInviteFriend: (friendUid: String, friendName: String) -> Unit,
     onSendRoomChat: (String) -> Unit,
     onSetRoomChatOpen: (Boolean) -> Unit,
@@ -1121,13 +1154,15 @@ private fun OnlineWaitingRoomCard(
                 }
             }
 
-            GamePreparationToggleCard(
-                enabled = room.isPreparationEnabled,
-                canEdit = isHost && !isOnlineBusy,
-                isPersian = strings.isPersian,
-                onToggle = onToggleOnlinePreparation,
-                switchTestTag = "online_prep_toggle_switch",
-            )
+            if (room.gameId != GameCatalog.RISK_ID) {
+                GamePreparationToggleCard(
+                    enabled = room.isPreparationEnabled,
+                    canEdit = isHost && !isOnlineBusy,
+                    isPersian = strings.isPersian,
+                    onToggle = onToggleOnlinePreparation,
+                    switchTestTag = "online_prep_toggle_switch",
+                )
+            }
 
             // Real-Time Room Chat Panel inside Waiting Room
             InlineRoomChatPanel(
@@ -1139,123 +1174,51 @@ private fun OnlineWaitingRoomCard(
                 onClearError = onClearRoomChatError,
             )
 
-            if (isHost && room.gameId == GameCatalog.RISK_ID) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
-                    modifier = Modifier.fillMaxWidth(),
+            if (room.gameId == GameCatalog.RISK_ID) {
+                val riskStrings = remember(strings.isPersian) { RiskStringBundle(strings.isPersian) }
+                val effectiveRiskOptions = remember(
+                    room.rawBoardState,
+                    room.isPreparationEnabled,
+                    riskVictoryMode,
+                    riskSetupStyle,
+                    riskRevisedStaticSetup,
+                    riskTroopLimitMode,
+                    riskBotDifficulty,
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = if (strings.isPersian) "حالت بازی ریسک" else "Risk Game Mode",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            RiskVictoryMode.entries.forEach { mode ->
-                                val selected = mode == riskVictoryMode
-                                val label = when (mode) {
-                                    RiskVictoryMode.WORLD_DOMINATION -> if (strings.isPersian) "فتح جهان" else "Classic"
-                                    RiskVictoryMode.SECRET_MISSIONS -> if (strings.isPersian) "مأموریت" else "Missions"
-                                    RiskVictoryMode.REVISED_COMMAND_ROOM -> if (strings.isPersian) "ویرایش ۲۰۰۸" else "Revised 2008"
-                                }
-                                val accent = when (mode) {
-                                    RiskVictoryMode.WORLD_DOMINATION -> LacquerRed
-                                    RiskVictoryMode.SECRET_MISSIONS -> ImperialJade
-                                    RiskVictoryMode.REVISED_COMMAND_ROOM -> BurnishedGold
-                                }
-                                Surface(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onSelectRiskVictoryMode(mode)
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (selected) accent else MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("risk_online_victory_mode_${mode.name}"),
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = if (strings.isPersian) "هوش ربات جایگزین (در صورت خروج)" else "Replacement Bot Difficulty",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            RiskBotDifficulty.entries.forEach { diff ->
-                                val selected = diff == riskBotDifficulty
-                                val accent = when (diff) {
-                                    RiskBotDifficulty.EASY -> ImperialJade
-                                    RiskBotDifficulty.MEDIUM -> BurnishedGold
-                                    RiskBotDifficulty.HARD -> LacquerRed
-                                }
-                                Surface(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onSelectRiskBotDifficulty(diff)
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (selected) accent else MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("risk_online_bot_difficulty_${diff.name}"),
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                                    ) {
-                                        Text(
-                                            text = diff.title(strings.isPersian),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    if (room.hasExplicitRiskOptions()) {
+                        room.riskMatchOptions().copy(preparationStageEnabled = room.isPreparationEnabled).normalized()
+                    } else {
+                        RiskMatchOptions(
+                            victoryMode = riskVictoryMode,
+                            setupStyle = riskSetupStyle,
+                            revisedStaticSetup = riskRevisedStaticSetup,
+                            troopLimitMode = riskTroopLimitMode,
+                            botDifficulty = riskBotDifficulty,
+                            preparationStageEnabled = room.isPreparationEnabled,
+                        ).normalized()
                     }
                 }
+                RiskMatchOptionsPanel(
+                    options = effectiveRiskOptions,
+                    playerCount = room.roster.size.coerceAtLeast(2),
+                    strings = riskStrings,
+                    isHostEditable = isHost && !isOnlineBusy,
+                    onOptionsChanged = { updated ->
+                        if (updated.preparationStageEnabled != room.isPreparationEnabled) {
+                            onToggleOnlinePreparation(updated.preparationStageEnabled)
+                        } else {
+                            onSelectRiskVictoryMode(updated.victoryMode)
+                            onSelectRiskSetupStyle(updated.setupStyle)
+                            onSelectRiskRevisedStaticSetup(updated.revisedStaticSetup)
+                            onSelectRiskTroopLimitMode(updated.troopLimitMode)
+                            onSelectRiskBotDifficulty(updated.botDifficulty)
+                            onUpdateOnlineRiskOptions(updated)
+                        }
+                    },
+                    showPreparationToggle = true,
+                    prepSwitchTestTag = "online_prep_toggle_switch",
+                    tagMode = RiskOptionsTagMode.ONLINE_LOUNGE,
+                )
             }
 
             if (isHost) {

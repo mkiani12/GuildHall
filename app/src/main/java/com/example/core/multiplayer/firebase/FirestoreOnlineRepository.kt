@@ -17,6 +17,7 @@ import com.example.games.chinatown.model.PlayerState
 import com.example.games.chinatown.model.StagedBuildPlacement
 import com.example.games.chinatown.model.TradeOffer
 import com.example.games.chinatown.model.TradeStatus
+import com.example.games.risk.model.RiskMatchOptions
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
@@ -72,6 +73,18 @@ data class OnlineRoomSummary(
 ) {
     val isPreparationEnabled: Boolean
         get() = (rawBoardState["prepEnabled"] as? Boolean) == true
+
+    fun hasExplicitRiskOptions(): Boolean =
+        rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_VICTORY_KEY) ||
+            rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_SETUP_KEY) ||
+            rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_STATIC_SETUP_KEY) ||
+            rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_TROOP_LIMIT_KEY) ||
+            rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_BOT_DIFFICULTY_KEY)
+
+    fun riskMatchOptions(): RiskMatchOptions =
+        RiskMatchOptions.fromBoardState(
+            rawBoardState.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+        )
 
     fun decodedPreparationState(): GamePreparationState? =
         (rawBoardState["prepJson"] as? String)
@@ -218,6 +231,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         colorIndex: Int = 0,
         gameId: String = GameCatalog.CHINATOWN_ID,
         preparationStageEnabled: Boolean = false,
+        initialExtraBoardState: Map<String, Any> = emptyMap(),
     ): OnlineRoomSummary {
         val code = roomCode.trim().uppercase()
         val resolvedGameId = if (gameId in GameCatalog.registeredGameIds) gameId else GameCatalog.CHINATOWN_ID
@@ -231,6 +245,14 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             ready = true,
             host = true,
         )
+        val initialBoardState: Map<String, Any> = buildMap {
+            putAll(initialExtraBoardState)
+            if (preparationStageEnabled) {
+                put("prepEnabled", true)
+            } else {
+                remove("prepEnabled")
+            }
+        }
         return OnlineRoomSummary(
             id = code,
             gameId = resolvedGameId,
@@ -245,7 +267,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             revision = 0,
             roster = listOf(hostSeat),
             gameState = null,
-            rawBoardState = if (preparationStageEnabled) mapOf("prepEnabled" to true) else emptyMap(),
+            rawBoardState = initialBoardState,
         )
     }
 
@@ -255,6 +277,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         avatarId: Int = 0,
         gameId: String = GameCatalog.CHINATOWN_ID,
         preparationStageEnabled: Boolean = false,
+        initialExtraBoardState: Map<String, Any> = emptyMap(),
     ): Result<String> {
         val code = generateRoomCode()
         val path = "onlineRooms/$code"
@@ -271,10 +294,13 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "ready" to true,
             )
             val initialPhase = initialPhaseForGame(resolvedGameId)
-            val initialBoardState: Map<String, Any> = if (preparationStageEnabled) {
-                mapOf("prepEnabled" to true)
-            } else {
-                emptyMap()
+            val initialBoardState: Map<String, Any> = buildMap {
+                putAll(initialExtraBoardState)
+                if (preparationStageEnabled) {
+                    put("prepEnabled", true)
+                } else {
+                    remove("prepEnabled")
+                }
             }
             val payload = mapOf<String, Any?>(
                 "gameId" to resolvedGameId,
@@ -659,15 +685,17 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         prepEnabled: Boolean,
         prepState: GamePreparationState?,
         updatedRoster: List<LobbySeat>? = null,
+        preservedBoardEntries: Map<String, Any> = emptyMap(),
     ): Result<Unit> {
         val path = "onlineRooms/$roomCode"
         return try {
             requireUserId()
-            val boardMap = mutableMapOf<String, Any>(
-                "prepEnabled" to prepEnabled,
-            )
+            val boardMap = preservedBoardEntries.toMutableMap()
+            boardMap["prepEnabled"] = prepEnabled
             if (prepState != null) {
                 boardMap["prepJson"] = GamePreparationCodec.encodeState(prepState)
+            } else {
+                boardMap.remove("prepJson")
             }
             val updates = mutableMapOf<String, Any>(
                 "revision" to (roomRevision + 1),
@@ -687,6 +715,34 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 }
             }
             db.collection("onlineRooms").document(roomCode).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun publishHostLobbyBoardOptions(
+        roomCode: String,
+        roomRevision: Int,
+        currentBoardState: Map<String, Any?>,
+        optionsEntries: Map<String, Any>,
+    ): Result<Unit> {
+        val path = "onlineRooms/$roomCode"
+        return try {
+            requireUserId()
+            val nextBoard = mutableMapOf<String, Any>()
+            currentBoardState.forEach { (k, v) -> if (v != null) nextBoard[k] = v }
+            nextBoard.putAll(optionsEntries)
+            db.collection("onlineRooms").document(roomCode).update(
+                mapOf(
+                    "revision" to (roomRevision + 1),
+                    "boardState" to nextBoard,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

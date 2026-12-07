@@ -1354,7 +1354,8 @@ fun RiskWorldMapCanvas(
                             factionColor = capFactionColor,
                             isCaptured = isCaptured,
                         )
-                    } else if (state.isCityTerritory(def.id)) {
+                    }
+                    if (state.isCityTerritory(def.id)) {
                         val cityBadge = RiskMapBadgeLayout.cityCitadelBadge(center, r)
                         drawRevisedCityCitadelBadge(
                             anchor = cityBadge.center,
@@ -1604,7 +1605,7 @@ fun RiskWorldMapCanvas(
                                 val landmarkSuffix = if (state.isRevisedMode()) {
                                     buildList {
                                         if (state.isAnyCapital(focusId)) add("👑 ${strings.capitalBadgeLabel}")
-                                        else if (state.isCityTerritory(focusId)) add("🏛 ${strings.cityBadgeLabel}")
+                                        if (state.isCityTerritory(focusId)) add("🏛 ${strings.cityBadgeLabel}")
                                         state.airfieldAt(focusId)?.let { af ->
                                             add(if (af.isMajorCommandAirfield) "✈ ${strings.majorAirfieldBadgeLabel}" else "✈ ${strings.minorAirfieldBadgeLabel}")
                                         }

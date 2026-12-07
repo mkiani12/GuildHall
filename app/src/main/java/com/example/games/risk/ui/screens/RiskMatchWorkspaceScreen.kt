@@ -277,8 +277,8 @@ fun RiskMatchWorkspaceScreen(
     }
 
     // Auto-expand the side command dock whenever tactical input is immediately needed
-    LaunchedEffect(displayPhase, displayUiState.selectedTargetId, displayActivePlayer?.cards?.size) {
-        val mustTrade = !displayState.isRevisedMode() && (displayActivePlayer?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+    LaunchedEffect(displayPhase, displayUiState.selectedTargetId, displayActivePlayer?.cards?.size, displayState.troopLimitPerPlayer) {
+        val mustTrade = displayActivePlayer != null && RiskEngine.mustForceCardTrade(displayState, displayActivePlayer)
         if (displayPhase == RiskPhase.OCCUPY || displayPhase == RiskPhase.SETUP_CAPITALS || displayPhase == RiskPhase.PLACE_AIRFIELD || displayUiState.selectedTargetId != null || mustTrade) {
             isCommandDockExpanded = true
         }

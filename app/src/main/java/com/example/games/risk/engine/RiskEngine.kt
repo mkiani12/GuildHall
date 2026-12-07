@@ -63,6 +63,17 @@ object RiskEngine {
 
     fun revisedStarTradeBonus(stars: Int): Int = REVISED_STAR_PAYOUT[stars] ?: 0
 
+    fun mustForceCardTrade(state: RiskGameState, player: RiskPlayerState): Boolean =
+        !state.isRevisedMode() &&
+            player.cards.size >= MAX_HAND_BEFORE_FORCED_TRADE &&
+            state.remainingTroopSupplyForDraft(player.id) > 0
+
+    private fun capByTroopSupply(state: RiskGameState, playerId: String, requested: Int): Int {
+        if (requested <= 0) return 0
+        val supplyLeft = state.remainingTroopSupplyForDraft(playerId)
+        return requested.coerceAtMost(supplyLeft).coerceAtLeast(0)
+    }
+
     fun startingArmiesPerPlayer(playerCount: Int): Int = when (playerCount.coerceIn(2, 6)) {
         2 -> 40
         3 -> 35
@@ -95,9 +106,15 @@ object RiskEngine {
         defaultBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
         sessionId: String = "risk_${UUID.randomUUID().toString().take(8)}",
         random: Random = Random.Default,
+        revisedStaticSetup: Boolean = false,
+        troopLimitPerPlayer: Int = 0,
     ): RiskGameState {
         require(seats.size in 2..6) { "Risk supports 2 to 6 players." }
         val isRevised = victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM
+        val safeTroopLimit = troopLimitPerPlayer.coerceAtLeast(0)
+        val useStaticRevisedSetup = isRevised &&
+            revisedStaticSetup &&
+            RiskRevisedStaticSetups.supportsPlayerCount(seats.size)
         val startArmies = startingArmiesPerPlayer(seats.size)
         val shuffledMissions = RiskWorldAtlas.secretMissions.shuffled(random)
         val cardDeck = if (isRevised) {
@@ -130,6 +147,108 @@ object RiskEngine {
             updater = { player, finalName -> player.copy(name = finalName) },
         )
 
+        if (useStaticRevisedSetup) {
+            val chart = RiskRevisedStaticSetups.chartForPlayerCount(seats.size)!!
+            val slotAssignment = RiskRevisedStaticSetups.assignPlayersToChartSlots(
+                players = basePlayers,
+                slotOrder = chart.turnOrder,
+                colorIndexOf = { it.colorIndex },
+            )
+            val territoriesMap = mutableMapOf<String, RiskTerritoryState>()
+            for (slot in chart.turnOrder) {
+                val owner = slotAssignment[slot] ?: continue
+                chart.deployments[slot].orEmpty().forEach { (territoryId, armyCount) ->
+                    territoriesMap[territoryId] = RiskTerritoryState(
+                        territoryId = territoryId,
+                        ownerId = owner.id,
+                        armies = armyCount,
+                    )
+                }
+            }
+            val prePlacedCapitals = chart.turnOrder.mapNotNull { slot ->
+                val owner = slotAssignment[slot] ?: return@mapNotNull null
+                val capitalId = chart.capitals[slot] ?: return@mapNotNull null
+                owner.id to capitalId
+            }.toMap()
+
+            val cities = RiskRevisedStaticSetups.OFFICIAL_CITIES
+            val minorRewards = RiskRewardType.minorRewards.shuffled(random)
+            val majorRewards = RiskRewardType.majorRewards.shuffled(random)
+            val dealtObjectives = RiskRevisedStaticSetups.OFFICIAL_MINOR_OBJECTIVES.mapIndexed { idx, objType ->
+                RiskObjectiveCard(
+                    id = "obj_minor_${idx + 1}",
+                    tier = RiskObjectiveTier.MINOR.name,
+                    type = objType.name,
+                    rewardType = minorRewards[idx % minorRewards.size].name,
+                )
+            } + RiskRevisedStaticSetups.OFFICIAL_MAJOR_OBJECTIVES.mapIndexed { idx, objType ->
+                RiskObjectiveCard(
+                    id = "obj_major_${idx + 1}",
+                    tier = RiskObjectiveTier.MAJOR.name,
+                    type = objType.name,
+                    rewardType = majorRewards[idx % majorRewards.size].name,
+                )
+            }
+
+            val remainingDeck = cardDeck.toMutableList()
+            val dealtPlayers = chart.turnOrder.mapNotNull { slot ->
+                val basePlayer = slotAssignment[slot] ?: return@mapNotNull null
+                val startCardCount = (chart.startingCards[slot] ?: 0).coerceAtMost(remainingDeck.size)
+                val drawnCards = List(startCardCount) { remainingDeck.removeAt(0) }
+                basePlayer.copy(
+                    reinforcementsRemaining = 0,
+                    cards = drawnCards,
+                    continentsHeldPeak = controlledContinentsFor(territoriesMap, basePlayer.id).size,
+                    startingZeroContinents = zeroContinentsFor(territoriesMap, basePlayer.id),
+                    fortifiesRemainingThisTurn = 1,
+                    citiesConqueredThisTurn = 0,
+                    territoriesConqueredThisTurn = 0,
+                    hasClaimedObjectiveThisTurn = false,
+                )
+            }
+
+            val firstPlayer = dealtPlayers.first()
+            val baseTempState = RiskGameState(
+                sessionId = sessionId,
+                mode = mode.name,
+                victoryMode = victoryMode.name,
+                setupStyle = RiskSetupStyle.AUTO_DEAL.name,
+                turnNumber = 1,
+                activePlayerIndex = 0,
+                phase = RiskPhase.REINFORCE.name,
+                revision = 1,
+                players = dealtPlayers,
+                territories = territoriesMap,
+                cardDeck = remainingDeck,
+                defaultBotDifficulty = defaultBotDifficulty.name,
+                cityTerritoryIds = cities,
+                capitals = prePlacedCapitals,
+                airfields = emptyList(),
+                objectives = dealtObjectives,
+                revisedStaticSetup = true,
+                troopLimitPerPlayer = safeTroopLimit,
+            )
+            val firstBreakdown = calculateTurnReinforcements(baseTempState, firstPlayer.id)
+            val cappedFirstReinforcements = capByTroopSupply(baseTempState, firstPlayer.id, firstBreakdown.total)
+            val readyPlayers = dealtPlayers.mapIndexed { idx, p ->
+                if (idx == 0) p.copy(reinforcementsRemaining = cappedFirstReinforcements) else p
+            }
+
+            return withRefreshedActiveBotMind(
+                baseTempState.copy(
+                    players = readyPlayers,
+                    battleLog = listOf(
+                        RiskLogEntry(
+                            id = "log_start",
+                            turn = 1,
+                            summary = "Revised Edition (2008) Static Setup — 15 Cities, 8 Objectives & official Capitals placed. ${readyPlayers.first().name} takes Turn 1 (+$cappedFirstReinforcements reinforcements).",
+                            category = "INFO",
+                        )
+                    ),
+                )
+            )
+        }
+
         if (!isRevised && setupStyle == RiskSetupStyle.MANUAL_DRAFT) {
             val emptyTerritories = RiskWorldAtlas.territories.associate { t ->
                 t.id to RiskTerritoryState(territoryId = t.id, ownerId = null, armies = 0)
@@ -147,6 +266,8 @@ object RiskEngine {
                 territories = emptyTerritories,
                 cardDeck = cardDeck,
                 defaultBotDifficulty = defaultBotDifficulty.name,
+                revisedStaticSetup = false,
+                troopLimitPerPlayer = safeTroopLimit,
                 battleLog = listOf(
                     RiskLogEntry(
                         id = "log_start",
@@ -232,6 +353,8 @@ object RiskEngine {
                 capitals = emptyMap(),
                 airfields = emptyList(),
                 objectives = dealtObjectives,
+                revisedStaticSetup = false,
+                troopLimitPerPlayer = safeTroopLimit,
                 battleLog = listOf(
                     RiskLogEntry(
                         id = "log_start",
@@ -246,7 +369,13 @@ object RiskEngine {
         val initialPlayers = basePlayers.mapIndexed { idx, p ->
             val controlledContinents = controlledContinentsFor(territoriesMap, p.id).size
             val turnReinforcements = if (idx == 0) {
-                calculateTurnReinforcements(territoriesMap, p.id).total
+                val rawBonus = calculateTurnReinforcements(territoriesMap, p.id).total
+                if (safeTroopLimit > 0) {
+                    val deployed = territoriesMap.values.filter { it.ownerId == p.id }.sumOf { it.armies }
+                    rawBonus.coerceAtMost((safeTroopLimit - deployed).coerceAtLeast(0))
+                } else {
+                    rawBonus
+                }
             } else 0
             p.copy(
                 reinforcementsRemaining = turnReinforcements,
@@ -268,6 +397,8 @@ object RiskEngine {
                 territories = territoriesMap,
                 cardDeck = cardDeck,
                 defaultBotDifficulty = defaultBotDifficulty.name,
+                revisedStaticSetup = false,
+                troopLimitPerPlayer = safeTroopLimit,
                 battleLog = listOf(
                     RiskLogEntry(
                         id = "log_start",
@@ -761,11 +892,12 @@ object RiskEngine {
         val firstIdx = state.players.indexOfFirst { !it.isEliminated }.coerceAtLeast(0)
         val firstPlayer = state.players[firstIdx]
         val firstBreakdown = calculateTurnReinforcements(baseWithCapitals, firstPlayer.id)
+        val cappedFirstReinforcements = capByTroopSupply(baseWithCapitals, firstPlayer.id, firstBreakdown.total)
         val firstZeroContinents = zeroContinentsFor(state.territories, firstPlayer.id)
         val readyPlayers = state.players.mapIndexed { idx, p ->
             if (idx == firstIdx) {
                 p.copy(
-                    reinforcementsRemaining = firstBreakdown.total,
+                    reinforcementsRemaining = cappedFirstReinforcements,
                     startingZeroContinents = firstZeroContinents,
                     fortifiesRemainingThisTurn = 1,
                     citiesConqueredThisTurn = 0,
@@ -784,7 +916,7 @@ object RiskEngine {
                     battleLog = appendLog(
                         placeLog,
                         state.turnNumber,
-                        "All Capitals established! ${firstPlayer.name} opens Turn 1 with +${firstBreakdown.total} troops (${firstBreakdown.territoryCount} territories + ${firstBreakdown.cityAndCapitalCount} cities/capitals).",
+                        "All Capitals established! ${firstPlayer.name} opens Turn 1 with +$cappedFirstReinforcements troops (${firstBreakdown.territoryCount} territories + ${firstBreakdown.cityAndCapitalCount} cities/capitals).",
                         "INFO",
                     ),
                 )
@@ -823,7 +955,9 @@ object RiskEngine {
 
         val finalPlayers = if (nextPhase == RiskPhase.REINFORCE) {
             val firstTurnIdx = 0
-            val bonus = calculateTurnReinforcements(updatedTerritories, updatedPlayers[firstTurnIdx].id).total
+            val transitionState = state.copy(territories = updatedTerritories, players = updatedPlayers)
+            val rawBonus = calculateTurnReinforcements(transitionState, updatedPlayers[firstTurnIdx].id).total
+            val bonus = capByTroopSupply(transitionState, updatedPlayers[firstTurnIdx].id, rawBonus)
             updatedPlayers.mapIndexed { idx, p ->
                 if (idx == firstTurnIdx) p.copy(reinforcementsRemaining = bonus) else p
             }
@@ -858,7 +992,7 @@ object RiskEngine {
         if (phase != RiskPhase.REINFORCE && phase != RiskPhase.SETUP_REINFORCE) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Cannot deploy troops during $phase.")
         }
-        if (phase == RiskPhase.REINFORCE && !state.isRevisedMode() && active.cards.size >= MAX_HAND_BEFORE_FORCED_TRADE) {
+        if (phase == RiskPhase.REINFORCE && mustForceCardTrade(state, active)) {
             return RiskActionOutcome(
                 state,
                 accepted = false,
@@ -895,7 +1029,9 @@ object RiskEngine {
             )
             val anyLeft = updatedPlayers.any { it.reinforcementsRemaining > 0 }
             if (!anyLeft) {
-                val firstBonus = calculateTurnReinforcements(updatedTerritories, updatedPlayers.first().id).total
+                val transitionState = state.copy(territories = updatedTerritories, players = updatedPlayers)
+                val rawFirstBonus = calculateTurnReinforcements(transitionState, updatedPlayers.first().id).total
+                val firstBonus = capByTroopSupply(transitionState, updatedPlayers.first().id, rawFirstBonus)
                 val readyPlayers = updatedPlayers.mapIndexed { idx, p ->
                     if (idx == 0) p.copy(reinforcementsRemaining = firstBonus) else p
                 }
@@ -1018,7 +1154,7 @@ object RiskEngine {
         if (state.phaseEnum() != RiskPhase.REINFORCE) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Reinforce phase.")
         }
-        if (!state.isRevisedMode() && active.cards.size >= MAX_HAND_BEFORE_FORCED_TRADE) {
+        if (mustForceCardTrade(state, active)) {
             return RiskActionOutcome(
                 state,
                 accepted = false,
@@ -1085,6 +1221,14 @@ object RiskEngine {
             if (phase != RiskPhase.REINFORCE) {
                 return RiskActionOutcome(state, accepted = false, errorMessage = "Trade Star Cards during Reinforce phase.")
             }
+            val supplyLeft = state.remainingTroopSupplyForDraft(active.id)
+            if (state.hasTroopSupplyLimit() && supplyLeft <= 0) {
+                return RiskActionOutcome(
+                    state,
+                    accepted = false,
+                    errorMessage = "Troop supply limit (${state.troopLimitPerPlayer}) reached — cannot deploy more troops until armies are lost.",
+                )
+            }
             val distinctIds = cardIds.distinct()
             if (distinctIds.isEmpty()) {
                 return RiskActionOutcome(state, accepted = false, errorMessage = "Select Star Cards totaling 2★ to 10★.")
@@ -1101,7 +1245,8 @@ object RiskEngine {
                     errorMessage = "Selected cards total $totalStars★ — trade between 2★ and 10★.",
                 )
             }
-            val starBonus = revisedStarTradeBonus(totalStars)
+            val rawStarBonus = revisedStarTradeBonus(totalStars)
+            val starBonus = capByTroopSupply(state, active.id, rawStarBonus)
             val remainingHand = active.cards.filterNot { it.id in distinctIds }
             val updatedPlayers = state.players.map { p ->
                 if (p.id == active.id) {
@@ -1112,6 +1257,7 @@ object RiskEngine {
                     )
                 } else p
             }
+            val capNote = if (starBonus < rawStarBonus) " (capped at ${state.troopLimitPerPlayer} supply)" else ""
             val nextState = state.copy(
                 players = updatedPlayers,
                 discardPile = state.discardPile + chosen,
@@ -1120,7 +1266,7 @@ object RiskEngine {
                 battleLog = appendLog(
                     state.battleLog,
                     state.turnNumber,
-                    "${active.name} traded $totalStars★ (${chosen.size} cards) for +$starBonus armies.",
+                    "${active.name} traded $totalStars★ (${chosen.size} cards) for +$starBonus armies$capNote.",
                     "CARD",
                 ),
             )
@@ -1132,6 +1278,14 @@ object RiskEngine {
         if (phase != RiskPhase.REINFORCE && !midTurnForcedTrade) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Trade cards during Reinforce phase.")
         }
+        val supplyLeft = state.remainingTroopSupplyForDraft(active.id)
+        if (state.hasTroopSupplyLimit() && supplyLeft <= 0) {
+            return RiskActionOutcome(
+                state,
+                accepted = false,
+                errorMessage = "Troop supply limit (${state.troopLimitPerPlayer}) reached — cannot deploy more troops until armies are lost.",
+            )
+        }
         val distinctIds = cardIds.distinct()
         if (distinctIds.size != 3) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Select exactly 3 War Cards.")
@@ -1141,14 +1295,19 @@ object RiskEngine {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Cards must be 3 of a kind or 1 of each type.")
         }
 
-        val setBonus = nextCardSetBonus(state.setsTradedCount)
+        val rawSetBonus = nextCardSetBonus(state.setsTradedCount)
+        val setBonus = capByTroopSupply(state, active.id, rawSetBonus)
+        val supplyAfterSet = if (state.hasTroopSupplyLimit()) (supplyLeft - setBonus).coerceAtLeast(0) else Int.MAX_VALUE
         val matchingTerritoryId = chosen.firstOrNull { c ->
             c.territoryId != null && state.territories[c.territoryId]?.ownerId == active.id
         }?.territoryId
+        val matchBonus = if (matchingTerritoryId != null) {
+            minOf(MATCHING_CARD_TERRITORY_BONUS, supplyAfterSet)
+        } else 0
 
-        val updatedTerritories = if (matchingTerritoryId != null) {
+        val updatedTerritories = if (matchingTerritoryId != null && matchBonus > 0) {
             val cur = state.territories[matchingTerritoryId]!!
-            state.territories + (matchingTerritoryId to cur.copy(armies = cur.armies + MATCHING_CARD_TERRITORY_BONUS))
+            state.territories + (matchingTerritoryId to cur.copy(armies = cur.armies + matchBonus))
         } else {
             state.territories
         }
@@ -1164,9 +1323,10 @@ object RiskEngine {
             } else p
         }
 
-        val matchNote = if (matchingTerritoryId != null) {
-            " (+$MATCHING_CARD_TERRITORY_BONUS on ${RiskWorldAtlas.byId[matchingTerritoryId]?.nameEn})"
+        val matchNote = if (matchingTerritoryId != null && matchBonus > 0) {
+            " (+$matchBonus on ${RiskWorldAtlas.byId[matchingTerritoryId]?.nameEn})"
         } else ""
+        val capNote = if (setBonus < rawSetBonus) " (supply cap ${state.troopLimitPerPlayer})" else ""
 
         val nextPhase = if (midTurnForcedTrade && remainingHand.size < MAX_HAND_BEFORE_FORCED_TRADE) {
             RiskPhase.REINFORCE
@@ -1182,7 +1342,7 @@ object RiskEngine {
             battleLog = appendLog(
                 state.battleLog,
                 state.turnNumber,
-                "${active.name} traded a War Card set for +$setBonus armies$matchNote.",
+                "${active.name} traded a War Card set for +$setBonus armies$matchNote$capNote.",
                 "CARD",
             ),
         )
@@ -1205,7 +1365,7 @@ object RiskEngine {
         if (state.phaseEnum() != RiskPhase.ATTACK) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Attacks are only allowed in Attack phase.")
         }
-        if (!state.isRevisedMode() && active.cards.size >= 6) {
+        if (!state.isRevisedMode() && active.cards.size >= 6 && state.remainingTroopSupplyForDraft(active.id) > 0) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "You hold ${active.cards.size} War Cards — trade a set first!")
         }
         val fId = fromId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Select attacking territory.")
@@ -1954,6 +2114,7 @@ object RiskEngine {
         val nextPlayer = playersAfterCard[nextIdx]
         val stateForNextBreakdown = state.copy(players = playersAfterCard)
         val breakdown = calculateTurnReinforcements(stateForNextBreakdown, nextPlayer.id)
+        val cappedTurnReinforcements = capByTroopSupply(stateForNextBreakdown, nextPlayer.id, breakdown.total)
         val controlledContinentsCount = breakdown.continentBonuses.size
         val nextZeroContinents = zeroContinentsFor(state.territories, nextPlayer.id)
         val nextFortifyAllowance = if (state.isRevisedMode() && nextPlayer.hasReward(RiskRewardType.ADDITIONAL_MANEUVER)) 2 else 1
@@ -1961,7 +2122,7 @@ object RiskEngine {
         val playersForNextTurn = playersAfterCard.mapIndexed { idx, p ->
             if (idx == nextIdx) {
                 p.copy(
-                    reinforcementsRemaining = breakdown.total,
+                    reinforcementsRemaining = cappedTurnReinforcements,
                     continentsHeldPeak = maxOf(p.continentsHeldPeak, controlledContinentsCount),
                     fortifiesRemainingThisTurn = nextFortifyAllowance,
                     startingZeroContinents = nextZeroContinents,
@@ -1984,6 +2145,7 @@ object RiskEngine {
             earnedCard != null -> " (${active.name} earned 1 War Card)"
             else -> ""
         }
+        val capNote = if (cappedTurnReinforcements < breakdown.total) " (supply cap ${state.troopLimitPerPlayer})" else ""
         val nextState = withRefreshedActiveBotMind(
             state.copy(
                 turnNumber = nextTurn,
@@ -2004,7 +2166,7 @@ object RiskEngine {
                 battleLog = appendLog(
                     state.battleLog,
                     nextTurn,
-                    "${nextPlayer.name}'s turn (+${breakdown.total} reinforcements)$cardNote.",
+                    "${nextPlayer.name}'s turn (+$cappedTurnReinforcements reinforcements$capNote)$cardNote.",
                     "INFO",
                 ),
             )

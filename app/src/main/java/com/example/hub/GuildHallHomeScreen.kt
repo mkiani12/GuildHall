@@ -140,6 +140,8 @@ import com.example.core.ui.TranslucentObsidianChip
 import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -213,6 +215,9 @@ fun GuildHallHomeScreen(
     },
     isOnlineBusy: Boolean = false,
     riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    riskSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    riskRevisedStaticSetup: Boolean = false,
+    riskTroopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
     riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     marsCorporateEra: Boolean = true,
     marsDraftEnabled: Boolean = true,
@@ -345,6 +350,9 @@ fun GuildHallHomeScreen(
                             activeOnlineRoom = activeOnlineRoom,
                             isOnlineBusy = isOnlineBusy,
                             riskVictoryMode = riskVictoryMode,
+                            riskSetupStyle = riskSetupStyle,
+                            riskRevisedStaticSetup = riskRevisedStaticSetup,
+                            riskTroopLimitMode = riskTroopLimitMode,
                             riskBotDifficulty = riskBotDifficulty,
                             marsCorporateEra = marsCorporateEra,
                             marsDraftEnabled = marsDraftEnabled,

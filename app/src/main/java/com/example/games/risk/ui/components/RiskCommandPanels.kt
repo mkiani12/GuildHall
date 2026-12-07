@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.WifiOff
@@ -154,8 +155,10 @@ fun RiskTopWarHud(
 ) {
     val active = state.activePlayer()
     val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
-    val myCardsCount = viewingPlayer?.cards?.size ?: active?.cards?.size ?: 0
-    val mustTradeCards = !state.isRevisedMode() && myCardsCount >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+    val cardSubject = viewingPlayer ?: active
+    val myCardsCount = cardSubject?.cards?.size ?: 0
+    val mustTradeCards = cardSubject != null && RiskEngine.mustForceCardTrade(state, cardSubject)
+    val supplySubject = viewingPlayer ?: active
     val reconnectingCount = state.players.count { !it.isEliminated && !it.isBot && it.disconnectedAtEpochMs != null }
     val claimableObjCount = if (state.isRevisedMode() && viewingPlayer != null && active?.id == viewingPlayer.id && !viewingPlayer.isBot) {
         RiskEngine.claimableObjectivesFor(state, viewingPlayer.id).size
@@ -250,6 +253,18 @@ fun RiskTopWarHud(
                         onClick = onOpenCards,
                         testTag = "risk_hud_cards_btn",
                     )
+                    if (state.hasTroopSupplyLimit() && supplySubject != null) {
+                        val deployedCount = state.totalDeployedTroops(supplySubject.id)
+                        val atSupplyCap = state.remainingTroopSupplyOnBoard(supplySubject.id) <= 0
+                        HudPillChip(
+                            icon = Icons.Default.Shield,
+                            label = strings.supplyPillLabel(deployedCount, state.troopLimitPerPlayer),
+                            highlighted = atSupplyCap,
+                            accent = if (atSupplyCap) LacquerRed else BurnishedGoldBright,
+                            onClick = onOpenCommanders,
+                            testTag = "risk_hud_supply_chip",
+                        )
+                    }
                     if (state.isRevisedMode()) {
                         HudPillChip(
                             icon = Icons.Default.EmojiEvents,
@@ -434,6 +449,18 @@ fun RiskTopWarHud(
                         onClick = onOpenCards,
                         testTag = "risk_hud_cards_btn",
                     )
+                    if (state.hasTroopSupplyLimit() && supplySubject != null) {
+                        val deployedCount = state.totalDeployedTroops(supplySubject.id)
+                        val atSupplyCap = state.remainingTroopSupplyOnBoard(supplySubject.id) <= 0
+                        HudPillChip(
+                            icon = Icons.Default.Shield,
+                            label = strings.supplyPillLabel(deployedCount, state.troopLimitPerPlayer),
+                            highlighted = atSupplyCap,
+                            accent = if (atSupplyCap) LacquerRed else BurnishedGoldBright,
+                            onClick = onOpenCommanders,
+                            testTag = "risk_hud_supply_chip",
+                        )
+                    }
                     if (state.isRevisedMode()) {
                         HudPillChip(
                             icon = Icons.Default.EmojiEvents,
@@ -785,9 +812,9 @@ private fun RiskPhaseStepperAndMicroHint(
 ) {
     val phase = state.phaseEnum()
     val active = state.activePlayer()
-    val mustTrade = !state.isRevisedMode() &&
+    val mustTrade = active != null &&
         phase == RiskPhase.REINFORCE &&
-        (active?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+        RiskEngine.mustForceCardTrade(state, active)
     val activeStepIndex = when (phase) {
         RiskPhase.REINFORCE, RiskPhase.STARTING_MANEUVER -> 0
         RiskPhase.ATTACK, RiskPhase.OCCUPY, RiskPhase.PLACE_AIRFIELD -> 1
@@ -1110,7 +1137,8 @@ private fun RiskCommandPhaseBody(
 
         RiskPhase.REINFORCE -> {
             val left = active?.reinforcementsRemaining ?: 0
-            val mustTrade = !state.isRevisedMode() && (active?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+            val mustTrade = active != null && RiskEngine.mustForceCardTrade(state, active)
+            val supplyLeft = active?.let { state.remainingTroopSupplyForDraft(it.id) } ?: Int.MAX_VALUE
             val breakdown = active?.let { RiskEngine.calculateTurnReinforcements(state, it.id) }
             val stagedCount = state.turnReinforcements.size
             val totalStarsHeld = active?.cards?.sumOf { it.stars } ?: 0
@@ -1156,6 +1184,25 @@ private fun RiskCommandPhaseBody(
                             text = "${strings.continentsLabel}: +${strings.digits(breakdown.continentTotal)} (${breakdown.continentBonuses.keys.joinToString { it.title(strings.isPersian) }})",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (state.hasTroopSupplyLimit() && active != null) {
+                        Text(
+                            text = if (supplyLeft <= 0) {
+                                strings.supplyAtLimitWarning(state.troopLimitPerPlayer)
+                            } else {
+                                strings.supplyRemainingLabel(supplyLeft, state.troopLimitPerPlayer)
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (supplyLeft <= 0) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (supplyLeft <= 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1835,11 +1882,14 @@ fun RiskWarCardsSheet(
     } else {
         RiskEngine.isValidCardSet(chosenCards)
     }
+    val supplyLeft = state.remainingTroopSupplyForDraft(player.id)
+    val isAtSupplyCap = state.hasTroopSupplyLimit() && supplyLeft <= 0
     val nextBonus = if (isRevised) {
         RiskEngine.revisedStarTradeBonus(selectedStars)
     } else {
         RiskEngine.nextCardSetBonus(state.setsTradedCount)
     }
+    val effectiveBonus = if (state.hasTroopSupplyLimit()) nextBonus.coerceAtMost(supplyLeft) else nextBonus
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1883,6 +1933,7 @@ fun RiskWarCardsSheet(
                 if (canTradeNow && ((isRevised && totalHandStars >= 2) || (!isRevised && player.cards.size >= 3))) {
                     OutlinedButton(
                         onClick = onAutoPickSet,
+                        enabled = !isAtSupplyCap,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier.testTag("risk_auto_pick_cards_btn"),
                     ) {
@@ -1930,10 +1981,28 @@ fun RiskWarCardsSheet(
                 }
             }
 
+            if (canTradeNow && isAtSupplyCap) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("risk_cards_supply_cap_warning"),
+                ) {
+                    Text(
+                        text = strings.supplyAtLimitWarning(state.troopLimitPerPlayer),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
             if (canTradeNow) {
                 Button(
                     onClick = onConfirmTrade,
-                    enabled = isValidSelection,
+                    enabled = isValidSelection && !isAtSupplyCap,
                     colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -1943,12 +2012,12 @@ fun RiskWarCardsSheet(
                 ) {
                     val ctaLabel = if (isRevised) {
                         if (isValidSelection) {
-                            strings.tradeStarsCta(selectedStars, nextBonus)
+                            strings.tradeStarsCta(selectedStars, effectiveBonus)
                         } else {
                             "${strings.confirmTrade} (${strings.digits(2)}★–${strings.digits(10)}★)"
                         }
                     } else {
-                        "${strings.confirmTrade} (+${strings.digits(nextBonus)})"
+                        "${strings.confirmTrade} (+${strings.digits(effectiveBonus)})"
                     }
                     Text(ctaLabel, fontWeight = FontWeight.Bold)
                 }

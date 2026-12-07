@@ -71,6 +71,7 @@ import com.example.games.mars.ui.screens.MarsMatchWorkspaceScreen
 import com.example.games.mars.ui.screens.MarsNearbyLobbyScreen
 import com.example.games.mars.ui.screens.MarsPassAndPlaySetupScreen
 import com.example.games.mars.viewmodel.MarsSessionViewModel
+import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.ui.screens.RiskInteractiveTutorialScreen
 import com.example.games.risk.ui.screens.RiskMatchWorkspaceScreen
@@ -748,22 +749,33 @@ fun GuildHallApp(
     }
 
     val handleCreateRoomRequest: (RoomCreationRequest, Boolean) -> Unit = { request, navigateToLounge ->
-        when (request.gameId) {
+        val extraBoardState: Map<String, Any> = when (request.gameId) {
             GameCatalog.RISK_ID -> {
-                riskViewModel.setVictoryMode(request.riskVictoryMode)
-                riskViewModel.setGlobalBotDifficulty(request.riskBotDifficulty)
+                val options = RiskMatchOptions(
+                    victoryMode = request.riskVictoryMode,
+                    setupStyle = request.riskSetupStyle,
+                    revisedStaticSetup = request.riskRevisedStaticSetup,
+                    troopLimitMode = request.riskTroopLimitMode,
+                    botDifficulty = request.riskBotDifficulty,
+                    preparationStageEnabled = request.preparationStageEnabled,
+                ).normalized()
+                riskViewModel.updateMatchOptions(options)
+                options.toBoardStateEntries()
             }
             GameCatalog.MARS_ID -> {
                 marsViewModel.setCorporateEra(request.marsCorporateEra)
                 marsViewModel.setDraftEnabled(request.marsDraftEnabled)
                 marsViewModel.setPreludeEnabled(request.marsPreludeEnabled)
                 marsViewModel.setBonusExpansionsEnabled(request.marsBonusExpansionsEnabled)
+                emptyMap()
             }
+            else -> emptyMap()
         }
         viewModel.createRoomAndInviteFriends(
             gameId = request.gameId,
             recipients = request.inviteeUidsAndNames,
             preparationStageEnabled = request.preparationStageEnabled,
+            initialExtraBoardState = extraBoardState,
         ) { targetGameId, roomCode ->
             if (navigateToLounge) {
                 navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
@@ -916,6 +928,9 @@ fun GuildHallApp(
                         onCreateRoomWithRequest = { req -> handleCreateRoomRequest(req, true) },
                         isOnlineBusy = uiState.isOnlineBusy,
                         riskVictoryMode = riskUiState.selectedVictoryMode,
+                        riskSetupStyle = riskUiState.selectedSetupStyle,
+                        riskRevisedStaticSetup = riskUiState.revisedStaticSetup,
+                        riskTroopLimitMode = riskUiState.troopLimitMode,
                         riskBotDifficulty = riskUiState.selectedBotDifficulty,
                         marsCorporateEra = marsUiState.corporateEraEnabled,
                         marsDraftEnabled = marsUiState.draftEnabled,
@@ -1081,7 +1096,15 @@ fun GuildHallApp(
                             if (uid != null) viewModel.startOnlineObserversForSignedInUser(uid)
                         },
                         onBeforeSignOut = viewModel::markOfflineAndStopSocialObservers,
-                        onCreateRoom = { chosenGameId -> viewModel.createOnlineRoom(gameId = chosenGameId) },
+                        onCreateRoom = { chosenGameId ->
+                            val initialExtra = if (chosenGameId == GameCatalog.RISK_ID) {
+                                riskUiState.currentMatchOptions().toBoardStateEntries()
+                            } else emptyMap()
+                            viewModel.createOnlineRoom(
+                                gameId = chosenGameId,
+                                initialExtraBoardState = initialExtra,
+                            )
+                        },
                         onCreateRoomWithRequest = { req -> handleCreateRoomRequest(req, false) },
                         onJoinRoom = { code -> viewModel.joinOnlineRoom(code) },
                         onOpenRoom = viewModel::openOnlineRoom,
@@ -1142,8 +1165,15 @@ fun GuildHallApp(
                         onClearRoomChatError = viewModel::clearRoomChatError,
                         riskVictoryMode = riskUiState.selectedVictoryMode,
                         onSelectRiskVictoryMode = riskViewModel::setVictoryMode,
+                        riskSetupStyle = riskUiState.selectedSetupStyle,
+                        onSelectRiskSetupStyle = riskViewModel::setSetupStyle,
+                        riskRevisedStaticSetup = riskUiState.revisedStaticSetup,
+                        onSelectRiskRevisedStaticSetup = riskViewModel::setRevisedStaticSetup,
+                        riskTroopLimitMode = riskUiState.troopLimitMode,
+                        onSelectRiskTroopLimitMode = riskViewModel::setTroopLimitMode,
                         riskBotDifficulty = riskUiState.selectedBotDifficulty,
                         onSelectRiskBotDifficulty = riskViewModel::setGlobalBotDifficulty,
+                        onUpdateOnlineRiskOptions = viewModel::updateOnlineRiskMatchOptions,
                         marsCorporateEra = marsUiState.corporateEraEnabled,
                         marsDraftEnabled = marsUiState.draftEnabled,
                         marsPreludeEnabled = marsUiState.preludeEnabled,
@@ -1326,12 +1356,16 @@ fun GuildHallApp(
                         seats = riskUiState.passAndPlaySeats,
                         victoryMode = riskUiState.selectedVictoryMode,
                         setupStyle = riskUiState.selectedSetupStyle,
+                        revisedStaticSetup = riskUiState.revisedStaticSetup,
+                        troopLimitMode = riskUiState.troopLimitMode,
                         botDifficulty = riskUiState.selectedBotDifficulty,
                         bannerMessage = riskUiState.bannerMessage,
                         savedLocalMatch = riskUiState.savedLocalMatch,
                         onResumeSavedMatch = { resumeSavedLocalMatchAndOpen(GameCatalog.RISK_ID) },
                         onSelectVictoryMode = riskViewModel::setVictoryMode,
                         onSelectSetupStyle = riskViewModel::setSetupStyle,
+                        onSelectRevisedStaticSetup = riskViewModel::setRevisedStaticSetup,
+                        onSelectTroopLimitMode = riskViewModel::setTroopLimitMode,
                         onSelectBotDifficulty = riskViewModel::setGlobalBotDifficulty,
                         onUpdateSeatName = riskViewModel::updatePassAndPlaySeatName,
                         onCycleSeatColor = riskViewModel::cyclePassAndPlaySeatColor,
@@ -1367,11 +1401,15 @@ fun GuildHallApp(
                         roster = riskUiState.nearbyRoster,
                         victoryMode = riskUiState.selectedVictoryMode,
                         setupStyle = riskUiState.selectedSetupStyle,
+                        revisedStaticSetup = riskUiState.revisedStaticSetup,
+                        troopLimitMode = riskUiState.troopLimitMode,
                         botDifficulty = riskUiState.selectedBotDifficulty,
                         voiceChatEnabled = riskUiState.nearbyVoiceChatEnabled,
                         onToggleVoiceChat = riskViewModel::setNearbyVoiceChatEnabled,
                         onSelectVictoryMode = riskViewModel::setVictoryMode,
                         onSelectSetupStyle = riskViewModel::setSetupStyle,
+                        onSelectRevisedStaticSetup = riskViewModel::setRevisedStaticSetup,
+                        onSelectTroopLimitMode = riskViewModel::setTroopLimitMode,
                         onSelectBotDifficulty = riskViewModel::setGlobalBotDifficulty,
                         onStartHosting = riskViewModel::startNearbyHost,
                         onStartScanning = riskViewModel::startNearbyScan,
