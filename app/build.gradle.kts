@@ -63,7 +63,7 @@ android {
       initWith(getByName("debug"))
       applicationIdSuffix = ".dowtest"
       versionNameSuffix = "-dowtest"
-      manifestPlaceholders["appLabel"] = "GuildHall DOW Test"
+      manifestPlaceholders["appLabel"] = "guildhall-dow"
       buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "false")
       signingConfig = signingConfigs.getByName("debugConfig")
       matchingFallbacks += listOf("debug")
