@@ -192,6 +192,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
     private fun initialPhaseForGame(gameId: String): String = when (gameId) {
         GameCatalog.RISK_ID -> "REINFORCE"
         GameCatalog.MARS_ID -> "MARS_CORP_SELECT"
+        GameCatalog.DEAD_OF_WINTER_ID -> "PLAYER_TURNS"
         else -> GamePhase.DEAL_LOTS.name
     }
 

@@ -40,6 +40,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
@@ -134,6 +138,11 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.MARS_SOLO_CONQUEROR -> Icons.Default.MilitaryTech
     AchievementId.MARS_MILESTONE_HUNTER -> Icons.Default.WorkspacePremium
     AchievementId.MARS_VP_CENTURY -> Icons.Default.EmojiEvents
+    AchievementId.DOW_FIRST_SURVIVAL -> Icons.Default.Home
+    AchievementId.DOW_COLONY_GUARDIAN -> Icons.Default.HealthAndSafety
+    AchievementId.DOW_BETRAYER_VICTORY -> Icons.Default.Visibility
+    AchievementId.DOW_ZOMBIE_SLAYER -> Icons.Default.Warning
+    AchievementId.DOW_EXILE_JUSTICE -> Icons.Default.EmojiEvents
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {

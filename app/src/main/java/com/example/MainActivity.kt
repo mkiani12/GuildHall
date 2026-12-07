@@ -64,6 +64,12 @@ import com.example.games.chinatown.ui.screens.NearbyLocalLobbyScreen
 import com.example.games.chinatown.ui.screens.PassAndPlayLobbyScreen
 import com.example.games.chinatown.viewmodel.GameSessionViewModel
 import com.example.games.chinatown.viewmodel.OnlineUiState
+import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.ui.screens.DowMatchWorkspaceScreen
+import com.example.games.deadofwinter.ui.screens.DowNearbyLobbyScreen
+import com.example.games.deadofwinter.ui.screens.DowPassAndPlayLobbyScreen
+import com.example.games.deadofwinter.ui.screens.DowTutorialScreen
+import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.ui.screens.MarsInteractiveTutorialScreen
 import com.example.games.mars.ui.screens.MarsMatchWorkspaceScreen
@@ -105,6 +111,10 @@ object GuildHallRoutes {
     const val MARS_PASS_AND_PLAY = "mars_pass_and_play"
     const val MARS_NEARBY = "mars_nearby"
     const val MARS_MATCH = "mars_match"
+    const val DOW_TUTORIAL = "dead_of_winter_tutorial"
+    const val DOW_PASS_AND_PLAY = "dead_of_winter_pass_and_play"
+    const val DOW_NEARBY = "dead_of_winter_nearby"
+    const val DOW_MATCH = "dead_of_winter_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
     fun playerProfile(uid: String? = null): String =
@@ -137,6 +147,7 @@ fun GuildHallApp(
     viewModel: GameSessionViewModel = viewModel(),
     riskViewModel: RiskSessionViewModel = viewModel(),
     marsViewModel: MarsSessionViewModel = viewModel(),
+    dowViewModel: DowSessionViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -145,6 +156,8 @@ fun GuildHallApp(
     val riskNearbyState by riskViewModel.nearbyState.collectAsStateWithLifecycle()
     val marsUiState by marsViewModel.uiState.collectAsStateWithLifecycle()
     val marsNearbyState by marsViewModel.nearbyState.collectAsStateWithLifecycle()
+    val dowUiState by dowViewModel.uiState.collectAsStateWithLifecycle()
+    val dowNearbyState by dowViewModel.nearbyState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -156,6 +169,7 @@ fun GuildHallApp(
     }
     val systemIsDark = isSystemInDarkTheme()
     val isDarkTheme = uiState.themeMode.isDark(systemIsDark)
+    val dowStrings = remember(isPersian) { DowStrings(isPersian) }
 
     // Sync Android status/navigation bar icon polarity with active light/dark theme
     LaunchedEffect(isDarkTheme) {
@@ -220,6 +234,21 @@ fun GuildHallApp(
             viewModel.recordMarsMatchCompletion(summary)
         }
     }
+    // Sync shared sound/profile/online room and match statistics with DowSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        dowViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        dowViewModel.syncLocalProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        dowViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(dowViewModel) {
+        dowViewModel.matchCompletions.collect { summary ->
+            viewModel.recordDowMatchCompletion(summary)
+        }
+    }
 
     // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts a game
     LaunchedEffect(uiState.gameState?.sessionId) {
@@ -249,6 +278,15 @@ fun GuildHallApp(
             }
         }
     }
+    LaunchedEffect(dowUiState.gameState?.sessionId) {
+        if (dowUiState.gameState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.DOW_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.DOW_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     val canReplaceWithBot = when (uiState.gameState?.modeEnum()) {
         GameMode.PASS_AND_PLAY -> true
@@ -256,6 +294,16 @@ fun GuildHallApp(
         GameMode.ONLINE -> {
             val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
             uid != null && uiState.activeOnlineRoom?.hostUid == uid
+        }
+        null -> false
+    }
+
+    val canHostKickDowPlayers = when (dowUiState.gameState?.modeEnum()) {
+        GameMode.PASS_AND_PLAY -> true
+        GameMode.NEARBY_LOCAL -> dowNearbyState.role == NearbyRole.HOST
+        GameMode.ONLINE -> {
+            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            uid != null && dowUiState.activeOnlineHostUid == uid
         }
         null -> false
     }
@@ -309,6 +357,7 @@ fun GuildHallApp(
             GuildHallRoutes.CHINATOWN_MATCH -> GameCatalog.CHINATOWN_ID
             GuildHallRoutes.RISK_MATCH -> GameCatalog.RISK_ID
             GuildHallRoutes.MARS_MATCH -> GameCatalog.MARS_ID
+            GuildHallRoutes.DOW_MATCH -> GameCatalog.DEAD_OF_WINTER_ID
             else -> ""
         }
         viewModel.setActiveMatchPresence(activeGame)
@@ -321,6 +370,7 @@ fun GuildHallApp(
         uiState.gameState == null,
         riskUiState.gameState == null,
         marsUiState.matchState == null,
+        dowUiState.gameState == null,
         uiState.activeOnlineRoom == null,
     ) {
         if (signedInUid == null || uiState.activeOnlineRoom != null) return@LaunchedEffect
@@ -328,6 +378,7 @@ fun GuildHallApp(
             currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState == null -> GameCatalog.CHINATOWN_ID
             currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState == null -> GameCatalog.RISK_ID
             currentRoute == GuildHallRoutes.MARS_MATCH && marsUiState.matchState == null -> GameCatalog.MARS_ID
+            currentRoute == GuildHallRoutes.DOW_MATCH && dowUiState.gameState == null -> GameCatalog.DEAD_OF_WINTER_ID
             else -> null
         }
         if (recoveryGameId != null) {
@@ -345,11 +396,13 @@ fun GuildHallApp(
     val savedLocalMatches = remember(
         marsUiState.savedLocalMatch,
         riskUiState.savedLocalMatch,
+        dowUiState.savedLocalMatch,
         uiState.savedLocalMatch,
     ) {
         listOfNotNull(
             marsUiState.savedLocalMatch,
             riskUiState.savedLocalMatch,
+            dowUiState.savedLocalMatch,
             uiState.savedLocalMatch,
         ).sortedByDescending { it.savedAtEpochMs }
     }
@@ -368,6 +421,13 @@ fun GuildHallApp(
                     navController.navigate(GuildHallRoutes.RISK_MATCH) { launchSingleTop = true }
                 } else {
                     navController.navigate(GuildHallRoutes.RISK_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
+            GameCatalog.DEAD_OF_WINTER_ID -> {
+                if (dowViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.DOW_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.DOW_PASS_AND_PLAY) { launchSingleTop = true }
                 }
             }
             else -> {
@@ -389,6 +449,10 @@ fun GuildHallApp(
             GameCatalog.RISK_ID -> {
                 riskViewModel.discardSavedLocalMatch()
                 navController.navigate(GuildHallRoutes.RISK_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.DEAD_OF_WINTER_ID -> {
+                dowViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.DOW_PASS_AND_PLAY) { launchSingleTop = true }
             }
             else -> {
                 viewModel.discardSavedLocalMatch()
@@ -771,13 +835,14 @@ fun GuildHallApp(
 
     // Persist active local/online match state, pause background soundtrack, release mic, and sync presence on app background/foreground
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, viewModel, riskViewModel, marsViewModel, walkieController) {
+    DisposableEffect(lifecycleOwner, viewModel, riskViewModel, marsViewModel, dowViewModel, walkieController) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     viewModel.persistActiveMatchOnBackground()
                     riskViewModel.persistActiveMatchOnBackground()
                     marsViewModel.persistActiveMatchOnBackground()
+                    dowViewModel.persistActiveMatchOnBackground()
                     viewModel.soundManager.pauseMusic()
                     walkieController.pauseForLifecycleBackground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = false)
@@ -793,6 +858,7 @@ fun GuildHallApp(
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = true)
                     riskViewModel.onAppForegrounded()
                     marsViewModel.onAppForegrounded()
+                    dowViewModel.onAppForegrounded()
                 }
                 else -> Unit
             }
@@ -999,6 +1065,7 @@ fun GuildHallApp(
                     val savedForGame = when (game.gameId) {
                         GameCatalog.MARS_ID -> marsUiState.savedLocalMatch
                         GameCatalog.RISK_ID -> riskUiState.savedLocalMatch
+                        GameCatalog.DEAD_OF_WINTER_ID -> dowUiState.savedLocalMatch
                         else -> uiState.savedLocalMatch
                     }
                     GameLauncherScreen(
@@ -1027,6 +1094,11 @@ fun GuildHallApp(
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.MARS_PASS_AND_PLAY)
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
+                                GameCatalog.DEAD_OF_WINTER_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.DOW_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.DOW_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
                         },
@@ -1039,6 +1111,9 @@ fun GuildHallApp(
                                     launchSingleTop = true
                                 }
                                 GameCatalog.MARS_ID -> navController.navigate(GuildHallRoutes.MARS_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.DEAD_OF_WINTER_ID -> navController.navigate(GuildHallRoutes.DOW_TUTORIAL) {
                                     launchSingleTop = true
                                 }
                             }
@@ -1085,6 +1160,7 @@ fun GuildHallApp(
                                 when (activeRoom?.gameId) {
                                     GameCatalog.RISK_ID -> riskViewModel.startOnlineRiskMatchAsHost(activeRoom)
                                     GameCatalog.MARS_ID -> marsViewModel.startOnlineMatchAsHost(activeRoom)
+                                    GameCatalog.DEAD_OF_WINTER_ID -> dowViewModel.startOnlineDowMatchAsHost(activeRoom)
                                     else -> viewModel.startOnlineMatchAsHost()
                                 }
                             }
@@ -1096,6 +1172,9 @@ fun GuildHallApp(
                                 }
                                 GameCatalog.MARS_ID -> if (marsUiState.matchState != null) {
                                     navController.navigate(GuildHallRoutes.MARS_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.DEAD_OF_WINTER_ID -> if (dowUiState.gameState != null) {
+                                    navController.navigate(GuildHallRoutes.DOW_MATCH) { launchSingleTop = true }
                                 }
                                 else -> if (uiState.gameState != null) {
                                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -1120,6 +1199,10 @@ fun GuildHallApp(
                                         overrideSeats = finalSeats,
                                     )
                                     GameCatalog.MARS_ID -> marsViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.DEAD_OF_WINTER_ID -> dowViewModel.startOnlineDowMatchAsHost(
                                         room = activeRoom,
                                         overrideSeats = finalSeats,
                                     )
@@ -1473,6 +1556,68 @@ fun GuildHallApp(
                             onCancel = riskViewModel::cancelPreparation,
                         )
                     }
+                }
+
+                composable(GuildHallRoutes.DOW_TUTORIAL) {
+                    DowTutorialScreen(
+                        strings = dowStrings,
+                        onFinishTutorial = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.DEAD_OF_WINTER_ID))
+                            navController.popBackStack()
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.DOW_PASS_AND_PLAY) {
+                    DowPassAndPlayLobbyScreen(
+                        uiState = dowUiState,
+                        strings = dowStrings,
+                        viewModel = dowViewModel,
+                        onBack = { navController.popBackStack() },
+                        onStartMatch = {
+                            navController.navigate(GuildHallRoutes.DOW_MATCH) { launchSingleTop = true }
+                        },
+                        onOpenArchive = { },
+                    )
+                }
+
+                composable(GuildHallRoutes.DOW_NEARBY) {
+                    DowNearbyLobbyScreen(
+                        uiState = dowUiState,
+                        nearbyState = dowNearbyState,
+                        strings = dowStrings,
+                        viewModel = dowViewModel,
+                        onBack = { navController.popBackStack() },
+                        onStartMatch = {
+                            navController.navigate(GuildHallRoutes.DOW_MATCH) { launchSingleTop = true }
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.DOW_MATCH) {
+                    DowMatchWorkspaceScreen(
+                        uiState = dowUiState,
+                        nearbyState = dowNearbyState,
+                        strings = dowStrings,
+                        viewModel = dowViewModel,
+                        soundEnabled = uiState.soundEnabled,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        onExitToHub = {
+                            dowViewModel.exitMatchToHub()
+                            viewModel.clearOnlineRecoveryPointer()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.DEAD_OF_WINTER_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                }
+                            }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onReconnectNearby = dowViewModel::reconnectToNearbyMatch,
+                    )
                 }
 
                 composable(GuildHallRoutes.MARS_TUTORIAL) {

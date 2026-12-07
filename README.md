@@ -26,6 +26,7 @@ Inspired by social game halls like Plato, GuildHall gives every game in the bund
 | Game | Category | Players | Modes | Highlights |
 | :--- | :--- | :--- | :--- | :--- |
 | **Chinatown 1965** (`chinatown_1965`) | Board Games | 3–5 | Nearby, Pass-and-Play, Online | 85-lot Mott Street map across 6 blocks, 90 shop tiles, atomic cash/lot/shop trading, interactive tutorial, rules aid, and active-trading Smart Bot |
+| **Dead of Winter** (`dead_of_winter`) | Board Games | 2–5 | Nearby, Pass-and-Play, Online | Semi-cooperative colony survival with 74 survivors, 22 story scenarios, 30 crises, 60 crossroads, hidden betrayer, exposure dice, Raxxon/Improvements/Bandits modules, Warring Colonies content, Lone Wolf, zoomable physical-style board, statistics, and cooperative/betrayer bots. |
 
 ---
 
@@ -66,6 +67,12 @@ app/src/main/java/com/example/
 │   ├── GameLauncherScreen.kt          # Per-game launcher: banner, rules/tutorial, 3 play modes
 │   └── OnlineLoungeScreen.kt          # Game-tagged Online Rooms, Room Creation & Career Ledger
 └── games/                             # Self-contained game modules
+    ├── deadofwinter/
+    │   ├── model/                     # DowModels.kt (state, actions, cards)
+    │   ├── data/                      # survivors, items, stories, crises, crossroads, board
+    │   ├── engine/                    # DowEngine, DowBotAi, DowStateCodec
+    │   ├── viewmodel/                 # DowSessionViewModel (hotseat/Nearby/online)
+    │   └── ui/                        # board, HUD, dialogs, lobbies, tutorial, archive
     └── chinatown/
         ├── model/                     # ChinatownModels.kt
         ├── engine/                    # ChinatownBoardLayout, ChinatownEngine, ChinatownSmartBotEngine

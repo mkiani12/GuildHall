@@ -10,7 +10,8 @@ plugins {
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk = 36
+  buildToolsVersion = "36.0.0"
 
   defaultConfig {
     applicationId = "com.aistudio.applet.augdtl"
@@ -20,6 +21,8 @@ android {
     versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    manifestPlaceholders["appLabel"] = "@string/app_name"
+    buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "true")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -53,6 +56,17 @@ android {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
+    }
+    // Installable side-by-side build used to test Dead of Winter on a physical phone without
+    // replacing the user's existing GuildHall installation.
+    create("dowtest") {
+      initWith(getByName("debug"))
+      applicationIdSuffix = ".dowtest"
+      versionNameSuffix = "-dowtest"
+      manifestPlaceholders["appLabel"] = "GuildHall DOW Test"
+      buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "false")
+      signingConfig = signingConfigs.getByName("debugConfig")
+      matchingFallbacks += listOf("debug")
     }
   }
   compileOptions {

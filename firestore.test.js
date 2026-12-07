@@ -1601,3 +1601,138 @@ test("Terraforming Mars online room, actions, solo matchHistory, mission rewards
   await assertSucceeds(missionBatch.commit());
 });
 
+test("Dead of Winter online room, DOW actions, and matchHistory registration succeed; unregistered gameId fails", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const dowRoom = "DOW001";
+  const ts = nowPast(2000);
+
+  // Unregistered gameId is still rejected even when using a DOW initial phase
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc("DOWBAD").set(
+      makeRoomPayload({
+        gameId: "unregistered_game",
+        roomCode: "DOWBAD",
+        phase: "PLAYER_TURNS",
+      })
+    )
+  );
+
+  // 1. Create Dead of Winter online room in PLAYER_TURNS
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).set(
+      makeRoomPayload({
+        gameId: "dead_of_winter",
+        roomCode: dowRoom,
+        phase: "PLAYER_TURNS",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts match -> PLAYER_TURNS
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(dowRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1800),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "PLAYER_TURNS",
+      revision: 1,
+      boardState: { json: "{\"round\":1}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Bob submits a DOW_MOVE action
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(dowRoom)
+      .collection("actions")
+      .doc("dow_act_1")
+      .set({
+        roomId: dowRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "DOW_MOVE",
+        payload: { actionJson: "{\"kind\":\"MOVE\"}" },
+        processed: false,
+        createdAt: nowPast(1400),
+        updatedAt: nowPast(1400),
+      })
+  );
+
+  // Unknown DOW-prefixed action types are rejected (strict whitelist)
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(dowRoom)
+      .collection("actions")
+      .doc("dow_act_bad")
+      .set({
+        roomId: dowRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "DOW_UNREGISTERED_ACTION",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1300),
+        updatedAt: nowPast(1300),
+      })
+  );
+
+  // 4. Host advances through COLONY_PHASE and finishes -> GAME_OVER + FINISHED
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "COLONY_PHASE",
+      revision: 2,
+      boardState: { json: "{\"round\":1,\"phase\":\"COLONY_PHASE\"}" },
+      updatedAt: nowPast(1250),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).update({
+      status: "FINISHED",
+      year: 1,
+      phase: "GAME_OVER",
+      revision: 3,
+      boardState: { json: "{\"round\":1,\"phase\":\"GAME_OVER\"}" },
+      updatedAt: nowPast(1200),
+    })
+  );
+
+  // 5. Alice archives a DOW matchHistory record using the existing generic schema
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("dow_match_1")
+      .set({
+        gameId: "dead_of_winter",
+        mode: "PASS_AND_PLAY",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 0,
+        rank: 1,
+        playerCount: 2,
+        completedBusinesses: 0,
+        createdAt: ts,
+      })
+  );
+});
+

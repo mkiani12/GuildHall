@@ -93,6 +93,9 @@ import com.example.core.ui.SavedLocalMatchBannerCard
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
 import com.example.games.chinatown.ui.components.RulesReferenceBottomSheet
+import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.ui.components.DowArchiveDialog
+import com.example.games.deadofwinter.ui.components.DowArchiveTab
 import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.screens.MarsRulesCodexDialog
 import com.example.games.risk.ui.RiskStringBundle
@@ -695,6 +698,11 @@ fun GameLauncherScreen(
             )
             GameCatalog.MARS_ID -> MarsRulesCodexDialog(
                 strings = remember(strings.isPersian) { MarsStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.DEAD_OF_WINTER_ID -> DowArchiveDialog(
+                strings = remember(strings.isPersian) { DowStrings(strings.isPersian) },
+                initialTab = DowArchiveTab.RULES,
                 onDismiss = { showRulesSheet = false },
             )
         }

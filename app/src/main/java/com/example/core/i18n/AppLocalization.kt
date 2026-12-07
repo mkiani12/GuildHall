@@ -564,6 +564,19 @@ interface AppStrings {
             riskTutorialCardTitle,
             riskTutorialCardSubtitle,
         )
+        com.example.core.registry.GameCatalog.DEAD_OF_WINTER_ID -> if (isPersian) {
+            Triple(
+                "داستان بقا · ۸ گام",
+                "آموزش تعاملی مردگان زمستان",
+                "کلنی، تاس‌های عمل، مواجهه، جست‌وجو، بحران، چهارراه‌ها و خیانت پنهان را یاد بگیرید.",
+            )
+        } else {
+            Triple(
+                "SURVIVAL STORY · 8 STEPS",
+                "Interactive Dead of Winter Guide",
+                "Learn the colony, action dice, exposure, searching, crises, crossroads and the hidden betrayer.",
+            )
+        }
         com.example.core.registry.GameCatalog.MARS_ID -> if (isPersian) {
             Triple(
                 "آکادمی زمینی‌سازی · ۵ گام",

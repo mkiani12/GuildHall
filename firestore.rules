@@ -175,7 +175,8 @@ service cloud.firestore {
         'SETUP_CLAIM', 'SETUP_REINFORCE', 'SETUP_CAPITALS',
         'REINFORCE', 'STARTING_MANEUVER', 'ATTACK', 'OCCUPY', 'PLACE_AIRFIELD', 'FORTIFY',
         'MARS_CORP_SELECT', 'MARS_RESEARCH_DRAFT', 'MARS_RESEARCH_BUY',
-        'MARS_ACTION', 'MARS_PRODUCTION', 'MARS_FINAL_GREENERY', 'MARS_GAME_OVER'
+        'MARS_ACTION', 'MARS_PRODUCTION', 'MARS_FINAL_GREENERY', 'MARS_GAME_OVER',
+        'PLAYER_TURNS', 'COLONY_PHASE'
       ];
     }
 
@@ -227,7 +228,32 @@ service cloud.firestore {
         'MARS_SKIP_OPTIONAL_PROMPT',
         'MARS_END_TURN',
         'MARS_PASS_GENERATION',
-        'MARS_FINISH_FINAL_GREENERY'
+        'MARS_FINISH_FINAL_GREENERY',
+        'DOW_MOVE',
+        'DOW_ATTACK_ZOMBIE',
+        'DOW_ATTACK_SURVIVOR',
+        'DOW_SEARCH',
+        'DOW_RESOLVE_SEARCH',
+        'DOW_BARRICADE',
+        'DOW_CLEAN_WASTE',
+        'DOW_ATTRACT',
+        'DOW_PLAY_ITEM',
+        'DOW_ADD_TO_CRISIS',
+        'DOW_SPEND_FOOD',
+        'DOW_USE_ABILITY',
+        'DOW_HAND_OFF',
+        'DOW_VOTE_TO_EXILE',
+        'DOW_CAST_EXILE_VOTE',
+        'DOW_RESOLVE_CROSSROADS',
+        'DOW_BUILD_IMPROVEMENT',
+        'DOW_CONTAIN_RAXXON',
+        'DOW_ATTACK_BANDIT',
+        'DOW_RAID_RAXXON',
+        'DOW_END_TURN',
+        'DOW_RESOLVE_COLONY_PHASE',
+        'DOW_HEARTBEAT',
+        'DOW_DISCONNECT',
+        'DOW_RECLAIM_SEAT'
       ];
     }
 
@@ -237,7 +263,7 @@ service cloud.firestore {
 
     // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
-      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars'];
+      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter'];
     }
 
     function isValidMissionGameId(gameId) {
@@ -691,7 +717,7 @@ service cloud.firestore {
         incoming().roster.size() == 1 &&
         incoming().status == 'LOBBY' &&
         incoming().year == 1 &&
-        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT'] &&
+        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS'] &&
         incoming().revision == 0;
 
       function canUpdateRoomPresence(inc, ext, uid) {

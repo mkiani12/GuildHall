@@ -4,6 +4,8 @@ import android.content.Context
 import com.example.core.registry.GameCatalog
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
+import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsPhase
 import com.example.games.mars.model.MarsPlayMode
@@ -164,6 +166,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         GameCatalog.CHINATOWN_ID -> File(storageDir, "chinatown_local.json")
         GameCatalog.RISK_ID -> File(storageDir, "risk_local.json")
         GameCatalog.MARS_ID -> File(storageDir, "mars_local.json")
+        GameCatalog.DEAD_OF_WINTER_ID -> File(storageDir, "dead_of_winter_local.json")
         else -> null
     }
 
@@ -194,6 +197,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         private val SUPPORTED_GAME_IDS = listOf(
             GameCatalog.MARS_ID,
             GameCatalog.RISK_ID,
+            GameCatalog.DEAD_OF_WINTER_ID,
             GameCatalog.CHINATOWN_ID,
         )
 
@@ -252,6 +256,30 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
                 playerCount = state.players.size,
                 progressEn = "Turn ${state.turnNumber} · $phaseEn",
                 progressFa = "نوبت ${toPersianDigits(state.turnNumber)} · $phaseFa",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildDowSummary(
+            state: DowGameState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val (phaseEn, phaseFa) = when (state.phaseEnum()) {
+                DowPhase.PLAYER_TURNS -> "Player Turns" to "نوبت بازیکنان"
+                DowPhase.COLONY_PHASE -> "Colony Phase" to "مرحله کلنی"
+                DowPhase.GAME_OVER -> "Victory" to "پایان داستان"
+            }
+            val morale = state.colony.morale
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                sessionId = state.sessionId,
+                playMode = state.mode,
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Round ${state.round}/${state.maxRounds} · Morale $morale · $phaseEn",
+                progressFa = "دور ${toPersianDigits(state.round)} از ${toPersianDigits(state.maxRounds)} · روحیه ${toPersianDigits(morale)} · $phaseFa",
                 savedAtEpochMs = savedAtEpochMs,
             )
         }

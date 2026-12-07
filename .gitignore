@@ -25,3 +25,6 @@ google-services.json
 *-debug.log
 /public/assets/aistudio/
 
+
+# Local Dead of Winter reference photos (not part of the app)
+/dow-pics/

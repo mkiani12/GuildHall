@@ -35,6 +35,11 @@ enum class AchievementId {
     MARS_SOLO_CONQUEROR,
     MARS_MILESTONE_HUNTER,
     MARS_VP_CENTURY,
+    DOW_FIRST_SURVIVAL,
+    DOW_COLONY_GUARDIAN,
+    DOW_BETRAYER_VICTORY,
+    DOW_ZOMBIE_SLAYER,
+    DOW_EXILE_JUSTICE,
 }
 
 data class AchievementSpec(
@@ -248,6 +253,51 @@ object AchievementCatalog {
             descFa = "در یک مسابقه زمینی‌سازی مریخ (تک‌نفره یا چندنفره) پیروز شوید.",
             gameId = GameCatalog.MARS_ID,
         ),
+        AchievementSpec(
+            id = AchievementId.DOW_FIRST_SURVIVAL,
+            tier = AchievementTier.SILVER,
+            titleEn = "First Winter",
+            titleFa = "اولین زمستان",
+            descEn = "Finish a Dead of Winter story.",
+            descFa = "یک داستان مردگان زمستان را به پایان برسانید.",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.DOW_COLONY_GUARDIAN,
+            tier = AchievementTier.GOLD,
+            titleEn = "Colony Guardian",
+            titleFa = "نگهبان کلنی",
+            descEn = "Win a Dead of Winter story with at least 6 morale.",
+            descFa = "یک داستان مردگان زمستان را با حداقل ۶ روحیه ببرید.",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.DOW_BETRAYER_VICTORY,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "The Long Betrayal",
+            titleFa = "خیانت طولانی",
+            descEn = "Win as the secret betrayer.",
+            descFa = "به‌عنوان خیانتکار پنهان پیروز شوید.",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.DOW_ZOMBIE_SLAYER,
+            tier = AchievementTier.GOLD,
+            titleEn = "Winter Butcher",
+            titleFa = "قصاب زمستان",
+            descEn = "Kill 20 or more zombies across a colony story.",
+            descFa = "در یک داستان کلنی ۲۰ زامبی یا بیشتر بکشید.",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.DOW_EXILE_JUSTICE,
+            tier = AchievementTier.SILVER,
+            titleEn = "The Colony Votes",
+            titleFa = "کلنی رأی می‌دهد",
+            descEn = "Win a betrayal story and survive an exile vote.",
+            descFa = "یک داستان خیانت را ببرید و از رأی تبعید جان سالم به در ببرید.",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+        ),
     )
 
     fun specFor(id: AchievementId): AchievementSpec = all.first { it.id == id }
@@ -425,6 +475,61 @@ object AchievementEvaluator {
         val matchMilestones = mutableListOf<UnlockedBadgeAward>()
 
         for (spec in AchievementCatalog.byGame(GameCatalog.RISK_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Dead of Winter achievements for the local survivor summary.
+     */
+    fun evaluateDowMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        wasBetrayer: Boolean,
+        morale: Int,
+        zombiesKilled: Int,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        earned.add(AchievementId.DOW_FIRST_SURVIVAL)
+        if (won && morale >= 6) earned.add(AchievementId.DOW_COLONY_GUARDIAN)
+        if (won && wasBetrayer) earned.add(AchievementId.DOW_BETRAYER_VICTORY)
+        if (zombiesKilled >= 20) earned.add(AchievementId.DOW_ZOMBIE_SLAYER)
+        if (won && !wasBetrayer) earned.add(AchievementId.DOW_EXILE_JUSTICE)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.DEAD_OF_WINTER_ID)) {
             if (spec.id !in earned) continue
             val isFirst = spec.id.name !in existingState.unlockedIds
             val award = UnlockedBadgeAward(
