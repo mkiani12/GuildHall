@@ -325,6 +325,12 @@ object DowEngine {
             return handleChooseBiteSpread(state, action, random)
         }
 
+        if (action.actionType == DowActionTypes.VOTE_TO_EXILE && action.exileReason == "MORALE_TARGETED") {
+            val caller = state.playerById(action.senderId)?.takeIf { !it.isEliminated && !it.isExiled }
+                ?: state.activePlayer()
+                ?: return reject(state, "No eligible colony member to call the vote.")
+            return handleVoteToExile(state, caller, action, random)
+        }
         if (state.phaseEnum() == DowPhase.COLONY_PHASE) {
             return if (action.actionType == DowActionTypes.RESOLVE_COLONY_PHASE) {
                 resolveColonyPhase(state, random)
@@ -452,7 +458,11 @@ object DowEngine {
         }
         player = player.copy(stats = player.stats.copy(zombiesKilled = player.stats.zombiesKilled + 1))
         s = replacePlayer(s, player)
-        s = log(s, "${player.name} attacks a ${if (special) "Raxxon subject" else "zombie"} with a $dieValue.", "ATTACK")
+        s = log(
+            s,
+            "${player.name} attacks a ${if (special) "Raxxon subject" else "zombie"} at ${DowBoard.nameFor(locationId, false)} with a $dieValue.",
+            "ATTACK",
+        )
 
         val rolls = mutableListOf<DowDiceRoll>()
         if (!hasPassiveAbility(s, player, DowAbilityKind.ATTACK_NO_EXPOSURE, survivor)) {
@@ -1032,7 +1042,9 @@ object DowEngine {
     private fun handleVoteToExile(state: DowGameState, active: DowPlayerState, action: DowAction, random: Random): DowActionOutcome {
         if (state.isCoop()) return reject(state, "Co-op games do not use exile votes.")
         if (state.settings.isPrisonersDilemma()) return reject(state, "Prisoner's Dilemma does not allow exile votes.")
-        if (active.votedThisTurn) return reject(state, "You have already called a vote this turn.")
+        val reason = action.exileReason?.takeIf { it.isNotBlank() } ?: "SUSPICION"
+        val isEmergencyMoraleVote = reason == "MORALE_TARGETED"
+        if (active.votedThisTurn && !isEmergencyMoraleVote) return reject(state, "You have already called a vote this turn.")
         val target = state.playerById(action.targetPlayerId) ?: return reject(state, "Choose a player.")
         if (target.id == active.id) return reject(state, "You cannot exile yourself.")
         if (target.isExiled || target.isEliminated) return reject(state, "That player is already out of the colony.")
@@ -1050,10 +1062,23 @@ object DowEngine {
                 stillWaiting += id
             }
         }
-        s = s.copy(pendingExile = DowPendingExile(target.id, active.id, votes, stillWaiting))
-        s = log(s, "${active.name} calls a vote to exile ${target.name}.", "VOTE")
-        if (stillWaiting.isEmpty()) s = resolveExileVote(s, random)
-        return DowActionOutcome(state = s, gameEnded = s.isOver(), newLogEntries = s.log.takeLast(3))
+        s = s.copy(pendingExile = DowPendingExile(target.id, active.id, votes, stillWaiting, reason = reason))
+        s = log(
+            s,
+            if (isEmergencyMoraleVote) {
+                "${active.name} convenes an emergency Exile Council targeting ${target.name} after Morale fell."
+            } else {
+                "${active.name} calls a vote to exile ${target.name}."
+            },
+            "VOTE",
+        )
+        var verdict: DowExileVerdict? = null
+        if (stillWaiting.isEmpty()) {
+            val resolved = resolveExileVote(s, random)
+            s = resolved.first
+            verdict = resolved.second
+        }
+        return DowActionOutcome(state = s, gameEnded = s.isOver(), newLogEntries = s.log.takeLast(3), exileVerdict = verdict)
     }
 
     private fun handleCastExileVote(state: DowGameState, voterId: String, voteYes: Boolean, random: Random): DowActionOutcome {
@@ -1063,21 +1088,34 @@ object DowEngine {
         var s = state.copy(pendingExile = pending.copy(votes = votes, waitingFor = waiting))
         s = replacePlayer(s, s.playerById(voterId)!!.let { it.copy(stats = it.stats.copy(exileVotesCast = it.stats.exileVotesCast + 1)) })
         s = log(s, "${s.playerById(voterId)?.name ?: "A player"} votes ${if (voteYes) "yes" else "no"}.", "VOTE")
-        if (waiting.isEmpty()) s = resolveExileVote(s, random)
-        return DowActionOutcome(state = s, gameEnded = s.isOver(), newLogEntries = s.log.takeLast(3))
+        var verdict: DowExileVerdict? = null
+        if (waiting.isEmpty()) {
+            val resolved = resolveExileVote(s, random)
+            s = resolved.first
+            verdict = resolved.second
+        }
+        return DowActionOutcome(state = s, gameEnded = s.isOver(), newLogEntries = s.log.takeLast(3), exileVerdict = verdict)
     }
 
-    private fun resolveExileVote(state: DowGameState, random: Random): DowGameState {
-        val pending = state.pendingExile ?: return state
-        val target = state.playerById(pending.targetPlayerId) ?: return state.copy(pendingExile = null)
+    private fun resolveExileVote(state: DowGameState, random: Random): Pair<DowGameState, DowExileVerdict?> {
+        val pending = state.pendingExile ?: return state to null
+        val target = state.playerById(pending.targetPlayerId) ?: return state.copy(pendingExile = null) to null
         val yes = pending.votes.filterValues { it }.size
-        var no = pending.votes.filterValues { !it }.size
+        val no = pending.votes.filterValues { !it }.size
         val tieBreaker = state.firstPlayer()?.let { pending.votes[it.id] } ?: false
         val passed = if (yes == no) tieBreaker else yes > no
         var s = state.copy(pendingExile = null)
         if (!passed) {
             s = log(s, "The vote fails. ${target.name} remains in the colony.", "VOTE")
-            return s
+            return s to DowExileVerdict(
+                targetPlayerId = target.id,
+                targetPlayerName = target.name,
+                exiled = false,
+                yesVotes = yes,
+                noVotes = no,
+                moraleCollapsedFromInnocents = false,
+                votes = pending.votes,
+            )
         }
         val objective = s.exiledObjectiveDeck.firstOrNull()
         val remainingExiles = s.exiledObjectiveDeck.drop(1)
@@ -1094,10 +1132,19 @@ object DowEngine {
         s = s.copy(exiledObjectiveDeck = remainingExiles.toMutableList())
         s = log(s, "${target.name} is exiled into the snow. The colony has lost a pair of hands and gained a suspect.", "VOTE")
         val exiledNonBetrayers = s.players.count { it.isExiled && !it.isBetrayer }
-        if (exiledNonBetrayers >= 2) {
+        val collapsedFromInnocents = exiledNonBetrayers >= 2
+        if (collapsedFromInnocents) {
             s = changeMorale(s, -s.colony.morale, "Two innocent players exiled")
         }
-        return s
+        return s to DowExileVerdict(
+            targetPlayerId = target.id,
+            targetPlayerName = target.name,
+            exiled = true,
+            yesVotes = yes,
+            noVotes = no,
+            moraleCollapsedFromInnocents = collapsedFromInnocents,
+            votes = pending.votes,
+        )
     }
 
     private fun handleBuildImprovement(state: DowGameState, active: DowPlayerState, action: DowAction, random: Random): DowActionOutcome {
@@ -2313,7 +2360,35 @@ object DowEngine {
                 val target = player.livingSurvivors().firstOrNull { it.despair > 0 }
                 if (target != null) s = updateSurvivor(s, player.id, target.instanceId) { it.copy(despair = (it.despair - effect.value).coerceAtLeast(0)) }
             }
-            DowEffectType.EXILE_TARGET, DowEffectType.NOTHING -> Unit
+            DowEffectType.EXILE_TARGET -> {
+                if (!s.isCoop() && !s.settings.isPrisonersDilemma() && !player.isExiled && !player.isEliminated && s.pendingExile == null) {
+                    val initiator = s.players.firstOrNull { !it.isEliminated && !it.isExiled && it.id != player.id }
+                    if (initiator != null) {
+                        val voters = s.players.filter { !it.isEliminated && !it.isExiled }
+                        val votes = mutableMapOf<String, Boolean>()
+                        val waiting = mutableListOf<String>()
+                        voters.forEach { voter ->
+                            if (voter.isBot) {
+                                votes[voter.id] = botExileVote(s, voter, player)
+                            } else {
+                                waiting += voter.id
+                            }
+                        }
+                        s = s.copy(
+                            pendingExile = DowPendingExile(
+                                targetPlayerId = player.id,
+                                initiatorId = initiator.id,
+                                votes = votes,
+                                waitingFor = waiting,
+                                reason = "CROSSROADS_EXILE",
+                            ),
+                        )
+                        s = log(s, "A Crossroads crisis forces an Exile Council vote on ${player.name}.", "VOTE")
+                        if (waiting.isEmpty()) s = resolveExileVote(s, random).first
+                    }
+                }
+            }
+            DowEffectType.NOTHING -> Unit
         }
         return s
     }

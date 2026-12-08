@@ -65,7 +65,7 @@ import com.example.games.deadofwinter.ui.components.DowCrisisBoardOverlay
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDrawer
 import com.example.games.deadofwinter.ui.components.DowCrossroadsEventModal
 import com.example.games.deadofwinter.ui.components.DowDeckTab
-import com.example.games.deadofwinter.ui.components.DowExileVoteDialog
+import com.example.games.deadofwinter.ui.components.DowExileVotingOverlay
 import com.example.games.deadofwinter.ui.components.DowExposureRollStrip
 import com.example.games.deadofwinter.ui.components.DowLocationInspectorDialog
 import com.example.games.deadofwinter.ui.components.DowPrivacyCurtainDialog
@@ -113,6 +113,7 @@ fun DowMatchWorkspaceScreen(
     var showCrossroadsDrawer by rememberSaveable { mutableStateOf(false) }
     var showBetrayerPanel by rememberSaveable { mutableStateOf(false) }
     var manualCrisisOverlayOpen by rememberSaveable { mutableStateOf(false) }
+    var manualExileOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var boardViewMode by rememberSaveable { mutableStateOf(DowBoardViewMode.COLONY_HUB) }
     var commandDeckTab by rememberSaveable { mutableStateOf(DowDeckTab.SURVIVORS) }
     var inspectedLocationId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -120,6 +121,9 @@ fun DowMatchWorkspaceScreen(
     BackHandler(enabled = !showLeaveConfirm) {
         when {
             showBetrayerPanel -> showBetrayerPanel = false
+            manualExileOverlayOpen -> manualExileOverlayOpen = false
+            uiState.lastExileVerdict != null -> viewModel.dismissExileVerdict()
+            uiState.moraleTargetedExilePrompt != null -> viewModel.dismissMoraleExilePrompt()
             manualCrisisOverlayOpen -> manualCrisisOverlayOpen = false
             uiState.crisisBoardOverlayRound != null -> viewModel.dismissCrisisBoardOverlay()
             inspectedLocationId != null -> inspectedLocationId = null
@@ -349,6 +353,9 @@ fun DowMatchWorkspaceScreen(
                             onUseAbility = viewModel::useAbility,
                             onBuildImprovement = viewModel::buildImprovement,
                             onContainRaxxon = viewModel::containRaxxon,
+                            onEndTurn = viewModel::endTurn,
+                            onResolveColonyPhase = viewModel::resolveColonyPhase,
+                            onOpenExileCouncil = { manualExileOverlayOpen = true },
                             modifier = boardMod,
                         )
                     } else {
@@ -403,7 +410,7 @@ fun DowMatchWorkspaceScreen(
                             onSpendFood = viewModel::spendFood,
                             onBuildImprovement = viewModel::buildImprovement,
                             onContainRaxxon = viewModel::containRaxxon,
-                            onVoteToExile = viewModel::voteToExile,
+                            onVoteToExile = { viewModel.voteToExile(it) },
                             onKickPlayer = viewModel::kickPlayerAndReplaceWithBot,
                             onEndTurn = viewModel::endTurn,
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
@@ -451,7 +458,7 @@ fun DowMatchWorkspaceScreen(
                             onSpendFood = viewModel::spendFood,
                             onBuildImprovement = viewModel::buildImprovement,
                             onContainRaxxon = viewModel::containRaxxon,
-                            onVoteToExile = viewModel::voteToExile,
+                            onVoteToExile = { viewModel.voteToExile(it) },
                             onKickPlayer = viewModel::kickPlayerAndReplaceWithBot,
                             onEndTurn = viewModel::endTurn,
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
@@ -557,14 +564,30 @@ fun DowMatchWorkspaceScreen(
     }
 
     val pendingExile = state.pendingExile
-    if (pendingExile != null && uiState.privacyCurtainForPlayerId == null &&
-        viewer != null && viewer.id in pendingExile.waitingFor
-    ) {
-        DowExileVoteDialog(
-            pendingExile = pendingExile,
+    val showExileOverlay = !state.isOver() && uiState.privacyCurtainForPlayerId == null && (
+        pendingExile != null ||
+            uiState.moraleTargetedExilePrompt != null ||
+            uiState.lastExileVerdict != null ||
+            manualExileOverlayOpen
+        )
+    if (showExileOverlay) {
+        DowExileVotingOverlay(
             state = state,
+            viewer = viewer,
+            pendingExile = pendingExile,
+            moraleAlert = uiState.moraleTargetedExilePrompt,
+            verdict = uiState.lastExileVerdict,
             strings = strings,
+            onCallExileVote = { targetId, reason ->
+                manualExileOverlayOpen = false
+                viewModel.voteToExile(targetId, reason)
+            },
             onCastVote = viewModel::castExileVote,
+            onDismiss = {
+                manualExileOverlayOpen = false
+                if (uiState.moraleTargetedExilePrompt != null) viewModel.dismissMoraleExilePrompt()
+                if (uiState.lastExileVerdict != null) viewModel.dismissExileVerdict()
+            },
         )
     }
 
@@ -580,7 +603,8 @@ fun DowMatchWorkspaceScreen(
     // Start-of-Round Parchment Crisis Board Overlay (auto-opens at round start or on-demand)
     val autoCrisisDue = uiState.crisisBoardOverlayRound != null &&
         uiState.colonyReport == null &&
-        state.activeCrossroads == null
+        state.activeCrossroads == null &&
+        !showExileOverlay
     if ((autoCrisisDue || manualCrisisOverlayOpen) &&
         state.currentCrisis() != null &&
         uiState.privacyCurtainForPlayerId == null &&

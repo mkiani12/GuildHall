@@ -100,10 +100,16 @@ fun DowPhysicalSurvivorCard(
         color = DeadOfWinterPalette.SnowdriftPaper,
         border = BorderStroke(
             width = if (selected) 2.6.dp else 1.5.dp,
-            color = if (selected) BurnishedGold else DeadOfWinterPalette.SnowdriftPaperEdge,
+            color = when {
+                selected -> BurnishedGold
+                survivor.isAtDeathThreshold() -> DeadOfWinterPalette.BiohazardCrimson
+                survivor.frostbite > 0 -> DeadOfWinterPalette.FrostbiteCyan
+                else -> DeadOfWinterPalette.SnowdriftPaperEdge
+            },
         ),
     ) {
-        Column {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column {
             // Top dark slate header bar with Influence shield
             Row(
                 modifier = Modifier
@@ -172,60 +178,34 @@ fun DowPhysicalSurvivorCard(
                     )
                 }
 
-                // Location stamp & Wound slots
+                // Location stamp
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LocationOn,
-                            contentDescription = null,
-                            tint = DeadOfWinterPalette.WeatheredInkMuted,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = locationName,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = DeadOfWinterPalette.WeatheredInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val limit = survivor.woundLimit.coerceAtLeast(3)
-                        for (i in 0 until limit) {
-                            val isWound = i < survivor.wounds
-                            val isFrost = !isWound && i < survivor.wounds + survivor.frostbite
-                            val isDespair = !isWound && !isFrost && i < survivor.totalWounds()
-                            Box(
-                                modifier = Modifier
-                                    .size(15.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            isWound -> DeadOfWinterPalette.BiohazardCrimson
-                                            isFrost -> DeadOfWinterPalette.FrostbiteCyan
-                                            isDespair -> DeadOfWinterPalette.DespairViolet
-                                            else -> DeadOfWinterPalette.SnowdriftPaperEdge
-                                        },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (isWound) {
-                                    Icon(Icons.Default.Favorite, null, tint = DeadOfWinterPalette.SnowdriftPaper, modifier = Modifier.size(9.dp))
-                                } else if (isFrost) {
-                                    Icon(Icons.Default.AcUnit, null, tint = DeadOfWinterPalette.SnowdriftPaper, modifier = Modifier.size(9.dp))
-                                }
-                            }
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = DeadOfWinterPalette.WeatheredInkMuted,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = locationName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = DeadOfWinterPalette.WeatheredInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
+
+                // Wound & Frostbite tracker
+                DowWoundFrostbiteTracker(
+                    survivor = survivor,
+                    strings = strings,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 // Printed Special Ability Box
                 if (abilityText.isNotBlank()) {
@@ -258,6 +238,15 @@ fun DowPhysicalSurvivorCard(
                     )
                 }
             }
+            }
+            DowRedTintedParchmentOverlay(
+                wounds = survivor.wounds,
+                frostbite = survivor.frostbite,
+                despair = survivor.despair,
+                woundLimit = survivor.woundLimit,
+                isDead = survivor.isDead,
+                modifier = Modifier.matchParentSize(),
+            )
         }
     }
 }

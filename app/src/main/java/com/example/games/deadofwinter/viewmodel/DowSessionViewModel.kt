@@ -25,7 +25,9 @@ import com.example.games.chinatown.model.LobbySeat
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowBotAi
 import com.example.games.deadofwinter.engine.DowBiteChoice
+import com.example.games.deadofwinter.engine.DowColonyFlowEngine
 import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.engine.DowMoraleTargetAlert
 import com.example.games.deadofwinter.engine.DowStateCodec
 import com.example.games.deadofwinter.model.*
 import com.google.firebase.Firebase
@@ -93,6 +95,8 @@ data class DowUiState(
     val isBotThinking: Boolean = false,
     val colonyReport: DowColonyReport? = null,
     val crisisBoardOverlayRound: Int? = null,
+    val moraleTargetedExilePrompt: DowMoraleTargetAlert? = null,
+    val lastExileVerdict: DowExileVerdict? = null,
     val lastRolls: List<DowDiceRoll> = emptyList(),
     val searchReveal: List<String> = emptyList(),
     val savedLocalMatch: SavedLocalMatchSummary? = null,
@@ -422,6 +426,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedCardIds = emptyList(),
                 colonyReport = null,
                 crisisBoardOverlayRound = if (match.currentCrisisId != null) match.round else null,
+                moraleTargetedExilePrompt = null,
+                lastExileVerdict = null,
                 searchReveal = emptyList(),
                 isBotThinking = false,
             )
@@ -466,6 +472,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
 
     fun dismissColonyReport() = _uiState.update { it.copy(colonyReport = null) }
     fun dismissCrisisBoardOverlay() = _uiState.update { it.copy(crisisBoardOverlayRound = null) }
+    fun dismissMoraleExilePrompt() = _uiState.update { it.copy(moraleTargetedExilePrompt = null) }
+    fun dismissExileVerdict() = _uiState.update { it.copy(lastExileVerdict = null) }
     fun dismissSearchReveal() = _uiState.update { it.copy(searchReveal = emptyList()) }
 
     // -----------------------------------------------------------------------
@@ -606,13 +614,17 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         ),
     )
 
-    fun voteToExile(targetPlayerId: String) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.VOTE_TO_EXILE,
-            targetPlayerId = targetPlayerId,
-        ),
-    )
+    fun voteToExile(targetPlayerId: String, reason: String? = null) {
+        _uiState.update { it.copy(moraleTargetedExilePrompt = null, lastExileVerdict = null) }
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.VOTE_TO_EXILE,
+                targetPlayerId = targetPlayerId,
+                exileReason = reason,
+            ),
+        )
+    }
 
     fun castExileVote(voteYes: Boolean) = sendLocalAction(
         DowAction(
@@ -777,6 +789,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         }
         val newRoundCrisisRevealed = next.currentCrisisId != null && !next.isOver() &&
             (previous == null || next.round > previous.round || next.currentCrisisId != previous.currentCrisisId)
+        val moraleAlert = DowColonyFlowEngine.detectMoraleTargetAlert(previous, next, viewer)
         _uiState.update {
             it.copy(
                 gameState = next,
@@ -792,6 +805,17 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     next.isOver() -> null
                     newRoundCrisisRevealed -> next.round
                     else -> it.crisisBoardOverlayRound
+                },
+                moraleTargetedExilePrompt = when {
+                    next.isOver() || next.pendingExile != null || outcome.exileVerdict != null -> null
+                    moraleAlert != null -> moraleAlert
+                    else -> it.moraleTargetedExilePrompt
+                },
+                lastExileVerdict = when {
+                    next.isOver() -> null
+                    outcome.exileVerdict != null -> outcome.exileVerdict
+                    next.pendingExile != null -> null
+                    else -> it.lastExileVerdict
                 },
                 isBotThinking = false,
                 selectedSurvivorId = it.selectedSurvivorId?.takeIf { id -> next.players.any { p -> p.survivors.any { s -> s.instanceId == id } } },
@@ -1093,6 +1117,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                         if (current != null && decoded.sessionId == current.sessionId && decoded.revision < current.revision) return@collect
                         val newCrisisRevealed = decoded.currentCrisisId != null && !decoded.isOver() &&
                             (current == null || decoded.round > current.round || decoded.currentCrisisId != current.currentCrisisId)
+                        val nearbyMoraleAlert = DowColonyFlowEngine.detectMoraleTargetAlert(current, decoded, _uiState.value.localPlayerId)
                         _uiState.update {
                             it.copy(
                                 gameState = decoded,
@@ -1102,6 +1127,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                                     decoded.isOver() -> null
                                     newCrisisRevealed -> decoded.round
                                     else -> it.crisisBoardOverlayRound
+                                },
+                                moraleTargetedExilePrompt = when {
+                                    decoded.isOver() || decoded.pendingExile != null -> null
+                                    nearbyMoraleAlert != null -> nearbyMoraleAlert
+                                    else -> it.moraleTargetedExilePrompt
                                 },
                                 isBotThinking = false,
                             )
@@ -1309,6 +1339,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val uid = currentOnlineUser()?.uid ?: _uiState.value.localPlayerId
         val newOnlineCrisisRevealed = decoded.currentCrisisId != null && !decoded.isOver() &&
             (current == null || decoded.round > current.round || decoded.currentCrisisId != current.currentCrisisId)
+        val onlineMoraleAlert = DowColonyFlowEngine.detectMoraleTargetAlert(current, decoded, uid)
         _uiState.update {
             it.copy(
                 gameState = decoded,
@@ -1318,6 +1349,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     decoded.isOver() -> null
                     newOnlineCrisisRevealed -> decoded.round
                     else -> it.crisisBoardOverlayRound
+                },
+                moraleTargetedExilePrompt = when {
+                    decoded.isOver() || decoded.pendingExile != null -> null
+                    onlineMoraleAlert != null -> onlineMoraleAlert
+                    else -> it.moraleTargetedExilePrompt
                 },
                 isBotThinking = false,
             )
@@ -1552,6 +1588,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedCardIds = emptyList(),
                 colonyReport = null,
                 crisisBoardOverlayRound = null,
+                moraleTargetedExilePrompt = null,
+                lastExileVerdict = null,
                 searchReveal = emptyList(),
                 isBotThinking = false,
             )

@@ -553,11 +553,12 @@ fun DowHoverableSurvivorChip(
             color = borderColor,
         ),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Box {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
             Box(
                 modifier = Modifier
                     .size(26.dp)
@@ -614,6 +615,17 @@ fun DowHoverableSurvivorChip(
                 tint = if (tooltipExpanded) BurnishedGold else DeadOfWinterPalette.GlacierIceDeep,
                 modifier = Modifier.size(16.dp),
             )
+            }
+            if (survivor.totalWounds() > 0 || survivor.isDead) {
+                DowRedTintedParchmentOverlay(
+                    wounds = survivor.wounds,
+                    frostbite = survivor.frostbite,
+                    despair = survivor.despair,
+                    woundLimit = survivor.woundLimit,
+                    isDead = survivor.isDead,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
         }
     }
 }
@@ -657,12 +669,16 @@ fun DowSurvivorAbilityTooltipCard(
             .testTag("dow_survivor_ability_tooltip"),
         shape = RoundedCornerShape(16.dp),
         color = DeadOfWinterPalette.SnowdriftPaper,
-        border = BorderStroke(1.8.dp, BurnishedGold),
+        border = BorderStroke(
+            width = 1.8.dp,
+            color = if (survivor.isAtDeathThreshold()) DeadOfWinterPalette.BiohazardCrimson else BurnishedGold,
+        ),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
             // Header row: Influence badge + Name/Role + Dismiss button
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -765,6 +781,14 @@ fun DowSurvivorAbilityTooltipCard(
                 }
             }
 
+            // Wound & Frostbite Tracker inside Ability Tooltip
+            DowWoundFrostbiteTracker(
+                survivor = survivor,
+                strings = strings,
+                compact = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             // Special Ability Parchment Box
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -829,6 +853,15 @@ fun DowSurvivorAbilityTooltipCard(
                     )
                 }
             }
+            }
+            DowRedTintedParchmentOverlay(
+                wounds = survivor.wounds,
+                frostbite = survivor.frostbite,
+                despair = survivor.despair,
+                woundLimit = survivor.woundLimit,
+                isDead = survivor.isDead,
+                modifier = Modifier.matchParentSize(),
+            )
         }
     }
 }

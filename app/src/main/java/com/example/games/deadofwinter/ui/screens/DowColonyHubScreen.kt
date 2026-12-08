@@ -87,6 +87,9 @@ import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowAnimatedNoiseBadge
 import com.example.games.deadofwinter.ui.components.DowClinkingTokenTray
+import com.example.games.deadofwinter.ui.components.DowColonyActivityLogCard
+import com.example.games.deadofwinter.ui.components.DowColonyRoundEventTracker
+import com.example.games.deadofwinter.ui.components.DowColonySurvivorInjuryCard
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDockButton
 import com.example.games.deadofwinter.ui.components.DowEntranceSocketRow
 import com.example.games.deadofwinter.ui.components.DowHoverableSurvivorChip
@@ -131,6 +134,9 @@ fun DowColonyHubScreen(
     onUseAbility: (String) -> Unit,
     onBuildImprovement: () -> Unit,
     onContainRaxxon: () -> Unit,
+    onEndTurn: () -> Unit = {},
+    onResolveColonyPhase: () -> Unit = {},
+    onOpenExileCouncil: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
@@ -659,6 +665,19 @@ fun DowColonyHubScreen(
             }
         }
 
+        // 2. ROUND-BASED EVENT & TURN-FLOW TRACKER + IMPENDING MORALE = 0 END-OF-GAME TRIGGER
+        item(key = "colony_round_event_tracker") {
+            DowColonyRoundEventTracker(
+                state = state,
+                viewerId = viewer?.id,
+                isMyTurn = isMyTurn,
+                strings = strings,
+                onEndTurn = onEndTurn,
+                onResolveColonyPhase = onResolveColonyPhase,
+                onOpenExileCouncil = onOpenExileCouncil,
+            )
+        }
+
         // 3. SIX FORTIFIED COLONY ENTRANCES (DOORS 01..06) + HOVERABLE SURVIVOR ABILITY TOOLTIPS
         item(key = "colony_entrances") {
             Surface(
@@ -863,6 +882,7 @@ fun DowColonyHubScreen(
 
                         // Expandable Hover/Tap Survivor Ability Tooltip Card
                         val tooltipEntry = colonySurvivors.firstOrNull { (_, s) -> s.instanceId == activeTooltipSurvivorId }
+                            ?: state.allSurvivors().firstOrNull { (_, s) -> !s.isDead && s.instanceId == activeTooltipSurvivorId }
                         AnimatedVisibility(
                             visible = tooltipEntry != null,
                             enter = fadeIn() + expandVertically(),
@@ -891,6 +911,76 @@ fun DowColonyHubScreen(
                                         },
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    // Colony Hub Survivor Cards with Wound & Frostbite Tracker + Red-Tinted Parchment Overlays
+                    val rosterSurvivors = remember(state.players) {
+                        state.allSurvivors()
+                            .filter { (_, s) -> !s.isDead }
+                            .sortedWith(
+                                compareByDescending<Pair<DowPlayerState, DowSurvivorState>> { it.second.totalWounds() }
+                                    .thenByDescending { it.second.locationId == DowBoard.COLONY_ID },
+                            )
+                    }
+                    if (rosterSurvivors.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = strings.t(
+                                    "SURVIVOR WOUND & FROSTBITE CARDS",
+                                    "کارت‌های زخم و سرمازدگی بازماندگان",
+                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            val injuredCount = rosterSurvivors.count { (_, s) -> s.totalWounds() > 0 }
+                            if (injuredCount > 0) {
+                                Text(
+                                    text = strings.t(
+                                        "$injuredCount injured",
+                                        "${strings.digit(injuredCount)} زخمی",
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = DeadOfWinterPalette.BiohazardCrimson,
+                                )
+                            }
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                            modifier = Modifier.testTag("dow_colony_survivor_injury_strip"),
+                        ) {
+                            items(rosterSurvivors, key = { (_, s) -> s.instanceId }) { (owner, surv) ->
+                                val def = state.survivorCard(surv.cardId) ?: return@items
+                                DowColonySurvivorInjuryCard(
+                                    survivor = surv,
+                                    def = def,
+                                    ownerName = owner.name,
+                                    playerColorIndex = owner.colorIndex,
+                                    selected = surv.instanceId == selectedSurvivor?.instanceId,
+                                    strings = strings,
+                                    onSelect = {
+                                        if (owner.id == viewer?.id) {
+                                            onSelectSurvivor(surv.instanceId)
+                                        }
+                                    },
+                                    onInspectAbility = {
+                                        tappedTooltipSurvivorId = if (tappedTooltipSurvivorId == surv.instanceId) {
+                                            null
+                                        } else {
+                                            surv.instanceId
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
@@ -1103,6 +1193,16 @@ fun DowColonyHubScreen(
                     }
                 }
             }
+        }
+
+        // 6. SCROLLABLE PARCHMENT COLONY ACTIVITY LOG (6 LOCATIONS & MOVEMENTS)
+        item(key = "colony_activity_log") {
+            DowColonyActivityLogCard(
+                state = state,
+                viewerId = viewer?.id,
+                strings = strings,
+                onInspectLocation = onInspectLocation,
+            )
         }
 
         item { Spacer(Modifier.height(6.dp)) }

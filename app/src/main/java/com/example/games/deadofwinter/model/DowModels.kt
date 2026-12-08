@@ -624,6 +624,7 @@ data class DowAction(
     val dieId: String? = null,
     val biteChoice: String? = null,
     val autoPick: Boolean = true,
+    val exileReason: String? = null,
 )
 
 @Immutable
@@ -637,6 +638,7 @@ data class DowActionOutcome(
     val gameEnded: Boolean = false,
     val newLogEntries: List<DowLogEntry> = emptyList(),
     val colonyReport: DowColonyReport? = null,
+    val exileVerdict: DowExileVerdict? = null,
 )
 
 @Immutable
@@ -652,6 +654,20 @@ data class DowColonyReport(
     val objectiveCompleted: Boolean = false,
     val roundAdvanced: Boolean = false,
     val summary: String = "",
+)
+
+/**
+ * Final tallied ballot verdict returned immediately when an Exile Council vote resolves.
+ */
+@Immutable
+data class DowExileVerdict(
+    val targetPlayerId: String,
+    val targetPlayerName: String,
+    val exiled: Boolean,
+    val yesVotes: Int,
+    val noVotes: Int,
+    val moraleCollapsedFromInnocents: Boolean,
+    val votes: Map<String, Boolean>,
 )
 
 // ---------------------------------------------------------------------------
