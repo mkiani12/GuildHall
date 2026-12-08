@@ -68,7 +68,9 @@ import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowEngine
+import androidx.compose.material.icons.filled.Lock
 import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.model.DowModule
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.ui.DowStrings
@@ -246,6 +248,9 @@ fun DowCommandDeckPanel(
     onUseAbility: (String) -> Unit,
     onPlayItem: (String) -> Unit,
     onAddSelectedToCrisis: () -> Unit,
+    onSpendFood: (Int, Int) -> Unit,
+    onBuildImprovement: () -> Unit,
+    onContainRaxxon: () -> Unit,
     onVoteToExile: (String) -> Unit,
     onKickPlayer: (String) -> Unit,
     onEndTurn: () -> Unit,
@@ -253,6 +258,8 @@ fun DowCommandDeckPanel(
     modifier: Modifier = Modifier,
     externalTab: DowDeckTab? = null,
     onTabSelected: ((DowDeckTab) -> Unit)? = null,
+    onOpenCrisisOverlay: () -> Unit = {},
+    onOpenBetrayerPanel: () -> Unit = {},
 ) {
     val haptics = rememberBoardHaptics()
     var internalTab by remember { mutableStateOf(DowDeckTab.SURVIVORS) }
@@ -487,6 +494,42 @@ fun DowCommandDeckPanel(
                                         Text(strings.ability, maxLines = 1)
                                     }
                                 }
+                                if (state.colony.food > 0 && selectedDieVal != null && selectedDieVal < 6) {
+                                    OutlinedButton(
+                                        onClick = { onSpendFood(1, selectedDieIndex) },
+                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_spend_food_btn"),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Default.Restaurant, null, tint = DeadOfWinterPalette.SymbolFood, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("${strings.spendFood} (+1)", maxLines = 1)
+                                    }
+                                }
+                                if (atColony && state.settings.hasModule(DowModule.IMPROVEMENTS) && state.colony.improvements.any { !it.completed }) {
+                                    OutlinedButton(
+                                        onClick = onBuildImprovement,
+                                        enabled = selectedDieVal != null && selectedDieVal >= 3,
+                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_build_imp_btn"),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Default.Build, null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.buildImprovement, maxLines = 1)
+                                    }
+                                }
+                                val raxxon = state.raxxon
+                                if (raxxon != null && selectedSurvivor.locationId == DowBoard.RAXXON && raxxon.placedDice.size < 2) {
+                                    OutlinedButton(
+                                        onClick = onContainRaxxon,
+                                        enabled = selectedDieVal != null && selectedDieVal in raxxon.containmentCode,
+                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_contain_raxxon_btn"),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Default.Lock, null, tint = DeadOfWinterPalette.DespairViolet, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.containRaxxon, maxLines = 1)
+                                    }
+                                }
                             }
                         }
                     }
@@ -578,19 +621,37 @@ fun DowCommandDeckPanel(
                             DowPhysicalCrisisCard(
                                 crisis = crisis,
                                 contributedCount = state.crisisContributions.sumOf { it.itemIds.size },
-                                requiredCount = state.livingPlayers().count { !it.isExiled }.coerceAtLeast(1),
+                                requiredCount = DowEngine.crisisNeeded(state),
                                 strings = strings,
                             )
+                            OutlinedButton(
+                                onClick = onOpenCrisisOverlay,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
+                                    .testTag("dow_open_crisis_board_btn"),
+                                border = BorderStroke(1.2.dp, DeadOfWinterPalette.CrisisHeaderCrimson),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = DeadOfWinterPalette.CrisisHeaderCrimson,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = strings.t("Open Parchment Crisis Board", "گشودن تابلو بحران"),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
 
                         viewer?.let { p ->
-                            val secEval = DowEngine.evaluateSecretObjective(state, p.id)
-                            DowSecretObjectiveCard(
-                                objective = secEval?.objective,
-                                isBetrayer = p.isBetrayer,
-                                isExiled = p.isExiled,
-                                progressText = secEval?.let { "${strings.progress}: ${strings.ratio(it.progress, it.target)}" } ?: "",
+                            DowHiddenObjectiveFlipCard(
+                                state = state,
+                                viewer = p,
                                 strings = strings,
+                                onOpenBetrayerPanel = onOpenBetrayerPanel,
                             )
                         }
                     }

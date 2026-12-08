@@ -1,5 +1,10 @@
 package com.example.games.deadofwinter.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,7 +39,6 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -45,7 +49,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,20 +72,29 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
-import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowLocationState
 import com.example.games.deadofwinter.model.DowPhase
+import com.example.games.deadofwinter.model.DowPlayEffect
+import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.ui.components.DowAnimatedNoiseBadge
+import com.example.games.deadofwinter.ui.components.DowClinkingTokenTray
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDockButton
 import com.example.games.deadofwinter.ui.components.DowEntranceSocketRow
-import com.example.games.deadofwinter.ui.components.DowSurvivorStandeeChip
+import com.example.games.deadofwinter.ui.components.DowHoverableSurvivorChip
+import com.example.games.deadofwinter.ui.components.DowImprovementsWorkshopCard
+import com.example.games.deadofwinter.ui.components.DowLoneWolfDenCard
+import com.example.games.deadofwinter.ui.components.DowPhysicalTokenKind
+import com.example.games.deadofwinter.ui.components.DowRaxxonContainmentCard
+import com.example.games.deadofwinter.ui.components.DowSurvivorAbilityTooltipCard
 import com.example.games.deadofwinter.ui.components.dowLocationArtworkRes
 import com.example.games.deadofwinter.ui.components.dowSymbolColor
 import com.example.games.deadofwinter.ui.components.dowSymbolIcon
@@ -87,24 +104,20 @@ import kotlin.math.ceil
 /**
  * Main Colony Hub Screen for Dead of Winter:
  * - Incorporates custom painterly Colony tabletop artwork (`img_dow_colony_board.jpg`) and
- *   illustrated Outer Location scout cards inside GuildHall's unified Light/Dark Vintage Lacquer
- *   & Burnished Gold theme.
- * - Provides the physical board-game Colony Resource Tracker:
- *   1) Morale Track (10 -> 0) & Round Countdown Track
- *   2) Food Supply Bowl vs. Colony Phase Consumption & Starvation Tokens
- *   3) Waste Pile Meter (0 -> 10) with Clean Waste action
- *   4) Care Corner (Named Helpless Survivors)
- *   5) Active Crisis Card Slot + Wax-Sealed Crossroads Deck Drawer Dock
- *   6) All 6 Fortified Colony Entrances (Doors 01..06) with Zombie/Barricade sockets
- *   7) Stationed Colony Survivors & 6 Outer Locations Scout Strip
+ *   illustrated Outer Location scout cards inside GuildHall's unified Light/Dark theme.
+ * - Features physical clinking entrance/exit animations for Food, Fuel, and Noise tokens,
+ *   hoverable & tap-to-reveal Survivor Ability Tooltips, targeted Colony Door (01–06) fortification,
+ *   Colony Improvements Workshop, Raxxon Containment Lock, and Lone Wolf Den tracking.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DowColonyHubScreen(
     state: DowGameState,
+    viewer: DowPlayerState?,
     selectedSurvivor: DowSurvivorState?,
     isMyTurn: Boolean,
-    hasSelectedDie: Boolean,
+    selectedDieIndex: Int,
+    selectedDieValue: Int?,
     strings: DowStrings,
     onSelectSurvivor: (String) -> Unit,
     onInspectLocation: (String) -> Unit,
@@ -112,8 +125,12 @@ fun DowColonyHubScreen(
     onOpenCrossroadsDrawer: () -> Unit,
     onOpenCrisisTab: () -> Unit,
     onCleanWaste: () -> Unit,
-    onBarricadeColony: () -> Unit,
+    onBarricadeColony: (Int) -> Unit,
     onAttackColonyZombie: () -> Unit,
+    onSpendFood: (Int, Int) -> Unit,
+    onUseAbility: (String) -> Unit,
+    onBuildImprovement: () -> Unit,
+    onContainRaxxon: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
@@ -127,6 +144,30 @@ fun DowColonyHubScreen(
     val totalColonyZombies = colony.entranceZombies.sum()
     val totalColonyBarricades = colony.entranceBarricades.sum()
     val selectedAtColony = selectedSurvivor != null && !selectedSurvivor.isDead && selectedSurvivor.locationId == DowBoard.COLONY_ID
+    val hasSelectedDie = selectedDieValue != null
+
+    // Track Fuel cards in hand & total Noise tokens across the outskirts for clinking token trays
+    val fuelReserves = remember(viewer?.hand) {
+        viewer?.hand.orEmpty().count { id ->
+            DowContent.itemById(id)?.playEffect == DowPlayEffect.FUEL_MOVE
+        }
+    }
+    val totalOutskirtsNoise = remember(state.locations) {
+        state.locations.values.sumOf { it.noise }
+    }
+    val canBoostDieWithFood = isMyTurn &&
+        colony.food > 0 &&
+        selectedDieIndex >= 0 &&
+        selectedDieValue != null &&
+        selectedDieValue < 6
+
+    // Hover + Tap state for Survivor Ability Tooltips
+    var tappedTooltipSurvivorId by remember { mutableStateOf<String?>(null) }
+    var hoveredTooltipSurvivorId by remember { mutableStateOf<String?>(null) }
+    val activeTooltipSurvivorId = hoveredTooltipSurvivorId ?: tappedTooltipSurvivorId
+
+    // Optional specific Colony Entrance Door target (-1 = auto, 0..5 = Door 01..06)
+    var selectedDoorIndex by remember { mutableIntStateOf(-1) }
 
     LazyColumn(
         modifier = modifier
@@ -231,7 +272,7 @@ fun DowColonyHubScreen(
                                 }
                             }
 
-                            // Physical Round Countdown Track (Max -> 0)
+                            // Physical Round Countdown Track
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -364,7 +405,7 @@ fun DowColonyHubScreen(
                         }
                     }
 
-                    // 2. PHYSICAL COLONY RESOURCE TRACKER GRID (FOOD BOWL, WASTE PILE, CARE CORNER)
+                    // 2. PHYSICAL CLINKING COLONY RESOURCE TRACKER (FOOD, FUEL, NOISE, CARE CORNER, WASTE)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -376,33 +417,67 @@ fun DowColonyHubScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            // Food Supply Bowl & Starvation Tracker
-                            ColonyResourceCard(
+                            // Clinking Food Supply Bowl & +1 Die Boost Action
+                            DowClinkingTokenTray(
+                                kind = DowPhysicalTokenKind.FOOD,
+                                count = colony.food,
                                 title = strings.pantry.uppercase(),
-                                value = strings.digit(colony.food),
                                 subtitle = if (colony.starvation > 0) {
                                     "${strings.needsFood(foodNeeded)} · ${strings.starvationCount(colony.starvation)}"
                                 } else {
                                     strings.needsFood(foodNeeded)
                                 },
-                                icon = Icons.Default.Restaurant,
-                                accent = if (colony.food < foodNeeded || colony.starvation > 0) {
+                                strings = strings,
+                                accentOverride = if (colony.food < foodNeeded || colony.starvation > 0) {
                                     DeadOfWinterPalette.StarvationRust
                                 } else {
                                     DeadOfWinterPalette.SymbolFood
                                 },
+                                actionLabel = if (isMyTurn && colony.food > 0) {
+                                    strings.t("Spend 1 (+1 Die)", "خرج ۱ (+۱ تاس)")
+                                } else null,
+                                actionEnabled = canBoostDieWithFood,
+                                actionTestTag = "dow_hub_spend_food_btn",
+                                onActionClick = { onSpendFood(1, selectedDieIndex) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("dow_resource_food_card"),
                             )
 
-                            // Care Corner (Helpless Survivors)
-                            ColonyResourceCard(
+                            // Clinking Fuel Reserves (Safe Move Fuel Cards in Hand)
+                            DowClinkingTokenTray(
+                                kind = DowPhysicalTokenKind.FUEL,
+                                count = fuelReserves,
+                                title = strings.t("FUEL SUPPLY", "ذخیره سوخت"),
+                                subtitle = strings.t("Safe moves ready", "سفر بی‌خطر آماده"),
+                                strings = strings,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dow_resource_fuel_card"),
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // Clinking Noise Tokens Tracker (Across Outskirts)
+                            DowClinkingTokenTray(
+                                kind = DowPhysicalTokenKind.NOISE,
+                                count = totalOutskirtsNoise,
+                                title = strings.noise.uppercase(),
+                                subtitle = strings.t("Outskirts lures", "جذب زامبی حاشیه"),
+                                strings = strings,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dow_resource_noise_card"),
+                            )
+
+                            // Care Corner (Named Helpless Survivors)
+                            ColonyCareCard(
                                 title = strings.careCorner.uppercase(),
                                 value = strings.digit(colony.inCareCount()),
                                 subtitle = "${strings.t("Mouths", "تعداد کل")}: ${strings.digit(mouthsAtColony)}",
-                                icon = Icons.Default.Groups,
-                                accent = DeadOfWinterPalette.GlacierIceDeep,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("dow_resource_care_card"),
@@ -584,7 +659,7 @@ fun DowColonyHubScreen(
             }
         }
 
-        // 3. SIX FORTIFIED COLONY ENTRANCES (DOORS 01..06) & PERIMETER DEFENSE CONTROLS
+        // 3. SIX FORTIFIED COLONY ENTRANCES (DOORS 01..06) + HOVERABLE SURVIVOR ABILITY TOOLTIPS
         item(key = "colony_entrances") {
             Surface(
                 modifier = Modifier
@@ -611,9 +686,13 @@ fun DowColonyHubScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "${strings.zombies}: ${strings.digit(totalColonyZombies)} · ${strings.barricade}: ${strings.digit(totalColonyBarricades)}",
+                                text = if (selectedDoorIndex in 0..5) {
+                                    "${strings.doorLabel(selectedDoorIndex)} ${strings.t("targeted", "انتخاب شد")} · ${strings.zombies}: ${strings.digit(totalColonyZombies)}"
+                                } else {
+                                    "${strings.zombies}: ${strings.digit(totalColonyZombies)} · ${strings.barricade}: ${strings.digit(totalColonyBarricades)}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selectedDoorIndex in 0..5) BurnishedGold else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         if (isMyTurn && selectedAtColony) {
@@ -639,7 +718,7 @@ fun DowColonyHubScreen(
                                 OutlinedButton(
                                     onClick = {
                                         haptics.milestoneConfirm()
-                                        onBarricadeColony()
+                                        onBarricadeColony(selectedDoorIndex)
                                     },
                                     enabled = hasSelectedDie,
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -649,13 +728,20 @@ fun DowColonyHubScreen(
                                 ) {
                                     Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text(strings.barricade, style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        text = if (selectedDoorIndex in 0..5) {
+                                            strings.barricadeDoorLabel(selectedDoorIndex)
+                                        } else {
+                                            strings.barricade
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
                                 }
                             }
                         }
                     }
 
-                    // 2 rows x 3 numbered entrance plates
+                    // 2 rows x 3 numbered entrance plates (tap to target door for Barricade!)
                     for (rowIdx in 0..1) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -666,23 +752,29 @@ fun DowColonyHubScreen(
                                 val z = colony.entranceZombies.getOrElse(entranceIdx) { 0 }
                                 val b = colony.entranceBarricades.getOrElse(entranceIdx) { 0 }
                                 val danger = z >= 3
+                                val targeted = selectedDoorIndex == entranceIdx
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             haptics.cardTap()
-                                            onInspectLocation(DowBoard.COLONY_ID)
-                                        },
+                                            selectedDoorIndex = if (selectedDoorIndex == entranceIdx) -1 else entranceIdx
+                                        }
+                                        .testTag("dow_colony_door_$entranceIdx"),
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (danger) {
-                                        DeadOfWinterPalette.BiohazardDark.copy(alpha = 0.20f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                    color = when {
+                                        targeted -> BurnishedGold.copy(alpha = 0.18f)
+                                        danger -> DeadOfWinterPalette.BiohazardDark.copy(alpha = 0.20f)
+                                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                                     },
                                     border = BorderStroke(
-                                        width = if (danger) 1.5.dp else 1.dp,
-                                        color = if (danger) DeadOfWinterPalette.BiohazardCrimson else MaterialTheme.colorScheme.outlineVariant,
+                                        width = if (targeted || danger) 1.6.dp else 1.dp,
+                                        color = when {
+                                            targeted -> BurnishedGoldBright
+                                            danger -> DeadOfWinterPalette.BiohazardCrimson
+                                            else -> MaterialTheme.colorScheme.outlineVariant
+                                        },
                                     ),
                                 ) {
                                     Column(
@@ -715,30 +807,90 @@ fun DowColonyHubScreen(
                         }
                     }
 
-                    // Stationed Colony Survivors + Named Helpless Care Corner
+                    // Stationed Colony Survivors with Hoverable & Tap-to-Reveal Ability Tooltips
                     if (colonySurvivors.isNotEmpty()) {
                         BrassOrnamentDivider()
-                        Text(
-                            text = "${strings.t("STATIONED INSIDE COLONY", "بازماندگان داخل کلنی")} (${strings.digit(colonySurvivors.size)})",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${strings.t("STATIONED INSIDE COLONY", "بازماندگان داخل کلنی")} (${strings.digit(colonySurvivors.size)})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = strings.t("Hover or tap for ability", "برای توانایی اشاره یا لمس کنید"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = BurnishedGold,
+                            )
+                        }
+
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             colonySurvivors.forEach { (owner, surv) ->
-                                val def = state.survivorCard(surv.cardId)
-                                val name = def?.let { if (strings.isPersian) it.nameFa else it.name } ?: surv.cardId
-                                DowSurvivorStandeeChip(
-                                    name = name,
+                                val def = state.survivorCard(surv.cardId) ?: return@forEach
+                                DowHoverableSurvivorChip(
+                                    survivor = surv,
+                                    def = def,
                                     playerColorIndex = owner.colorIndex,
-                                    wounds = surv.wounds,
-                                    frostbite = surv.frostbite,
                                     selected = surv.instanceId == selectedSurvivor?.instanceId,
-                                    isLeader = surv.isLeader,
-                                    onClick = { onSelectSurvivor(surv.instanceId) },
+                                    tooltipExpanded = activeTooltipSurvivorId == surv.instanceId,
+                                    strings = strings,
+                                    onSelect = {
+                                        if (owner.id == viewer?.id) {
+                                            onSelectSurvivor(surv.instanceId)
+                                        }
+                                    },
+                                    onHoverChanged = { hovered ->
+                                        hoveredTooltipSurvivorId = if (hovered) surv.instanceId else {
+                                            if (hoveredTooltipSurvivorId == surv.instanceId) null else hoveredTooltipSurvivorId
+                                        }
+                                    },
+                                    onToggleTooltip = {
+                                        tappedTooltipSurvivorId = if (tappedTooltipSurvivorId == surv.instanceId) {
+                                            null
+                                        } else {
+                                            surv.instanceId
+                                        }
+                                    },
                                 )
+                            }
+                        }
+
+                        // Expandable Hover/Tap Survivor Ability Tooltip Card
+                        val tooltipEntry = colonySurvivors.firstOrNull { (_, s) -> s.instanceId == activeTooltipSurvivorId }
+                        AnimatedVisibility(
+                            visible = tooltipEntry != null,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) {
+                            tooltipEntry?.let { (owner, surv) ->
+                                val def = state.survivorCard(surv.cardId)
+                                if (def != null) {
+                                    val canTriggerAbility = isMyTurn &&
+                                        owner.id == viewer?.id &&
+                                        !def.passive &&
+                                        !surv.abilityUsedThisRound &&
+                                        def.abilityText.isNotBlank() &&
+                                        (def.abilityCost == 0 || (selectedDieValue != null && selectedDieValue >= def.abilityCost))
+                                    DowSurvivorAbilityTooltipCard(
+                                        survivor = surv,
+                                        def = def,
+                                        ownerName = owner.name,
+                                        playerColorIndex = owner.colorIndex,
+                                        canUseAbilityNow = canTriggerAbility,
+                                        strings = strings,
+                                        onUseAbility = { onUseAbility(surv.instanceId) },
+                                        onDismiss = {
+                                            tappedTooltipSurvivorId = null
+                                            hoveredTooltipSurvivorId = null
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -769,7 +921,45 @@ fun DowColonyHubScreen(
             }
         }
 
-        // 4. OUTER LOCATIONS SCOUT STRIP (QUICK TRAVEL TO ALL 6 ILLUSTRATED SITES)
+        // 4. EXPANSION MODULES: COLONY IMPROVEMENTS WORKSHOP, RAXXON LAB, LONE WOLF DEN
+        if (state.colony.improvements.isNotEmpty()) {
+            item(key = "colony_improvements") {
+                DowImprovementsWorkshopCard(
+                    state = state,
+                    selectedSurvivor = selectedSurvivor,
+                    isMyTurn = isMyTurn,
+                    selectedDieValue = selectedDieValue,
+                    strings = strings,
+                    onBuildImprovement = onBuildImprovement,
+                )
+            }
+        }
+
+        state.raxxon?.let { raxxonState ->
+            item(key = "colony_raxxon") {
+                DowRaxxonContainmentCard(
+                    raxxon = raxxonState,
+                    selectedSurvivor = selectedSurvivor,
+                    isMyTurn = isMyTurn,
+                    selectedDieValue = selectedDieValue,
+                    strings = strings,
+                    onContainRaxxon = onContainRaxxon,
+                    onInspectRaxxon = { onInspectLocation(DowBoard.RAXXON) },
+                )
+            }
+        }
+
+        state.loneWolf?.let { lw ->
+            item(key = "colony_lone_wolf") {
+                DowLoneWolfDenCard(
+                    loneWolf = lw,
+                    strings = strings,
+                    onInspectDen = { onInspectLocation(DowBoard.LONE_WOLF_DEN) },
+                )
+            }
+        }
+
+        // 5. OUTER LOCATIONS SCOUT STRIP (QUICK TRAVEL TO ALL ILLUSTRATED SITES)
         item(key = "colony_outskirts_strip") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -780,7 +970,10 @@ fun DowColonyHubScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = strings.t("OUTSKIRTS — 6 OUTER LOCATIONS", "حاشیه شهر — ۶ مکان بیرونی"),
+                        text = strings.t(
+                            "OUTSKIRTS — ${activeOuterLocations.size} OUTER LOCATIONS",
+                            "حاشیه شهر — ${strings.digit(activeOuterLocations.size)} مکان بیرونی",
+                        ),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.5.sp,
@@ -815,7 +1008,7 @@ fun DowColonyHubScreen(
 
                         Surface(
                             modifier = Modifier
-                                .width(146.dp)
+                                .width(154.dp)
                                 .shadow(3.dp, RoundedCornerShape(14.dp))
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable {
@@ -854,6 +1047,22 @@ fun DowColonyHubScreen(
                                                 ),
                                             ),
                                     )
+                                    if (locState.bandits > 0) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(5.dp),
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = DeadOfWinterPalette.NoiseAmber,
+                                        ) {
+                                            Text(
+                                                text = "${strings.bandit} ${strings.digit(locState.bandits)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
+                                                color = DeadOfWinterPalette.WeatheredInk,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = locName,
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -877,11 +1086,17 @@ fun DowColonyHubScreen(
                                         barricades = locState.barricades,
                                         capacity = locDef.zombieCapacity.coerceAtLeast(1),
                                     )
-                                    Text(
-                                        text = strings.ratio(occupants.size, locDef.survivorCapacity),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        DowAnimatedNoiseBadge(noise = locState.noise, strings = strings)
+                                        Text(
+                                            text = strings.ratio(occupants.size, locDef.survivorCapacity),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -895,18 +1110,17 @@ fun DowColonyHubScreen(
 }
 
 @Composable
-private fun ColonyResourceCard(
+private fun ColonyCareCard(
     title: String,
     value: String,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: Color,
     modifier: Modifier = Modifier,
 ) {
+    val accent = DeadOfWinterPalette.GlacierIceDeep
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         border = BorderStroke(1.2.dp, accent.copy(alpha = 0.55f)),
     ) {
         Row(
@@ -923,7 +1137,7 @@ private fun ColonyResourceCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = icon,
+                    imageVector = Icons.Default.Groups,
                     contentDescription = title,
                     tint = accent,
                     modifier = Modifier.size(18.dp),

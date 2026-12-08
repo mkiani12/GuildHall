@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,10 +53,10 @@ import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowVictoryType
 import com.example.games.deadofwinter.ui.DowStrings
 
-enum class DowArchiveTab { RULES, STORIES, CHARACTERS }
+enum class DowArchiveTab { RULES, STORIES, CHARACTERS, CROSSROADS, ITEMS, CRISES }
 
 /**
- * GuildHall-styled Rules Codex, Story Scenarios & Survivors Archive dialog.
+ * GuildHall-styled Rules Codex, Story Scenarios, Survivors, Crossroads, Items & Crises Archive dialog.
  * Respects global Light/Dark [MaterialTheme.colorScheme].
  */
 @Composable
@@ -67,6 +68,9 @@ fun DowArchiveDialog(
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     val scenarios = remember { DowContent.storyArchiveScenarios() }
     val characters = remember { DowContent.characterArchive() }
+    val crossroadsList = remember { DowContent.crossroadsArchive() }
+    val itemsList = remember { DowContent.items }
+    val crisesList = remember { DowContent.crises }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -120,28 +124,58 @@ fun DowArchiveDialog(
 
                 Spacer(Modifier.height(8.dp))
 
-                Row(
+                LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
-                        selected = activeTab == DowArchiveTab.RULES,
-                        onClick = { activeTab = DowArchiveTab.RULES },
-                        label = { Text(strings.rules) },
-                        modifier = Modifier.testTag("dow_archive_tab_rules"),
-                    )
-                    FilterChip(
-                        selected = activeTab == DowArchiveTab.STORIES,
-                        onClick = { activeTab = DowArchiveTab.STORIES },
-                        label = { Text(strings.stories) },
-                        modifier = Modifier.testTag("dow_archive_tab_stories"),
-                    )
-                    FilterChip(
-                        selected = activeTab == DowArchiveTab.CHARACTERS,
-                        onClick = { activeTab = DowArchiveTab.CHARACTERS },
-                        label = { Text(strings.characters) },
-                        modifier = Modifier.testTag("dow_archive_tab_characters"),
-                    )
+                    item {
+                        FilterChip(
+                            selected = activeTab == DowArchiveTab.RULES,
+                            onClick = { activeTab = DowArchiveTab.RULES },
+                            label = { Text(strings.rules) },
+                            modifier = Modifier.testTag("dow_archive_tab_rules"),
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = activeTab == DowArchiveTab.STORIES,
+                            onClick = { activeTab = DowArchiveTab.STORIES },
+                            label = { Text("${strings.stories} (${strings.digit(scenarios.size)})") },
+                            modifier = Modifier.testTag("dow_archive_tab_stories"),
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = activeTab == DowArchiveTab.CHARACTERS,
+                            onClick = { activeTab = DowArchiveTab.CHARACTERS },
+                            label = { Text("${strings.characters} (${strings.digit(characters.size)})") },
+                            modifier = Modifier.testTag("dow_archive_tab_characters"),
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = activeTab == DowArchiveTab.CROSSROADS,
+                            onClick = { activeTab = DowArchiveTab.CROSSROADS },
+                            label = { Text("${strings.crossroads} (${strings.digit(crossroadsList.size)})") },
+                            modifier = Modifier.testTag("dow_archive_tab_crossroads"),
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = activeTab == DowArchiveTab.ITEMS,
+                            onClick = { activeTab = DowArchiveTab.ITEMS },
+                            label = { Text("${strings.items} (${strings.digit(itemsList.size)})") },
+                            modifier = Modifier.testTag("dow_archive_tab_items"),
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = activeTab == DowArchiveTab.CRISES,
+                            onClick = { activeTab = DowArchiveTab.CRISES },
+                            label = { Text("${strings.crisis} (${strings.digit(crisesList.size)})") },
+                            modifier = Modifier.testTag("dow_archive_tab_crises"),
+                        )
+                    }
                 }
 
                 BrassOrnamentDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -244,6 +278,117 @@ fun DowArchiveDialog(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        DowArchiveTab.CROSSROADS -> {
+                            items(crossroadsList, key = { it.id }) { card ->
+                                PressableTabletopCard(onClick = {}, modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (strings.isPersian) card.titleFa else card.titleEn,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = if (strings.isPersian) card.set.labelFa else card.set.labelEn,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = BurnishedGold,
+                                            )
+                                        }
+                                        Text(
+                                            text = if (strings.isPersian) card.triggerFa else card.triggerEn,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            text = if (strings.isPersian) card.narrativeFa else card.narrativeEn,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        DowArchiveTab.ITEMS -> {
+                            items(itemsList, key = { it.id }) { item ->
+                                PressableTabletopCard(onClick = {}, modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (strings.isPersian) item.nameFa else item.name,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = item.symbols.joinToString(" · ") { dowSymbolLabel(it, strings) }
+                                                    .ifBlank { strings.noSymbol },
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = BurnishedGold,
+                                            )
+                                        }
+                                        val desc = if (strings.isPersian) item.textFa else item.text
+                                        if (desc.isNotBlank()) {
+                                            Text(
+                                                text = desc,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        DowArchiveTab.CRISES -> {
+                            items(crisesList, key = { it.id }) { crisis ->
+                                PressableTabletopCard(onClick = {}, modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (strings.isPersian) crisis.titleFa else crisis.titleEn,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = crisis.preventSymbols.joinToString(" / ") { dowSymbolLabel(it, strings) },
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = DeadOfWinterPalette.CrisisHeaderCrimson,
+                                            )
+                                        }
+                                        Text(
+                                            text = if (strings.isPersian) crisis.narrativeFa else crisis.narrativeEn,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }

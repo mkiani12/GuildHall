@@ -96,6 +96,7 @@ import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.model.DowBotDifficulty
 import com.example.games.deadofwinter.model.DowModule
+import com.example.games.deadofwinter.model.DowSet
 import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
@@ -289,21 +290,43 @@ fun DowPassAndPlayLobbyScreen(
                     }
                 }
 
-                // Story / Main Objective Selector
+                // Expansion Sets, Full Scenario Picker, Variants, Modules & Table Rules
                 item {
                     PressableTabletopCard(onClick = {}, modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Default.Tune, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(18.dp))
                                 Text(
-                                    text = strings.scenario,
+                                    text = "${strings.scenario} (${strings.digit(scenarios.size)})",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
+
+                            // Included Sets (Base, The Long Night, Warring Colonies, Promos)
+                            Text(
+                                text = strings.t("Included Editions", "نسخه‌های فعال"),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                DowSet.entries.forEach { set ->
+                                    FilterChip(
+                                        selected = uiState.settings.hasSet(set),
+                                        onClick = { viewModel.toggleSet(set) },
+                                        label = { Text(if (strings.isPersian) set.labelFa else set.labelEn) },
+                                        modifier = Modifier.testTag("dow_set_${set.name}"),
+                                    )
+                                }
+                            }
+
+                            // All Available Scenarios for the Selected Sets
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -314,7 +337,7 @@ fun DowPassAndPlayLobbyScreen(
                                     label = { Text(strings.t("Random Story", "داستان تصادفی")) },
                                     modifier = Modifier.testTag("dow_scenario_random"),
                                 )
-                                scenarios.take(6).forEach { sc ->
+                                scenarios.forEach { sc ->
                                     FilterChip(
                                         selected = uiState.settings.scenarioId == sc.id,
                                         onClick = { viewModel.setScenario(sc.id) },
@@ -330,9 +353,49 @@ fun DowPassAndPlayLobbyScreen(
                                 }
                             }
 
-                            // Variants & Expansion Modules
+                            // Selected Scenario Briefing Preview
+                            val chosenScenario = scenarios.firstOrNull { it.id == uiState.settings.scenarioId }
+                            if (chosenScenario != null) {
+                                val goal = if (uiState.settings.isHardcore()) chosenScenario.hardcoreGoal else chosenScenario.goal
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (strings.isPersian) chosenScenario.titleFa else chosenScenario.titleEn,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "${strings.morale} ${strings.digit(chosenScenario.startingMorale)} · ${strings.round} ${strings.digit(chosenScenario.rounds)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = BurnishedGold,
+                                            )
+                                        }
+                                        Text(
+                                            text = if (strings.isPersian) goal.descriptionFa else goal.descriptionEn,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // All Variants (Betrayal, Co-op, Prisoner's Dilemma, Elimination, Hardcore, Despair, Lone Wolf)
                             Text(
-                                text = "${strings.variants} & ${strings.modules}",
+                                text = strings.variants,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -340,15 +403,29 @@ fun DowPassAndPlayLobbyScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                listOf(DowVariant.BETRAYAL, DowVariant.COOP, DowVariant.HARDCORE).forEach { variant ->
-                                    FilterChip(
-                                        selected = uiState.settings.hasVariant(variant),
-                                        onClick = { viewModel.toggleVariant(variant) },
-                                        label = { Text(if (strings.isPersian) variant.labelFa else variant.labelEn) },
-                                        modifier = Modifier.testTag("dow_variant_${variant.name}"),
-                                    )
-                                }
-                                listOf(DowModule.IMPROVEMENTS, DowModule.BANDITS, DowModule.RAXXON).forEach { mod ->
+                                DowVariant.entries
+                                    .filter { it != DowVariant.FIRST_PLAYER_VOTE }
+                                    .forEach { variant ->
+                                        FilterChip(
+                                            selected = uiState.settings.hasVariant(variant),
+                                            onClick = { viewModel.toggleVariant(variant) },
+                                            label = { Text(if (strings.isPersian) variant.labelFa else variant.labelEn) },
+                                            modifier = Modifier.testTag("dow_variant_${variant.name}"),
+                                        )
+                                    }
+                            }
+
+                            // All Expansion Modules (Raxxon, Improvements, Bandits, Random Items)
+                            Text(
+                                text = strings.modules,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                DowModule.entries.forEach { mod ->
                                     FilterChip(
                                         selected = uiState.settings.hasModule(mod),
                                         onClick = { viewModel.toggleModule(mod) },
@@ -358,7 +435,7 @@ fun DowPassAndPlayLobbyScreen(
                                 }
                             }
 
-                            // Crossroads toggle
+                            // Crossroads, Guaranteed Betrayer & Mature Content Switches
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -373,6 +450,40 @@ fun DowPassAndPlayLobbyScreen(
                                     checked = uiState.settings.crossroadsEnabled,
                                     onCheckedChange = viewModel::setCrossroadsEnabled,
                                     modifier = Modifier.testTag("dow_crossroads_switch"),
+                                )
+                            }
+                            if (uiState.settings.hasVariant(DowVariant.BETRAYAL)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = strings.t("Guaranteed Betrayer", "خیانتکار قطعی"),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Switch(
+                                        checked = uiState.settings.betrayalGuaranteed,
+                                        onCheckedChange = viewModel::setBetrayalGuaranteed,
+                                        modifier = Modifier.testTag("dow_betrayal_guaranteed_switch"),
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = strings.t("Mature Crossroads Stories", "کارت‌های چهارراه بزرگسال"),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Switch(
+                                    checked = uiState.settings.matureContentEnabled,
+                                    onCheckedChange = viewModel::setMatureContentEnabled,
+                                    modifier = Modifier.testTag("dow_mature_content_switch"),
                                 )
                             }
                         }
@@ -760,14 +871,35 @@ fun DowNearbyLobbyScreen(
                     }
                 }
 
-                // Connected Roster
+                // Connected Roster (with Host Add/Remove AI Bot controls)
                 if (uiState.nearbyRoster.isNotEmpty()) {
                     item {
-                        Text(
-                            text = "${strings.survivors} (${strings.digit(uiState.nearbyRoster.size)})",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${strings.survivors} (${strings.ratio(uiState.nearbyRoster.size, 5)})",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            if (nearbyState.role == NearbyRole.HOST && uiState.nearbyRoster.size < 5) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        viewModel.addNearbyBot()
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 44.dp)
+                                        .testTag("dow_nearby_add_bot_btn"),
+                                ) {
+                                    Icon(Icons.Default.SmartToy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.t("Add Bot", "افزودن ربات"))
+                                }
+                            }
+                        }
                     }
                     items(uiState.nearbyRoster, key = { it.id }) { seat ->
                         PressableTabletopCard(onClick = {}, modifier = Modifier.fillMaxWidth()) {
@@ -796,6 +928,17 @@ fun DowNearbyLobbyScreen(
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = BurnishedGold,
                                     )
+                                } else if (nearbyState.role == NearbyRole.HOST && seat.isBot) {
+                                    IconButton(
+                                        onClick = { viewModel.removeNearbyBot(seat.id) },
+                                        modifier = Modifier.testTag("dow_nearby_remove_bot_${seat.id}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = strings.cancel,
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
                                 }
                             }
                         }

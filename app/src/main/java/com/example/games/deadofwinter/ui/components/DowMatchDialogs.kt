@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Campaign
@@ -31,9 +32,12 @@ import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -79,9 +83,11 @@ import com.example.games.deadofwinter.model.DowCrossroadsDef
 import com.example.games.deadofwinter.model.DowDiceRoll
 import com.example.games.deadofwinter.model.DowExposureFace
 import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.model.DowModule
 import com.example.games.deadofwinter.model.DowPendingBite
 import com.example.games.deadofwinter.model.DowPendingExile
 import com.example.games.deadofwinter.model.DowPendingSearch
+import com.example.games.deadofwinter.model.DowPlayEffect
 import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
@@ -99,23 +105,35 @@ fun DowLocationInspectorDialog(
     viewer: DowPlayerState?,
     selectedSurvivor: DowSurvivorState?,
     isMyTurn: Boolean,
+    selectedDieValue: Int?,
     strings: DowStrings,
     onSelectSurvivor: (String) -> Unit,
-    onMoveHere: (String) -> Unit,
+    onMoveHere: (String, String?) -> Unit,
     onSearchHere: (Int) -> Unit,
     onAttackZombie: () -> Unit,
     onAttackBandit: () -> Unit,
-    onBarricadeHere: () -> Unit,
+    onAttackSurvivor: (String, String) -> Unit,
+    onBarricadeHere: (Int) -> Unit,
     onCleanWaste: () -> Unit,
     onAttractFromColony: () -> Unit,
+    onBuildImprovement: () -> Unit,
+    onContainRaxxon: () -> Unit,
+    onHandOff: (String, String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberBoardHaptics()
     val isColony = locationId == DowBoard.COLONY_ID
+    val isRaxxon = locationId == DowBoard.RAXXON
     val locDef = remember(locationId) { DowBoard.locationById(locationId) }
     val locState = state.locations[locationId]
     val occupants = state.survivorsAt(locationId)
     var noiseBoost by remember(locationId) { mutableIntStateOf(0) }
+    var targetDoorIndex by remember(locationId) { mutableIntStateOf(-1) }
+    val fuelCardId = remember(viewer?.hand) {
+        viewer?.hand.orEmpty().firstOrNull { id ->
+            DowContent.itemById(id)?.playEffect == DowPlayEffect.FUEL_MOVE
+        }
+    }
 
     val title = if (isColony) {
         strings.colony
@@ -255,12 +273,21 @@ fun DowLocationInspectorDialog(
                                 contentDescription = strings.itemDeck,
                             )
                             if (locState.noise > 0) {
-                                DowNoiseBadge(noise = locState.noise, strings = strings)
+                                DowAnimatedNoiseBadge(noise = locState.noise, strings = strings)
+                            }
+                            if (locState.bandits > 0) {
+                                DowTokenPill(
+                                    icon = Icons.Default.Warning,
+                                    labelText = strings.bandit,
+                                    valueText = strings.digit(locState.bandits),
+                                    tint = DeadOfWinterPalette.NoiseAmber,
+                                    contentDescription = strings.bandit,
+                                )
                             }
                         }
                     }
 
-                    // Entrances breakdown
+                    // Entrances breakdown (tappable door selector for Colony barricade)
                     if (isColony) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (rowStart in listOf(0, 3)) {
@@ -271,11 +298,20 @@ fun DowLocationInspectorDialog(
                                     for (idx in rowStart until rowStart + 3) {
                                         val z = state.colony.entranceZombies.getOrElse(idx) { 0 }
                                         val b = state.colony.entranceBarricades.getOrElse(idx) { 0 }
+                                        val doorSelected = targetDoorIndex == idx
                                         Surface(
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    haptics.cardTap()
+                                                    targetDoorIndex = if (targetDoorIndex == idx) -1 else idx
+                                                },
                                             shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            color = if (doorSelected) BurnishedGold.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+                                            border = BorderStroke(
+                                                width = if (doorSelected) 1.6.dp else 1.dp,
+                                                color = if (doorSelected) BurnishedGold else MaterialTheme.colorScheme.outlineVariant,
+                                            ),
                                         ) {
                                             Column(
                                                 modifier = Modifier.padding(6.dp),
@@ -351,6 +387,21 @@ fun DowLocationInspectorDialog(
                         }
                     }
 
+                    // Raxxon Lab Containment Panel inside Inspector
+                    if (isRaxxon && state.raxxon != null) {
+                        DowRaxxonContainmentCard(
+                            raxxon = state.raxxon,
+                            selectedSurvivor = selectedSurvivor,
+                            isMyTurn = isMyTurn,
+                            selectedDieValue = selectedDieValue,
+                            strings = strings,
+                            onContainRaxxon = {
+                                onContainRaxxon()
+                                onDismiss()
+                            },
+                        )
+                    }
+
                     BrassOrnamentDivider()
 
                     // Contextual Tactical Actions
@@ -358,7 +409,7 @@ fun DowLocationInspectorDialog(
                         BeveledLacquerCtaButton(
                             onClick = {
                                 haptics.milestoneConfirm()
-                                onMoveHere(locationId)
+                                onMoveHere(locationId, null)
                                 onDismiss()
                             },
                             modifier = Modifier
@@ -374,6 +425,28 @@ fun DowLocationInspectorDialog(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
+                        if (fuelCardId != null) {
+                            Button(
+                                onClick = {
+                                    haptics.milestoneConfirm()
+                                    onMoveHere(locationId, fuelCardId)
+                                    onDismiss()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.SymbolFuel),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("dow_inspector_fuel_move_btn"),
+                            ) {
+                                Icon(Icons.Default.LocalGasStation, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = strings.t("Burn Fuel — Move Safely (No Exposure)", "مصرف سوخت — حرکت ایمن (بدون تاس خطرات)"),
+                                    color = IvoryCardSurface,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                         Text(
                             text = strings.t(
                                 "Moving rolls the 12-sided Exposure Die unless protected by Fuel or an ability.",
@@ -382,7 +455,7 @@ fun DowLocationInspectorDialog(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else if (isMyTurn && survivorHere) {
+                    } else if (isMyTurn && survivorHere && selectedSurvivor != null) {
                         // Search with Noise Boost selector (outer locations only)
                         if (!isColony && locState != null && locState.itemDeck.isNotEmpty()) {
                             Surface(
@@ -473,7 +546,9 @@ fun DowLocationInspectorDialog(
                                         onAttackBandit()
                                         onDismiss()
                                     },
-                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("dow_inspector_attack_bandit_btn"),
                                     colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.NoiseAmber),
                                 ) {
                                     Text(strings.attackBandit, fontWeight = FontWeight.Bold)
@@ -482,7 +557,7 @@ fun DowLocationInspectorDialog(
                             OutlinedButton(
                                 onClick = {
                                     haptics.milestoneConfirm()
-                                    onBarricadeHere()
+                                    onBarricadeHere(if (isColony) targetDoorIndex else -1)
                                     onDismiss()
                                 },
                                 modifier = Modifier
@@ -491,7 +566,13 @@ fun DowLocationInspectorDialog(
                             ) {
                                 Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(strings.barricade)
+                                Text(
+                                    if (isColony && targetDoorIndex in 0..5) {
+                                        strings.barricadeDoorLabel(targetDoorIndex)
+                                    } else {
+                                        strings.barricade
+                                    },
+                                )
                             }
                             if (isColony && state.colony.waste.isNotEmpty()) {
                                 OutlinedButton(
@@ -509,6 +590,23 @@ fun DowLocationInspectorDialog(
                                     Text(strings.cleanWaste)
                                 }
                             }
+                            if (isColony && state.settings.hasModule(DowModule.IMPROVEMENTS) && state.colony.improvements.any { !it.completed }) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.milestoneConfirm()
+                                        onBuildImprovement()
+                                        onDismiss()
+                                    },
+                                    enabled = selectedDieValue != null && selectedDieValue >= 3,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("dow_inspector_build_imp_btn"),
+                                ) {
+                                    Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(strings.buildImprovement)
+                                }
+                            }
                             if (!isColony && state.colony.entranceZombies.sum() > 0) {
                                 OutlinedButton(
                                     onClick = {
@@ -521,6 +619,82 @@ fun DowLocationInspectorDialog(
                                     Icon(Icons.Default.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(strings.attract)
+                                }
+                            }
+                        }
+
+                        // Hand Off Equipped Item to another of your survivors sharing this location
+                        val teammatesHere = viewer?.livingSurvivors().orEmpty()
+                            .filter { it.locationId == locationId && it.instanceId != selectedSurvivor.instanceId }
+                        if (selectedSurvivor.equippedItemIds.isNotEmpty() && teammatesHere.isNotEmpty()) {
+                            BrassOrnamentDivider()
+                            Text(
+                                text = strings.t("HAND OFF EQUIPPED GEAR", "تحویل تجهیزات به هم‌تیمی"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                selectedSurvivor.equippedItemIds.forEach { eqId ->
+                                    val eqName = DowContent.itemById(eqId)?.let { if (strings.isPersian) it.nameFa else it.name } ?: eqId
+                                    teammatesHere.forEach { mate ->
+                                        val mateName = state.survivorCard(mate.cardId)?.let { if (strings.isPersian) it.nameFa else it.name } ?: mate.cardId
+                                        OutlinedButton(
+                                            onClick = {
+                                                haptics.milestoneConfirm()
+                                                onHandOff(selectedSurvivor.instanceId, mate.instanceId, eqId)
+                                                onDismiss()
+                                            },
+                                            modifier = Modifier
+                                                .heightIn(min = 44.dp)
+                                                .testTag("dow_handoff_${eqId}_${mate.instanceId}"),
+                                        ) {
+                                            Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("$eqName → ${mateName.substringBefore(" ")}", maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Betrayal / PvP Attack Rival Survivor sharing this location
+                        val rivalOccupants = occupants.filter { (owner, surv) ->
+                            owner.id != viewer?.id && !surv.isDead
+                        }
+                        if (rivalOccupants.isNotEmpty() && !state.isCoop() && !state.settings.isPrisonersDilemma()) {
+                            BrassOrnamentDivider()
+                            Text(
+                                text = strings.t("RIVAL SURVIVORS HERE (PVP ATTACK)", "بازماندگان رقیب در اینجا (حمله)"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = DeadOfWinterPalette.BiohazardCrimson,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                rivalOccupants.forEach { (rivalOwner, rivalSurv) ->
+                                    val rName = state.survivorCard(rivalSurv.cardId)?.let { if (strings.isPersian) it.nameFa else it.name } ?: rivalSurv.cardId
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.milestoneConfirm()
+                                            onAttackSurvivor(rivalOwner.id, rivalSurv.instanceId)
+                                            onDismiss()
+                                        },
+                                        border = BorderStroke(1.dp, DeadOfWinterPalette.BiohazardCrimson),
+                                        modifier = Modifier
+                                            .heightIn(min = 44.dp)
+                                            .testTag("dow_attack_survivor_${rivalSurv.instanceId}"),
+                                    ) {
+                                        Icon(Icons.Default.Gavel, contentDescription = null, tint = DeadOfWinterPalette.BiohazardCrimson, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "${strings.attack} ${rName.substringBefore(" ")}",
+                                            color = DeadOfWinterPalette.BiohazardCrimson,
+                                        )
+                                    }
                                 }
                             }
                         }

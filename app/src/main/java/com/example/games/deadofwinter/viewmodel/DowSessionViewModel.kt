@@ -92,6 +92,7 @@ data class DowUiState(
     val selectedCardIds: List<String> = emptyList(),
     val isBotThinking: Boolean = false,
     val colonyReport: DowColonyReport? = null,
+    val crisisBoardOverlayRound: Int? = null,
     val lastRolls: List<DowDiceRoll> = emptyList(),
     val searchReveal: List<String> = emptyList(),
     val savedLocalMatch: SavedLocalMatchSummary? = null,
@@ -420,6 +421,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedDieIndex = -1,
                 selectedCardIds = emptyList(),
                 colonyReport = null,
+                crisisBoardOverlayRound = if (match.currentCrisisId != null) match.round else null,
                 searchReveal = emptyList(),
                 isBotThinking = false,
             )
@@ -463,18 +465,20 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun dismissColonyReport() = _uiState.update { it.copy(colonyReport = null) }
+    fun dismissCrisisBoardOverlay() = _uiState.update { it.copy(crisisBoardOverlayRound = null) }
     fun dismissSearchReveal() = _uiState.update { it.copy(searchReveal = emptyList()) }
 
     // -----------------------------------------------------------------------
     // Action dispatch
     // -----------------------------------------------------------------------
 
-    fun moveSelected(destinationId: String) = sendLocalAction(
+    fun moveSelected(destinationId: String, fuelItemId: String? = null) = sendLocalAction(
         DowAction(
             senderId = localActorId(),
             actionType = DowActionTypes.MOVE,
             survivorId = _uiState.value.selectedSurvivorId,
             destinationId = destinationId,
+            itemId = fuelItemId,
         ),
     )
 
@@ -525,12 +529,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         ),
     )
 
-    fun barricade() = sendLocalAction(
+    fun barricade(entranceIndex: Int = -1) = sendLocalAction(
         DowAction(
             senderId = localActorId(),
             actionType = DowActionTypes.BARRICADE,
             survivorId = _uiState.value.selectedSurvivorId,
             dieIndex = _uiState.value.selectedDieIndex,
+            entranceIndex = entranceIndex,
         ),
     )
 
@@ -563,11 +568,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         ),
     )
 
-    fun addSelectedCardsToCrisis() = sendLocalAction(
+    fun addSelectedCardsToCrisis() = addCardsToCrisis(_uiState.value.selectedCardIds)
+
+    fun addCardsToCrisis(cardIds: List<String>) = sendLocalAction(
         DowAction(
             senderId = localActorId(),
             actionType = DowActionTypes.ADD_TO_CRISIS,
-            cardIds = _uiState.value.selectedCardIds,
+            cardIds = cardIds,
         ),
     )
 
@@ -768,6 +775,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         }
+        val newRoundCrisisRevealed = next.currentCrisisId != null && !next.isOver() &&
+            (previous == null || next.round > previous.round || next.currentCrisisId != previous.currentCrisisId)
         _uiState.update {
             it.copy(
                 gameState = next,
@@ -779,6 +788,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 lastRolls = outcome.rolls,
                 searchReveal = outcome.searchCards,
                 colonyReport = outcome.colonyReport,
+                crisisBoardOverlayRound = when {
+                    next.isOver() -> null
+                    newRoundCrisisRevealed -> next.round
+                    else -> it.crisisBoardOverlayRound
+                },
                 isBotThinking = false,
                 selectedSurvivorId = it.selectedSurvivorId?.takeIf { id -> next.players.any { p -> p.survivors.any { s -> s.instanceId == id } } },
             )
@@ -1040,6 +1054,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 privacyCurtainForPlayerId = null,
                 selectedSurvivorId = null,
                 selectedLocationId = null,
+                crisisBoardOverlayRound = if (match.currentCrisisId != null) match.round else null,
             )
         }
         nearbyManager.updateHostMatchStatus(true)
@@ -1076,11 +1091,18 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                         val decoded = DowStateCodec.stateFromJson(json) ?: return@collect
                         val current = _uiState.value.gameState
                         if (current != null && decoded.sessionId == current.sessionId && decoded.revision < current.revision) return@collect
+                        val newCrisisRevealed = decoded.currentCrisisId != null && !decoded.isOver() &&
+                            (current == null || decoded.round > current.round || decoded.currentCrisisId != current.currentCrisisId)
                         _uiState.update {
                             it.copy(
                                 gameState = decoded,
                                 viewingPlayerId = it.localPlayerId,
                                 privacyCurtainForPlayerId = null,
+                                crisisBoardOverlayRound = when {
+                                    decoded.isOver() -> null
+                                    newCrisisRevealed -> decoded.round
+                                    else -> it.crisisBoardOverlayRound
+                                },
                                 isBotThinking = false,
                             )
                         }
@@ -1233,6 +1255,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                         activeOnlineHostUid = uid,
                         isStartingOnlineMatch = false,
                         privacyCurtainForPlayerId = null,
+                        crisisBoardOverlayRound = if (match.currentCrisisId != null) match.round else null,
                     )
                 }
                 startHostOnlineActionProcessor(room.roomCode)
@@ -1284,11 +1307,18 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val current = _uiState.value.gameState
         if (current != null && decoded.sessionId == current.sessionId && decoded.revision <= current.revision) return
         val uid = currentOnlineUser()?.uid ?: _uiState.value.localPlayerId
+        val newOnlineCrisisRevealed = decoded.currentCrisisId != null && !decoded.isOver() &&
+            (current == null || decoded.round > current.round || decoded.currentCrisisId != current.currentCrisisId)
         _uiState.update {
             it.copy(
                 gameState = decoded,
                 viewingPlayerId = uid,
                 privacyCurtainForPlayerId = null,
+                crisisBoardOverlayRound = when {
+                    decoded.isOver() -> null
+                    newOnlineCrisisRevealed -> decoded.round
+                    else -> it.crisisBoardOverlayRound
+                },
                 isBotThinking = false,
             )
         }
@@ -1521,6 +1551,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedDieIndex = -1,
                 selectedCardIds = emptyList(),
                 colonyReport = null,
+                crisisBoardOverlayRound = null,
                 searchReveal = emptyList(),
                 isBotThinking = false,
             )

@@ -861,6 +861,7 @@ object DowEngine {
                 crisisCardsAdded = player.stats.crisisCardsAdded + cards.size,
                 crisisGoodCards = player.stats.crisisGoodCards + good,
                 crisisBadCards = player.stats.crisisBadCards + bad,
+                betrayalActions = player.stats.betrayalActions + if (player.isBetrayer && bad > 0) bad else 0,
             )
         )
         var s = replacePlayer(state, player)
@@ -874,6 +875,14 @@ object DowEngine {
         }
         s = s.copy(crisisContributions = contributions)
         s = log(s, "${player.name} adds ${cards.size} card(s) to the crisis.", "CRISIS")
+        if (player.isBetrayer && bad > 0) {
+            s = log(
+                state = s,
+                summary = "Covert sabotage: slipped $bad non-matching card(s) into the ${crisis?.titleEn ?: "Crisis"} pile (-$bad score).",
+                category = "SABOTAGE",
+                privateToPlayerId = player.id,
+            )
+        }
         return DowActionOutcome(state = s, newLogEntries = s.log.takeLast(2))
     }
 
@@ -2368,7 +2377,13 @@ object DowEngine {
         val objectiveId = if (player.isExiled) player.exileObjectiveId else player.secretObjectiveId
         val objective = DowObjectives.secretObjectiveById(objectiveId) ?: return null
         val progress = goalProgress(state, player, objective.goal, isMain = false)
-        val goalMet = if (objective.goal.atMost) progress <= objective.goal.target else progress >= objective.goal.target
+        val goalMet = when {
+            objective.id == "betray_colony_fails" -> state.colony.morale <= 0 && player.livingSurvivors().size >= 2
+            objective.id == "secret_clean_waste_2" -> progress < objective.goal.target
+            objective.id == "secret_no_wounds" -> player.livingSurvivors().isNotEmpty() && player.livingSurvivors().all { it.totalWounds() == 0 }
+            objective.goal.atMost -> progress <= objective.goal.target
+            else -> progress >= objective.goal.target
+        }
         val mainComplete = evaluateMainObjective(state).complete
         val colonyFailed = state.colony.morale <= 0
         val complete = when {
@@ -2378,7 +2393,7 @@ object DowEngine {
                 objective.goal.type == DowGoalType.WASTE_CARDS ||
                 objective.goal.type == DowGoalType.SURVIVOR_DEATHS ||
                 objective.goal.type == DowGoalType.CRISIS_FAILURES ||
-                objective.goal.type == DowGoalType.FOOD_HELD -> goalMet
+                objective.goal.type == DowGoalType.FOOD_HELD -> if (objective.requiresMainObjective) goalMet && mainComplete else goalMet
             objective.requiresMainObjective -> goalMet && mainComplete
             else -> goalMet
         }
@@ -2413,7 +2428,11 @@ object DowEngine {
         DowGoalType.SEARCHES -> if (isMain) state.players.sumOf { it.stats.searches } else player?.stats?.searches ?: 0
         DowGoalType.CLEAN_WASTE -> if (isMain) state.players.sumOf { it.stats.wasteCleaned } else player?.stats?.wasteCleaned ?: 0
         DowGoalType.MORALE_AT_LEAST -> state.colony.morale
-        DowGoalType.EXILE_BETRAYER -> state.players.count { it.isExiled }
+        DowGoalType.EXILE_BETRAYER -> if (player?.isBetrayer == true) {
+            state.players.count { it.isExiled && it.id != player.id }
+        } else {
+            state.players.count { it.isExiled }
+        }
         DowGoalType.COLONY_FAILED -> if (state.colony.morale <= 0) 1 else 0
         DowGoalType.SURVIVOR_DEATHS -> state.totalSurvivorsLost + state.totalHelplessLost
         DowGoalType.CRISIS_FAILURES -> state.crisisFailures
@@ -2421,7 +2440,10 @@ object DowEngine {
         DowGoalType.BETRAYAL_AND_SURVIVE -> if (state.colony.morale <= 0) player?.livingSurvivors()?.size ?: 0 else 0
         DowGoalType.RIVAL_MORALE -> 0
         DowGoalType.MAIN_OBJECTIVE -> if (evaluateMainObjective(state).complete) 1 else 0
-        DowGoalType.FOOD_HELD -> state.colony.food
+        DowGoalType.FOOD_HELD -> player?.hand.orEmpty().count { id ->
+            val item = DowContent.itemById(id)
+            item != null && (DowSymbol.FOOD in item.symbols || item.kind == DowItemKind.FOOD)
+        }
         DowGoalType.ZOMBIES_LOCATION -> state.colony.entranceZombies.sum()
     }
 

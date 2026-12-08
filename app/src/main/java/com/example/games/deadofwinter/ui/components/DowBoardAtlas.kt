@@ -535,6 +535,43 @@ private fun DowOuterLocationCard(
                         ),
                 )
 
+                // Top-left Bandit / Special Zombie threat chips
+                if (locState.bandits > 0 || locState.specialZombies > 0) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (locState.bandits > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = DeadOfWinterPalette.NoiseAmber,
+                            ) {
+                                Text(
+                                    text = "${strings.bandit} ${strings.digit(locState.bandits)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
+                                    color = DeadOfWinterPalette.WeatheredInk,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        if (locState.specialZombies > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = DeadOfWinterPalette.DespairViolet,
+                            ) {
+                                Text(
+                                    text = "${strings.special} ${strings.digit(locState.specialZombies)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
+                                    color = DeadOfWinterPalette.SnowdriftPaper,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Top-right Item Deck Remaining Badge
                 if (def.searchable) {
                     Surface(
@@ -585,7 +622,7 @@ private fun DowOuterLocationCard(
                 }
             }
 
-            // Zombie/Barricade Entrance Sockets + Noise + Occupant Standees
+            // Zombie/Barricade Entrance Sockets + Animated Noise + Occupant Standees
             Column(
                 modifier = Modifier.padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -608,7 +645,7 @@ private fun DowOuterLocationCard(
                             color = DeadOfWinterPalette.MoraleSafeJade,
                         )
                     }
-                    DowNoiseBadge(noise = locState.noise, strings = strings)
+                    DowAnimatedNoiseBadge(noise = locState.noise, strings = strings)
                 }
 
                 if (occupants.isNotEmpty()) {

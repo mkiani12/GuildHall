@@ -51,13 +51,17 @@ import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.games.chinatown.model.GameMode
 import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.engine.DowBetrayalEngine
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
 import com.example.games.deadofwinter.ui.components.DowArchiveTab
+import com.example.games.deadofwinter.ui.components.DowBetrayerDockChip
+import com.example.games.deadofwinter.ui.components.DowBetrayerSecretPanel
 import com.example.games.deadofwinter.ui.components.DowBiteSpreadDialog
 import com.example.games.deadofwinter.ui.components.DowColonyPhaseReportDialog
 import com.example.games.deadofwinter.ui.components.DowCommandDeckPanel
+import com.example.games.deadofwinter.ui.components.DowCrisisBoardOverlay
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDrawer
 import com.example.games.deadofwinter.ui.components.DowCrossroadsEventModal
 import com.example.games.deadofwinter.ui.components.DowDeckTab
@@ -107,12 +111,17 @@ fun DowMatchWorkspaceScreen(
     var showLeaveConfirm by rememberSaveable { mutableStateOf(false) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
     var showCrossroadsDrawer by rememberSaveable { mutableStateOf(false) }
+    var showBetrayerPanel by rememberSaveable { mutableStateOf(false) }
+    var manualCrisisOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var boardViewMode by rememberSaveable { mutableStateOf(DowBoardViewMode.COLONY_HUB) }
     var commandDeckTab by rememberSaveable { mutableStateOf(DowDeckTab.SURVIVORS) }
     var inspectedLocationId by rememberSaveable { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = !showLeaveConfirm) {
         when {
+            showBetrayerPanel -> showBetrayerPanel = false
+            manualCrisisOverlayOpen -> manualCrisisOverlayOpen = false
+            uiState.crisisBoardOverlayRound != null -> viewModel.dismissCrisisBoardOverlay()
             inspectedLocationId != null -> inspectedLocationId = null
             showCrossroadsDrawer -> showCrossroadsDrawer = false
             showArchive -> showArchive = false
@@ -151,6 +160,14 @@ fun DowMatchWorkspaceScreen(
 
     val selectedSurvivor = viewer?.survivorById(uiState.selectedSurvivorId)
         ?: viewer?.livingSurvivors()?.firstOrNull()
+    val canAccessBetrayer = remember(state, viewer?.id) {
+        DowBetrayalEngine.canAccessBetrayerPanel(state, viewer?.id)
+    }
+
+    // Automatically conceal the Betrayer Secret Panel whenever the active Pass-and-Play viewer changes.
+    LaunchedEffect(viewer?.id, canAccessBetrayer) {
+        if (!canAccessBetrayer) showBetrayerPanel = false
+    }
 
     // Ensure a living survivor is auto-selected so Move/Search/Attack work on the very first tap.
     LaunchedEffect(viewer?.id, state.revision, uiState.selectedSurvivorId) {
@@ -289,10 +306,18 @@ fun DowMatchWorkspaceScreen(
                     },
                     modifier = Modifier.testTag("dow_mode_crossroads_tab"),
                 )
+                if (canAccessBetrayer) {
+                    DowBetrayerDockChip(
+                        state = state,
+                        viewerId = viewer?.id,
+                        strings = strings,
+                        onClick = { showBetrayerPanel = true },
+                    )
+                }
             }
 
             // 3. Adaptive Main Colony Hub / Outer Locations Atlas + Command Deck
-            val hasSelectedDie = viewer?.unusedDice?.getOrNull(uiState.selectedDieIndex) != null
+            val selectedDieVal = viewer?.unusedDice?.getOrNull(uiState.selectedDieIndex)
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -303,9 +328,11 @@ fun DowMatchWorkspaceScreen(
                     if (boardViewMode == DowBoardViewMode.COLONY_HUB) {
                         DowColonyHubScreen(
                             state = state,
+                            viewer = viewer,
                             selectedSurvivor = selectedSurvivor,
                             isMyTurn = isMyTurn,
-                            hasSelectedDie = hasSelectedDie,
+                            selectedDieIndex = uiState.selectedDieIndex,
+                            selectedDieValue = selectedDieVal,
                             strings = strings,
                             onSelectSurvivor = viewModel::selectSurvivor,
                             onInspectLocation = { locId ->
@@ -314,10 +341,14 @@ fun DowMatchWorkspaceScreen(
                             },
                             onOpenOuterLocations = { boardViewMode = DowBoardViewMode.OUTER_LOCATIONS },
                             onOpenCrossroadsDrawer = { showCrossroadsDrawer = true },
-                            onOpenCrisisTab = { commandDeckTab = DowDeckTab.OBJECTIVES },
+                            onOpenCrisisTab = { manualCrisisOverlayOpen = true },
                             onCleanWaste = viewModel::cleanWaste,
-                            onBarricadeColony = viewModel::barricade,
+                            onBarricadeColony = { doorIdx -> viewModel.barricade(doorIdx) },
                             onAttackColonyZombie = viewModel::attackZombie,
+                            onSpendFood = viewModel::spendFood,
+                            onUseAbility = viewModel::useAbility,
+                            onBuildImprovement = viewModel::buildImprovement,
+                            onContainRaxxon = viewModel::containRaxxon,
                             modifier = boardMod,
                         )
                     } else {
@@ -331,7 +362,7 @@ fun DowMatchWorkspaceScreen(
                                 inspectedLocationId = locId
                             },
                             onSelectSurvivor = viewModel::selectSurvivor,
-                            onOpenCrisis = { commandDeckTab = DowDeckTab.OBJECTIVES },
+                            onOpenCrisis = { manualCrisisOverlayOpen = true },
                             modifier = boardMod,
                         )
                     }
@@ -358,7 +389,7 @@ fun DowMatchWorkspaceScreen(
                             onToggleCard = viewModel::toggleCardSelection,
                             onAttackZombie = viewModel::attackZombie,
                             onSearch = { noise -> viewModel.search(noise) },
-                            onBarricade = viewModel::barricade,
+                            onBarricade = { viewModel.barricade() },
                             onCleanWaste = viewModel::cleanWaste,
                             onUseAbility = viewModel::useAbility,
                             onPlayItem = { itemId ->
@@ -369,12 +400,17 @@ fun DowMatchWorkspaceScreen(
                                 )
                             },
                             onAddSelectedToCrisis = viewModel::addSelectedCardsToCrisis,
+                            onSpendFood = viewModel::spendFood,
+                            onBuildImprovement = viewModel::buildImprovement,
+                            onContainRaxxon = viewModel::containRaxxon,
                             onVoteToExile = viewModel::voteToExile,
                             onKickPlayer = viewModel::kickPlayerAndReplaceWithBot,
                             onEndTurn = viewModel::endTurn,
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
                             externalTab = commandDeckTab,
                             onTabSelected = { commandDeckTab = it },
+                            onOpenCrisisOverlay = { manualCrisisOverlayOpen = true },
+                            onOpenBetrayerPanel = { if (canAccessBetrayer) showBetrayerPanel = true },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -401,7 +437,7 @@ fun DowMatchWorkspaceScreen(
                             onToggleCard = viewModel::toggleCardSelection,
                             onAttackZombie = viewModel::attackZombie,
                             onSearch = { noise -> viewModel.search(noise) },
-                            onBarricade = viewModel::barricade,
+                            onBarricade = { viewModel.barricade() },
                             onCleanWaste = viewModel::cleanWaste,
                             onUseAbility = viewModel::useAbility,
                             onPlayItem = { itemId ->
@@ -412,12 +448,17 @@ fun DowMatchWorkspaceScreen(
                                 )
                             },
                             onAddSelectedToCrisis = viewModel::addSelectedCardsToCrisis,
+                            onSpendFood = viewModel::spendFood,
+                            onBuildImprovement = viewModel::buildImprovement,
+                            onContainRaxxon = viewModel::containRaxxon,
                             onVoteToExile = viewModel::voteToExile,
                             onKickPlayer = viewModel::kickPlayerAndReplaceWithBot,
                             onEndTurn = viewModel::endTurn,
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
                             externalTab = commandDeckTab,
                             onTabSelected = { commandDeckTab = it },
+                            onOpenCrisisOverlay = { manualCrisisOverlayOpen = true },
+                            onOpenBetrayerPanel = { if (canAccessBetrayer) showBetrayerPanel = true },
                             modifier = Modifier
                                 .weight(0.96f)
                                 .fillMaxWidth(),
@@ -440,15 +481,20 @@ fun DowMatchWorkspaceScreen(
             viewer = viewer,
             selectedSurvivor = selectedSurvivor,
             isMyTurn = isMyTurn,
+            selectedDieValue = viewer?.unusedDice?.getOrNull(uiState.selectedDieIndex),
             strings = strings,
             onSelectSurvivor = viewModel::selectSurvivor,
-            onMoveHere = viewModel::moveSelected,
+            onMoveHere = { destId, fuelId -> viewModel.moveSelected(destId, fuelId) },
             onSearchHere = { noise -> viewModel.search(noise) },
             onAttackZombie = viewModel::attackZombie,
             onAttackBandit = viewModel::attackBandit,
-            onBarricadeHere = viewModel::barricade,
+            onAttackSurvivor = viewModel::attackSurvivor,
+            onBarricadeHere = { doorIdx -> viewModel.barricade(doorIdx) },
             onCleanWaste = viewModel::cleanWaste,
             onAttractFromColony = { viewModel.attract(DowBoard.COLONY_ID) },
+            onBuildImprovement = viewModel::buildImprovement,
+            onContainRaxxon = viewModel::containRaxxon,
+            onHandOff = viewModel::handOff,
             onDismiss = { inspectedLocationId = null },
         )
     }
@@ -528,6 +574,50 @@ fun DowMatchWorkspaceScreen(
             report = colonyReport,
             strings = strings,
             onDismiss = viewModel::dismissColonyReport,
+        )
+    }
+
+    // Start-of-Round Parchment Crisis Board Overlay (auto-opens at round start or on-demand)
+    val autoCrisisDue = uiState.crisisBoardOverlayRound != null &&
+        uiState.colonyReport == null &&
+        state.activeCrossroads == null
+    if ((autoCrisisDue || manualCrisisOverlayOpen) &&
+        state.currentCrisis() != null &&
+        uiState.privacyCurtainForPlayerId == null &&
+        !showBetrayerPanel &&
+        !state.isOver()
+    ) {
+        DowCrisisBoardOverlay(
+            state = state,
+            viewer = viewer,
+            isMyTurn = isMyTurn,
+            isStartOfRoundBanner = uiState.crisisBoardOverlayRound != null,
+            strings = strings,
+            onContributeCards = { cardIds -> viewModel.addCardsToCrisis(cardIds) },
+            onDismiss = {
+                manualCrisisOverlayOpen = false
+                if (uiState.crisisBoardOverlayRound != null) {
+                    viewModel.dismissCrisisBoardOverlay()
+                }
+            },
+        )
+    }
+
+    // Classified Secret Sabotage Panel — strictly gated to the active Betrayer only
+    if (showBetrayerPanel &&
+        canAccessBetrayer &&
+        uiState.privacyCurtainForPlayerId == null &&
+        !state.isOver()
+    ) {
+        DowBetrayerSecretPanel(
+            state = state,
+            viewerId = viewer?.id,
+            isMyTurn = isMyTurn,
+            strings = strings,
+            onSabotageCrisis = { cardIds -> viewModel.addCardsToCrisis(cardIds) },
+            onOpenCrisisOverlay = { manualCrisisOverlayOpen = true },
+            onOpenExileTab = { commandDeckTab = DowDeckTab.TABLE },
+            onDismiss = { showBetrayerPanel = false },
         )
     }
 
