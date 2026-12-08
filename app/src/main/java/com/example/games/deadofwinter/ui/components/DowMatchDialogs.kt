@@ -895,6 +895,38 @@ fun DowSearchDialog(
                     }
                 }
 
+                // Noise Die Risk Callout
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (pendingSearch.noiseAdded > 0) {
+                        DeadOfWinterPalette.NoiseAmber.copy(alpha = 0.18f)
+                    } else {
+                        DeadOfWinterPalette.MoraleSafeJade.copy(alpha = 0.14f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (pendingSearch.noiseAdded > 0) DeadOfWinterPalette.NoiseAmber else DeadOfWinterPalette.MoraleSafeJade,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (pendingSearch.noiseAdded > 0) {
+                            strings.t(
+                                "Noise Die rolls on keep (+${pendingSearch.noiseAdded} Noise): 1–3 lures a zombie to $locName.",
+                                "تاس سر و صدا هنگام انتخاب می‌چرخد (${strings.digit(pendingSearch.noiseAdded)}+ صدا): عدد ۱ تا ۳ یک زامبی به $locName جذب می‌کند.",
+                            )
+                        } else {
+                            strings.t(
+                                "Noise Die rolls on keep (Quiet Search): only a roll of 1 stirs a zombie at $locName.",
+                                "تاس سر و صدا هنگام انتخاب می‌چرخد (جستجوی آرام): فقط عدد ۱ زامبی جذب می‌کند.",
+                            )
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
+
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(pendingSearch.drawnItemIds) { idx, itemId ->
                         val item = DowContent.itemById(itemId)

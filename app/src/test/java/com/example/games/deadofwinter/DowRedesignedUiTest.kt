@@ -747,7 +747,340 @@ class DowRedesignedUiTest {
         composeTestRule.onNodeWithTag("dow_wound_frostbite_tracker_${criticalSurvivor.instanceId}", useUnmergedTree = true)
             .assertExists()
     }
+
+    @Test
+    fun panicOverlayDrawsAndResolvesNoiseTriggeredPanicCard() {
+        val baseMatch = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = 1150L, crossroadsEnabled = false),
+            sessionId = "dow_panic_overlay_ui",
+        ).let { match ->
+            match.copy(
+                activeCrossroads = null,
+                colony = match.colony.copy(noise = 4),
+                activePanic = com.example.games.deadofwinter.model.DowActivePanic(
+                    cardId = null,
+                    triggeredAtNoise = 4,
+                    triggeredByPlayerId = "p1",
+                    drawn = false,
+                ),
+            )
+        }
+
+        val liveState = mutableStateOf(baseMatch)
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                com.example.games.deadofwinter.ui.components.DowPanicOverlay(
+                    state = liveState.value,
+                    strings = DowStrings(isPersian = false),
+                    onDrawPanic = {
+                        val outcome = DowEngine.applyAction(
+                            liveState.value,
+                            com.example.games.deadofwinter.model.DowAction(
+                                senderId = "p1",
+                                actionType = com.example.games.deadofwinter.model.DowActionTypes.DRAW_PANIC_CARD,
+                            ),
+                        )
+                        if (outcome.accepted) liveState.value = outcome.state
+                    },
+                    onResolvePanic = { idx ->
+                        val outcome = DowEngine.applyAction(
+                            liveState.value,
+                            com.example.games.deadofwinter.model.DowAction(
+                                senderId = "p1",
+                                actionType = com.example.games.deadofwinter.model.DowActionTypes.RESOLVE_PANIC,
+                                optionIndex = idx,
+                            ),
+                        )
+                        if (outcome.accepted) liveState.value = outcome.state
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dow_panic_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_panic_noise_meter").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_panic_deck_card").assertIsDisplayed()
+
+        // Tap Draw Panic Card -> flips to revealed parchment consequence card
+        composeTestRule.onNodeWithTag("dow_panic_draw_btn").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dow_panic_revealed_card").assertIsDisplayed()
+
+        // Resolve consequence option 0 -> clears activePanic and calms noise
+        composeTestRule.onNodeWithTag("dow_panic_resolve_opt_0").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(null, liveState.value.activePanic)
+        assertEquals(2, com.example.games.deadofwinter.data.DowPanicDeck.totalNoise(liveState.value))
+    }
+
+    @Test
+    fun colonyHubRestToggleHealsSurvivorAndUpdatesRedParchmentInjuryTracker() {
+        val baseMatch = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = 1151L, crossroadsEnabled = false),
+            sessionId = "dow_rest_toggle_ui",
+        ).let { match ->
+            val p1 = match.players[0]
+            val woundedColony = p1.survivors.mapIndexed { idx, surv ->
+                if (idx == 0) surv.copy(wounds = 2, frostbite = 0, locationId = DowBoard.COLONY_ID)
+                else surv
+            }
+            match.copy(
+                activeCrossroads = null,
+                activePlayerIndex = 0,
+                players = listOf(p1.copy(survivors = woundedColony)) + match.players.drop(1),
+            )
+        }
+
+        val liveState = mutableStateOf(baseMatch)
+        val targetId = baseMatch.players.first().survivors.first().instanceId
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                val st = liveState.value
+                val viewer = st.players.first()
+                com.example.games.deadofwinter.ui.screens.DowColonyHubScreen(
+                    state = st,
+                    viewer = viewer,
+                    selectedSurvivor = viewer.survivorById(targetId),
+                    isMyTurn = true,
+                    selectedDieIndex = 0,
+                    selectedDieValue = 5,
+                    strings = DowStrings(isPersian = false),
+                    onSelectSurvivor = {},
+                    onInspectLocation = {},
+                    onOpenOuterLocations = {},
+                    onOpenCrossroadsDrawer = {},
+                    onOpenCrisisTab = {},
+                    onCleanWaste = {},
+                    onBarricadeColony = {},
+                    onAttackColonyZombie = {},
+                    onSpendFood = { _, _ -> },
+                    onUseAbility = {},
+                    onBuildImprovement = {},
+                    onContainRaxxon = {},
+                    onToggleRest = { survivorId ->
+                        val outcome = DowEngine.applyAction(
+                            liveState.value,
+                            com.example.games.deadofwinter.model.DowAction(
+                                senderId = "p1",
+                                actionType = com.example.games.deadofwinter.model.DowActionTypes.TOGGLE_REST,
+                                survivorId = survivorId,
+                            ),
+                        )
+                        if (outcome.accepted) liveState.value = outcome.state
+                    },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_colony_hub_screen")
+            .performScrollToKey("colony_entrances")
+        composeTestRule.onNodeWithTag("dow_survivor_rest_toggle_$targetId")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        val updatedSurv = liveState.value.players.first().survivorById(targetId)!!
+        assertEquals(true, updatedSurv.isResting)
+        assertEquals(1, updatedSurv.wounds)
+        composeTestRule.onNodeWithTag("dow_injury_overlay_$targetId", useUnmergedTree = true)
+            .assertExists()
+    }
+
+    @Test
+    fun colonyHubFoodPhaseTriggersStarvationPenaltyOverlayWhenFoodInsufficient() {
+        val baseMatch = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = 2201L, crossroadsEnabled = false),
+            sessionId = "dow_food_starvation_ui",
+        ).let { match ->
+            match.copy(
+                phase = com.example.games.deadofwinter.model.DowPhase.COLONY_PHASE.name,
+                currentCrisisId = null,
+                activeCrossroads = null,
+                players = match.players.map { p ->
+                    p.copy(survivors = p.survivors.map { it.copy(locationId = DowBoard.COLONY_ID) })
+                },
+                colony = match.colony.copy(food = 0, morale = 6, starvation = 0, improvements = emptyList()),
+            )
+        }
+
+        val liveState = mutableStateOf(baseMatch)
+        val starvationReport = mutableStateOf<com.example.games.deadofwinter.model.DowColonyReport?>(null)
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                val st = liveState.value
+                com.example.games.deadofwinter.ui.components.DowFoodPhaseHubCard(
+                    state = st,
+                    viewer = st.players.first(),
+                    isMyTurn = true,
+                    strings = DowStrings(isPersian = false),
+                    onAddFoodFromHand = {},
+                    onResolveColonyPhase = {
+                        val outcome = DowEngine.applyAction(
+                            st,
+                            com.example.games.deadofwinter.model.DowAction(
+                                senderId = "p1",
+                                actionType = com.example.games.deadofwinter.model.DowActionTypes.RESOLVE_COLONY_PHASE,
+                            ),
+                        )
+                        if (outcome.accepted) {
+                            liveState.value = outcome.state
+                            if (outcome.colonyReport?.starved == true) {
+                                starvationReport.value = outcome.colonyReport
+                            }
+                        }
+                    },
+                )
+                starvationReport.value?.let { rep ->
+                    com.example.games.deadofwinter.ui.components.DowStarvationPenaltyOverlay(
+                        state = st,
+                        report = rep,
+                        strings = DowStrings(isPersian = false),
+                        onAcknowledge = { starvationReport.value = null },
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dow_colony_food_phase_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_hub_food_ration_status").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_hub_run_food_phase_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        // Starvation penalty overlay opens with token stack & morale penalty callout
+        composeTestRule.onNodeWithTag("dow_starvation_penalty_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_starvation_token_stack").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_starvation_morale_penalty").assertIsDisplayed()
+        assertEquals(1, liveState.value.colony.starvation)
+        assertEquals(5, liveState.value.colony.morale)
+
+        // Acknowledge dismisses overlay
+        composeTestRule.onNodeWithTag("dow_starvation_ack_btn").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(null, starvationReport.value)
+    }
+
+    @Test
+    fun colonyHubLocationSearchDrawsFromDeckAndShowsNoiseDieOutcome() {
+        val baseMatch = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = 2202L, crossroadsEnabled = false),
+            sessionId = "dow_hub_search_noise_ui",
+        ).let { match ->
+            val p1 = match.players.first()
+            val die6 = com.example.games.deadofwinter.model.DowDieInstance(
+                id = "die_hub_search_6",
+                kindId = "standard_d6",
+                faceId = "6",
+                rank = 6,
+                spent = false,
+            )
+            val stationed = p1.survivors.mapIndexed { idx, surv ->
+                if (idx == 0) surv.copy(locationId = DowBoard.HOSPITAL) else surv
+            }
+            match.copy(
+                activeCrossroads = null,
+                activePlayerIndex = 0,
+                players = listOf(
+                    p1.copy(
+                        survivors = stationed,
+                        dice = listOf(die6),
+                        unusedDice = listOf(6),
+                    ),
+                ) + match.players.drop(1),
+            )
+        }
+
+        val liveState = mutableStateOf(baseMatch)
+        val hospitalSurvivorId = baseMatch.players.first().survivors.first().instanceId
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                val st = liveState.value
+                val viewer = st.players.first()
+                com.example.games.deadofwinter.ui.screens.DowColonyHubScreen(
+                    state = st,
+                    viewer = viewer,
+                    selectedSurvivor = viewer.survivorById(hospitalSurvivorId),
+                    isMyTurn = true,
+                    selectedDieIndex = 0,
+                    selectedDieValue = 6,
+                    strings = DowStrings(isPersian = false),
+                    onSelectSurvivor = {},
+                    onInspectLocation = {},
+                    onOpenOuterLocations = {},
+                    onOpenCrossroadsDrawer = {},
+                    onOpenCrisisTab = {},
+                    onCleanWaste = {},
+                    onBarricadeColony = {},
+                    onAttackColonyZombie = {},
+                    onSpendFood = { _, _ -> },
+                    onUseAbility = {},
+                    onBuildImprovement = {},
+                    onContainRaxxon = {},
+                    onSearchAtLocation = { survId, noise ->
+                        val searchOutcome = DowEngine.applyAction(
+                            liveState.value,
+                            com.example.games.deadofwinter.model.DowAction(
+                                senderId = "p1",
+                                actionType = com.example.games.deadofwinter.model.DowActionTypes.SEARCH,
+                                survivorId = survId,
+                                dieIndex = 0,
+                                noise = noise,
+                            ),
+                        )
+                        if (searchOutcome.accepted) {
+                            val keepOutcome = DowEngine.applyAction(
+                                searchOutcome.state,
+                                com.example.games.deadofwinter.model.DowAction(
+                                    senderId = "p1",
+                                    actionType = com.example.games.deadofwinter.model.DowActionTypes.RESOLVE_SEARCH,
+                                    keepIndex = 0,
+                                ),
+                            )
+                            if (keepOutcome.accepted) liveState.value = keepOutcome.state
+                        }
+                    },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_colony_hub_screen")
+            .performScrollToKey("colony_location_search")
+        composeTestRule.onNodeWithTag("dow_colony_hub_search_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_hub_search_noise_1").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dow_hub_search_btn").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        val recordedRoll = liveState.value.lastNoiseDieRoll
+        assertEquals(DowBoard.HOSPITAL, recordedRoll?.locationId)
+        assertEquals(1, recordedRoll?.noiseTokensUsed)
+        composeTestRule.onNodeWithTag("dow_colony_noise_die_outcome").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_noise_die_pip_face", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    }
 }
-
-
-

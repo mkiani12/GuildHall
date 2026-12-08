@@ -112,6 +112,8 @@ private val LOCATION_ACTION_CATEGORIES: Set<String> = setOf(
     "DEATH",
     "ZOMBIE",
     "COLONY",
+    "PANIC",
+    "REST",
 )
 
 /**
@@ -672,6 +674,8 @@ private fun activityBadgeMeta(category: String, strings: DowStrings): Triple<Ima
         "CRISIS" -> Triple(Icons.Default.Warning, strings.t("CRISIS", "بحران"), DeadOfWinterPalette.CrisisHeaderCrimson)
         "CROSSROADS" -> Triple(Icons.Default.Warning, strings.t("CROSSROADS", "چهارراه"), DeadOfWinterPalette.CrossroadsHeaderAmber)
         "DEATH", "BETRAYAL", "MORALE" -> Triple(Icons.Default.Warning, category.uppercase(), DeadOfWinterPalette.BetrayerCrimson)
+        "PANIC" -> Triple(Icons.Default.Warning, strings.t("PANIC", "وحشت"), DeadOfWinterPalette.CrisisHeaderCrimson)
+        "REST" -> Triple(Icons.Default.Shield, strings.t("REST", "استراحت"), DeadOfWinterPalette.MoraleSafeJade)
         "VOTE" -> Triple(Icons.Default.Gavel, strings.t("EXILE", "تبعید"), DeadOfWinterPalette.ExilePurple)
         else -> Triple(Icons.Default.History, strings.t("EVENT", "رویداد"), DeadOfWinterPalette.SurvivorHeaderSlate)
     }

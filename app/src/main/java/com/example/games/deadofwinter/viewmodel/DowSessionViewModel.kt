@@ -94,6 +94,7 @@ data class DowUiState(
     val selectedCardIds: List<String> = emptyList(),
     val isBotThinking: Boolean = false,
     val colonyReport: DowColonyReport? = null,
+    val starvationPenaltyReport: DowColonyReport? = null,
     val crisisBoardOverlayRound: Int? = null,
     val moraleTargetedExilePrompt: DowMoraleTargetAlert? = null,
     val lastExileVerdict: DowExileVerdict? = null,
@@ -471,6 +472,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun dismissColonyReport() = _uiState.update { it.copy(colonyReport = null) }
+    fun dismissStarvationPenalty() = _uiState.update { it.copy(starvationPenaltyReport = null) }
     fun dismissCrisisBoardOverlay() = _uiState.update { it.copy(crisisBoardOverlayRound = null) }
     fun dismissMoraleExilePrompt() = _uiState.update { it.copy(moraleTargetedExilePrompt = null) }
     fun dismissExileVerdict() = _uiState.update { it.copy(lastExileVerdict = null) }
@@ -528,6 +530,19 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             noise = noise,
         ),
     )
+
+    fun searchWithSurvivor(survivorId: String, noise: Int = 0) {
+        _uiState.update { it.copy(selectedSurvivorId = survivorId) }
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.SEARCH,
+                survivorId = survivorId,
+                dieIndex = _uiState.value.selectedDieIndex,
+                noise = noise,
+            ),
+        )
+    }
 
     fun resolveSearch(keepIndex: Int) = sendLocalAction(
         DowAction(
@@ -640,6 +655,29 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             actionType = DowActionTypes.RESOLVE_CROSSROADS,
             optionIndex = optionIndex,
             survivorId = _uiState.value.selectedSurvivorId,
+        ),
+    )
+
+    fun drawPanicCard() = sendLocalAction(
+        DowAction(
+            senderId = localActorId(),
+            actionType = DowActionTypes.DRAW_PANIC_CARD,
+        ),
+    )
+
+    fun resolvePanic(optionIndex: Int) = sendLocalAction(
+        DowAction(
+            senderId = localActorId(),
+            actionType = DowActionTypes.RESOLVE_PANIC,
+            optionIndex = optionIndex,
+        ),
+    )
+
+    fun toggleSurvivorRest(survivorId: String) = sendLocalAction(
+        DowAction(
+            senderId = localActorId(),
+            actionType = DowActionTypes.TOGGLE_REST,
+            survivorId = survivorId,
         ),
     )
 
@@ -801,6 +839,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 lastRolls = outcome.rolls,
                 searchReveal = outcome.searchCards,
                 colonyReport = outcome.colonyReport,
+                starvationPenaltyReport = when {
+                    next.isOver() -> null
+                    outcome.colonyReport?.starved == true -> outcome.colonyReport
+                    else -> it.starvationPenaltyReport
+                },
                 crisisBoardOverlayRound = when {
                     next.isOver() -> null
                     newRoundCrisisRevealed -> next.round

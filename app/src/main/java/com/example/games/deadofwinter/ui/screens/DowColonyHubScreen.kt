@@ -77,6 +77,7 @@ import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.data.DowPanicDeck
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowLocationState
@@ -88,10 +89,12 @@ import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowAnimatedNoiseBadge
 import com.example.games.deadofwinter.ui.components.DowClinkingTokenTray
 import com.example.games.deadofwinter.ui.components.DowColonyActivityLogCard
+import com.example.games.deadofwinter.ui.components.DowColonyLocationSearchCard
 import com.example.games.deadofwinter.ui.components.DowColonyRoundEventTracker
 import com.example.games.deadofwinter.ui.components.DowColonySurvivorInjuryCard
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDockButton
 import com.example.games.deadofwinter.ui.components.DowEntranceSocketRow
+import com.example.games.deadofwinter.ui.components.DowFoodPhaseHubCard
 import com.example.games.deadofwinter.ui.components.DowHoverableSurvivorChip
 import com.example.games.deadofwinter.ui.components.DowImprovementsWorkshopCard
 import com.example.games.deadofwinter.ui.components.DowLoneWolfDenCard
@@ -137,6 +140,10 @@ fun DowColonyHubScreen(
     onEndTurn: () -> Unit = {},
     onResolveColonyPhase: () -> Unit = {},
     onOpenExileCouncil: () -> Unit = {},
+    onToggleRest: (String) -> Unit = {},
+    onOpenPanicDeck: () -> Unit = {},
+    onPlayFoodCard: (String) -> Unit = {},
+    onSearchAtLocation: (String, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
@@ -152,15 +159,16 @@ fun DowColonyHubScreen(
     val selectedAtColony = selectedSurvivor != null && !selectedSurvivor.isDead && selectedSurvivor.locationId == DowBoard.COLONY_ID
     val hasSelectedDie = selectedDieValue != null
 
-    // Track Fuel cards in hand & total Noise tokens across the outskirts for clinking token trays
+    // Track Fuel cards in hand & aggregate Colony + Outskirts Noise tokens for clinking token trays & Panic trigger
     val fuelReserves = remember(viewer?.hand) {
         viewer?.hand.orEmpty().count { id ->
             DowContent.itemById(id)?.playEffect == DowPlayEffect.FUEL_MOVE
         }
     }
-    val totalOutskirtsNoise = remember(state.locations) {
-        state.locations.values.sumOf { it.noise }
+    val totalOutskirtsNoise = remember(state.colony.noise, state.locations) {
+        DowPanicDeck.totalNoise(state)
     }
+    val panicTriggered = state.activePanic != null || totalOutskirtsNoise >= DowPanicDeck.NOISE_THRESHOLD
     val canBoostDieWithFood = isMyTurn &&
         colony.food > 0 &&
         selectedDieIndex >= 0 &&
@@ -467,13 +475,32 @@ fun DowColonyHubScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            // Clinking Noise Tokens Tracker (Across Outskirts)
+                            // Clinking Noise Tokens Tracker & Panic Deck Trigger (Threshold: 4)
                             DowClinkingTokenTray(
                                 kind = DowPhysicalTokenKind.NOISE,
                                 count = totalOutskirtsNoise,
                                 title = strings.noise.uppercase(),
-                                subtitle = strings.t("Outskirts lures", "جذب زامبی حاشیه"),
+                                subtitle = if (panicTriggered) {
+                                    strings.t(
+                                        "PANIC TRIGGERED (${strings.ratio(totalOutskirtsNoise, DowPanicDeck.NOISE_THRESHOLD)})",
+                                        "وحشت فعال شد (${strings.ratio(totalOutskirtsNoise, DowPanicDeck.NOISE_THRESHOLD)})",
+                                    )
+                                } else {
+                                    strings.t(
+                                        "Panic at ${strings.digit(DowPanicDeck.NOISE_THRESHOLD)} (${strings.ratio(totalOutskirtsNoise, DowPanicDeck.NOISE_THRESHOLD)})",
+                                        "وحشت در ${strings.digit(DowPanicDeck.NOISE_THRESHOLD)} (${strings.ratio(totalOutskirtsNoise, DowPanicDeck.NOISE_THRESHOLD)})",
+                                    )
+                                },
                                 strings = strings,
+                                accentOverride = if (panicTriggered) DeadOfWinterPalette.BiohazardCrimson else null,
+                                actionLabel = if (panicTriggered) {
+                                    strings.t("Draw Panic!", "کارت وحشت!")
+                                } else {
+                                    strings.t("Panic Deck", "دسته وحشت")
+                                },
+                                actionEnabled = true,
+                                actionTestTag = "dow_hub_open_panic_btn",
+                                onActionClick = onOpenPanicDeck,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("dow_resource_noise_card"),
@@ -675,6 +702,18 @@ fun DowColonyHubScreen(
                 onEndTurn = onEndTurn,
                 onResolveColonyPhase = onResolveColonyPhase,
                 onOpenExileCouncil = onOpenExileCouncil,
+            )
+        }
+
+        // 2b. END-OF-ROUND FOOD PHASE LEDGER (1 FOOD PER 2 SURVIVORS + STARVATION WARNING)
+        item(key = "colony_food_phase") {
+            DowFoodPhaseHubCard(
+                state = state,
+                viewer = viewer,
+                isMyTurn = isMyTurn,
+                strings = strings,
+                onAddFoodFromHand = onPlayFoodCard,
+                onResolveColonyPhase = onResolveColonyPhase,
             )
         }
 
@@ -980,6 +1019,12 @@ fun DowColonyHubScreen(
                                             surv.instanceId
                                         }
                                     },
+                                    canToggleRest = isMyTurn && owner.id == viewer?.id && surv.locationId == DowBoard.COLONY_ID,
+                                    onToggleRest = if (owner.id == viewer?.id && surv.locationId == DowBoard.COLONY_ID) {
+                                        { onToggleRest(surv.instanceId) }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         }
@@ -1047,6 +1092,20 @@ fun DowColonyHubScreen(
                     onInspectDen = { onInspectLocation(DowBoard.LONE_WOLF_DEN) },
                 )
             }
+        }
+
+        // 4b. LOCATION SEARCH CONSOLE & 6-SIDED NOISE DIE ROLL OUTCOME
+        item(key = "colony_location_search") {
+            DowColonyLocationSearchCard(
+                state = state,
+                viewer = viewer,
+                selectedSurvivor = selectedSurvivor,
+                isMyTurn = isMyTurn,
+                selectedDieValue = selectedDieValue,
+                strings = strings,
+                onSearchAtLocation = onSearchAtLocation,
+                onInspectLocation = onInspectLocation,
+            )
         }
 
         // 5. OUTER LOCATIONS SCOUT STRIP (QUICK TRAVEL TO ALL ILLUSTRATED SITES)

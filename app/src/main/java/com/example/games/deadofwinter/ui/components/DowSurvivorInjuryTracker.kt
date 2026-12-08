@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,6 +64,7 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
+import com.example.core.theme.ImperialJade
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.model.DowSurvivorDef
 import com.example.games.deadofwinter.model.DowSurvivorState
@@ -506,6 +510,8 @@ fun DowColonySurvivorInjuryCard(
     strings: DowStrings,
     onSelect: () -> Unit,
     onInspectAbility: () -> Unit,
+    canToggleRest: Boolean = false,
+    onToggleRest: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
@@ -688,6 +694,95 @@ fun DowColonySurvivorInjuryCard(
                         compact = false,
                         modifier = Modifier.fillMaxWidth(),
                     )
+
+                    // Colony Hub 'Rest' Action Toggle (Heal 1 Wound per turn inside The Colony)
+                    if (survivor.locationId == DowBoard.COLONY_ID && !survivor.isDead && (onToggleRest != null || survivor.isResting)) {
+                        val restActive = survivor.isResting
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (restActive) {
+                                DeadOfWinterPalette.MoraleSafeJade.copy(alpha = 0.16f)
+                            } else {
+                                DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.65f)
+                            },
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (restActive) {
+                                    DeadOfWinterPalette.MoraleSafeJade
+                                } else {
+                                    DeadOfWinterPalette.WeatheredInkMuted.copy(alpha = 0.35f)
+                                },
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Hotel,
+                                        contentDescription = strings.t("Rest", "استراحت"),
+                                        tint = if (restActive) DeadOfWinterPalette.MoraleSafeJade else DeadOfWinterPalette.WeatheredInkMuted,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Column {
+                                        Text(
+                                            text = if (restActive) {
+                                                strings.t("Resting (Heal 1/turn)", "در حال استراحت (+۱ درمان)")
+                                            } else {
+                                                strings.t("Rest (+1 Heal/turn)", "استراحت (+۱ درمان/نوبت)")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            ),
+                                            color = if (restActive) {
+                                                DeadOfWinterPalette.MoraleSafeJade
+                                            } else {
+                                                DeadOfWinterPalette.WeatheredInk
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (survivor.restedThisTurn) {
+                                            Text(
+                                                text = strings.t("Healed 1 wound this turn", "۱ زخم این نوبت درمان شد"),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                color = DeadOfWinterPalette.MoraleSafeJade,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (onToggleRest != null) {
+                                    Switch(
+                                        checked = restActive,
+                                        onCheckedChange = {
+                                            haptics.milestoneConfirm()
+                                            onToggleRest()
+                                        },
+                                        enabled = canToggleRest,
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = DeadOfWinterPalette.SnowdriftPaper,
+                                            checkedTrackColor = ImperialJade,
+                                            uncheckedThumbColor = DeadOfWinterPalette.WeatheredInkMuted,
+                                            uncheckedTrackColor = DeadOfWinterPalette.SnowdriftPaper,
+                                        ),
+                                        modifier = Modifier.testTag("dow_survivor_rest_toggle_${survivor.instanceId}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     // Subtle tap-for-ability footer hint
                     Row(

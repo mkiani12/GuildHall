@@ -68,8 +68,10 @@ import com.example.games.deadofwinter.ui.components.DowDeckTab
 import com.example.games.deadofwinter.ui.components.DowExileVotingOverlay
 import com.example.games.deadofwinter.ui.components.DowExposureRollStrip
 import com.example.games.deadofwinter.ui.components.DowLocationInspectorDialog
+import com.example.games.deadofwinter.ui.components.DowPanicOverlay
 import com.example.games.deadofwinter.ui.components.DowPrivacyCurtainDialog
 import com.example.games.deadofwinter.ui.components.DowSearchDialog
+import com.example.games.deadofwinter.ui.components.DowStarvationPenaltyOverlay
 import com.example.games.deadofwinter.ui.components.DowTabletopBoardAtlas
 import com.example.games.deadofwinter.ui.components.DowTopTelemetryHud
 import com.example.games.deadofwinter.ui.components.DowVictoryOverlay
@@ -114,6 +116,7 @@ fun DowMatchWorkspaceScreen(
     var showBetrayerPanel by rememberSaveable { mutableStateOf(false) }
     var manualCrisisOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var manualExileOverlayOpen by rememberSaveable { mutableStateOf(false) }
+    var manualPanicOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var boardViewMode by rememberSaveable { mutableStateOf(DowBoardViewMode.COLONY_HUB) }
     var commandDeckTab by rememberSaveable { mutableStateOf(DowDeckTab.SURVIVORS) }
     var inspectedLocationId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -121,6 +124,7 @@ fun DowMatchWorkspaceScreen(
     BackHandler(enabled = !showLeaveConfirm) {
         when {
             showBetrayerPanel -> showBetrayerPanel = false
+            manualPanicOverlayOpen -> manualPanicOverlayOpen = false
             manualExileOverlayOpen -> manualExileOverlayOpen = false
             uiState.lastExileVerdict != null -> viewModel.dismissExileVerdict()
             uiState.moraleTargetedExilePrompt != null -> viewModel.dismissMoraleExilePrompt()
@@ -356,6 +360,10 @@ fun DowMatchWorkspaceScreen(
                             onEndTurn = viewModel::endTurn,
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
                             onOpenExileCouncil = { manualExileOverlayOpen = true },
+                            onToggleRest = viewModel::toggleSurvivorRest,
+                            onOpenPanicDeck = { manualPanicOverlayOpen = true },
+                            onPlayFoodCard = { itemId -> viewModel.playItem(itemId) },
+                            onSearchAtLocation = { survId, noise -> viewModel.searchWithSurvivor(survId, noise) },
                             modifier = boardMod,
                         )
                     } else {
@@ -591,8 +599,19 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
+    // End-of-Round Starvation Penalty Overlay (triggers whenever Food Phase fails due to insufficient food)
+    val starvationReport = uiState.starvationPenaltyReport
+    if (starvationReport != null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
+        DowStarvationPenaltyOverlay(
+            state = state,
+            report = starvationReport,
+            strings = strings,
+            onAcknowledge = viewModel::dismissStarvationPenalty,
+        )
+    }
+
     val colonyReport = uiState.colonyReport
-    if (colonyReport != null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
+    if (colonyReport != null && starvationReport == null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
         DowColonyPhaseReportDialog(
             report = colonyReport,
             strings = strings,
@@ -600,10 +619,30 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
+    // Parchment Panic Deck Overlay — auto-opens when Colony noise exceeds threshold
+    if ((state.activePanic != null || manualPanicOverlayOpen) &&
+        starvationReport == null &&
+        uiState.privacyCurtainForPlayerId == null &&
+        !state.isOver()
+    ) {
+        DowPanicOverlay(
+            state = state,
+            strings = strings,
+            onDrawPanic = viewModel::drawPanicCard,
+            onResolvePanic = { optionIdx ->
+                viewModel.resolvePanic(optionIdx)
+                manualPanicOverlayOpen = false
+            },
+            onDismiss = { manualPanicOverlayOpen = false },
+        )
+    }
+
     // Start-of-Round Parchment Crisis Board Overlay (auto-opens at round start or on-demand)
     val autoCrisisDue = uiState.crisisBoardOverlayRound != null &&
+        uiState.starvationPenaltyReport == null &&
         uiState.colonyReport == null &&
         state.activeCrossroads == null &&
+        state.activePanic == null &&
         !showExileOverlay
     if ((autoCrisisDue || manualCrisisOverlayOpen) &&
         state.currentCrisis() != null &&

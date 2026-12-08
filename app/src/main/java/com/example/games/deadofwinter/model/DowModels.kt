@@ -266,6 +266,8 @@ data class DowSurvivorState(
     val isDead: Boolean = false,
     val influence: Int = 0,
     val woundLimit: Int = 3,
+    val isResting: Boolean = false,
+    val restedThisTurn: Boolean = false,
 ) {
     fun totalWounds(): Int = wounds + frostbite + despair
     fun isAlive(): Boolean = !isDead && totalWounds() < woundLimit.coerceAtLeast(1)
@@ -312,6 +314,7 @@ data class DowColonyState(
     val explosionMarkers: Int = 0,
     val helplessPeople: List<DowHelplessState> = emptyList(),
     val exposureDieKind: String? = null,
+    val noise: Int = 0,
 ) {
     /**
      * Number of named people in the care corner. Falls back to the legacy `helpless` mirror when
@@ -450,6 +453,15 @@ data class DowActiveCrossroads(
 
 @Immutable
 @JsonClass(generateAdapter = true)
+data class DowActivePanic(
+    val cardId: String? = null,
+    val triggeredAtNoise: Int = 4,
+    val triggeredByPlayerId: String = "",
+    val drawn: Boolean = false,
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
 data class DowLogEntry(
     val id: String,
     val round: Int,
@@ -487,6 +499,19 @@ data class DowBotMindState(
     val lastSabotageRound: Int = -1,
     val lastPublicAccusationRound: Int = -1,
     val betrayalRevealed: Boolean = false,
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DowNoiseDieRoll(
+    val id: String = "",
+    val round: Int = 1,
+    val locationId: String = "",
+    val playerName: String = "",
+    val keptItemId: String = "",
+    val dieValue: Int = 6,
+    val noiseTokensUsed: Int = 0,
+    val zombieLured: Boolean = false,
 )
 
 @Immutable
@@ -544,6 +569,10 @@ data class DowGameState(
     val nextLogSeq: Int = 0,
     val rollFeed: List<DowDiceRoll> = emptyList(),
     val nextHelplessSeq: Int = 0,
+    val panicDeck: List<String> = emptyList(),
+    val panicDiscard: List<String> = emptyList(),
+    val activePanic: DowActivePanic? = null,
+    val lastNoiseDieRoll: DowNoiseDieRoll? = null,
 ) {
     fun phaseEnum(): DowPhase = DowPhase.entries.firstOrNull { it.name == phase } ?: DowPhase.PLAYER_TURNS
     fun modeEnum(): GameMode = GameMode.entries.firstOrNull { it.name == mode } ?: GameMode.PASS_AND_PLAY
@@ -597,6 +626,9 @@ object DowActionTypes {
     const val DISCONNECT = "DOW_DISCONNECT"
     const val RECLAIM_SEAT = "DOW_RECLAIM_SEAT"
     const val CHOOSE_BITE_SPREAD = "DOW_CHOOSE_BITE_SPREAD"
+    const val DRAW_PANIC_CARD = "DOW_DRAW_PANIC_CARD"
+    const val RESOLVE_PANIC = "DOW_RESOLVE_PANIC"
+    const val TOGGLE_REST = "DOW_TOGGLE_REST"
 }
 
 @Immutable
@@ -644,7 +676,12 @@ data class DowActionOutcome(
 @Immutable
 data class DowColonyReport(
     val foodPaid: Int = 0,
+    val foodRequired: Int = 0,
+    val foodAvailableBefore: Int = 0,
+    val mouthsToFeed: Int = 0,
     val starved: Boolean = false,
+    val starvationTokensAfter: Int = 0,
+    val starvationMoraleLost: Int = 0,
     val wasteMoraleLost: Int = 0,
     val crisisPoints: Int = 0,
     val crisisPrevented: Boolean = false,

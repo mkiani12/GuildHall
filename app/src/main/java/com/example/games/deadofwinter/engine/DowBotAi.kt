@@ -51,6 +51,25 @@ object DowBotAi {
             )
         }
 
+        state.activePanic?.let { pendingPanic ->
+            val actor = state.playerById(pendingPanic.triggeredByPlayerId)?.takeIf { !it.isEliminated }
+                ?: state.activePlayer()
+                ?: return null
+            if (!actor.isBot) return null
+            return if (!pendingPanic.drawn) {
+                DowAction(
+                    senderId = actor.id,
+                    actionType = DowActionTypes.DRAW_PANIC_CARD,
+                )
+            } else {
+                DowAction(
+                    senderId = actor.id,
+                    actionType = DowActionTypes.RESOLVE_PANIC,
+                    optionIndex = 0,
+                )
+            }
+        }
+
         state.pendingSearch?.let { pending ->
             if (state.playerById(pending.playerId)?.isBot != true) return null
             return DowAction(
