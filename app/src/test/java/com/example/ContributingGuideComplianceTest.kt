@@ -25,6 +25,13 @@ import com.example.games.mars.engine.MarsRulesEngine
 import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.model.MarsSeatConfig
 import com.example.games.risk.engine.RiskEngine
+import com.example.games.shelem.engine.ShelemDisconnectSupport
+import com.example.games.shelem.engine.ShelemEngine
+import com.example.games.shelem.model.ShelemLobbyConfig
+import com.example.games.shelem.model.ShelemPlayMode
+import com.example.games.shelem.model.ShelemPlayerCount
+import com.example.games.shelem.model.ShelemRules
+import com.example.games.shelem.model.ShelemSeatDraft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,7 +49,7 @@ import kotlin.random.Random
 class ContributingGuideComplianceTest {
 
     @Test
-    fun `GameCatalog registers all four games with EN and FA metadata and 3 modes`() {
+    fun `GameCatalog registers all five games with EN and FA metadata and 3 modes`() {
         val ids = GameCatalog.allGames.map { it.gameId }.toSet()
         assertEquals(
             setOf(
@@ -50,6 +57,7 @@ class ContributingGuideComplianceTest {
                 GameCatalog.RISK_ID,
                 GameCatalog.MARS_ID,
                 GameCatalog.DEAD_OF_WINTER_ID,
+                GameCatalog.SHELEM_ID,
             ),
             ids,
         )
@@ -431,7 +439,80 @@ class ContributingGuideComplianceTest {
     }
 
     @Test
-    fun `CONTRIBUTING md codifies strict Unified Menu and HUD UI UX Standard and all 4 games adopt it`() {
+    fun `Shelem supports 3-5P name dedup, 90s disconnect reclaim and all 5 badges`() {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(playerCount = ShelemPlayerCount.FIVE),
+                seats = listOf(
+                    ShelemSeatDraft(id = "s1", name = "Darius", avatarId = 0, isBot = false),
+                    ShelemSeatDraft(id = "s2", name = "darius", avatarId = 1, isBot = false),
+                    ShelemSeatDraft(id = "s3", name = "Niloofar", avatarId = 2, isBot = false),
+                    ShelemSeatDraft(id = "s4", name = "Kaveh", avatarId = 3, isBot = true),
+                    ShelemSeatDraft(id = "s5", name = "Parisa", avatarId = 4, isBot = true),
+                ),
+                mode = ShelemPlayMode.ONLINE,
+            ),
+            sessionId = "shelem_compliance_5p",
+            random = Random(1399L),
+        )
+        assertEquals(5, match.players.size)
+        assertEquals(listOf("Darius 1", "darius 2", "Niloofar", "Kaveh", "Parisa"), match.players.map { it.name })
+
+        // 90-second disconnect grace -> Smart Bot takeover -> seamless human reclaim
+        val dc = ShelemDisconnectSupport.markPlayerDisconnected(match, "s2", nowMs = 3_000L)
+        assertNotNull(dc.playerById("s2")?.disconnectedAtEpochMs)
+
+        val beforeExpiry = ShelemDisconnectSupport.processExpiredDisconnects(
+            dc,
+            nowMs = 3_000L + ShelemDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(beforeExpiry.playerById("s2")!!.isBot)
+
+        val botTakenOver = ShelemDisconnectSupport.processExpiredDisconnects(
+            dc,
+            nowMs = 3_000L + ShelemDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        assertTrue(botTakenOver.playerById("s2")!!.isBot)
+        assertTrue(botTakenOver.playerById("s2")!!.replacedByBotFromHuman)
+
+        val reclaimed = ShelemDisconnectSupport.reclaimSeatFromBot(botTakenOver, "s2")
+        assertFalse(reclaimed.playerById("s2")!!.isBot)
+        assertFalse(reclaimed.playerById("s2")!!.replacedByBotFromHuman)
+
+        // All 5 Shelem Trophy Hall badges unlock across 3P & 5P wins, Grand Slam, and Double-Negative defense
+        val win3p = AchievementEvaluator.evaluateShelemMatchEnd(
+            playerName = "Darius 1",
+            avatarId = 0,
+            won = true,
+            playerCount = 3,
+            madeGrandSlam = true,
+            forcedDoubleNegative = true,
+            existingState = LocalAchievementState(),
+        )
+        val win5p = AchievementEvaluator.evaluateShelemMatchEnd(
+            playerName = "Darius 1",
+            avatarId = 0,
+            won = true,
+            playerCount = 5,
+            madeGrandSlam = false,
+            forcedDoubleNegative = false,
+            existingState = win3p.updatedState,
+        )
+        val allShelemUnlocked = (win3p.newlyUnlocked + win5p.newlyUnlocked).map { it.spec.id }.toSet()
+        assertEquals(
+            setOf(
+                AchievementId.SHELEM_FIRST_VICTORY,
+                AchievementId.SHELEM_GRAND_SLAM,
+                AchievementId.SHELEM_TRIPLE_THREAT,
+                AchievementId.SHELEM_BARCODE_BARON,
+                AchievementId.SHELEM_SHARK_DEFENDER,
+            ),
+            allShelemUnlocked,
+        )
+    }
+
+    @Test
+    fun `CONTRIBUTING md codifies strict Unified Menu and HUD UI UX Standard and all 5 games adopt it`() {
         val repoRoot = resolveRepoRoot()
 
         val contributing = File(repoRoot, "CONTRIBUTING.md")
@@ -454,6 +535,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/risk/ui/screens/RiskLobbiesAndTutorialScreens.kt",
             "app/src/main/java/com/example/games/mars/ui/screens/MarsLobbiesAndTutorialScreens.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/screens/DowLobbyScreens.kt",
+            "app/src/main/java/com/example/games/shelem/ui/screens/ShelemLobbyScreens.kt",
         )
         lobbyFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -467,6 +549,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/risk/ui/screens/RiskMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/mars/ui/screens/MarsMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/screens/DowMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
         )
         workspaceFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -478,18 +561,26 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/risk/ui/components/RiskCommandPanels.kt",
             "app/src/main/java/com/example/games/mars/ui/components/MarsTelemetryHud.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/components/DowHudAndCommandDeck.kt",
+            "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
         )
         hudFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
             assertTrue("$relPath must mount GuildTopHudMenuButton", src.contains("GuildTopHudMenuButton"))
         }
 
-        // Enforce zero hardcoded hex colors in shared menu kit and new Dead of Winter HUD/Scavenger components
+        // Enforce zero hardcoded hex colors in shared menu kit, Dead of Winter HUD/Scavenger, and ALL Shelem UI files
         val hexColorRegex = Regex("""Color\s*\(\s*0x[0-9A-Fa-f]+""")
         listOf(
             "app/src/main/java/com/example/core/ui/GuildMenuComponents.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/components/DowTopMoraleMeter.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/components/DowScavengerDeckComponents.kt",
+            "app/src/main/java/com/example/games/shelem/ui/theme/ShelemCosmetics.kt",
+            "app/src/main/java/com/example/games/shelem/ui/components/ShelemCardUi.kt",
+            "app/src/main/java/com/example/games/shelem/ui/components/ShelemTableUi.kt",
+            "app/src/main/java/com/example/games/shelem/ui/components/ShelemOverlays.kt",
+            "app/src/main/java/com/example/games/shelem/ui/screens/ShelemLobbyScreens.kt",
+            "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/shelem/ui/screens/ShelemTutorialScreen.kt",
         ).forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
             assertFalse(

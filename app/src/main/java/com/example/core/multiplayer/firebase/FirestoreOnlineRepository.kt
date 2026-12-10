@@ -217,6 +217,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         GameCatalog.RISK_ID -> "REINFORCE"
         GameCatalog.MARS_ID -> "MARS_CORP_SELECT"
         GameCatalog.DEAD_OF_WINTER_ID -> "PLAYER_TURNS"
+        GameCatalog.SHELEM_ID -> "BIDDING"
         else -> GamePhase.DEAL_LOTS.name
     }
 

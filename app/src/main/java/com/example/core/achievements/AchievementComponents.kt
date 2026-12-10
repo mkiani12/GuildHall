@@ -142,6 +142,11 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.DOW_BETRAYER_VICTORY -> Icons.Default.Bolt
     AchievementId.DOW_ZOMBIE_SLAYER -> Icons.Default.MilitaryTech
     AchievementId.DOW_EXILE_JUSTICE -> Icons.Default.EmojiEvents
+    AchievementId.SHELEM_FIRST_VICTORY -> Icons.Default.Style
+    AchievementId.SHELEM_GRAND_SLAM -> Icons.Default.EmojiEvents
+    AchievementId.SHELEM_TRIPLE_THREAT -> Icons.Default.MilitaryTech
+    AchievementId.SHELEM_BARCODE_BARON -> Icons.Default.AutoAwesome
+    AchievementId.SHELEM_SHARK_DEFENDER -> Icons.Default.WorkspacePremium
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {

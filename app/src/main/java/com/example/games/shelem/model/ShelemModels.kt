@@ -1,0 +1,853 @@
+package com.example.games.shelem.model
+
+import androidx.compose.runtime.Immutable
+import kotlin.math.max
+
+/**
+ * Shelem (شلم) — a Persian bidding / trick-taking card game.
+ *
+ * The standard four-player game is played with a 52-card deck and fixed
+ * partnerships. This module also contains the table's custom three-player
+ * and five-player variants, optional jokers, and the five-player Barcode.
+ *
+ * Card points are A = 10, 10 = 10, 5 = 5; every trick is worth 5 points.
+ * The declarer's buried widow cards count as one extra trick. With two
+ * jokers (black 15, red 20) and the custom three-player deal (16 cards
+ * each + a six-card widow, with no phantom trick for the buried pile) the
+ * total is 215 points.
+ */
+
+enum class ShelemSuit(
+    val id: String,
+    val symbol: String,
+    val nameEn: String,
+    val nameFa: String,
+) {
+    CLUBS("C", "♣", "Clubs", "گشنیز"),
+    DIAMONDS("D", "♦", "Diamonds", "خشت"),
+    HEARTS("H", "♥", "Hearts", "دل"),
+    SPADES("S", "♠", "Spades", "پیک"),
+    ;
+
+    val isRed: Boolean
+        get() = this == DIAMONDS || this == HEARTS
+
+    companion object {
+        fun fromId(id: String?): ShelemSuit? = entries.firstOrNull { it.id == id }
+    }
+}
+
+enum class ShelemRank(
+    val id: String,
+    val label: String,
+    val strength: Int,
+    val points: Int,
+) {
+    TWO("2", "2", 2, 0),
+    THREE("3", "3", 3, 0),
+    FOUR("4", "4", 4, 0),
+    FIVE("5", "5", 5, 5),
+    SIX("6", "6", 6, 0),
+    SEVEN("7", "7", 7, 0),
+    EIGHT("8", "8", 8, 0),
+    NINE("9", "9", 9, 0),
+    TEN("10", "10", 10, 10),
+    JACK("J", "J", 11, 0),
+    QUEEN("Q", "Q", 12, 0),
+    KING("K", "K", 13, 0),
+    ACE("A", "A", 14, 10),
+    ;
+
+    val nameEn: String
+        get() = when (this) {
+            JACK -> "Jack"
+            QUEEN -> "Queen"
+            KING -> "King"
+            ACE -> "Ace"
+            else -> label
+        }
+
+    val nameFa: String
+        get() = when (this) {
+            JACK -> "سرباز"
+            QUEEN -> "بی‌بی"
+            KING -> "شاه"
+            ACE -> "تک"
+            else -> label
+        }
+
+    companion object {
+        fun fromId(id: String?): ShelemRank? = entries.firstOrNull { it.id == id }
+    }
+}
+
+enum class ShelemCardKind {
+    STANDARD,
+    JOKER_BLACK,
+    JOKER_RED,
+    BARCODE,
+}
+
+/**
+ * A single card. Jokers and the five-player Barcode have no suit and are
+ * always "special" trumps: they can be played when void, and they outrank
+ * every normal card. Barcode > red joker > black joker > normal trumps.
+ */
+@Immutable
+data class ShelemCard(
+    val id: String,
+    val kind: ShelemCardKind,
+    val suit: ShelemSuit? = null,
+    val rank: ShelemRank? = null,
+) {
+    val isStandard: Boolean
+        get() = kind == ShelemCardKind.STANDARD
+
+    val isSpecial: Boolean
+        get() = !isStandard
+
+    val points: Int
+        get() = when (kind) {
+            ShelemCardKind.STANDARD -> rank?.points ?: 0
+            ShelemCardKind.JOKER_BLACK -> BLACK_JOKER_POINTS
+            ShelemCardKind.JOKER_RED -> RED_JOKER_POINTS
+            ShelemCardKind.BARCODE -> BARCODE_POINTS
+        }
+
+    /**
+     * Absolute trick strength. Special cards always beat normal cards.
+     * Normal cards are compared by rank within the led / trump suit.
+     */
+    val specialStrength: Int
+        get() = when (kind) {
+            ShelemCardKind.BARCODE -> 300
+            ShelemCardKind.JOKER_RED -> 200
+            ShelemCardKind.JOKER_BLACK -> 100
+            ShelemCardKind.STANDARD -> 0
+        }
+
+    val normalStrength: Int
+        get() = rank?.strength ?: 0
+
+    val sortKey: Int
+        get() = when (kind) {
+            ShelemCardKind.BARCODE -> 10_000
+            ShelemCardKind.JOKER_RED -> 9_000
+            ShelemCardKind.JOKER_BLACK -> 8_000
+            ShelemCardKind.STANDARD -> (suit?.ordinal ?: 0) * 1_000 + normalStrength * 10
+        }
+
+    val displayRankEn: String
+        get() = when (kind) {
+            ShelemCardKind.BARCODE -> "BARCODE"
+            ShelemCardKind.JOKER_RED -> "JOKER"
+            ShelemCardKind.JOKER_BLACK -> "JOKER"
+            ShelemCardKind.STANDARD -> rank?.label ?: ""
+        }
+
+    val displayRankFa: String
+        get() = when (kind) {
+            ShelemCardKind.BARCODE -> "بارکد"
+            ShelemCardKind.JOKER_RED -> "جوکر"
+            ShelemCardKind.JOKER_BLACK -> "جوکر"
+            ShelemCardKind.STANDARD -> rank?.nameFa ?: ""
+        }
+
+    val accessibilityLabelEn: String
+        get() = when (kind) {
+            ShelemCardKind.BARCODE -> "Barcode, 25 points"
+            ShelemCardKind.JOKER_RED -> "Red joker, 20 points"
+            ShelemCardKind.JOKER_BLACK -> "Black joker, 15 points"
+            ShelemCardKind.STANDARD -> "${rank?.nameEn.orEmpty()} of ${suit?.nameEn.orEmpty()}"
+        }
+
+    val accessibilityLabelFa: String
+        get() = when (kind) {
+            ShelemCardKind.BARCODE -> "بارکد، ۲۵ امتیاز"
+            ShelemCardKind.JOKER_RED -> "جوکر قرمز، ۲۰ امتیاز"
+            ShelemCardKind.JOKER_BLACK -> "جوکر سیاه، ۱۵ امتیاز"
+            ShelemCardKind.STANDARD -> "${rank?.nameFa.orEmpty()} ${suit?.nameFa.orEmpty()}"
+        }
+
+    companion object {
+        const val BLACK_JOKER_POINTS = 15
+        const val RED_JOKER_POINTS = 20
+        const val BARCODE_POINTS = 25
+
+        fun standard(suit: ShelemSuit, rank: ShelemRank): ShelemCard =
+            ShelemCard(
+                id = "${suit.id}${rank.id}",
+                kind = ShelemCardKind.STANDARD,
+                suit = suit,
+                rank = rank,
+            )
+
+        val JOKER_BLACK = ShelemCard("JOKER_BLACK", ShelemCardKind.JOKER_BLACK)
+        val JOKER_RED = ShelemCard("JOKER_RED", ShelemCardKind.JOKER_RED)
+        val BARCODE = ShelemCard("BARCODE", ShelemCardKind.BARCODE)
+
+        fun fromId(id: String?): ShelemCard? {
+            if (id.isNullOrBlank()) return null
+            when (id) {
+                JOKER_BLACK.id -> return JOKER_BLACK
+                JOKER_RED.id -> return JOKER_RED
+                BARCODE.id -> return BARCODE
+            }
+            if (id.length < 2) return null
+            val suit = ShelemSuit.fromId(id.take(1)) ?: return null
+            val rank = ShelemRank.fromId(id.drop(1)) ?: return null
+            return standard(suit, rank)
+        }
+    }
+}
+
+enum class ShelemPlayerCount(val seats: Int) {
+    THREE(3),
+    FOUR(4),
+    FIVE(5),
+    ;
+
+    companion object {
+        fun fromSeats(seats: Int): ShelemPlayerCount =
+            entries.firstOrNull { it.seats == seats } ?: FOUR
+    }
+}
+
+enum class ShelemDeckVariant(val labelEn: String, val labelFa: String) {
+    CLASSIC("Classic", "کلاسیک"),
+    JOKERS("Jokers", "با جوکر"),
+}
+
+enum class ShelemDifficulty(val labelEn: String, val labelFa: String) {
+    EASY("Easy", "آسان"),
+    MEDIUM("Medium", "متوسط"),
+    HARD("Hard", "سخت"),
+}
+
+enum class ShelemPlayMode {
+    PASS_AND_PLAY,
+    NEARBY,
+    ONLINE,
+}
+
+enum class ShelemPhase {
+    BIDDING,
+    PARTNER_SELECTION,
+    PARTNER_RESPONSE,
+    WIDOW_DISCARD,
+    SOLO_TRUMP,
+    PLAYING,
+    HAND_SCORING,
+    MATCH_OVER,
+}
+
+/**
+ * Immutable table rules. Derived properties intentionally compute the deck,
+ * deal and point totals from the selected mode so every UI reads the same
+ * numbers as the engine.
+ */
+@Immutable
+data class ShelemRules(
+    val playerCount: ShelemPlayerCount = ShelemPlayerCount.FOUR,
+    val deckVariant: ShelemDeckVariant = ShelemDeckVariant.CLASSIC,
+    val targetScore: Int = DEFAULT_TARGET_SCORE,
+    val doubleNegativeEnabled: Boolean = true,
+    val fivePlayerPartnerEnabled: Boolean = true,
+    val freezeRuleEnabled: Boolean = false,
+    val startingBid: Int = MINIMUM_BID,
+    val bidStep: Int = DEFAULT_BID_STEP,
+) {
+    val seats: Int
+        get() = playerCount.seats
+
+    /**
+     * Optional Freezing ("Yakh") threshold: once a team (4P) or individual
+     * player (3P/5P) reaches `targetScore - 200`, defending points no longer
+     * count and they must win the bid (or be chosen as 5P partner) to score.
+     */
+    val freezeThreshold: Int
+        get() = (targetScore - FREEZE_MARGIN).coerceAtLeast(0)
+
+    fun isFrozen(score: Int): Boolean = freezeRuleEnabled && score >= freezeThreshold
+
+    val usesJokers: Boolean
+        get() = deckVariant == ShelemDeckVariant.JOKERS
+
+    val usesBarcode: Boolean
+        get() = playerCount == ShelemPlayerCount.FIVE
+
+    val deckSize: Int
+        get() = 52 +
+            (if (usesJokers) 2 else 0) +
+            (if (usesBarcode) 1 else 0)
+
+    /**
+     * Three-player custom deal: 54 cards -> 16 each + 6 on the table.
+     * Classic 3-player cannot keep a six-card widow without removing cards,
+     * so it deals 15 each + 7. Four-player uses 12 + 4/6, five-player
+     * uses 10 + 3/5.
+     */
+    val cardsPerPlayer: Int
+        get() = when (playerCount) {
+            ShelemPlayerCount.THREE -> if (usesJokers) 16 else 15
+            ShelemPlayerCount.FOUR -> 12
+            ShelemPlayerCount.FIVE -> 10
+        }
+
+    val widowSize: Int
+        get() = deckSize - cardsPerPlayer * seats
+
+    val totalCardPoints: Int
+        get() = 100 +
+            (if (usesJokers) ShelemCard.BLACK_JOKER_POINTS + ShelemCard.RED_JOKER_POINTS else 0) +
+            (if (usesBarcode) ShelemCard.BARCODE_POINTS else 0)
+
+    /**
+     * Four- and five-player Shelem counts the buried widow as a phantom
+     * trick. The custom three-player table deliberately does not; its 215
+     * total comes from 16 played tricks plus the 135 card points.
+     */
+    val discardCountsAsTrick: Boolean
+        get() = playerCount != ShelemPlayerCount.THREE
+
+    val totalTrickCount: Int
+        get() = cardsPerPlayer + if (discardCountsAsTrick) 1 else 0
+
+    val totalPoints: Int
+        get() = totalCardPoints + totalTrickCount * 5
+
+    val maxBid: Int
+        get() = totalPoints
+
+    val minimumBid: Int
+        get() = startingBid.coerceAtMost(maxBid)
+
+    val validBidAmounts: List<Int>
+        get() {
+            if (bidStep <= 0) return emptyList()
+            val aligned = ((minimumBid + bidStep - 1) / bidStep) * bidStep
+            return generateSequence(aligned) { it + bidStep }
+                .takeWhile { it <= maxBid }
+                .toList()
+        }
+
+    /** “Shelem” is a contract for every point on the table. */
+    val slamBid: Int
+        get() = maxBid
+
+    /**
+     * Double-negative thresholds:
+     *  - classic tables: the declarer must reach the card-point threshold
+     *  - custom three-player: the two defenders must reach 115 combined
+     *    with jokers (80 in classic), leaving the solo declarer at most 20
+     *  - five-player solo: no double penalty at all (handled in scoring)
+     */
+    val doubleNegativeCardThreshold: Int
+        get() = when (playerCount) {
+            ShelemPlayerCount.THREE -> if (usesJokers) 115 else 80
+            ShelemPlayerCount.FOUR -> if (usesJokers) 100 else 85
+            ShelemPlayerCount.FIVE -> if (usesJokers) 110 else 90
+        }
+
+    val doubleNegativeOpponentThreshold: Int?
+        get() = if (playerCount == ShelemPlayerCount.THREE) {
+            if (usesJokers) 115 else 80
+        } else {
+            null
+        }
+
+    val fivePlayerCouldPartner: Boolean
+        get() = playerCount == ShelemPlayerCount.FIVE && fivePlayerPartnerEnabled
+
+    val recommendedTargetScores: List<Int>
+        get() = listOf(330, 660, 1165)
+
+    fun tableSummaryEn(): String = buildString {
+        append(playerCount.seats)
+        append(" players · ")
+        append(if (usesJokers) "jokers" else "classic deck")
+        if (usesBarcode) append(" · barcode")
+        append(" · ")
+        append(totalPoints)
+        append(" points")
+    }
+
+    fun tableSummaryFa(): String = buildString {
+        append(when (playerCount) {
+            ShelemPlayerCount.THREE -> "۳ نفره"
+            ShelemPlayerCount.FOUR -> "۴ نفره"
+            ShelemPlayerCount.FIVE -> "۵ نفره"
+        })
+        append(" · ")
+        append(if (usesJokers) "با جوکر" else "دسته کلاسیک")
+        if (usesBarcode) append(" · بارکد")
+        append(" · ")
+        append(ShelemRulesText.toPersianDigits(totalPoints))
+        append(" امتیاز")
+    }
+
+    companion object {
+        const val MINIMUM_BID = 100
+        const val DEFAULT_BID_STEP = 5
+        const val DEFAULT_TARGET_SCORE = 1165
+        const val FREEZE_MARGIN = 200
+
+        val DEFAULT = ShelemRules()
+
+        fun safeTargetScore(value: Int): Int =
+            value.coerceIn(165, 10_000)
+    }
+}
+
+@Immutable
+data class ShelemPlayer(
+    val seat: Int,
+    val id: String,
+    val name: String,
+    val avatarId: Int = 0,
+    val isBot: Boolean = false,
+    val difficulty: ShelemDifficulty = ShelemDifficulty.MEDIUM,
+    val teamId: Int = 0,
+    val hand: List<ShelemCard> = emptyList(),
+    val captured: List<ShelemCard> = emptyList(),
+    val bid: Int = 0,
+    val hasPassed: Boolean = false,
+    val isDeclarer: Boolean = false,
+    val isPartner: Boolean = false,
+    val revealedSingletonCardId: String? = null,
+    val disconnectedAtEpochMs: Long? = null,
+    val replacedByBotFromHuman: Boolean = false,
+) {
+    val handSize: Int
+        get() = hand.size
+
+    val capturedCardPoints: Int
+        get() = captured.sumOf { it.points }
+
+    /**
+     * Hand sorted cleanly for display: Specials (Barcode -> Red Joker -> Black Joker)
+     * first, then alternating black/red suits (Spades, Hearts, Clubs, Diamonds) with
+     * each suit ordered Ace down to 2.
+     */
+    val sortedHand: List<ShelemCard>
+        get() = hand.sortedWith(
+            compareByDescending<ShelemCard> { it.isSpecial }
+                .thenByDescending { it.specialStrength }
+                .thenBy { suitVisualOrder(it.suit) }
+                .thenByDescending { it.normalStrength },
+        )
+
+    private fun suitVisualOrder(suit: ShelemSuit?): Int = when (suit) {
+        ShelemSuit.SPADES -> 0
+        ShelemSuit.HEARTS -> 1
+        ShelemSuit.CLUBS -> 2
+        ShelemSuit.DIAMONDS -> 3
+        null -> -1
+    }
+}
+
+@Immutable
+data class ShelemBidEntry(
+    val seat: Int,
+    val amount: Int? = null,
+    val passed: Boolean = false,
+    val sequence: Int = 0,
+)
+
+@Immutable
+data class ShelemBiddingState(
+    val currentSeat: Int,
+    val highestBid: Int = 0,
+    val highestBidderSeat: Int? = null,
+    val passedSeats: Set<Int> = emptySet(),
+    val bids: List<ShelemBidEntry> = emptyList(),
+    val previousHighestBidderSeat: Int? = null,
+    val startingSeat: Int = 0,
+    val minimumBid: Int = ShelemRules.MINIMUM_BID,
+    val bidStep: Int = ShelemRules.DEFAULT_BID_STEP,
+) {
+    val activeSeats: Set<Int>
+        get() = bids.map { it.seat }.toSet() + setOfNotNull(currentSeat, highestBidderSeat)
+
+    fun hasPassed(seat: Int): Boolean = seat in passedSeats
+
+    fun latestBidForSeat(seat: Int): Int? =
+        bids.lastOrNull { it.seat == seat && !it.passed && (it.amount ?: 0) > 0 }?.amount
+
+    fun nextBidSequence(): Int = bids.size
+}
+
+@Immutable
+data class ShelemPartnerState(
+    val declarerSeat: Int,
+    val pendingCandidateSeat: Int? = null,
+    val askedSeats: Set<Int> = emptySet(),
+    val declinedSeats: Set<Int> = emptySet(),
+    val partnerSeat: Int? = null,
+    val solo: Boolean = false,
+) {
+    val canStillAsk: Boolean
+        get() = partnerSeat == null && !solo && pendingCandidateSeat == null
+
+    fun isEligible(seat: Int): Boolean =
+        seat != declarerSeat && seat !in declinedSeats && seat != partnerSeat
+}
+
+@Immutable
+data class ShelemPlay(
+    val seat: Int,
+    val card: ShelemCard,
+)
+
+@Immutable
+data class ShelemTrick(
+    val index: Int,
+    val leaderSeat: Int,
+    val participantSeats: List<Int>,
+    val plays: List<ShelemPlay> = emptyList(),
+    val leadSuit: ShelemSuit? = null,
+    val specialLead: Boolean = false,
+    val winnerSeat: Int? = null,
+    val points: Int = 0,
+) {
+    val isComplete: Boolean
+        get() = participantSeats.isNotEmpty() && plays.size >= participantSeats.size
+
+    val nextSeat: Int?
+        get() {
+            if (isComplete) return null
+            val playedSeats = plays.map { it.seat }.toSet()
+            val startIndex = participantSeats.indexOf(leaderSeat).coerceAtLeast(0)
+            for (offset in 0 until participantSeats.size) {
+                val seat = participantSeats[(startIndex + offset) % participantSeats.size]
+                if (seat !in playedSeats) return seat
+            }
+            return null
+        }
+}
+
+@Immutable
+data class ShelemForcedPlay(
+    val seat: Int,
+    val card: ShelemCard,
+)
+
+@Immutable
+data class ShelemRoundSummary(
+    val roundNumber: Int,
+    val declarerSeat: Int,
+    val partnerSeat: Int?,
+    val solo: Boolean,
+    val bid: Int,
+    val trumpSuit: ShelemSuit?,
+    val declaringTeam: Int,
+    val teamCardPoints: List<Int>,
+    val teamTrickCounts: List<Int>,
+    val teamEarnedPoints: List<Int>,
+    val teamScoreDelta: List<Int>,
+    val contractMade: Boolean,
+    val slam: Boolean,
+    val doubleNegative: Boolean,
+    val cumulativeScores: List<Int>,
+    val seatScoreDeltas: List<Int> = emptyList(),
+    val cumulativeSeatScores: List<Int> = emptyList(),
+    val frozenBlockedTeam: Int? = null,
+    val frozenBlockedSeats: Set<Int> = emptySet(),
+)
+
+enum class ShelemLogKind {
+    DEAL,
+    BID,
+    PASS,
+    DECLARER,
+    PARTNER_ASK,
+    PARTNER_ACCEPT,
+    PARTNER_DECLINE,
+    SOLO,
+    REDEAL,
+    DISCARD,
+    TRUMP_DECLARED,
+    FORCED_REVEAL,
+    CARD_PLAYED,
+    TRICK_WON,
+    HAND_SCORING,
+    MATCH_OVER,
+}
+
+@Immutable
+data class ShelemLogEntry(
+    val id: String,
+    val roundNumber: Int,
+    val kind: ShelemLogKind,
+    val seat: Int? = null,
+    val amount: Int? = null,
+    val suit: ShelemSuit? = null,
+    val cardId: String? = null,
+    val targetSeat: Int? = null,
+    val trickIndex: Int? = null,
+)
+
+@Immutable
+data class ShelemMatchState(
+    val sessionId: String,
+    val rules: ShelemRules,
+    val mode: ShelemPlayMode,
+    val roundNumber: Int = 0,
+    val dealerSeat: Int = 0,
+    val phase: ShelemPhase = ShelemPhase.BIDDING,
+    val players: List<ShelemPlayer>,
+    val bidding: ShelemBiddingState? = null,
+    val partnerState: ShelemPartnerState? = null,
+    val declarerSeat: Int? = null,
+    val partnerSeat: Int? = null,
+    val solo: Boolean = false,
+    val widow: List<ShelemCard> = emptyList(),
+    val discard: List<ShelemCard> = emptyList(),
+    val widowTaken: Boolean = false,
+    val trumpSuit: ShelemSuit? = null,
+    val trumpEstablished: Boolean = false,
+    val firstLeadPending: Boolean = false,
+    val currentSeat: Int? = null,
+    val currentTrick: ShelemTrick? = null,
+    val lastTrick: ShelemTrick? = null,
+    val completedTricks: List<ShelemTrick> = emptyList(),
+    val forcedPlays: List<ShelemForcedPlay> = emptyList(),
+    val teamScores: List<Int> = listOf(0, 0),
+    val lastRoundSummary: ShelemRoundSummary? = null,
+    val winnerTeam: Int? = null,
+    /** Individual cumulative scores for the rotating 3p/5p sides. */
+    val seatScores: List<Int> = emptyList(),
+    val winnerSeat: Int? = null,
+    val revision: Int = 0,
+    val log: List<ShelemLogEntry> = emptyList(),
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L,
+) {
+    val seatCount: Int
+        get() = players.size
+
+    val isComplete: Boolean
+        get() = phase == ShelemPhase.MATCH_OVER
+
+    val declarer: ShelemPlayer?
+        get() = declarerSeat?.let(::playerAt)
+
+    val partner: ShelemPlayer?
+        get() = partnerSeat?.let(::playerAt)
+
+    val declaringTeam: Int?
+        get() = declarer?.teamId
+
+    val playersWithCards: List<ShelemPlayer>
+        get() = players.filter { it.hand.isNotEmpty() }
+
+    val maxHandSize: Int
+        get() = players.maxOfOrNull { it.hand.size } ?: 0
+
+    val defendingTeam: Int?
+        get() = declaringTeam?.let { 1 - it }
+
+    val humanSeat: Int?
+        get() = players.firstOrNull { !it.isBot }?.seat
+
+    fun playerAt(seat: Int?): ShelemPlayer? =
+        seat?.let { players.firstOrNull { p -> p.seat == it } }
+
+    fun playerById(id: String): ShelemPlayer? =
+        players.firstOrNull { it.id == id }
+
+    fun teamOf(seat: Int): Int = playerAt(seat)?.teamId ?: 0
+
+    fun isDeclaringSeat(seat: Int): Boolean = teamOf(seat) == declaringTeam
+
+    fun teamName(teamId: Int): String = if (teamId == declaringTeam) "declaring" else "defending"
+
+    fun isHandInProgress(): Boolean =
+        phase == ShelemPhase.PLAYING ||
+            phase == ShelemPhase.WIDOW_DISCARD ||
+            phase == ShelemPhase.SOLO_TRUMP ||
+            phase == ShelemPhase.PARTNER_SELECTION ||
+            phase == ShelemPhase.PARTNER_RESPONSE
+
+    fun totalTricksCaptured(teamId: Int): Int =
+        completedTricks.count { trick -> trick.winnerSeat?.let { teamOf(it) == teamId } == true } +
+            if (
+                declaringTeam == teamId &&
+                discard.isNotEmpty() &&
+                rules.discardCountsAsTrick
+            ) {
+                1
+            } else {
+                0
+            }
+
+    fun cardPointsCaptured(teamId: Int): Int =
+        players.filter { it.teamId == teamId }.sumOf { it.capturedCardPoints } +
+            if (declaringTeam == teamId) 0 else 0
+
+    /**
+     * The next seat with cards, moving counter-clockwise. The user's table
+     * deliberately runs counter-clockwise; seats are stored in that order.
+     */
+    fun nextSeatWithCards(fromSeat: Int): Int? {
+        if (playersWithCards.isEmpty()) return null
+        for (offset in 1..seatCount) {
+            val candidate = (fromSeat + offset) % seatCount
+            if (playerAt(candidate)?.hand?.isNotEmpty() == true) return candidate
+        }
+        return null
+    }
+
+    fun currentBidder(): ShelemPlayer? = currentSeat?.let(::playerAt)
+
+    fun teamScore(teamId: Int): Int = teamScores.getOrElse(teamId) { 0 }
+
+    fun seatScore(seat: Int): Int = seatScores.getOrElse(seat) { 0 }
+
+    /**
+     * Captured points as this viewer may legitimately see them. The declarer's
+     * face-down widow is included only for the declarer until the hand is
+     * scored and the bury is revealed.
+     */
+    fun capturedCardPointsVisibleTo(seat: Int, viewerSeat: Int?): Int {
+        val player = playerAt(seat) ?: return 0
+        val revealed = phase == ShelemPhase.HAND_SCORING || phase == ShelemPhase.MATCH_OVER
+        return if (!revealed && seat == declarerSeat && viewerSeat != declarerSeat) {
+            (player.capturedCardPoints - discard.sumOf { it.points }).coerceAtLeast(0)
+        } else {
+            player.capturedCardPoints
+        }
+    }
+
+    fun usesIndividualScores(): Boolean =
+        rules.playerCount == ShelemPlayerCount.THREE ||
+            rules.playerCount == ShelemPlayerCount.FIVE
+
+    fun isTeamFrozen(teamId: Int): Boolean =
+        !usesIndividualScores() && rules.isFrozen(teamScore(teamId))
+
+    fun isSeatFrozen(seat: Int): Boolean = if (usesIndividualScores()) {
+        rules.isFrozen(seatScore(seat))
+    } else {
+        rules.isFrozen(teamScore(teamOf(seat)))
+    }
+}
+
+data class ShelemSeatDraft(
+    val id: String = "",
+    val name: String,
+    val avatarId: Int = 0,
+    val isBot: Boolean = false,
+    val difficulty: ShelemDifficulty = ShelemDifficulty.MEDIUM,
+)
+
+data class ShelemLobbyConfig(
+    val rules: ShelemRules = ShelemRules.DEFAULT,
+    val seats: List<ShelemSeatDraft>,
+    val mode: ShelemPlayMode,
+)
+
+object ShelemDeck {
+    val standardCards: List<ShelemCard> = buildList {
+        ShelemSuit.entries.forEach { suit ->
+            ShelemRank.entries.forEach { rank ->
+                add(ShelemCard.standard(suit, rank))
+            }
+        }
+    }
+
+    fun cardsFor(rules: ShelemRules): List<ShelemCard> = buildList {
+        addAll(standardCards)
+        if (rules.usesJokers) {
+            add(ShelemCard.JOKER_BLACK)
+            add(ShelemCard.JOKER_RED)
+        }
+        if (rules.usesBarcode) {
+            add(ShelemCard.BARCODE)
+        }
+    }
+
+    fun totalCardPoints(rules: ShelemRules): Int = cardsFor(rules).sumOf { it.points }
+
+    fun specialCards(rules: ShelemRules): List<ShelemCard> =
+        cardsFor(rules).filter { it.isSpecial }
+
+    fun highestSpecial(cards: List<ShelemCard>): ShelemCard? =
+        cards.filter { it.isSpecial }.maxByOrNull { it.specialStrength }
+}
+
+/** Public table metadata used by the lobby, rules sheet and match HUD. */
+object ShelemRulesText {
+    fun cardValueLinesEn(): List<String> = listOf(
+        "Ace and ten = 10 points",
+        "Five = 5 points",
+        "Every trick = 5 points",
+        "The buried widow counts as one trick",
+    )
+
+    fun cardValueLinesFa(): List<String> = listOf(
+        "تک و ده = ۱۰ امتیاز",
+        "پنج = ۵ امتیاز",
+        "هر دست = ۵ امتیاز",
+        "کارت‌های دفن‌شده حاکم یک دست حساب می‌شوند",
+    )
+
+    fun totalPointsNoteEn(rules: ShelemRules): String =
+        "${rules.totalPoints} points are live on this table " +
+            "(${rules.totalCardPoints} card points + ${rules.totalTrickCount} tricks × 5)."
+
+    fun totalPointsNoteFa(rules: ShelemRules): String =
+        "در این میز ${toPersianDigits(rules.totalPoints)} امتیاز در جریان است " +
+            "(${toPersianDigits(rules.totalCardPoints)} امتیاز کارت + ${toPersianDigits(rules.totalTrickCount)} دست × ۵)."
+
+    fun toPersianDigits(value: Int): String = value.toString().map { ch ->
+        when (ch) {
+            '0' -> '۰'; '1' -> '۱'; '2' -> '۲'; '3' -> '۳'; '4' -> '۴'
+            '5' -> '۵'; '6' -> '۶'; '7' -> '۷'; '8' -> '۸'; '9' -> '۹'
+            else -> ch
+        }
+    }.joinToString("")
+
+    fun teamDisplayName(teamId: Int, declaringTeam: Int, isPersian: Boolean): String {
+        val declaring = teamId == declaringTeam
+        return when {
+            isPersian && declaring -> "تیم حاکم"
+            isPersian -> "تیم مدافع"
+            declaring -> "Declaring team"
+            else -> "Defending team"
+        }
+    }
+
+    fun maxHandSizeForRules(rules: ShelemRules): Int = rules.cardsPerPlayer
+
+    fun compareTrickCards(
+        card: ShelemCard,
+        leadSuit: ShelemSuit?,
+        specialLead: Boolean,
+        trumpSuit: ShelemSuit?,
+    ): Int {
+        if (card.isSpecial) return 1_000 + card.specialStrength
+        if (specialLead) return 0
+        if (trumpSuit != null && card.suit == trumpSuit) {
+            return 500 + card.normalStrength
+        }
+        if (leadSuit != null && card.suit == leadSuit) {
+            return 100 + card.normalStrength
+        }
+        return 0
+    }
+
+    fun trickWinner(
+        plays: List<ShelemPlay>,
+        leadSuit: ShelemSuit?,
+        specialLead: Boolean,
+        trumpSuit: ShelemSuit?,
+    ): ShelemPlay? {
+        if (plays.isEmpty()) return null
+        return plays.maxWithOrNull(
+            compareBy<ShelemPlay> {
+                compareTrickCards(it.card, leadSuit, specialLead, trumpSuit)
+            }.thenBy { -max(0, it.seat) },
+        )
+    }
+}

@@ -101,6 +101,8 @@ import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.screens.MarsRulesCodexDialog
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
+import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.games.shelem.ui.components.ShelemRulesCodexDialog
 
 /**
  * Collector's Edition Game Launcher for every title in [GameCatalog]:
@@ -704,6 +706,10 @@ fun GameLauncherScreen(
             GameCatalog.DEAD_OF_WINTER_ID -> DowArchiveDialog(
                 strings = remember(strings.isPersian) { DowStrings(strings.isPersian) },
                 initialTab = DowArchiveTab.RULES,
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.SHELEM_ID -> ShelemRulesCodexDialog(
+                strings = remember(strings.isPersian) { ShelemStringBundle(strings.isPersian) },
                 onDismiss = { showRulesSheet = false },
             )
         }

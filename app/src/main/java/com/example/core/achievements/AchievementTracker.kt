@@ -40,6 +40,11 @@ enum class AchievementId {
     DOW_BETRAYER_VICTORY,
     DOW_ZOMBIE_SLAYER,
     DOW_EXILE_JUSTICE,
+    SHELEM_FIRST_VICTORY,
+    SHELEM_GRAND_SLAM,
+    SHELEM_TRIPLE_THREAT,
+    SHELEM_BARCODE_BARON,
+    SHELEM_SHARK_DEFENDER,
 }
 
 data class AchievementSpec(
@@ -297,6 +302,51 @@ object AchievementCatalog {
             descEn = "Win a betrayal story and survive an exile vote.",
             descFa = "یک داستان خیانت را ببرید و از رأی تبعید جان سالم به در ببرید.",
             gameId = GameCatalog.DEAD_OF_WINTER_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.SHELEM_FIRST_VICTORY,
+            tier = AchievementTier.BRONZE,
+            titleEn = "Parlor Debut",
+            titleFa = "پیروزی نخست شلم",
+            descEn = "Win your first full match of Shelem.",
+            descFa = "نخستین مسابقه کامل شلم خود را با پیروزی به پایان برسانید.",
+            gameId = GameCatalog.SHELEM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.SHELEM_GRAND_SLAM,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Grand Shelem",
+            titleFa = "شلم کبیر",
+            descEn = "Bid and fulfill an all-points Shelem slam contract.",
+            descFa = "قرارداد کامل شلم (تمام امتیاز میز) را اعلام و با موفقیت تکمیل کنید.",
+            gameId = GameCatalog.SHELEM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.SHELEM_TRIPLE_THREAT,
+            tier = AchievementTier.GOLD,
+            titleEn = "Triple Threat",
+            titleFa = "استاد میز سه‌نفره",
+            descEn = "Win a 3-player rotating solo-declarer Shelem match.",
+            descFa = "در یک مسابقه شلم سه‌نفره با حاکم چرخشی پیروز شوید.",
+            gameId = GameCatalog.SHELEM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.SHELEM_BARCODE_BARON,
+            tier = AchievementTier.GOLD,
+            titleEn = "Barcode Baron",
+            titleFa = "ارباب بارکد",
+            descEn = "Win a 5-player Shelem match featuring the 25-point Barcode.",
+            descFa = "در یک مسابقه شلم پنج‌نفره با کارت ۲۵ امتیازی بارکد پیروز شوید.",
+            gameId = GameCatalog.SHELEM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.SHELEM_SHARK_DEFENDER,
+            tier = AchievementTier.SILVER,
+            titleEn = "Double-Negative Shark",
+            titleFa = "مدافع منفی دوبرابر",
+            descEn = "Force an opponent declarer into a double-negative penalty.",
+            descFa = "حاکم حریف را در یک دست گرفتار جریمه منفی دوبرابر کنید.",
+            gameId = GameCatalog.SHELEM_ID,
         ),
     )
 
@@ -587,6 +637,61 @@ object AchievementEvaluator {
         val matchMilestones = mutableListOf<UnlockedBadgeAward>()
 
         for (spec in AchievementCatalog.byGame(GameCatalog.DEAD_OF_WINTER_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Shelem achievements for the local seat summary.
+     */
+    fun evaluateShelemMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        playerCount: Int,
+        madeGrandSlam: Boolean,
+        forcedDoubleNegative: Boolean,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        if (won) earned.add(AchievementId.SHELEM_FIRST_VICTORY)
+        if (madeGrandSlam) earned.add(AchievementId.SHELEM_GRAND_SLAM)
+        if (won && playerCount == 3) earned.add(AchievementId.SHELEM_TRIPLE_THREAT)
+        if (won && playerCount == 5) earned.add(AchievementId.SHELEM_BARCODE_BARON)
+        if (forcedDoubleNegative) earned.add(AchievementId.SHELEM_SHARK_DEFENDER)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.SHELEM_ID)) {
             if (spec.id !in earned) continue
             val isFirst = spec.id.name !in existingState.unlockedIds
             val award = UnlockedBadgeAward(

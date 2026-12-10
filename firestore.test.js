@@ -2071,4 +2071,137 @@ test("Dead of Winter online room lifecycle, PLAYER_TURNS/COLONY_PHASE, DOW_* act
   );
 });
 
+test("Shelem (3-5P) online room, BIDDING creation, SHELEM_ACTION, phase progression, and matchHistory succeed", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const shelemRoom = "SHLM05";
+
+  // 1. Create Shelem online room in BIDDING phase
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(shelemRoom).set(
+      makeRoomPayload({
+        gameId: "shelem_classic",
+        roomCode: shelemRoom,
+        phase: "BIDDING",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts IN_PROGRESS match
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(shelemRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(shelemRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "BIDDING",
+      revision: 1,
+      boardState: { stateJson: "{\"handNumber\":1,\"phase\":\"BIDDING\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Seated member Bob submits SHELEM_ACTION; unregistered action and outsider denied
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(shelemRoom)
+      .collection("actions")
+      .doc("shlm_act_1")
+      .set({
+        roomId: shelemRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "SHELEM_ACTION",
+        payload: { actionJson: JSON.stringify({ type: "bid", seat: 1, amount: 110 }) },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(shelemRoom)
+      .collection("actions")
+      .doc("shlm_bad_act")
+      .set({
+        roomId: shelemRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "SHELEM_CHEAT_ACTION",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(shelemRoom).get());
+
+  // 4. Advance across all 3P/4P/5P Shelem phases -> MATCH_OVER & FINISHED
+  const phases = [
+    "PARTNER_SELECTION",
+    "PARTNER_RESPONSE",
+    "WIDOW_DISCARD",
+    "SOLO_TRUMP",
+    "PLAYING",
+    "HAND_SCORING",
+  ];
+  for (let i = 0; i < phases.length; i++) {
+    await assertSucceeds(
+      aliceDb.collection("onlineRooms").doc(shelemRoom).update({
+        phase: phases[i],
+        revision: i + 2,
+        boardState: { stateJson: JSON.stringify({ phase: phases[i] }) },
+        updatedAt: nowPast(1300 - i * 50),
+      })
+    );
+  }
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(shelemRoom).update({
+      status: "FINISHED",
+      year: 5,
+      phase: "MATCH_OVER",
+      revision: phases.length + 2,
+      boardState: { stateJson: "{\"phase\":\"MATCH_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 5. Archiving a Shelem match record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("shelem_match_1")
+      .set({
+        gameId: "shelem_classic",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 670,
+        rank: 1,
+        playerCount: 5,
+        completedBusinesses: 0,
+        createdAt: nowPast(400),
+      })
+  );
+});
+
+
 

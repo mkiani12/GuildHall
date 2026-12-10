@@ -645,6 +645,19 @@ interface AppStrings {
                 "Learn the Colony, Action Dice, 12-sided Exposure Die, searching, crises, Crossroads, and the hidden betrayer.",
             )
         }
+        com.example.core.registry.GameCatalog.SHELEM_ID -> if (isPersian) {
+            Triple(
+                "آکادمی شلم · ۳ تا ۵ نفر",
+                "آموزش تعاملی بازی شلم",
+                "حراج، انتخاب شریک ۵نفره، دفن زمین، جوکرها، بارکد ۲۵ امتیازی، منفی دوبرابر و قرارداد شلم را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "SHELEM ACADEMY · 3–5P",
+                "Interactive Shelem Parlor Guide",
+                "Master bidding, 5-player partner calls, widow burial, Jokers, the 25-point Barcode, double-negative, and Slam.",
+            )
+        }
         else -> Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)
     }
 

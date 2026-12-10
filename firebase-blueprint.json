@@ -7,7 +7,7 @@
       "properties": {
         "gameId": {
           "type": "string",
-          "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter"],
+          "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic"],
           "description": "Registered GuildHall GameCatalog identifier for the game played in this room."
         },
         "roomCode": {
@@ -52,7 +52,9 @@
             "REINFORCE", "STARTING_MANEUVER", "ATTACK", "OCCUPY", "PLACE_AIRFIELD", "FORTIFY",
             "MARS_CORP_SELECT", "MARS_PRELUDE", "MARS_RESEARCH_DRAFT", "MARS_RESEARCH_BUY",
             "MARS_ACTION", "MARS_PRODUCTION", "MARS_FINAL_GREENERY", "MARS_GAME_OVER",
-            "PLAYER_TURNS", "COLONY_PHASE"
+            "PLAYER_TURNS", "COLONY_PHASE",
+            "BIDDING", "PARTNER_SELECTION", "PARTNER_RESPONSE", "WIDOW_DISCARD",
+            "SOLO_TRUMP", "PLAYING", "HAND_SCORING", "MATCH_OVER"
           ],
           "description": "Current turn phase of the active game."
         },
@@ -145,7 +147,7 @@
       "description": "Completed GuildHall match summary archived in a user's personal career ledger.",
       "type": "object",
       "properties": {
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic"] },
         "mode": { "type": "string", "enum": ["PASS_AND_PLAY", "NEARBY_LOCAL", "ONLINE"] },
         "playerName": { "type": "string" },
         "winnerName": { "type": "string" },
@@ -256,7 +258,7 @@
         "recipientUid": { "type": "string" },
         "participantUids": { "type": "array" },
         "roomCode": { "type": "string" },
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic"] },
         "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -342,7 +344,7 @@
       "properties": {
         "userId": { "type": "string" },
         "roomId": { "type": "string" },
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic"] },
         "won": { "type": "boolean" },
         "pointsAwarded": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" }

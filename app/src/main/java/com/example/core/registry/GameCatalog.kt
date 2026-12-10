@@ -111,6 +111,7 @@ object GameCatalog {
     const val RISK_ID = "risk_world"
     const val MARS_ID = "terraforming_mars"
     const val DEAD_OF_WINTER_ID = "dead_of_winter"
+    const val SHELEM_ID = "shelem_classic"
 
     val allGames: List<GameDescriptor> = listOf(
         GameDescriptor(
@@ -193,6 +194,28 @@ object GameCatalog {
             minPlayers = 2,
             maxPlayers = 5,
             estimatedMinutes = 60,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = SHELEM_ID,
+            category = GameCategory.CARDS,
+            titleEn = "Shelem",
+            titleFa = "شلم",
+            subtitleEn = "Persian bidding and trick-taking for 3 to 5 players with Jokers, Barcode, and Slam contracts.",
+            subtitleFa = "بازی کارتی اصیل ایرانی برای ۳ تا ۵ نفر با حراج، جوکر، بارکد پنج‌نفره و قرارداد شلم.",
+            badgeEn = "3–5P · JOKERS & BARCODE",
+            badgeFa = "۳ تا ۵ نفر · جوکر و بارکد",
+            iconRes = R.drawable.img_shelem_icon,
+            bannerRes = R.drawable.img_shelem_banner,
+            minPlayers = 3,
+            maxPlayers = 5,
+            estimatedMinutes = 25,
             supportedModes = listOf(
                 GuildPlayMode.NEARBY_LOCAL,
                 GuildPlayMode.PASS_AND_PLAY,

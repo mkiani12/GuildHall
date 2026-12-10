@@ -868,6 +868,60 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordShelemMatchCompletion(completion: com.example.games.shelem.viewmodel.ShelemMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateShelemMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = completion.wonMatch,
+            playerCount = completion.playerCount,
+            madeGrandSlam = completion.madeGrandSlam,
+            forcedDoubleNegative = completion.forcedDoubleNegative,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.games.shelem.model.ShelemPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.games.shelem.model.ShelemPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
+                com.example.games.shelem.model.ShelemPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "shelem_${completion.sessionId}",
+                gameId = GameCatalog.SHELEM_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.finalScore.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, 5),
+                playerCount = completion.playerCount.coerceIn(3, 5),
+                completedBusinesses = 0,
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.SHELEM_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.finalScore.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, 5),
+                        playerCount = completion.playerCount.coerceIn(3, 5),
+                        completedBusinesses = 0,
+                    ),
+                )
+            }
+        }
+    }
+
     fun recordMarsMatchCompletion(summary: com.example.games.mars.viewmodel.MarsMatchCompletionSummary) {
         val currentAch = _uiState.value.achievementState
         val evaluated = AchievementEvaluator.evaluateMarsMatchEnd(

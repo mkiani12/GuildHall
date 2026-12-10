@@ -44,6 +44,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -161,6 +162,16 @@ fun OnlineLoungeScreen(
     marsDraftEnabled: Boolean = true,
     marsPreludeEnabled: Boolean = false,
     marsBonusExpansionsEnabled: Boolean = false,
+    shelemDeckVariant: com.example.games.shelem.model.ShelemDeckVariant = com.example.games.shelem.model.ShelemDeckVariant.CLASSIC,
+    onSelectShelemDeckVariant: (com.example.games.shelem.model.ShelemDeckVariant) -> Unit = {},
+    shelemTargetScore: Int = com.example.games.shelem.model.ShelemRules.DEFAULT_TARGET_SCORE,
+    onSelectShelemTargetScore: (Int) -> Unit = {},
+    shelemDoubleNegativeEnabled: Boolean = true,
+    onSetShelemDoubleNegative: (Boolean) -> Unit = {},
+    shelemFivePlayerPartnerEnabled: Boolean = true,
+    onSetShelemFivePlayerPartner: (Boolean) -> Unit = {},
+    shelemFreezeRuleEnabled: Boolean = false,
+    onSetShelemFreezeRule: (Boolean) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -399,6 +410,16 @@ fun OnlineLoungeScreen(
                             riskBotDifficulty = riskBotDifficulty,
                             onSelectRiskBotDifficulty = onSelectRiskBotDifficulty,
                             onUpdateOnlineRiskOptions = onUpdateOnlineRiskOptions,
+                            shelemDeckVariant = shelemDeckVariant,
+                            onSelectShelemDeckVariant = onSelectShelemDeckVariant,
+                            shelemTargetScore = shelemTargetScore,
+                            onSelectShelemTargetScore = onSelectShelemTargetScore,
+                            shelemDoubleNegativeEnabled = shelemDoubleNegativeEnabled,
+                            onSetShelemDoubleNegative = onSetShelemDoubleNegative,
+                            shelemFivePlayerPartnerEnabled = shelemFivePlayerPartnerEnabled,
+                            onSetShelemFivePlayerPartner = onSetShelemFivePlayerPartner,
+                            shelemFreezeRuleEnabled = shelemFreezeRuleEnabled,
+                            onSetShelemFreezeRule = onSetShelemFreezeRule,
                             onInviteFriend = onInviteFriendToActiveRoom,
                             onSendRoomChat = onSendRoomChat,
                             onSetRoomChatOpen = onSetRoomChatOpen,
@@ -888,6 +909,16 @@ private fun OnlineWaitingRoomCard(
     riskBotDifficulty: RiskBotDifficulty,
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit,
     onUpdateOnlineRiskOptions: (RiskMatchOptions) -> Unit,
+    shelemDeckVariant: com.example.games.shelem.model.ShelemDeckVariant,
+    onSelectShelemDeckVariant: (com.example.games.shelem.model.ShelemDeckVariant) -> Unit,
+    shelemTargetScore: Int,
+    onSelectShelemTargetScore: (Int) -> Unit,
+    shelemDoubleNegativeEnabled: Boolean,
+    onSetShelemDoubleNegative: (Boolean) -> Unit,
+    shelemFivePlayerPartnerEnabled: Boolean,
+    onSetShelemFivePlayerPartner: (Boolean) -> Unit,
+    shelemFreezeRuleEnabled: Boolean,
+    onSetShelemFreezeRule: (Boolean) -> Unit,
     onInviteFriend: (friendUid: String, friendName: String) -> Unit,
     onSendRoomChat: (String) -> Unit,
     onSetRoomChatOpen: (Boolean) -> Unit,
@@ -1221,6 +1252,113 @@ private fun OnlineWaitingRoomCard(
                 )
             }
 
+            if (room.gameId == GameCatalog.SHELEM_ID && isHost) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_shelem_options_panel"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) "تنظیمات میز شلم" else "Shelem Table Rules",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            com.example.games.shelem.model.ShelemDeckVariant.entries.forEach { variant ->
+                                val selected = shelemDeckVariant == variant
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectShelemDeckVariant(variant)
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (variant == com.example.games.shelem.model.ShelemDeckVariant.CLASSIC) {
+                                                if (strings.isPersian) "کلاسیک" else "Classic"
+                                            } else {
+                                                if (strings.isPersian) "جوکردار" else "Jokers+"
+                                            },
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            com.example.games.shelem.model.ShelemRules.DEFAULT.recommendedTargetScores.forEach { preset ->
+                                FilterChip(
+                                    selected = shelemTargetScore == preset,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectShelemTargetScore(preset)
+                                    },
+                                    label = { Text(strings.digits(preset)) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "منفی دوبرابر (یاسا)" else "Double-Negative (Yassa)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = shelemDoubleNegativeEnabled,
+                                onCheckedChange = onSetShelemDoubleNegative,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "انتخاب شریک در ۵نفره" else "5-Player Partner Call",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = shelemFivePlayerPartnerEnabled,
+                                onCheckedChange = onSetShelemFivePlayerPartner,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "قانون فریز (هدف − ۲۰۰)" else "Freezing Rule (Goal − 200)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = shelemFreezeRuleEnabled,
+                                onCheckedChange = onSetShelemFreezeRule,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (isHost) {
                 Button(
                     onClick = onStartOnlineMatch,
@@ -1237,6 +1375,8 @@ private fun OnlineWaitingRoomCard(
                     val startLabel = when (room.gameId) {
                         GameCatalog.RISK_ID -> if (strings.isPersian) "آغاز نبرد جهانی" else "Launch Global Conquest"
                         GameCatalog.MARS_ID -> if (strings.isPersian) "آغاز زمینی‌سازی مریخ" else "Launch Terraforming Mars"
+                        GameCatalog.DEAD_OF_WINTER_ID -> if (strings.isPersian) "آغاز بقای کلونی" else "Launch Colony Survival"
+                        GameCatalog.SHELEM_ID -> if (strings.isPersian) "پخش دست اول شلم" else "Deal First Shelem Hand"
                         else -> strings.dealYear1Label
                     }
                     Text(
