@@ -486,6 +486,8 @@ class MarsExpansionsAndTracksTest {
             }
         }
         assertFalse(vm.uiState.value.bonusExpansionsEnabled)
+        composeTestRule.onNodeWithTag("mars_pnp_settings_summary").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("mars_expansions_toggle_switch").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         assertTrue(vm.uiState.value.bonusExpansionsEnabled)
