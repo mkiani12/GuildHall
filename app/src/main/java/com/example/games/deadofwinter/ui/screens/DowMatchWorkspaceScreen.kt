@@ -2,6 +2,7 @@ package com.example.games.deadofwinter.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,13 +13,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -44,15 +52,23 @@ import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
+import com.example.core.theme.ImperialJade
+import com.example.core.theme.IvoryCardSurface
 import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GuildInGameMenuSheet
+import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.games.chinatown.model.GameMode
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.engine.DowBetrayalEngine
+import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowPhase
+import com.example.games.deadofwinter.model.DowPlayerState
+import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
 import com.example.games.deadofwinter.ui.components.DowArchiveTab
@@ -62,6 +78,7 @@ import com.example.games.deadofwinter.ui.components.DowBiteSpreadDialog
 import com.example.games.deadofwinter.ui.components.DowColonyPhaseReportDialog
 import com.example.games.deadofwinter.ui.components.DowCommandDeckPanel
 import com.example.games.deadofwinter.ui.components.DowCrisisBoardOverlay
+import com.example.games.deadofwinter.ui.components.DowCrisisResolutionLogSheet
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDrawer
 import com.example.games.deadofwinter.ui.components.DowCrossroadsEventModal
 import com.example.games.deadofwinter.ui.components.DowDeckTab
@@ -70,6 +87,7 @@ import com.example.games.deadofwinter.ui.components.DowExposureRollStrip
 import com.example.games.deadofwinter.ui.components.DowLocationInspectorDialog
 import com.example.games.deadofwinter.ui.components.DowPanicOverlay
 import com.example.games.deadofwinter.ui.components.DowPrivacyCurtainDialog
+import com.example.games.deadofwinter.ui.components.DowScavengerDrawModal
 import com.example.games.deadofwinter.ui.components.DowSearchDialog
 import com.example.games.deadofwinter.ui.components.DowStarvationPenaltyOverlay
 import com.example.games.deadofwinter.ui.components.DowTabletopBoardAtlas
@@ -111,6 +129,8 @@ fun DowMatchWorkspaceScreen(
     val state = uiState.gameState
 
     var showLeaveConfirm by rememberSaveable { mutableStateOf(false) }
+    var showMatchMenu by rememberSaveable { mutableStateOf(false) }
+    var showCrisisResolutionLog by rememberSaveable { mutableStateOf(false) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
     var showCrossroadsDrawer by rememberSaveable { mutableStateOf(false) }
     var showBetrayerPanel by rememberSaveable { mutableStateOf(false) }
@@ -119,10 +139,13 @@ fun DowMatchWorkspaceScreen(
     var manualPanicOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var boardViewMode by rememberSaveable { mutableStateOf(DowBoardViewMode.COLONY_HUB) }
     var commandDeckTab by rememberSaveable { mutableStateOf(DowDeckTab.SURVIVORS) }
+    var commandDeckExpanded by rememberSaveable { mutableStateOf(true) }
     var inspectedLocationId by rememberSaveable { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = !showLeaveConfirm) {
         when {
+            showMatchMenu -> showMatchMenu = false
+            showCrisisResolutionLog -> showCrisisResolutionLog = false
             showBetrayerPanel -> showBetrayerPanel = false
             manualPanicOverlayOpen -> manualPanicOverlayOpen = false
             manualExileOverlayOpen -> manualExileOverlayOpen = false
@@ -214,6 +237,9 @@ fun DowMatchWorkspaceScreen(
                 onToggleSound = onToggleSound,
                 onOpenChat = { onSetRoomChatOpen(true) },
                 onOpenArchive = { showArchive = true },
+                onOpenMatchMenu = { showMatchMenu = true },
+                onTapCrisis = { manualCrisisOverlayOpen = true },
+                onOpenCrisisLog = { showCrisisResolutionLog = true },
             )
 
             // 2. Inline Banner / Bot Thinking / Exposure Roll Feedback
@@ -275,6 +301,25 @@ fun DowMatchWorkspaceScreen(
 
             DowExposureRollStrip(rolls = uiState.lastRolls, strings = strings)
 
+            val selectedDieVal = viewer?.unusedDice?.getOrNull(uiState.selectedDieIndex)
+
+            // 2a. Focused Turn Guidance Strip — always clarifies whose turn it is & the clearest next action
+            DowTurnGuidanceStrip(
+                state = state,
+                activePlayer = activePlayer,
+                selectedSurvivor = selectedSurvivor,
+                isMyTurn = isMyTurn,
+                unusedDiceCount = viewer?.unusedDice?.size ?: 0,
+                selectedDieValue = selectedDieVal,
+                strings = strings,
+                onOpenPanic = { manualPanicOverlayOpen = true },
+                onInspectSelectedLocation = { locId ->
+                    viewModel.selectLocation(locId)
+                    inspectedLocationId = locId
+                },
+                onResolveColonyPhase = viewModel::resolveColonyPhase,
+            )
+
             // 2b. GuildHall Tabletop Mode Switcher (Colony Hub | 6 Outer Locations | Crossroads Deck Drawer)
             Row(
                 modifier = Modifier
@@ -325,7 +370,6 @@ fun DowMatchWorkspaceScreen(
             }
 
             // 3. Adaptive Main Colony Hub / Outer Locations Atlas + Command Deck
-            val selectedDieVal = viewer?.unusedDice?.getOrNull(uiState.selectedDieIndex)
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -364,6 +408,8 @@ fun DowMatchWorkspaceScreen(
                             onOpenPanicDeck = { manualPanicOverlayOpen = true },
                             onPlayFoodCard = { itemId -> viewModel.playItem(itemId) },
                             onSearchAtLocation = { survId, noise -> viewModel.searchWithSurvivor(survId, noise) },
+                            onDrawScavengerGear = { survId -> viewModel.drawScavengerGear(survId) },
+                            compactDrawersByDefault = true,
                             modifier = boardMod,
                         )
                     } else {
@@ -424,6 +470,7 @@ fun DowMatchWorkspaceScreen(
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
                             externalTab = commandDeckTab,
                             onTabSelected = { commandDeckTab = it },
+                            externalTrayExpanded = true,
                             onOpenCrisisOverlay = { manualCrisisOverlayOpen = true },
                             onOpenBetrayerPanel = { if (canAccessBetrayer) showBetrayerPanel = true },
                             modifier = Modifier
@@ -434,9 +481,15 @@ fun DowMatchWorkspaceScreen(
                 } else {
                     Column(modifier = Modifier.fillMaxSize()) {
                         primaryBoardContent(
-                            Modifier
-                                .weight(1.12f)
-                                .fillMaxWidth(),
+                            if (commandDeckExpanded) {
+                                Modifier
+                                    .weight(1.25f)
+                                    .fillMaxWidth()
+                            } else {
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            },
                         )
                         DowCommandDeckPanel(
                             state = state,
@@ -472,11 +525,19 @@ fun DowMatchWorkspaceScreen(
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
                             externalTab = commandDeckTab,
                             onTabSelected = { commandDeckTab = it },
+                            externalTrayExpanded = commandDeckExpanded,
+                            onTrayExpandedChange = { commandDeckExpanded = it },
                             onOpenCrisisOverlay = { manualCrisisOverlayOpen = true },
                             onOpenBetrayerPanel = { if (canAccessBetrayer) showBetrayerPanel = true },
-                            modifier = Modifier
-                                .weight(0.96f)
-                                .fillMaxWidth(),
+                            modifier = if (commandDeckExpanded) {
+                                Modifier
+                                    .weight(0.75f)
+                                    .fillMaxWidth()
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .wrapContentHeight()
+                            },
                         )
                     }
                 }
@@ -568,6 +629,16 @@ fun DowMatchWorkspaceScreen(
             state = state,
             strings = strings,
             onKeepCard = viewModel::resolveSearch,
+        )
+    }
+
+    val pendingScavenge = state.pendingScavenge
+    if (pendingScavenge != null && uiState.privacyCurtainForPlayerId == null && pendingScavenge.playerId == viewer?.id) {
+        DowScavengerDrawModal(
+            pendingScavenge = pendingScavenge,
+            state = state,
+            strings = strings,
+            onResolve = { idx, equipNow -> viewModel.resolveScavengerGear(idx, equipNow) },
         )
     }
 
@@ -684,6 +755,108 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
+    if (showMatchMenu) {
+        val modeLabel = when (state.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> appStrings.modeLabelPassAndPlay
+            GameMode.NEARBY_LOCAL -> appStrings.modeLabelNearbyLocal
+            GameMode.ONLINE -> appStrings.modeLabelOnline
+        }
+        val statusLabel = "${strings.roundsLeft(state.round, state.maxRounds)} · ${strings.morale} ${strings.digit(state.colony.morale)}"
+        val dowTools = buildList {
+            if (state.currentCrisis() != null) {
+                add(
+                    GuildMenuActionItem(
+                        id = "dow_crisis",
+                        title = strings.t("Parchment Crisis Board", "تابلو بحران کلنی"),
+                        subtitle = strings.t("Inspect crisis requirements & contribute cards", "بررسی شرایط بحران و کمک به کلنی"),
+                        icon = Icons.Default.Warning,
+                        accent = DeadOfWinterPalette.CrisisHeaderCrimson,
+                        onClick = { manualCrisisOverlayOpen = true },
+                    ),
+                )
+            }
+            val ledgerEntriesCount = state.crisisHistory.size + state.moraleHistory.size
+            add(
+                GuildMenuActionItem(
+                    id = "dow_crisis_log",
+                    title = strings.t("Crisis & Morale Ledger", "دفترچه بحران و روحیه"),
+                    subtitle = strings.t("Chronological morale shifts & resolved crises", "گزارش زمانی تغییرات روحیه و بحران‌های حل‌شده"),
+                    icon = Icons.Default.History,
+                    badgeText = ledgerEntriesCount.takeIf { it > 0 }?.let(strings::digit),
+                    accent = BurnishedGold,
+                    onClick = { showCrisisResolutionLog = true },
+                ),
+            )
+            add(
+                GuildMenuActionItem(
+                    id = "dow_crossroads",
+                    title = strings.crossroads,
+                    subtitle = strings.t("Open the wax-sealed Crossroads watch deck", "گشودن دسته کارت‌های دوراهی"),
+                    icon = Icons.Default.Explore,
+                    badgeText = strings.digit(state.crossroadsDeck.size),
+                    accent = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                    onClick = { showCrossroadsDrawer = true },
+                ),
+            )
+            add(
+                GuildMenuActionItem(
+                    id = "dow_panic",
+                    title = strings.t("Panic Deck", "دسته کارت وحشت"),
+                    subtitle = strings.t("View colony noise threshold & panic cards", "مشاهده آستانه سر و صدا و کارت‌های وحشت"),
+                    icon = Icons.Default.Warning,
+                    accent = DeadOfWinterPalette.NoiseAmber,
+                    onClick = { manualPanicOverlayOpen = true },
+                ),
+            )
+            if (state.isBetrayalEnabled()) {
+                add(
+                    GuildMenuActionItem(
+                        id = "dow_exile",
+                        title = strings.t("Exile Council", "شورای تبعید"),
+                        subtitle = strings.t("Vote to banish a suspected betrayer", "رأی‌گیری برای تبعید خائن احتمالی"),
+                        icon = Icons.Default.Gavel,
+                        accent = DeadOfWinterPalette.ExilePurple,
+                        onClick = { manualExileOverlayOpen = true },
+                    ),
+                )
+            }
+            if (canAccessBetrayer) {
+                add(
+                    GuildMenuActionItem(
+                        id = "dow_betrayer_panel",
+                        title = strings.t("Secret Betrayer Panel", "پنل مخفی خائن"),
+                        subtitle = strings.t("Track hidden sabotage progress", "پیگیری پیشرفت خرابکاری مخفی"),
+                        icon = Icons.Default.VisibilityOff,
+                        accent = DeadOfWinterPalette.BetrayerCrimson,
+                        onClick = { showBetrayerPanel = true },
+                    ),
+                )
+            }
+        }
+        GuildInGameMenuSheet(
+            gameTitle = strings.title,
+            statusLabel = statusLabel,
+            modeLabel = modeLabel,
+            soundEnabled = soundEnabled,
+            onToggleSound = onToggleSound,
+            onOpenRules = { showArchive = true },
+            onLeaveTable = { showLeaveConfirm = true },
+            onDismiss = { showMatchMenu = false },
+            showRoomChat = isOnlineMode && uiState.activeOnlineRoomCode != null,
+            unreadChatCount = roomChatState.unreadCount,
+            onOpenRoomChat = { onSetRoomChatOpen(true) },
+            gameActions = dowTools,
+        )
+    }
+
+    if (showCrisisResolutionLog && uiState.privacyCurtainForPlayerId == null) {
+        DowCrisisResolutionLogSheet(
+            state = state,
+            strings = strings,
+            onDismiss = { showCrisisResolutionLog = false },
+        )
+    }
+
     if (showArchive) {
         DowArchiveDialog(
             strings = strings,
@@ -766,3 +939,167 @@ fun DowMatchWorkspaceScreen(
         }
     }
 }
+
+/**
+ * Compact, plain-language Turn Guidance Strip displayed below the Dead of Winter top HUD.
+ * Keeps every player oriented on whose turn it is, which survivor is selected, and the clearest next step.
+ */
+@Composable
+private fun DowTurnGuidanceStrip(
+    state: DowGameState,
+    activePlayer: DowPlayerState?,
+    selectedSurvivor: DowSurvivorState?,
+    isMyTurn: Boolean,
+    unusedDiceCount: Int,
+    selectedDieValue: Int?,
+    strings: DowStrings,
+    onOpenPanic: () -> Unit,
+    onInspectSelectedLocation: (String) -> Unit,
+    onResolveColonyPhase: () -> Unit,
+) {
+    val isPanic = state.activePanic != null
+    val isColonyPhase = state.phaseEnum() == DowPhase.COLONY_PHASE
+    val survName = selectedSurvivor?.let { surv ->
+        state.survivorCard(surv.cardId)?.let { if (strings.isPersian) it.nameFa else it.name }
+    }
+    val locDef = selectedSurvivor?.let { DowBoard.locationById(it.locationId) }
+    val locName = locDef?.let { if (strings.isPersian) it.nameFa else it.nameEn }
+
+    val (accent, icon, message, actionLabel, onAction) = when {
+        isPanic -> Quintet(
+            DeadOfWinterPalette.BiohazardCrimson,
+            Icons.Default.Warning,
+            strings.t(
+                "Colony Panic triggered! Resolve the panic card before continuing.",
+                "وحشت کلنی فعال شد! قبل از ادامه کارت وحشت را حل کنید.",
+            ),
+            strings.t("Resolve", "حل بحران"),
+            onOpenPanic,
+        )
+        isColonyPhase -> Quintet(
+            BurnishedGold,
+            Icons.Default.HourglassTop,
+            strings.t(
+                "Colony Phase: Feed survivors, check crisis, and clear waste.",
+                "فاز کلنی: تأمین غذا، بررسی بحران و پاکسازی زباله.",
+            ),
+            strings.t("Resolve", "اجرا"),
+            onResolveColonyPhase,
+        )
+        !isMyTurn -> Quintet(
+            DeadOfWinterPalette.GlacierIceDeep,
+            Icons.Default.HourglassTop,
+            strings.t(
+                "Waiting for ${activePlayer?.name ?: "next player"} to finish their turn.",
+                "منتظر پایان نوبت ${activePlayer?.name ?: "بازیکن بعدی"}.",
+            ),
+            null,
+            null,
+        )
+        unusedDiceCount == 0 -> Quintet(
+            ImperialJade,
+            Icons.Default.Shield,
+            strings.t(
+                "All Action Dice spent — contribute to Crisis or tap End Turn.",
+                "همه تاس‌های اقدام مصرف شدند — به بحران کمک کنید یا نوبت را پایان دهید.",
+            ),
+            null,
+            null,
+        )
+        selectedDieValue == null -> Quintet(
+            BurnishedGold,
+            Icons.Default.Casino,
+            if (survName != null && locName != null) {
+                strings.t(
+                    "Step 1: Pick an Action Die below · $survName @ $locName",
+                    "گام ۱: یک تاس اقدام انتخاب کنید · $survName در $locName",
+                )
+            } else {
+                strings.t(
+                    "Step 1: Tap an Action Die below to arm an action.",
+                    "گام ۱: برای شروع اقدام، یک تاس در پایین انتخاب کنید.",
+                )
+            },
+            locName,
+            selectedSurvivor?.locationId?.let { locId -> { onInspectSelectedLocation(locId) } },
+        )
+        else -> Quintet(
+            ImperialJade,
+            Icons.Default.Casino,
+            if (survName != null && locName != null) {
+                strings.t(
+                    "Die ${strings.digit(selectedDieValue)} armed · $survName @ $locName",
+                    "تاس ${strings.digit(selectedDieValue)} آماده · $survName در $locName",
+                )
+            } else {
+                strings.t(
+                    "Action Die ${strings.digit(selectedDieValue)} armed — choose an action.",
+                    "تاس اقدام ${strings.digit(selectedDieValue)} آماده است — اقدام را انتخاب کنید.",
+                )
+            },
+            locName,
+            selectedSurvivor?.locationId?.let { locId -> { onInspectSelectedLocation(locId) } },
+        )
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .testTag("dow_turn_guidance_strip"),
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (accent == BurnishedGold) BurnishedGoldBright else accent,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (actionLabel != null && onAction != null) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = accent.copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.8f)),
+                    modifier = Modifier
+                        .clickable(onClick = onAction)
+                        .testTag("dow_turn_guidance_action"),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (isPanic) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class Quintet<A, B, C, D, E>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D,
+    val fifth: E,
+)
+

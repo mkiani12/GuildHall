@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -160,9 +161,8 @@ fun DowLocationInspectorDialog(
     val barricadesHere = if (isColony) state.colony.entranceBarricades.sum() else (locState?.barricades ?: 0)
     val banditsHere = locState?.bandits ?: 0
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             modifier = Modifier
@@ -725,13 +725,10 @@ fun DowCrossroadsDialog(
     val trigger = if (strings.isPersian) card.triggerFa else card.triggerEn
     val narrative = if (strings.isPersian) card.narrativeFa else card.narrativeEn
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             modifier = Modifier
@@ -852,13 +849,10 @@ fun DowSearchDialog(
     val locName = locDef?.let { if (strings.isPersian) it.nameFa else it.nameEn } ?: pendingSearch.locationId
     val crisis = state.currentCrisis()
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             modifier = Modifier
@@ -984,13 +978,10 @@ fun DowExileVoteDialog(
     val yesCount = pendingExile.votes.values.count { it }
     val noCount = pendingExile.votes.values.count { !it }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             modifier = Modifier
@@ -1087,13 +1078,10 @@ fun DowBiteSpreadDialog(
     val targetDef = targetSurvivor?.let { state.survivorCard(it.cardId) }
     val survivorName = targetDef?.let { if (strings.isPersian) it.nameFa else it.name } ?: strings.survivors
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             modifier = Modifier
@@ -1173,9 +1161,8 @@ fun DowColonyPhaseReportDialog(
     strings: DowStrings,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             modifier = Modifier
@@ -1299,13 +1286,10 @@ fun DowPrivacyCurtainDialog(
     strings: DowStrings,
     onReveal: () -> Unit,
 ) {
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             modifier = Modifier

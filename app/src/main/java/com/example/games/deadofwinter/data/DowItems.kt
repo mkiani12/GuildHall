@@ -252,6 +252,56 @@ object DowItems {
             "A private stash. Add 2 food.", "ذخیره‌ای خصوصی. ۲ غذا اضافه کنید.",
             counts = mapOf("LONE_WOLF" to 4, "RANDOM" to 1),
         ),
+        // Specialized Colony Scavenger Cache gear cards
+        Template(
+            "scav_reinforced_crowbar", "Reinforced Crowbar", "دیلم تقویت‌شده", DowSet.BASE, DowItemKind.TOOL,
+            listOf(DowSymbol.TOOL, DowSymbol.WEAPON), equippable = true, attackBonus = 1, searchBonus = 1,
+            textEn = "Equip: +1 Attack and +1 Search on action-die rolls.",
+            textFa = "تجهیز: +۱ حمله و +۱ جستجو روی تاس عمل.",
+            counts = mapOf("SCAVENGER" to 2),
+        ),
+        Template(
+            "scav_tactical_snowshoes", "Tactical Snowshoes", "کفش برفی تاکتیکی", DowSet.BASE, DowItemKind.TOOL,
+            listOf(DowSymbol.TOOL), equippable = true, searchBonus = 2,
+            textEn = "Equip: +2 Search bonus when scavenging outer locations.",
+            textFa = "تجهیز: +۲ امتیاز جستجو در مکان‌های بیرونی.",
+            counts = mapOf("SCAVENGER" to 2),
+        ),
+        Template(
+            "scav_winter_flare_pistol", "Winter Flare Pistol", "تپانچه منور زمستانی", DowSet.BASE, DowItemKind.WEAPON,
+            listOf(DowSymbol.WEAPON, DowSymbol.FUEL), equippable = true, attackBonus = 2,
+            textEn = "Equip: +2 Attack bonus against undead hordes.",
+            textFa = "تجهیز: +۲ امتیاز حمله در برابر زامبی‌ها.",
+            counts = mapOf("SCAVENGER" to 2),
+        ),
+        Template(
+            "scav_signal_walkie", "Signal Walkie-Talkie", "بی‌سیم سیگنال", DowSet.BASE, DowItemKind.TOOL,
+            listOf(DowSymbol.TOOL), equippable = true, influenceBonus = 10, searchBonus = 1,
+            textEn = "Equip: +10 Influence and +1 Search coordination bonus.",
+            textFa = "تجهیز: +۱۰ نفوذ و +۱ امتیاز هماهنگی جستجو.",
+            counts = mapOf("SCAVENGER" to 2),
+        ),
+        Template(
+            "scav_trauma_field_pack", "Trauma Field Pack", "بسته ترومای میدانی", DowSet.BASE, DowItemKind.MEDICINE,
+            listOf(DowSymbol.MEDICINE), DowPlayEffect.HEAL_WOUND, 2,
+            textEn = "Play to heal up to 2 wounds on a survivor at your location.",
+            textFa = "بازی کنید تا حداکثر ۲ زخم یک بازمانده را درمان کنید.",
+            counts = mapOf("SCAVENGER" to 2),
+        ),
+        Template(
+            "scav_insulated_ration_tin", "Insulated Ration Tin", "قوطی جیره عایق‌بندی‌شده", DowSet.BASE, DowItemKind.FOOD,
+            listOf(DowSymbol.FOOD), DowPlayEffect.ADD_FOOD, 2,
+            textEn = "Play to stock 2 emergency Food tokens in the Colony pantry.",
+            textFa = "بازی کنید تا ۲ واحد غذای اضطراری به انبار کلنی اضافه شود.",
+            counts = mapOf("SCAVENGER" to 2),
+        ),
+        Template(
+            "scav_siphon_rig", "Winter Fuel Siphon", "سیفون سوخت زمستانی", DowSet.BASE, DowItemKind.FUEL,
+            listOf(DowSymbol.FUEL, DowSymbol.TOOL), DowPlayEffect.FUEL_MOVE, 1,
+            textEn = "Play while moving to travel safely without rolling Exposure.",
+            textFa = "هنگام حرکت بازی کنید تا بدون تاس مواجهه جابه‌جا شوید.",
+            counts = mapOf("SCAVENGER" to 2),
+        ),
     )
 
     val catalog: List<DowItemDef> = buildList {
@@ -327,6 +377,12 @@ object DowItems {
 
     fun randomDeck(settings: DowGameSettings, random: Random): MutableList<String> {
         val cards = catalog.filter { it.deck == "RANDOM" && isAllowed(it, settings) }.map { it.id }.toMutableList()
+        cards.shuffle(random)
+        return cards
+    }
+
+    fun scavengerDeck(random: Random): MutableList<String> {
+        val cards = catalog.filter { it.deck == "SCAVENGER" }.map { it.id }.toMutableList()
         cards.shuffle(random)
         return cards
     }

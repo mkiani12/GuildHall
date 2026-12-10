@@ -493,7 +493,11 @@ class MarsPreludeExpansionTest {
             }
         }
         composeTestRule.onNodeWithTag("mars_mode_solo_btn").assertTextContains("14-Gen Solo", substring = true)
+        composeTestRule.onNodeWithTag("mars_pnp_settings_summary").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("mars_prelude_toggle_switch").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("guild_match_settings_done_btn").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("mars_mode_solo_btn").performScrollTo().assertTextContains("12-Gen Solo", substring = true)
     }

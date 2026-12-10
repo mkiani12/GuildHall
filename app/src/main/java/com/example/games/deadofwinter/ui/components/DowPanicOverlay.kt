@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -86,13 +87,10 @@ fun DowPanicOverlay(
     val drawnCard = activePanic?.takeIf { it.drawn }?.cardId?.let(DowPanicDeck::cardById)
     val canDismiss = activePanic == null
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = { if (canDismiss) onDismiss() },
-        properties = DialogProperties(
-            dismissOnBackPress = canDismiss,
-            dismissOnClickOutside = canDismiss,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = canDismiss,
+        dismissOnClickOutside = canDismiss,
     ) {
         Surface(
             modifier = Modifier

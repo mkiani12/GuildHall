@@ -85,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
@@ -531,13 +532,10 @@ fun DowBetrayerSecretPanel(
     val crisis = state.currentCrisis()
     val canContributeToCrisis = isMyTurn && !dossier.player.isExiled && crisis != null
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
-        ),
+        dismissOnBackPress = true,
+        dismissOnClickOutside = true,
     ) {
         Surface(
             modifier = Modifier

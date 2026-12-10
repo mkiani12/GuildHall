@@ -204,6 +204,7 @@ object DowEngine {
             schemaVersion = SCHEMA_VERSION,
             rng = DowRngState(seed = rngSeed, draws = 0L),
             diceProfile = state.diceProfile.ifBlank { DowDiceSystem.PROFILE_STANDARD },
+            scavengerDeck = DowItems.scavengerDeck(Random(rngSeed xor 0x5CA7E6E2L)),
         )
     }
 
@@ -298,6 +299,12 @@ object DowEngine {
             }
             return handleResolveSearch(state, pending, action.keepIndex, random)
         }
+        state.pendingScavenge?.let { pending ->
+            if (action.actionType != DowActionTypes.RESOLVE_SCAVENGER_GEAR || action.senderId != pending.playerId) {
+                return reject(state, "Choose a specialized gear card from the Scavenger Deck first.")
+            }
+            return handleResolveScavengerGear(state, pending, action.keepIndex, action.equipImmediately)
+        }
         state.pendingExile?.let { pending ->
             if (action.actionType != DowActionTypes.CAST_EXILE_VOTE) {
                 return reject(state, "A vote to exile is in progress.")
@@ -382,9 +389,99 @@ object DowEngine {
             DowActionTypes.DRAW_PANIC_CARD -> handleDrawPanicCard(state, active, random)
             DowActionTypes.RESOLVE_PANIC -> handleResolvePanic(state, active, action.optionIndex, random)
             DowActionTypes.TOGGLE_REST -> handleToggleRest(state, active, action)
+            DowActionTypes.DRAW_SCAVENGER_GEAR -> handleDrawScavengerGear(state, active, action)
             DowActionTypes.CHOOSE_BITE_SPREAD -> reject(state, "No bite is spreading.")
             else -> reject(state, "Unknown Dead of Winter action: ${action.actionType}")
         }
+    }
+
+    /** Minimum action die face required to pull specialized gear from the Colony Scavenger Deck. */
+    private const val SCAVENGER_MIN_DIE = 3
+
+    private fun handleDrawScavengerGear(
+        state: DowGameState,
+        active: DowPlayerState,
+        action: DowAction,
+    ): DowActionOutcome {
+        val survivor = active.survivorById(action.survivorId)?.takeIf { !it.isDead }
+            ?: active.livingSurvivors().firstOrNull()
+            ?: return reject(state, "Choose one of your living survivors.")
+        val currentDeck = state.scavengerDeck.ifEmpty {
+            return reject(state, "The Colony Scavenger Deck is empty.")
+        }
+        val spent = takeDie(state, active.id, action.dieIndex, SCAVENGER_MIN_DIE, action.dieId, action.autoPick)
+            ?: return reject(state, "You need an action die of $SCAVENGER_MIN_DIE or higher to draw Scavenger gear.")
+        var s = spent.first
+        val dieUsed = spent.second
+        val drawCount = 2.coerceAtMost(currentDeck.size)
+        val drawn = currentDeck.take(drawCount)
+        val remaining = currentDeck.drop(drawCount)
+        s = s.copy(
+            scavengerDeck = remaining,
+            pendingScavenge = DowPendingScavenge(
+                playerId = active.id,
+                survivorId = survivor.instanceId,
+                drawnItemIds = drawn,
+                dieValueSpent = dieUsed,
+            ),
+        )
+        val survName = DowContent.survivorById(survivor.cardId)?.name ?: "A survivor"
+        s = log(s, "${active.name} spends a $dieUsed die for $survName to draw $drawCount specialized gear card(s) from the Scavenger Deck.", "SCAVENGE")
+        return DowActionOutcome(
+            state = s,
+            searchCards = drawn,
+            newLogEntries = s.log.takeLast(2),
+        )
+    }
+
+    private fun handleResolveScavengerGear(
+        state: DowGameState,
+        pending: DowPendingScavenge,
+        keepIndex: Int,
+        equipImmediately: Boolean,
+    ): DowActionOutcome {
+        if (pending.drawnItemIds.isEmpty()) {
+            return DowActionOutcome(state.copy(pendingScavenge = null), accepted = false, errorMessage = "No scavenger gear cards were drawn.")
+        }
+        val index = keepIndex.coerceIn(0, pending.drawnItemIds.lastIndex)
+        val keptId = pending.drawnItemIds[index]
+        val returned = pending.drawnItemIds.filterIndexed { i, _ -> i != index }
+        val itemDef = DowContent.itemById(keptId)
+        var s = state
+        var player = s.playerById(pending.playerId) ?: return reject(state, "Player not found.")
+        val survivor = player.survivorById(pending.survivorId)?.takeIf { !it.isDead }
+
+        val equippedNow = equipImmediately && itemDef?.equippable == true && survivor != null
+        if (equippedNow && survivor != null) {
+            player = player.copy(
+                survivors = player.survivors.map { sv ->
+                    if (sv.instanceId == survivor.instanceId) {
+                        sv.copy(equippedItemIds = sv.equippedItemIds + keptId)
+                    } else sv
+                },
+                stats = player.stats.copy(itemsFound = player.stats.itemsFound + 1),
+            )
+            s = replacePlayer(s, player)
+            val survName = DowContent.survivorById(survivor.cardId)?.name ?: "survivor"
+            s = log(s, "${player.name} equips ${itemDef?.name ?: keptId} directly onto $survName from the Scavenger Deck.", "SCAVENGE")
+        } else {
+            player = player.copy(
+                hand = player.hand + keptId,
+                stats = player.stats.copy(itemsFound = player.stats.itemsFound + 1),
+            )
+            s = replacePlayer(s, player)
+            s = log(s, "${player.name} claims ${itemDef?.name ?: keptId} from the Scavenger Deck.", "SCAVENGE")
+        }
+
+        s = s.copy(
+            scavengerDeck = s.scavengerDeck + returned,
+            pendingScavenge = null,
+        )
+        return DowActionOutcome(
+            state = s,
+            searchCards = listOf(keptId),
+            newLogEntries = s.log.takeLast(2),
+        )
     }
 
     // -----------------------------------------------------------------------
@@ -1755,7 +1852,13 @@ object DowEngine {
             crisisPrevented = crisisPoints >= eligible
             if (!crisisPrevented) {
                 s = s.copy(crisisFailures = s.crisisFailures + 1)
-                s = changeMorale(s, -crisis.failureMorale, "Crisis: ${crisis.titleEn}")
+                s = changeMorale(
+                    state = s,
+                    delta = -crisis.failureMorale,
+                    reason = "Crisis: ${crisis.titleEn}",
+                    source = DowMoraleSourceTypes.CRISIS,
+                    reasonFa = "بحران: ${crisis.titleFa}",
+                )
                 crisisMoraleDelta = -crisis.failureMorale
                 repeat(crisis.failureZombiesColony) { s = addZombieToColony(s, random) }
                 repeat(crisis.failureZombiesLocations) {
@@ -1773,13 +1876,42 @@ object DowEngine {
                 }
                 report += "Crisis failed ($crisisPoints/$eligible)."
             } else if (crisisPoints >= eligible + 2) {
-                s = changeMorale(s, crisis.bonusMorale, "Crisis prevented with resolve")
+                s = changeMorale(
+                    state = s,
+                    delta = crisis.bonusMorale,
+                    reason = "Crisis bonus: ${crisis.titleEn}",
+                    source = DowMoraleSourceTypes.CRISIS,
+                    reasonFa = "پاداش بحران: ${crisis.titleFa}",
+                )
                 crisisMoraleDelta = crisis.bonusMorale
                 report += "Crisis prevented with room to spare (+${crisis.bonusMorale} morale)."
             } else {
                 report += "Crisis prevented ($crisisPoints/$eligible)."
             }
-            s = s.copy(crisisContributions = emptyList(), currentCrisisId = null, crisisDiscard = (s.crisisDiscard + crisis.id).takeLast(30))
+            val crisisRecord = DowCrisisResolutionRecord(
+                id = "crisis_r${s.round}_${crisis.id}_${s.crisisHistory.size}",
+                round = s.round,
+                crisisId = crisis.id,
+                titleEn = crisis.titleEn,
+                titleFa = crisis.titleFa,
+                score = crisisPoints,
+                needed = eligible,
+                outcome = when {
+                    !crisisPrevented -> DowCrisisOutcomeTypes.FAILED
+                    crisisPoints >= eligible + 2 -> DowCrisisOutcomeTypes.BONUS
+                    else -> DowCrisisOutcomeTypes.PREVENTED
+                },
+                moraleDelta = crisisMoraleDelta,
+                moraleAfter = s.colony.morale,
+                zombiesAdded = if (!crisisPrevented) crisis.failureZombiesColony + crisis.failureZombiesLocations else 0,
+                wasteAdded = if (!crisisPrevented) crisis.failureWaste else 0,
+            )
+            s = s.copy(
+                crisisContributions = emptyList(),
+                currentCrisisId = null,
+                crisisDiscard = (s.crisisDiscard + crisis.id).takeLast(30),
+                crisisHistory = (s.crisisHistory + crisisRecord).takeLast(30),
+            )
             if (s.isOver()) return DowActionOutcome(state = s, gameEnded = true, colonyReport = buildReport(report, foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, false, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost))
         }
 
@@ -2491,12 +2623,61 @@ object DowEngine {
     // Crossroads, suspicion, helpers
     // -----------------------------------------------------------------------
 
-    private fun changeMorale(state: DowGameState, delta: Int, reason: String): DowGameState {
+    private fun inferMoraleSource(reason: String): String {
+        val lower = reason.lowercase()
+        return when {
+            lower.startsWith("crisis") -> DowMoraleSourceTypes.CRISIS
+            lower.contains("starvation") -> DowMoraleSourceTypes.STARVATION
+            lower.contains("waste") -> DowMoraleSourceTypes.WASTE
+            lower.contains("survivor") || lower.contains("helpless") || lower.contains("died") -> DowMoraleSourceTypes.SURVIVOR_DEATH
+            lower.contains("crossroads") -> DowMoraleSourceTypes.CROSSROADS
+            lower.startsWith("panic") -> DowMoraleSourceTypes.PANIC
+            lower.contains("improvement") || lower.contains("radio tower") -> DowMoraleSourceTypes.IMPROVEMENT
+            lower.contains("exile") -> DowMoraleSourceTypes.EXILE
+            else -> DowMoraleSourceTypes.OTHER
+        }
+    }
+
+    private fun translateMoraleReasonFa(reason: String, source: String): String = when (source) {
+        DowMoraleSourceTypes.STARVATION -> "قحطی و کمبود غذا"
+        DowMoraleSourceTypes.WASTE -> "انباشت زباله در مستعمره"
+        DowMoraleSourceTypes.SURVIVOR_DEATH -> if (reason.lowercase().contains("helpless")) "از دست رفتن یک بی‌پناه" else "مرگ یک بازمانده"
+        DowMoraleSourceTypes.CROSSROADS -> "رویداد چهارراه"
+        DowMoraleSourceTypes.PANIC -> "کارت وحشت مستعمره"
+        DowMoraleSourceTypes.IMPROVEMENT -> "پیشرفت مستعمره"
+        DowMoraleSourceTypes.EXILE -> "تبعید بازیکنان بی‌گناه"
+        DowMoraleSourceTypes.CRISIS -> reason
+        else -> reason
+    }
+
+    private fun changeMorale(
+        state: DowGameState,
+        delta: Int,
+        reason: String,
+        source: String? = null,
+        reasonFa: String? = null,
+    ): DowGameState {
         if (delta == 0 || state.isOver()) return state
-        val next = (state.colony.morale + delta).coerceIn(0, 10)
-        if (next == state.colony.morale) return state
+        val before = state.colony.morale
+        val next = (before + delta).coerceIn(0, 10)
+        if (next == before) return state
+        val resolvedSource = source ?: inferMoraleSource(reason)
+        val resolvedFa = reasonFa ?: translateMoraleReasonFa(reason, resolvedSource)
+        val record = DowMoraleEventRecord(
+            id = "morale_r${state.round}_${state.nextLogSeq}_${state.moraleHistory.size}",
+            round = state.round,
+            delta = next - before,
+            moraleBefore = before,
+            moraleAfter = next,
+            source = resolvedSource,
+            reasonEn = reason,
+            reasonFa = resolvedFa,
+        )
         var s = log(
-            state.copy(colony = state.colony.copy(morale = next)),
+            state.copy(
+                colony = state.colony.copy(morale = next),
+                moraleHistory = (state.moraleHistory + record).takeLast(60),
+            ),
             "$reason (${if (delta > 0) "+" else ""}$delta morale)",
             "MORALE",
         )

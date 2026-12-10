@@ -95,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -248,9 +249,8 @@ fun EndGameAchievementPopupDialog(
         label = "sunburstAngle",
     )
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -690,9 +690,8 @@ fun AchievementTrophyCaseDialog(
         AchievementCatalog.all.map { it.gameId }.distinct().mapNotNull { GameCatalog.gameById(it) }
     }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

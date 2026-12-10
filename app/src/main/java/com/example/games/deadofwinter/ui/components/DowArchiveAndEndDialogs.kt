@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.profile.PixelAvatarMedallion
@@ -72,9 +73,8 @@ fun DowArchiveDialog(
     val itemsList = remember { DowContent.items }
     val crisesList = remember { DowContent.crises }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             modifier = Modifier
@@ -422,13 +422,10 @@ fun DowVictoryOverlay(
         else -> state.victorySummaryEn ?: ""
     }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             modifier = Modifier

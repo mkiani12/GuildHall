@@ -31,6 +31,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.random.Random
 
 /**
@@ -427,5 +428,85 @@ class ContributingGuideComplianceTest {
             ),
             allDowUnlocked,
         )
+    }
+
+    @Test
+    fun `CONTRIBUTING md codifies strict Unified Menu and HUD UI UX Standard and all 4 games adopt it`() {
+        val repoRoot = resolveRepoRoot()
+
+        val contributing = File(repoRoot, "CONTRIBUTING.md")
+        assertTrue("CONTRIBUTING.md must exist at repo root", contributing.exists())
+        val guideText = contributing.readText()
+        listOf(
+            "GuildLobbyScaffold",
+            "GuildLobbySettingsSummaryCard",
+            "GuildMatchSettingsSheet",
+            "GuildLobbyBottomBar",
+            "GuildTopHudMenuButton",
+            "GuildInGameMenuSheet",
+            "Zero Option Removal",
+        ).forEach { token ->
+            assertTrue("CONTRIBUTING.md must document $token", guideText.contains(token))
+        }
+
+        val lobbyFiles = listOf(
+            "app/src/main/java/com/example/games/chinatown/ui/screens/ChinatownLobbyScreens.kt",
+            "app/src/main/java/com/example/games/risk/ui/screens/RiskLobbiesAndTutorialScreens.kt",
+            "app/src/main/java/com/example/games/mars/ui/screens/MarsLobbiesAndTutorialScreens.kt",
+            "app/src/main/java/com/example/games/deadofwinter/ui/screens/DowLobbyScreens.kt",
+        )
+        lobbyFiles.forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertTrue("$relPath must use GuildLobbyScaffold", src.contains("GuildLobbyScaffold"))
+            assertTrue("$relPath must use GuildLobbySettingsSummaryCard", src.contains("GuildLobbySettingsSummaryCard"))
+            assertTrue("$relPath must use GuildMatchSettingsSheet", src.contains("GuildMatchSettingsSheet"))
+        }
+
+        val workspaceFiles = listOf(
+            "app/src/main/java/com/example/games/chinatown/ui/screens/MatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/risk/ui/screens/RiskMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/mars/ui/screens/MarsMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/deadofwinter/ui/screens/DowMatchWorkspaceScreen.kt",
+        )
+        workspaceFiles.forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertTrue("$relPath must render GuildInGameMenuSheet", src.contains("GuildInGameMenuSheet"))
+        }
+
+        val hudFiles = listOf(
+            "app/src/main/java/com/example/games/chinatown/ui/screens/MatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/risk/ui/components/RiskCommandPanels.kt",
+            "app/src/main/java/com/example/games/mars/ui/components/MarsTelemetryHud.kt",
+            "app/src/main/java/com/example/games/deadofwinter/ui/components/DowHudAndCommandDeck.kt",
+        )
+        hudFiles.forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertTrue("$relPath must mount GuildTopHudMenuButton", src.contains("GuildTopHudMenuButton"))
+        }
+
+        // Enforce zero hardcoded hex colors in shared menu kit and new Dead of Winter HUD/Scavenger components
+        val hexColorRegex = Regex("""Color\s*\(\s*0x[0-9A-Fa-f]+""")
+        listOf(
+            "app/src/main/java/com/example/core/ui/GuildMenuComponents.kt",
+            "app/src/main/java/com/example/games/deadofwinter/ui/components/DowTopMoraleMeter.kt",
+            "app/src/main/java/com/example/games/deadofwinter/ui/components/DowScavengerDeckComponents.kt",
+        ).forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertFalse(
+                "$relPath must not contain hardcoded Color(0x...) literals",
+                hexColorRegex.containsMatchIn(src),
+            )
+        }
+    }
+
+    private fun resolveRepoRoot(): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            if (File(dir, "CONTRIBUTING.md").exists() && File(dir, "app").isDirectory) {
+                return dir
+            }
+            dir = dir.parentFile
+        }
+        return File(".").absoluteFile
     }
 }

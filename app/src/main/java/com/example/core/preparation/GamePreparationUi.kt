@@ -76,7 +76,9 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BeveledLacquerCtaButton
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.core.ui.TabletopAtmosphereBackground
+import com.example.core.ui.guildNavBarSafePadding
 
 /**
  * Shared lobby configuration toggle for the Dice Roll -> Color Draft -> Reverse Turn Order stage.
@@ -212,13 +214,11 @@ fun GamePreparationOverlay(
     val phase = state.phaseEnum()
     val isDark = LocalIsDarkTheme.current
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = { if (isHostOrLocal && !isBusy) onCancel() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = isHostOrLocal && !isBusy,
-            dismissOnClickOutside = false,
-        ),
+        dismissOnBackPress = isHostOrLocal && !isBusy,
+        dismissOnClickOutside = false,
+        applySafeDrawingPadding = false,
     ) {
         TabletopAtmosphereBackground(
             modifier = Modifier
@@ -313,8 +313,7 @@ fun GamePreparationOverlay(
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .widthIn(max = 1040.dp)
-                                .displayCutoutPadding()
-                                .navigationBarsPadding()
+                                .guildNavBarSafePadding()
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                                 .testTag("prep_landscape_split"),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -720,21 +719,27 @@ fun GamePreparationOverlay(
                             }
                         }
 
-                        // Bottom Bar
+                        // Bottom Bar — guaranteed clearance above Android 3-button & gesture nav bars
                         Surface(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
                             border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
                             shadowElevation = 12.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("prep_bottom_bar"),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 620.dp)
-                                    .navigationBarsPadding()
-                                    .displayCutoutPadding()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
                             ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 620.dp)
+                                        .guildNavBarSafePadding()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                 when (phase) {
                                     PreparationPhase.DICE_ROLL_OFF -> {
                                         val pendingHumans = state.seats.count { !it.isBot && state.canSeatRoll(it.seatId) }
@@ -832,6 +837,7 @@ fun GamePreparationOverlay(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1147,7 +1153,7 @@ private fun PrepColorPickerBoard(
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = if (compactLandscape) 42.dp else 44.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("prep_color_option_${opt.colorIndex}"),
                                 ) {
                                     Row(

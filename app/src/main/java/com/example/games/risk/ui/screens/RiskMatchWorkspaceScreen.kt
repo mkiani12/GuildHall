@@ -31,8 +31,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +75,8 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GuildInGameMenuSheet
+import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.MatchRecoveryOverlay
@@ -76,6 +84,7 @@ import com.example.core.multiplayer.model.GameMode
 import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.model.RiskPhase
+import com.example.games.risk.model.RiskVictoryMode
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskBattleAnimationEvent
 import com.example.games.risk.ui.components.RiskBattleAnimationOverlay
@@ -180,6 +189,7 @@ fun RiskMatchWorkspaceScreen(
     val haptics = rememberBoardHaptics()
     val state = uiState.gameState
     var showExitConfirm by remember { mutableStateOf(false) }
+    var showMatchMenu by rememberSaveable { mutableStateOf(false) }
 
     // Auto-lock Risk match to horizontal landscape; cleanly restore when leaving match workspace
     DisposableEffect(context) {
@@ -192,10 +202,10 @@ fun RiskMatchWorkspaceScreen(
     }
 
     BackHandler {
-        if (state == null || state.phaseEnum() == RiskPhase.GAME_OVER) {
-            onExitToHub()
-        } else {
-            showExitConfirm = true
+        when {
+            showMatchMenu -> showMatchMenu = false
+            state == null || state.phaseEnum() == RiskPhase.GAME_OVER -> onExitToHub()
+            else -> showExitConfirm = true
         }
     }
 
@@ -339,6 +349,7 @@ fun RiskMatchWorkspaceScreen(
                 onOpenRoomChat = { onSetRoomChatOpen(true) },
                 onOpenCommanders = { onSetCommandersSheetOpen(true) },
                 onOpenObjectives = { onSetObjectivesSheetOpen(true) },
+                onOpenMatchMenu = { showMatchMenu = true },
                 onExitMatch = {
                     if (displayPhase == RiskPhase.GAME_OVER) {
                         onExitToHub()
@@ -695,6 +706,103 @@ fun RiskMatchWorkspaceScreen(
             onSendMessage = onSendRoomChat,
             onClearError = onClearRoomChatError,
             onDismiss = { onSetRoomChatOpen(false) },
+        )
+    }
+
+    if (showMatchMenu) {
+        val riskTitle = remember(strings.isPersian) {
+            GameCatalog.gameById(GameCatalog.RISK_ID)?.title(strings.isPersian) ?: "Risk: Global Conquest"
+        }
+        val modeLabel = when (state.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> appStrings.modeLabelPassAndPlay
+            GameMode.NEARBY_LOCAL -> appStrings.modeLabelNearbyLocal
+            GameMode.ONLINE -> appStrings.modeLabelOnline
+        }
+        val riskTools = buildList {
+            add(
+                GuildMenuActionItem(
+                    id = "risk_cards",
+                    title = strings.cardsLabel,
+                    subtitle = if (strings.isPersian) "کارت‌های نبرد و تعویض ست" else "Territory cards & set trade-in",
+                    icon = Icons.Default.Style,
+                    badgeText = strings.digits(hudViewingPlayer?.cards?.size ?: 0),
+                    accent = BurnishedGold,
+                    onClick = { onSetCardsSheetOpen(true) },
+                ),
+            )
+            if (state.isRevisedMode()) {
+                add(
+                    GuildMenuActionItem(
+                        id = "risk_objectives",
+                        title = strings.objectivesLabel,
+                        subtitle = if (strings.isPersian) "مأموریت‌های تاکتیکی و پیشرفت" else "Revised tactical objectives board",
+                        icon = Icons.Default.EmojiEvents,
+                        accent = ImperialJade,
+                        onClick = { onSetObjectivesSheetOpen(true) },
+                    ),
+                )
+            } else if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
+                add(
+                    GuildMenuActionItem(
+                        id = "risk_mission",
+                        title = strings.missionLabel,
+                        subtitle = if (strings.isPersian) "پرونده مأموریت محرمانه" else "View secret mission dossier",
+                        icon = Icons.Default.MilitaryTech,
+                        accent = BurnishedGold,
+                        onClick = { onSetMissionDialogOpen(true) },
+                    ),
+                )
+            }
+            add(
+                GuildMenuActionItem(
+                    id = "risk_commanders",
+                    title = strings.commandersRosterBtn,
+                    subtitle = if (strings.isPersian) "فهرست فرماندهان، اتصال و ربات‌ها" else "Commanders roster & standings",
+                    icon = Icons.Default.Groups,
+                    badgeText = strings.digits(state.players.count { !it.isEliminated }),
+                    accent = BurnishedGold,
+                    onClick = { onSetCommandersSheetOpen(true) },
+                ),
+            )
+            add(
+                GuildMenuActionItem(
+                    id = "risk_battle_log",
+                    title = strings.battleLogLabel,
+                    subtitle = if (strings.isPersian) "تاریخچه نبردها و فتوحات" else "Expand or hide war chronicle log",
+                    icon = Icons.Default.History,
+                    badgeText = strings.digits(state.battleLog.size),
+                    accent = BurnishedGold,
+                    onClick = onToggleBattleLog,
+                ),
+            )
+            add(
+                GuildMenuActionItem(
+                    id = "risk_rival_dice",
+                    title = if (strings.isPersian) "نمایش تاس سایر بازیکنان" else "Show Rival Dice Rolls",
+                    subtitle = if (strings.isPersian) "انیمیشن نبرد ربات‌ها و رقبا" else "Watch animated combat dice for bots & rivals",
+                    icon = Icons.Default.Casino,
+                    accent = if (uiState.showOtherPlayersDiceRolls) ImperialJade else BurnishedGold,
+                    isToggle = true,
+                    checked = uiState.showOtherPlayersDiceRolls,
+                    onClick = onToggleOtherPlayersDiceRolls,
+                ),
+            )
+        }
+        GuildInGameMenuSheet(
+            gameTitle = riskTitle,
+            statusLabel = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())}",
+            modeLabel = modeLabel,
+            soundEnabled = soundEnabled,
+            onToggleSound = onToggleSound,
+            onOpenRules = { onSetRulesDialogOpen(true) },
+            onLeaveTable = {
+                if (displayPhase == RiskPhase.GAME_OVER) onExitToHub() else showExitConfirm = true
+            },
+            onDismiss = { showMatchMenu = false },
+            showRoomChat = isOnlineMatch,
+            unreadChatCount = roomChatState.unreadCount,
+            onOpenRoomChat = { onSetRoomChatOpen(true) },
+            gameActions = riskTools,
         )
     }
 

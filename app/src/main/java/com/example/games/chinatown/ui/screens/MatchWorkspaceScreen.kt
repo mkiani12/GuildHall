@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -106,6 +107,9 @@ import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.core.theme.clanColor
 import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GuildInGameMenuSheet
+import com.example.core.ui.GuildMenuActionItem
+import com.example.core.ui.GuildTopHudMenuButton
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.MatchRecoveryOverlay
@@ -207,6 +211,7 @@ fun MatchWorkspaceScreen(
     var consoleDetent by rememberSaveable { mutableStateOf(ConsoleDetent.SPLIT) }
     var lastSeenLedgerSize by remember(gameState.sessionId) { mutableIntStateOf(gameState.ledger.size) }
     var showTradeDeskModal by remember { mutableStateOf(false) }
+    var showMatchMenu by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
     var showRoomChat by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
@@ -436,6 +441,10 @@ fun MatchWorkspaceScreen(
                             onShowRules = {
                                 haptics.cardTap()
                                 showRules = true
+                            },
+                            onOpenMatchMenu = {
+                                haptics.cardTap()
+                                showMatchMenu = true
                             },
                             onRequestExit = {
                                 haptics.cardTap()
@@ -796,6 +805,45 @@ fun MatchWorkspaceScreen(
         )
     }
 
+    if (showMatchMenu) {
+        val chinatownTitle = remember(strings.isPersian) {
+            GameCatalog.gameById(GameCatalog.CHINATOWN_ID)?.title(strings.isPersian) ?: "Chinatown 1965"
+        }
+        val modeLabel = when (gameState.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> strings.modeLabelPassAndPlay
+            GameMode.NEARBY_LOCAL -> strings.modeLabelNearbyLocal
+            GameMode.ONLINE -> strings.modeLabelOnline
+        }
+        val chinatownTools = buildList {
+            if (phase == GamePhase.TRADE) {
+                add(
+                    GuildMenuActionItem(
+                        id = "chinatown_trade_desk",
+                        title = if (strings.isPersian) "میز مذاکره و معامله" else "Open Trade Desk",
+                        subtitle = if (strings.isPersian) "ساخت یا بررسی پیشنهادهای مبادله" else "Create or review active trade offers",
+                        icon = Icons.Default.SwapHoriz,
+                        accent = BurnishedGold,
+                        onClick = { showTradeDeskModal = true },
+                    ),
+                )
+            }
+        }
+        GuildInGameMenuSheet(
+            gameTitle = chinatownTitle,
+            statusLabel = "${strings.yearBadge(gameState.year)} · ${strings.phaseTitle(phase)}",
+            modeLabel = modeLabel,
+            soundEnabled = soundEnabled,
+            onToggleSound = onToggleSound,
+            onOpenRules = { showRules = true },
+            onLeaveTable = { showExitConfirm = true },
+            onDismiss = { showMatchMenu = false },
+            showRoomChat = hasOnlineRoomChat,
+            unreadChatCount = uiState.roomChatState.unreadCount,
+            onOpenRoomChat = { showRoomChat = true },
+            gameActions = chinatownTools,
+        )
+    }
+
     if (showRules) {
         RulesReferenceBottomSheet(onDismiss = { showRules = false })
     }
@@ -900,6 +948,7 @@ private fun MatchTopHud(
     onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
     onViewPlayerProfile: (String) -> Unit = {},
     onShowRules: () -> Unit,
+    onOpenMatchMenu: () -> Unit = onShowRules,
     onRequestExit: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -941,13 +990,13 @@ private fun MatchTopHud(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showChatButton) {
                         IconButton(
                             onClick = onOpenChat,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(44.dp)
                                 .testTag("match_room_chat_button"),
                         ) {
                             BadgedBox(
@@ -971,45 +1020,14 @@ private fun MatchTopHud(
                             }
                         }
                     }
-                    IconButton(
-                        onClick = onToggleSound,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("match_sound_toggle_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = if (soundEnabled) strings.soundOnLabel else strings.soundOffLabel,
-                            tint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.55f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onShowRules,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("match_rules_button"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = strings.rulesButton,
-                            tint = IvoryCardSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onRequestExit,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("match_exit_button"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = strings.leaveButton,
-                            tint = IvoryCardSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    GuildTopHudMenuButton(
+                        onClick = onOpenMatchMenu,
+                        size = 42.dp,
+                        badgeCount = if (showChatButton) unreadChatCount else 0,
+                        tint = BurnishedGoldBright,
+                        containerColor = MahoganyInk.copy(alpha = 0.85f),
+                        testTag = "guild_match_menu_btn",
+                    )
                 }
             }
 

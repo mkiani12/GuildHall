@@ -94,12 +94,15 @@ import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.core.ui.BrassOrnamentDivider
-import com.example.core.ui.GildedCornerOrnamentCanvas
+import com.example.core.ui.GuildLobbyBottomBar
+import com.example.core.ui.GuildLobbyHeader
+import com.example.core.ui.GuildLobbyScaffold
+import com.example.core.ui.GuildLobbySettingsSummaryCard
+import com.example.core.ui.GuildMatchSettingsSheet
+import com.example.core.ui.GuildMenuSectionHeader
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.ResumeOrRestartMatchDialog
-import com.example.core.ui.TabletopAtmosphereBackground
-import com.example.core.ui.TranslucentObsidianChip
 import com.example.core.preparation.GamePreparationOverlay
 import com.example.core.preparation.GamePreparationToggleCard
 import com.example.core.voice.NearbyHostVoicePolicyCard
@@ -111,190 +114,217 @@ import com.example.games.mars.viewmodel.MarsSessionViewModel
 import com.example.games.mars.viewmodel.MarsUiState
 
 /**
- * Shared GuildHall gilded curved header matching Risk and Chinatown lobbies.
+ * Shared Terraforming Mars Match Settings panel rendered inside [GuildMatchSettingsSheet]
+ * for both Pass & Play and Nearby P2P lobbies (zero options removed).
  */
 @Composable
-private fun MarsGuildLobbyHeader(
-    title: String,
-    subtitle: String,
-    badgeText: String,
-    leadingIcon: ImageVector,
-    backTestTag: String,
-    onBack: () -> Unit,
+private fun MarsMatchSettingsContent(
+    uiState: MarsUiState,
+    strings: MarsStringBundle,
+    canEdit: Boolean,
+    isSolo: Boolean,
+    isNearby: Boolean,
+    nearbyState: NearbyConnectionUiState? = null,
+    viewModel: MarsSessionViewModel,
 ) {
-    val appStrings = LocalAppStrings.current
-    val haptics = rememberBoardHaptics()
-    val headerShape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
+    GuildMenuSectionHeader(
+        title = if (strings.isPersian) "قوانین و بسته‌های الحاقی" else "RULESET & EXPANSIONS",
+        icon = Icons.Default.Tune,
+    )
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(12.dp, headerShape)
-            .clip(headerShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        MarsPalette.Mahogany_FF1F110E,
-                        MarsPalette.Mahogany_FF391412,
-                        MarsPalette.Mahogany_FF1A0E0C,
-                    ),
-                ),
-            )
-            .border(
-                width = 1.4.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        BurnishedGold.copy(alpha = 0.45f),
-                        BurnishedGoldBright.copy(alpha = 0.85f),
-                    ),
-                ),
-                shape = headerShape,
-            ),
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        GildedCornerOrnamentCanvas(
-            modifier = Modifier
-                .matchParentSize()
-                .statusBarsPadding(),
-            color = BurnishedGoldBright.copy(alpha = 0.55f),
-            inset = 10.dp,
-            armLength = 12.dp,
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MahoganyInk.copy(alpha = 0.88f),
-                border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.8f)),
-                modifier = Modifier.size(48.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = {
-                        haptics.cardTap()
-                        onBack()
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag(backTestTag),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = appStrings.backLabel,
-                        tint = IvoryCardSurface,
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        tint = BurnishedGoldBright,
-                        modifier = Modifier.size(15.dp),
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (uiState.corporateEraEnabled || isSolo) strings.corporateEraLabel else strings.standardRulesLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = if (appStrings.isPersian) 0.sp else 1.1.sp,
-                        ),
-                        color = BurnishedGoldBright,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = if (strings.isPersian) "تولید پایه ۰ و کل ۲۰۸ کارت رسمی" else "0 starting production & full 208-card deck",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
+                Switch(
+                    checked = uiState.corporateEraEnabled || isSolo,
+                    enabled = canEdit && !isSolo,
+                    onCheckedChange = { viewModel.setCorporateEra(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = IvoryCardSurface,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
                     ),
-                    color = IvoryCardSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag(if (isNearby) "mars_nearby_corp_era_switch" else "mars_corp_era_switch"),
                 )
             }
 
-            TranslucentObsidianChip(
-                borderColor = BurnishedGoldBright.copy(alpha = 0.72f),
-                backgroundColor = MarsPalette.AlphaCCMahogany_CC120908,
+            if (!isSolo) {
+                BrassOrnamentDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.draftToggleLabel,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (strings.isPersian) "درفت نوبتی ۴ کارت از نسل دوم" else "Alternating 4-card draft from Generation 2",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = uiState.draftEnabled,
+                        enabled = canEdit,
+                        onCheckedChange = { viewModel.setDraftEnabled(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = IvoryCardSurface,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier.testTag(if (isNearby) "mars_nearby_draft_switch" else "mars_draft_switch"),
+                    )
+                }
+            }
+
+            BrassOrnamentDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Default.Groups,
-                    contentDescription = null,
-                    tint = BurnishedGoldBright,
-                    modifier = Modifier.size(15.dp),
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.preludeToggleLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = strings.preludeToggleSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.preludeEnabled,
+                    enabled = canEdit,
+                    onCheckedChange = { viewModel.setPreludeEnabled(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = IvoryCardSurface,
+                        checkedTrackColor = MarsTokens.CardPreludePink,
+                    ),
+                    modifier = Modifier.testTag(if (isNearby) "mars_nearby_prelude_toggle_switch" else "mars_prelude_toggle_switch"),
                 )
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = IvoryCardSurface,
-                    maxLines = 1,
-                    softWrap = false,
+            }
+
+            BrassOrnamentDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.expansionsToggleLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = strings.expansionsToggleSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.bonusExpansionsEnabled,
+                    enabled = canEdit,
+                    onCheckedChange = { viewModel.setBonusExpansionsEnabled(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = IvoryCardSurface,
+                        checkedTrackColor = MarsTokens.OceanCerulean,
+                    ),
+                    modifier = Modifier.testTag(if (isNearby) "mars_nearby_expansions_toggle_switch" else "mars_expansions_toggle_switch"),
                 )
             }
         }
     }
+
+    if (!isSolo) {
+        GamePreparationToggleCard(
+            enabled = uiState.preparationStageEnabled,
+            canEdit = canEdit,
+            isPersian = strings.isPersian,
+            onToggle = viewModel::setPreparationStageEnabled,
+            switchTestTag = if (isNearby) "mars_nearby_prep_toggle_switch" else "mars_prep_toggle_switch",
+        )
+    }
+
+    if (isNearby && nearbyState != null) {
+        NearbyHostVoicePolicyCard(
+            isHost = nearbyState.role == NearbyRole.HOST,
+            isConnectedToHost = nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId != null,
+            voiceChatEnabled = uiState.nearbyVoiceChatEnabled,
+            isPersian = strings.isPersian,
+            onToggleVoiceChat = { viewModel.toggleNearbyVoiceChat(it) },
+        )
+    }
 }
 
-@Composable
-private fun MarsGuildSectionHeading(
-    title: String,
-    icon: ImageVector,
-    isPersian: Boolean,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = LacquerRed.copy(alpha = 0.14f),
-            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
-            modifier = Modifier.size(28.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = BurnishedGold,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = if (isPersian) 0.sp else 0.9.sp,
-            ),
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+private fun buildMarsSummaryPills(
+    uiState: MarsUiState,
+    strings: MarsStringBundle,
+    isSolo: Boolean,
+    includeVoicePolicy: Boolean = false,
+): List<String> = buildList {
+    add(
+        if (uiState.corporateEraEnabled || isSolo) {
+            if (strings.isPersian) "عصر شرکت‌ها" else "Corporate Era"
+        } else {
+            if (strings.isPersian) "قوانین استاندارد" else "Standard Rules"
+        },
+    )
+    if (!isSolo && uiState.draftEnabled) {
+        add(if (strings.isPersian) "درفت فعال" else "Draft On")
+    }
+    if (uiState.preludeEnabled) {
+        add(if (strings.isPersian) "پیش‌درآمد" else "Prelude")
+    }
+    if (uiState.bonusExpansionsEnabled) {
+        add(if (strings.isPersian) "الحاقی‌های اضافه" else "Bonus Expansions")
+    }
+    if (!isSolo && uiState.preparationStageEnabled) {
+        add(if (strings.isPersian) "آماده‌سازی نوبت" else "Turn Prep")
+    }
+    if (includeVoicePolicy) {
+        add(
+            if (uiState.nearbyVoiceChatEnabled) {
+                if (strings.isPersian) "گفتگوی صوتی روشن" else "Voice Chat On"
+            } else {
+                if (strings.isPersian) "گفتگوی صوتی خاموش" else "Voice Chat Off"
+            },
         )
     }
 }
 
 /**
  * Pass & Play and 14-Generation Solo Terraforming Setup Screen.
- * Follows the unified GuildHall tabletop design system (Light & Dark adaptive).
+ * Follows the unified GuildHall Menu UI/UX Standard (uncluttered lobby + Match Settings sheet).
  */
 @Composable
 fun MarsPassAndPlaySetupScreen(
@@ -312,9 +342,11 @@ fun MarsPassAndPlaySetupScreen(
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { MarsStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
-    val isDark = LocalIsDarkTheme.current
     var showResumeDialog by remember { mutableStateOf(false) }
-    BackHandler { onBack() }
+    var showMatchSettings by remember { mutableStateOf(false) }
+    BackHandler {
+        if (showMatchSettings) showMatchSettings = false else onBack()
+    }
 
     val seatCountLabel = if (uiState.isSoloSelected) {
         if (strings.isPersian) "تک‌نفره" else "1P Solo"
@@ -323,318 +355,122 @@ fun MarsPassAndPlaySetupScreen(
     }
     val botCount = if (uiState.isSoloSelected) 0 else uiState.passAndPlaySeats.count { it.isBot }
     val humanCount = if (uiState.isSoloSelected) 1 else uiState.passAndPlaySeats.size - botCount
+    val soloGenCount = if (uiState.preludeEnabled) 12 else 14
+    val totalCorpsDisplay = 12 + (if (uiState.preludeEnabled) 5 else 0) + (if (uiState.bonusExpansionsEnabled) 7 else 0)
+    val baseCards = if (uiState.corporateEraEnabled || uiState.isSoloSelected) 208 else 137
+    val totalCardsDisplay = baseCards + (if (uiState.preludeEnabled) 42 else 0) + (if (uiState.bonusExpansionsEnabled) 55 else 0)
+    val summaryPills = remember(
+        uiState.corporateEraEnabled,
+        uiState.isSoloSelected,
+        uiState.draftEnabled,
+        uiState.preludeEnabled,
+        uiState.bonusExpansionsEnabled,
+        uiState.preparationStageEnabled,
+        strings.isPersian,
+    ) {
+        buildMarsSummaryPills(uiState, strings, isSolo = uiState.isSoloSelected)
+    }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            Surface(
-                color = if (isDark) MarsPalette.AlphaF5Mahogany_F5180E0C else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                shadowElevation = 14.dp,
-                border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.55f)),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 580.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (uiState.isSoloSelected) strings.soloLabel else strings.multiplayerLabel,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = if (strings.isPersian) {
-                                "$humanCount انسان · $botCount ربات"
-                            } else {
-                                "$humanCount Human · $botCount AI"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-
-                    BeveledLacquerCtaButton(
-                        onClick = {
-                            haptics.cardTap()
-                            if (savedLocalMatch != null) {
-                                showResumeDialog = true
-                            } else {
-                                viewModel.startLocalMatch()
-                                if (viewModel.uiState.value.matchState != null) {
-                                    onStartMatch()
-                                }
-                            }
-                        },
-                        cornerRadius = 16.dp,
-                        contentPaddingVertical = 12.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 580.dp)
-                            .heightIn(min = 54.dp)
-                            .testTag("mars_launch_mission_btn"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.RocketLaunch,
-                            contentDescription = null,
-                            tint = IvoryCardSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = strings.launchMissionBtn,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
-                            ),
-                            color = IvoryCardSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
+    GuildLobbyScaffold(
+        title = strings.title,
+        subtitle = if (strings.isPersian) {
+            "اطلس ۶۱ خانه‌ای · $totalCorpsDisplay شرکت · $totalCardsDisplay کارت"
+        } else {
+            "61-Hex Tharsis Atlas · $totalCorpsDisplay Corps · $totalCardsDisplay Cards"
         },
-    ) { innerPadding ->
-        TabletopAtmosphereBackground(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("mars_pass_play_setup"),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = innerPadding.calculateBottomPadding()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                    val soloGenCount = if (uiState.preludeEnabled) 12 else 14
-                    val totalCorpsDisplay = 12 + (if (uiState.preludeEnabled) 5 else 0) + (if (uiState.bonusExpansionsEnabled) 7 else 0)
-                    val baseCards = if (uiState.corporateEraEnabled || uiState.isSoloSelected) 208 else 137
-                    val totalCardsDisplay = baseCards + (if (uiState.preludeEnabled) 42 else 0) + (if (uiState.bonusExpansionsEnabled) 55 else 0)
-                    MarsGuildLobbyHeader(
-                        title = strings.title,
-                        subtitle = if (strings.isPersian) {
-                            "اطلس ۶۱ خانه‌ای · $totalCorpsDisplay شرکت · $totalCardsDisplay کارت"
-                        } else {
-                            "61-HEX THARSIS ATLAS · $totalCorpsDisplay CORPS · $totalCardsDisplay CARDS"
-                        },
-                        badgeText = seatCountLabel,
-                        leadingIcon = Icons.Default.Public,
-                        backTestTag = "mars_setup_back_btn",
-                        onBack = onBack,
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .widthIn(max = 620.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        // Mode Switcher: 14-Gen / 12-Gen Solo vs 2-5 Players
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            ModeSelectionCard(
-                                icon = Icons.Default.Public,
-                                title = strings.soloModeTitle(uiState.preludeEnabled),
-                                subtitle = if (strings.isPersian) "شروع TR ۱۴ · $soloGenCount نسل مهلت" else "TR 14 · ${soloGenCount}-Gen Race",
-                                selected = uiState.isSoloSelected,
-                                accent = ImperialJade,
-                                onClick = {
-                                    haptics.cardTap()
-                                    viewModel.setSoloMode(true)
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("mars_mode_solo_btn"),
-                            )
-                        ModeSelectionCard(
-                            icon = Icons.Default.Groups,
-                            title = strings.multiplayerLabel,
-                            subtitle = if (strings.isPersian) "انسان + ربات هوشمند" else "Humans + Smart AI",
-                            selected = !uiState.isSoloSelected,
-                            accent = LacquerRed,
-                            onClick = {
-                                haptics.cardTap()
-                                viewModel.setSoloMode(false)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("mars_mode_multi_btn"),
-                        )
-                    }
-
-                    // Ruleset & Draft Configuration Card
-                    MarsGuildSectionHeading(
-                        title = if (strings.isPersian) "تنظیمات ماموریت" else "MISSION CONFIGURATION",
-                        icon = Icons.Default.Tune,
-                        isPersian = strings.isPersian,
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.55f)),
-                        shadowElevation = 3.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (uiState.corporateEraEnabled || uiState.isSoloSelected) strings.corporateEraLabel else strings.standardRulesLabel,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = if (strings.isPersian) "تولید پایه ۰ و کل ۲۰۸ کارت رسمی" else "0 starting production & full 208-card deck",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(
-                                    checked = uiState.corporateEraEnabled || uiState.isSoloSelected,
-                                    enabled = !uiState.isSoloSelected,
-                                    onCheckedChange = { viewModel.setCorporateEra(it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = IvoryCardSurface,
-                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                    ),
-                                )
-                            }
-
-                            if (!uiState.isSoloSelected) {
-                                BrassOrnamentDivider()
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = strings.draftToggleLabel,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            text = if (strings.isPersian) "درفت نوبتی ۴ کارت از نسل دوم" else "Alternating 4-card draft from Generation 2",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Switch(
-                                        checked = uiState.draftEnabled,
-                                        onCheckedChange = { viewModel.setDraftEnabled(it) },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = IvoryCardSurface,
-                                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                        ),
-                                    )
-                                }
-                            }
-
-                            BrassOrnamentDivider()
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = strings.preludeToggleLabel,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = strings.preludeToggleSubtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(
-                                    checked = uiState.preludeEnabled,
-                                    onCheckedChange = { viewModel.setPreludeEnabled(it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = IvoryCardSurface,
-                                        checkedTrackColor = MarsTokens.CardPreludePink,
-                                    ),
-                                    modifier = Modifier.testTag("mars_prelude_toggle_switch"),
-                                )
-                            }
-
-                            BrassOrnamentDivider()
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = strings.expansionsToggleLabel,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = strings.expansionsToggleSubtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(
-                                    checked = uiState.bonusExpansionsEnabled,
-                                    onCheckedChange = { viewModel.setBonusExpansionsEnabled(it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = IvoryCardSurface,
-                                        checkedTrackColor = MarsTokens.OceanCerulean,
-                                    ),
-                                    modifier = Modifier.testTag("mars_expansions_toggle_switch"),
-                                )
-                            }
+        leadingIcon = Icons.Default.Public,
+        backTestTag = "mars_setup_back_btn",
+        onBack = onBack,
+        badgeText = seatCountLabel,
+        onOpenSettings = { showMatchSettings = true },
+        settingsTestTag = "mars_pnp_settings_btn",
+        rootTestTag = "mars_pass_play_setup",
+        bottomBar = {
+            GuildLobbyBottomBar(
+                leftSummary = if (uiState.isSoloSelected) strings.soloLabel else strings.multiplayerLabel,
+                rightSummary = if (strings.isPersian) {
+                    "$humanCount انسان · $botCount ربات"
+                } else {
+                    "$humanCount Human · $botCount AI"
+                },
+                ctaLabel = strings.launchMissionBtn,
+                ctaIcon = Icons.Default.RocketLaunch,
+                ctaTestTag = "mars_launch_mission_btn",
+                onCtaClick = {
+                    if (savedLocalMatch != null) {
+                        showResumeDialog = true
+                    } else {
+                        viewModel.startLocalMatch()
+                        if (viewModel.uiState.value.matchState != null) {
+                            onStartMatch()
                         }
                     }
+                },
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Mode Switcher: 14-Gen / 12-Gen Solo vs 2-5 Players
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ModeSelectionCard(
+                    icon = Icons.Default.Public,
+                    title = strings.soloModeTitle(uiState.preludeEnabled),
+                    subtitle = if (strings.isPersian) "شروع TR ۱۴ · $soloGenCount نسل مهلت" else "TR 14 · ${soloGenCount}-Gen Race",
+                    selected = uiState.isSoloSelected,
+                    accent = ImperialJade,
+                    onClick = {
+                        haptics.cardTap()
+                        viewModel.setSoloMode(true)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mars_mode_solo_btn"),
+                )
+                ModeSelectionCard(
+                    icon = Icons.Default.Groups,
+                    title = strings.multiplayerLabel,
+                    subtitle = if (strings.isPersian) "انسان + ربات هوشمند" else "Humans + Smart AI",
+                    selected = !uiState.isSoloSelected,
+                    accent = LacquerRed,
+                    onClick = {
+                        haptics.cardTap()
+                        viewModel.setSoloMode(false)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mars_mode_multi_btn"),
+                )
+            }
 
-                    if (!uiState.isSoloSelected) {
-                        GamePreparationToggleCard(
-                            enabled = uiState.preparationStageEnabled,
-                            canEdit = true,
-                            isPersian = strings.isPersian,
-                            onToggle = viewModel::setPreparationStageEnabled,
-                            switchTestTag = "mars_prep_toggle_switch",
-                        )
-                    }
+            // Clean Match Settings Summary Card -> opens GuildMatchSettingsSheet
+            GuildLobbySettingsSummaryCard(
+                title = if (strings.isPersian) "تنظیمات ماموریت" else "Match Settings",
+                subtitle = if (strings.isPersian) {
+                    "قوانین، درفت، پیش‌درآمد، الحاقی‌ها و آماده‌سازی"
+                } else {
+                    "Ruleset, Draft, Prelude, Expansions & Turn Prep"
+                },
+                summaryPills = summaryPills,
+                customizeLabel = if (strings.isPersian) "سفارشی‌سازی" else "Customize",
+                summaryTestTag = "mars_pnp_settings_summary",
+                onClick = { showMatchSettings = true },
+            )
 
-                    // Player Count & Roster (2-5 Players)
-                    if (!uiState.isSoloSelected) {
-                        MarsGuildSectionHeading(
-                            title = if (strings.isPersian) "تعداد شرکت‌ها و بازیکنان" else "MEGACORPORATION SEATS",
-                            icon = Icons.Default.Groups,
-                            isPersian = strings.isPersian,
-                        )
+            // Player Count & Roster (2-5 Players)
+            if (!uiState.isSoloSelected) {
+                GuildMenuSectionHeader(
+                    title = if (strings.isPersian) "تعداد شرکت‌ها و بازیکنان" else "MEGACORPORATION SEATS",
+                    icon = Icons.Default.Groups,
+                )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -789,9 +625,25 @@ fun MarsPassAndPlaySetupScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+
+    if (showMatchSettings) {
+        GuildMatchSettingsSheet(
+            title = if (strings.isPersian) "تنظیمات ماموریت مریخ" else "Terraforming Mars Settings",
+            subtitle = if (strings.isPersian) "تغییرات فوراً روی میز اعمال می‌شوند" else "Ruleset & expansions apply immediately",
+            onDismiss = { showMatchSettings = false },
+            sheetTestTag = "mars_match_settings_sheet",
+        ) {
+            MarsMatchSettingsContent(
+                uiState = uiState,
+                strings = strings,
+                canEdit = true,
+                isSolo = uiState.isSoloSelected,
+                isNearby = false,
+                viewModel = viewModel,
+            )
         }
     }
 
@@ -921,9 +773,12 @@ fun MarsNearbyLobbyScreen(
     val haptics = rememberBoardHaptics()
     val requiredPerms = remember { NearbyRadioHelper.requiredPermissions() }
     var showHostLeaveConfirm by remember { mutableStateOf(false) }
+    var showMatchSettings by remember { mutableStateOf(false) }
 
     val handleBackRequest: () -> Unit = {
-        if (nearbyState.role == NearbyRole.HOST) {
+        if (showMatchSettings) {
+            showMatchSettings = false
+        } else if (nearbyState.role == NearbyRole.HOST) {
             showHostLeaveConfirm = true
         } else {
             viewModel.stopNearbySession()
@@ -940,421 +795,314 @@ fun MarsNearbyLobbyScreen(
 
     BackHandler { handleBackRequest() }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { _ ->
-        TabletopAtmosphereBackground(
+    val showSettingsEntry = nearbyState.role == NearbyRole.HOST || nearbyState.role == NearbyRole.GUEST
+    val nearbySummaryPills = remember(
+        uiState.corporateEraEnabled,
+        uiState.draftEnabled,
+        uiState.preludeEnabled,
+        uiState.bonusExpansionsEnabled,
+        uiState.preparationStageEnabled,
+        uiState.nearbyVoiceChatEnabled,
+        strings.isPersian,
+    ) {
+        buildMarsSummaryPills(uiState, strings, isSolo = false, includeVoicePolicy = true)
+    }
+
+    GuildLobbyScaffold(
+        title = "${strings.title} · ${if (strings.isPersian) "شبکه محلی" else "Nearby P2P"}",
+        subtitle = nearbyState.statusMessage.ifBlank {
+            if (strings.isPersian) "بلوتوث و وای‌فای مستقیم بدون اینترنت" else "Bluetooth & Wi-Fi Direct Table"
+        },
+        leadingIcon = Icons.Default.BluetoothConnected,
+        backTestTag = "mars_nearby_back_btn",
+        onBack = handleBackRequest,
+        badgeText = "${uiState.nearbyRoster.size}/5",
+        onOpenSettings = if (showSettingsEntry) {
+            { showMatchSettings = true }
+        } else null,
+        settingsTestTag = "mars_nearby_settings_btn",
+        rootTestTag = "mars_nearby_lobby",
+        bottomBar = {
+            if (nearbyState.role == NearbyRole.HOST && uiState.nearbyRoster.isNotEmpty()) {
+                val aiCount = uiState.nearbyRoster.count { it.isBot }
+                val humanCount = uiState.nearbyRoster.size - aiCount
+                GuildLobbyBottomBar(
+                    leftSummary = if (strings.isPersian) "میزبان شبکه محلی" else "Nearby Host Table",
+                    rightSummary = if (strings.isPersian) "$humanCount انسان · $aiCount ربات" else "$humanCount Human · $aiCount AI",
+                    ctaLabel = if (strings.isPersian) "شروع بازی" else "Launch Match",
+                    ctaIcon = Icons.Default.PlayArrow,
+                    ctaEnabled = uiState.nearbyRoster.size >= 2,
+                    ctaTestTag = "mars_nearby_launch_btn",
+                    onCtaClick = { viewModel.startNearbyMatch() },
+                )
+            }
+        },
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .testTag("mars_nearby_lobby"),
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                MarsGuildLobbyHeader(
-                    title = "${strings.title} · ${if (strings.isPersian) "شبکه محلی" else "Nearby P2P"}",
-                    subtitle = nearbyState.statusMessage.ifBlank {
-                        if (strings.isPersian) "بلوتوث و وای‌فای مستقیم بدون اینترنت" else "BLUETOOTH & WI-FI DIRECT TABLE"
-                    },
-                    badgeText = "${uiState.nearbyRoster.size}/5",
-                    leadingIcon = Icons.Default.BluetoothConnected,
-                    backTestTag = "mars_nearby_back_btn",
-                    onBack = handleBackRequest,
-                )
+            nearbyState.errorMessage?.let { err ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.2.dp, LacquerRed),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                },
+                                border = BorderStroke(1.dp, BurnishedGold),
+                            ) { Text("Bluetooth", fontSize = 11.sp) }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                },
+                                border = BorderStroke(1.dp, BurnishedGold),
+                            ) { Text("Wi-Fi", fontSize = 11.sp) }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                },
+                                border = BorderStroke(1.dp, BurnishedGold),
+                            ) { Text("App Settings", fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
 
-                Column(
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                BeveledLacquerCtaButton(
+                    onClick = {
+                        haptics.cardTap()
+                        hostPermLauncher.launch(requiredPerms)
+                    },
+                    shimmer = false,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.BluetoothConnected, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = if (strings.isPersian) "میزبانی میز" else "Host Table",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        haptics.cardTap()
+                        scanPermLauncher.launch(requiredPerms)
+                    },
+                    border = BorderStroke(1.3.dp, BurnishedGold),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .widthIn(max = 620.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .heightIn(min = 48.dp),
                 ) {
-                    nearbyState.errorMessage?.let { err ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-                            border = BorderStroke(1.2.dp, LacquerRed),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = err,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                        },
-                                        border = BorderStroke(1.dp, BurnishedGold),
-                                    ) { Text("Bluetooth", fontSize = 11.sp) }
-                                    OutlinedButton(
-                                        onClick = {
-                                            runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                        },
-                                        border = BorderStroke(1.dp, BurnishedGold),
-                                    ) { Text("Wi-Fi", fontSize = 11.sp) }
-                                    OutlinedButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                                )
-                                            }
-                                        },
-                                        border = BorderStroke(1.dp, BurnishedGold),
-                                    ) { Text("App Settings", fontSize = 11.sp) }
-                                }
-                            }
-                        }
-                    }
+                    Icon(Icons.Default.WifiFind, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (strings.isPersian) "جستجوی میز" else "Scan Tables",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        BeveledLacquerCtaButton(
-                            onClick = {
-                                haptics.cardTap()
-                                hostPermLauncher.launch(requiredPerms)
-                            },
-                            shimmer = false,
-                            cornerRadius = 14.dp,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Default.BluetoothConnected, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = if (strings.isPersian) "میزبانی میز" else "Host Table",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                color = IvoryCardSurface,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                haptics.cardTap()
-                                scanPermLauncher.launch(requiredPerms)
-                            },
-                            border = BorderStroke(1.3.dp, BurnishedGold),
-                            shape = RoundedCornerShape(14.dp),
+            if (nearbyState.discoveredTables.isNotEmpty()) {
+                GuildMenuSectionHeader(
+                    title = if (strings.isPersian) "میزهای یافت‌شده" else "DISCOVERED TABLES",
+                    icon = Icons.Default.WifiFind,
+                )
+                nearbyState.discoveredTables.forEach { table ->
+                    Surface(
+                        onClick = {
+                            haptics.cardTap()
+                            viewModel.joinNearbyTable(table.endpointId, table.tableName)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.3.dp, ImperialJade),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.WifiFind, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (strings.isPersian) "جستجوی میز" else "Scan Tables",
+                                text = table.tableName,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (strings.isPersian) "ورود" else "JOIN",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = ImperialJade,
                                 maxLines = 1,
                                 softWrap = false,
                             )
                         }
                     }
+                }
+            }
 
-                    if (nearbyState.discoveredTables.isNotEmpty()) {
-                        MarsGuildSectionHeading(
-                            title = if (strings.isPersian) "میزهای یافت‌شده" else "DISCOVERED TABLES",
-                            icon = Icons.Default.WifiFind,
-                            isPersian = strings.isPersian,
-                        )
-                        nearbyState.discoveredTables.forEach { table ->
-                            Surface(
-                                onClick = {
-                                    haptics.cardTap()
-                                    viewModel.joinNearbyTable(table.endpointId, table.tableName)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.3.dp, ImperialJade),
-                                shadowElevation = 2.dp,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = table.tableName,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = if (strings.isPersian) "ورود" else "JOIN",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = ImperialJade,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
+            if (uiState.nearbyRoster.isNotEmpty()) {
+                if (showSettingsEntry) {
+                    GuildLobbySettingsSummaryCard(
+                        title = if (strings.isPersian) "تنظیمات ماموریت و صوت" else "Match Settings & Voice",
+                        subtitle = if (nearbyState.role == NearbyRole.HOST) {
+                            if (strings.isPersian) "قوانین، پیش‌درآمد، الحاقی‌ها و خط‌مشی صوتی" else "Ruleset, Prelude, Expansions & Voice Policy"
+                        } else {
+                            if (strings.isPersian) "مشاهده تنظیمات میزبان" else "View host match rules & voice policy"
+                        },
+                        summaryPills = nearbySummaryPills,
+                        customizeLabel = if (nearbyState.role == NearbyRole.HOST) {
+                            if (strings.isPersian) "سفارشی‌سازی" else "Customize"
+                        } else {
+                            if (strings.isPersian) "مشاهده" else "View"
+                        },
+                        summaryTestTag = "mars_nearby_settings_summary",
+                        onClick = { showMatchSettings = true },
+                    )
+                }
 
-                    if (uiState.nearbyRoster.isNotEmpty()) {
-                        MarsGuildSectionHeading(
-                            title = if (strings.isPersian) {
-                                "شرکت‌های نشسته (${uiState.nearbyRoster.size}/۵)"
-                            } else {
-                                "SEATED MEGACORPORATIONS (${uiState.nearbyRoster.size}/5)"
-                            },
-                            icon = Icons.Default.Groups,
-                            isPersian = strings.isPersian,
-                        )
-                        uiState.nearbyRoster.forEach { seat ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
-                                shadowElevation = 2.dp,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val seatColor = Color(MarsSessionViewModel.SEAT_COLORS[seat.colorIndex.coerceIn(0, 4)])
-                                    PixelAvatarMedallion(
-                                        avatarId = seat.avatarId,
-                                        ringColor = seatColor,
-                                        size = 34.dp,
-                                        isActive = seat.host,
-                                        isBot = seat.isBot,
-                                    )
-                                    val roleSuffix = when {
-                                        seat.host -> if (strings.isPersian) " (میزبان)" else " (Host)"
-                                        seat.isBot -> if (strings.isPersian) " (ربات)" else " (AI)"
-                                        else -> ""
-                                    }
-                                    Text(
-                                        text = "${seat.name}$roleSuffix",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (nearbyState.role == NearbyRole.HOST && seat.isBot) {
-                                        IconButton(
-                                            onClick = { viewModel.removeNearbyBotSeat(seat.id) },
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .testTag("mars_nearby_remove_bot_${seat.id}"),
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = if (strings.isPersian) "حذف ربات" else "Remove AI",
-                                                tint = MaterialTheme.colorScheme.error,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        NearbyHostVoicePolicyCard(
-                            isHost = nearbyState.role == NearbyRole.HOST,
-                            isConnectedToHost = nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId != null,
-                            voiceChatEnabled = uiState.nearbyVoiceChatEnabled,
-                            isPersian = strings.isPersian,
-                            onToggleVoiceChat = { viewModel.toggleNearbyVoiceChat(it) },
-                        )
-
-                        if (nearbyState.role == NearbyRole.HOST || nearbyState.role == NearbyRole.GUEST) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.2.dp, MarsTokens.CardPreludePink.copy(alpha = 0.65f)),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = if (uiState.corporateEraEnabled) strings.corporateEraLabel else strings.standardRulesLabel,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = if (strings.isPersian) "تولید پایه ۰ و کل ۲۰۸ کارت رسمی" else "0 starting production & full 208-card deck",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Switch(
-                                            checked = uiState.corporateEraEnabled,
-                                            enabled = nearbyState.role == NearbyRole.HOST,
-                                            onCheckedChange = { viewModel.setCorporateEra(it) },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = IvoryCardSurface,
-                                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                            ),
-                                            modifier = Modifier.testTag("mars_nearby_corp_era_switch"),
-                                        )
-                                    }
-                                    BrassOrnamentDivider()
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = strings.draftToggleLabel,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = if (strings.isPersian) "درفت نوبتی ۴ کارت از نسل دوم" else "Alternating 4-card draft from Generation 2",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Switch(
-                                            checked = uiState.draftEnabled,
-                                            enabled = nearbyState.role == NearbyRole.HOST,
-                                            onCheckedChange = { viewModel.setDraftEnabled(it) },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = IvoryCardSurface,
-                                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                            ),
-                                            modifier = Modifier.testTag("mars_nearby_draft_switch"),
-                                        )
-                                    }
-                                    BrassOrnamentDivider()
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = strings.preludeToggleLabel,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = strings.preludeToggleSubtitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Switch(
-                                            checked = uiState.preludeEnabled,
-                                            enabled = nearbyState.role == NearbyRole.HOST,
-                                            onCheckedChange = { viewModel.setPreludeEnabled(it) },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = IvoryCardSurface,
-                                                checkedTrackColor = MarsTokens.CardPreludePink,
-                                            ),
-                                            modifier = Modifier.testTag("mars_nearby_prelude_toggle_switch"),
-                                        )
-                                    }
-                                    BrassOrnamentDivider()
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = strings.expansionsToggleLabel,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = strings.expansionsToggleSubtitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Switch(
-                                            checked = uiState.bonusExpansionsEnabled,
-                                            enabled = nearbyState.role == NearbyRole.HOST,
-                                            onCheckedChange = { viewModel.setBonusExpansionsEnabled(it) },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = IvoryCardSurface,
-                                                checkedTrackColor = MarsTokens.OceanCerulean,
-                                            ),
-                                            modifier = Modifier.testTag("mars_nearby_expansions_toggle_switch"),
-                                        )
-                                    }
-                                }
-                            }
-                            GamePreparationToggleCard(
-                                enabled = uiState.preparationStageEnabled,
-                                canEdit = nearbyState.role == NearbyRole.HOST,
-                                isPersian = strings.isPersian,
-                                onToggle = viewModel::setPreparationStageEnabled,
-                                switchTestTag = "mars_nearby_prep_toggle_switch",
+                GuildMenuSectionHeader(
+                    title = if (strings.isPersian) {
+                        "شرکت‌های نشسته (${uiState.nearbyRoster.size}/۵)"
+                    } else {
+                        "SEATED MEGACORPORATIONS (${uiState.nearbyRoster.size}/5)"
+                    },
+                    icon = Icons.Default.Groups,
+                )
+                uiState.nearbyRoster.forEach { seat ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val seatColor = Color(MarsSessionViewModel.SEAT_COLORS[seat.colorIndex.coerceIn(0, 4)])
+                            PixelAvatarMedallion(
+                                avatarId = seat.avatarId,
+                                ringColor = seatColor,
+                                size = 34.dp,
+                                isActive = seat.host,
+                                isBot = seat.isBot,
                             )
-                        }
-
-                        if (nearbyState.role == NearbyRole.HOST) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        viewModel.addNearbyBotSeat()
-                                    },
-                                    enabled = uiState.nearbyRoster.size < 5,
-                                    border = BorderStroke(1.3.dp, BurnishedGold),
-                                    shape = RoundedCornerShape(14.dp),
+                            val roleSuffix = when {
+                                seat.host -> if (strings.isPersian) " (میزبان)" else " (Host)"
+                                seat.isBot -> if (strings.isPersian) " (ربات)" else " (AI)"
+                                else -> ""
+                            }
+                            Text(
+                                text = "${seat.name}$roleSuffix",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (nearbyState.role == NearbyRole.HOST && seat.isBot) {
+                                IconButton(
+                                    onClick = { viewModel.removeNearbyBotSeat(seat.id) },
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp),
+                                        .size(48.dp)
+                                        .testTag("mars_nearby_remove_bot_${seat.id}"),
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = if (strings.isPersian) "افزودن ربات" else "Add AI Corp",
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                                BeveledLacquerCtaButton(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        viewModel.startNearbyMatch()
-                                    },
-                                    enabled = uiState.nearbyRoster.size >= 2,
-                                    cornerRadius = 14.dp,
-                                    modifier = Modifier.weight(1.2f),
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = IvoryCardSurface)
-                                    Text(
-                                        text = if (strings.isPersian) "شروع بازی" else "Launch Match",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = IvoryCardSurface,
-                                        maxLines = 1,
-                                        softWrap = false,
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = if (strings.isPersian) "حذف ربات" else "Remove AI",
+                                        tint = MaterialTheme.colorScheme.error,
                                     )
                                 }
                             }
                         }
                     }
                 }
+
+                if (nearbyState.role == NearbyRole.HOST) {
+                    OutlinedButton(
+                        onClick = {
+                            haptics.cardTap()
+                            viewModel.addNearbyBotSeat()
+                        },
+                        enabled = uiState.nearbyRoster.size < 5,
+                        border = BorderStroke(1.3.dp, BurnishedGold),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (strings.isPersian) "افزودن ربات هوشمند" else "Add AI Corp",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
             }
+        }
+    }
+
+    if (showMatchSettings) {
+        GuildMatchSettingsSheet(
+            title = if (strings.isPersian) "تنظیمات میز محلی مریخ" else "Nearby Mars Match Settings",
+            subtitle = if (nearbyState.role == NearbyRole.HOST) {
+                if (strings.isPersian) "میزبان می‌تواند تمام قوانین را تنظیم کند" else "Host controls sync across all nearby devices"
+            } else {
+                if (strings.isPersian) "فقط میزبان می‌تواند تنظیمات را تغییر دهد" else "Configured by the table host"
+            },
+            onDismiss = { showMatchSettings = false },
+            sheetTestTag = "mars_nearby_settings_sheet",
+        ) {
+            MarsMatchSettingsContent(
+                uiState = uiState,
+                strings = strings,
+                canEdit = nearbyState.role == NearbyRole.HOST,
+                isSolo = false,
+                isNearby = true,
+                nearbyState = nearbyState,
+                viewModel = viewModel,
+            )
         }
     }
 

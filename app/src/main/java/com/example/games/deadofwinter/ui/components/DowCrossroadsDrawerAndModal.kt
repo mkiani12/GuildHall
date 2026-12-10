@@ -86,6 +86,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
+import com.example.core.ui.guildNavBarSafePadding
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
@@ -239,9 +241,11 @@ fun DowCrossroadsDeckDrawer(
         label = "dow_watch_card_flip",
     )
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        dismissOnBackPress = true,
+        dismissOnClickOutside = false,
+        applySafeDrawingPadding = false,
     ) {
         Box(
             modifier = Modifier
@@ -261,7 +265,11 @@ fun DowCrossroadsDeckDrawer(
                 border = BorderStroke(2.dp, BurnishedGold),
                 shadowElevation = 18.dp,
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .guildNavBarSafePadding(),
+                ) {
                     // Aged parchment canvas grain & double sepia framing
                     ParchmentGrainBackdrop(modifier = Modifier.matchParentSize())
 
@@ -836,13 +844,10 @@ fun DowCrossroadsEventModal(
     val trigger = if (strings.isPersian) card.triggerFa else card.triggerEn
     val narrative = if (strings.isPersian) card.narrativeFa else card.narrativeEn
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         AnimatedVisibility(
             visible = revealed,

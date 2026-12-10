@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -187,9 +188,8 @@ fun ProfileAvatarPickerDialog(
     var draftAvatarId by remember(currentAvatarId) { mutableIntStateOf(currentAvatarId) }
     val selectedSpec = PixelAvatarCatalog.specFor(draftAvatarId)
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -387,9 +387,8 @@ fun SeatAvatarPickerDialog(
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),

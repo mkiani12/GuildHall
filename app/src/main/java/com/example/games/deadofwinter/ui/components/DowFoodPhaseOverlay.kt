@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -428,13 +429,10 @@ fun DowStarvationPenaltyOverlay(
     val moraleLost = report.starvationMoraleLost.coerceAtLeast(tokensAfter)
     val shortfall = (report.foodRequired - report.foodAvailableBefore).coerceAtLeast(1)
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onAcknowledge,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = true,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             modifier = Modifier

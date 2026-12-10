@@ -1,5 +1,10 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,24 +24,27 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gavel
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -61,14 +68,16 @@ import androidx.compose.ui.unit.dp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.ui.BeveledLacquerCtaButton
+import com.example.core.ui.GuildTopHudMenuButton
+import com.example.core.ui.guildNavBarSafePadding
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowEngine
-import androidx.compose.material.icons.filled.Lock
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowModule
 import com.example.games.deadofwinter.model.DowPhase
@@ -78,8 +87,9 @@ import com.example.games.deadofwinter.ui.DowStrings
 enum class DowDeckTab { SURVIVORS, HAND, OBJECTIVES, TABLE }
 
 /**
- * Unified GuildHall Light/Dark top HUD bar displaying Colony telemetry, active turn badge,
- * sound toggle, optional Online Room Chat button, Rules Archive button, and Back/Leave button.
+ * Unified GuildHall Light/Dark top HUD bar displaying Colony telemetry, live Colony Morale Meter
+ * (with survivor health status and active crisis resolution delta), active turn badge,
+ * optional Online Room Chat button, and standardized [GuildTopHudMenuButton].
  */
 @Composable
 fun DowTopTelemetryHud(
@@ -92,7 +102,11 @@ fun DowTopTelemetryHud(
     onToggleSound: () -> Unit,
     onOpenChat: () -> Unit,
     onOpenArchive: () -> Unit,
+    onOpenMatchMenu: () -> Unit = onOpenArchive,
+    onTapCrisis: () -> Unit = {},
+    onOpenCrisisLog: () -> Unit = {},
 ) {
+    val ledgerCount = state.crisisHistory.size + state.moraleHistory.size
     val activePlayer = state.activePlayer()
     val phaseLabel = when (state.phaseEnum()) {
         DowPhase.PLAYER_TURNS -> activePlayer?.name ?: strings.turn
@@ -111,7 +125,7 @@ fun DowTopTelemetryHud(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -148,6 +162,22 @@ fun DowTopTelemetryHud(
                     )
                 }
 
+                // Compact Food & Waste Pills right on the header row for zero vertical bloat
+                DowTokenPill(
+                    icon = Icons.Default.Restaurant,
+                    labelText = strings.food,
+                    valueText = strings.digit(state.colony.food),
+                    tint = DeadOfWinterPalette.SymbolFood,
+                    contentDescription = strings.food,
+                )
+                DowTokenPill(
+                    icon = Icons.Default.DeleteOutline,
+                    labelText = strings.waste,
+                    valueText = "${strings.digit(state.colony.waste.size)}/10",
+                    tint = if (state.colony.waste.size >= 8) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WasteMoss,
+                    contentDescription = strings.waste,
+                )
+
                 if (showChatButton) {
                     IconButton(
                         onClick = onOpenChat,
@@ -163,62 +193,54 @@ fun DowTopTelemetryHud(
                     }
                 }
 
-                IconButton(
-                    onClick = onToggleSound,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("dow_hud_sound_btn"),
+                // Dedicated Crisis & Morale Resolution Log button
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                    modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(
-                        imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = strings.soundAndHaptics,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
+                    IconButton(
+                        onClick = onOpenCrisisLog,
+                        modifier = Modifier.testTag("dow_hud_crisis_log_btn"),
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (ledgerCount > 0) {
+                                    Badge(
+                                        containerColor = DeadOfWinterPalette.CrisisHeaderCrimson,
+                                        contentColor = IvoryCardSurface,
+                                    ) {
+                                        Text(strings.digit(ledgerCount.coerceAtMost(99)))
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = strings.t("Crisis Resolution Log", "دفترچه بحران و روحیه"),
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                 }
 
-                IconButton(
-                    onClick = onOpenArchive,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("dow_hud_rules_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MenuBook,
-                        contentDescription = strings.rules,
-                        tint = BurnishedGold,
-                    )
-                }
+                GuildTopHudMenuButton(
+                    onClick = onOpenMatchMenu,
+                    badgeCount = if (showChatButton) unreadChatCount else 0,
+                    testTag = "guild_match_menu_btn",
+                )
             }
 
-            // Compact Colony Status Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                DowTokenPill(
-                    icon = Icons.Default.Favorite,
-                    labelText = strings.morale,
-                    valueText = strings.digit(state.colony.morale),
-                    tint = if (state.colony.morale <= 2) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.MoraleHeart,
-                    contentDescription = strings.morale,
-                )
-                DowTokenPill(
-                    icon = Icons.Default.Restaurant,
-                    labelText = strings.food,
-                    valueText = strings.digit(state.colony.food),
-                    tint = DeadOfWinterPalette.SymbolFood,
-                    contentDescription = strings.food,
-                )
-                DowTokenPill(
-                    icon = Icons.Default.DeleteOutline,
-                    labelText = strings.waste,
-                    valueText = "${strings.digit(state.colony.waste.size)}/10",
-                    tint = if (state.colony.waste.size >= 8) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WasteMoss,
-                    contentDescription = strings.waste,
-                )
-            }
+            // Visual Live Colony Morale Meter (Animated Fill + Pulse Glow + Floating Delta + Log Tap)
+            DowTopMoraleMeter(
+                state = state,
+                strings = strings,
+                onTapCrisis = onTapCrisis,
+                onTapMoraleLog = onOpenCrisisLog,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
         }
     }
 }
@@ -258,14 +280,23 @@ fun DowCommandDeckPanel(
     modifier: Modifier = Modifier,
     externalTab: DowDeckTab? = null,
     onTabSelected: ((DowDeckTab) -> Unit)? = null,
+    externalTrayExpanded: Boolean? = null,
+    onTrayExpandedChange: ((Boolean) -> Unit)? = null,
     onOpenCrisisOverlay: () -> Unit = {},
     onOpenBetrayerPanel: () -> Unit = {},
 ) {
     val haptics = rememberBoardHaptics()
     var internalTab by remember { mutableStateOf(DowDeckTab.SURVIVORS) }
+    var internalTrayExpanded by remember { mutableStateOf(true) }
+    val trayExpanded = externalTrayExpanded ?: internalTrayExpanded
+    val setTrayExpanded: (Boolean) -> Unit = { expanded ->
+        internalTrayExpanded = expanded
+        onTrayExpandedChange?.invoke(expanded)
+    }
     val activeTab = externalTab ?: internalTab
     val setActiveTab: (DowDeckTab) -> Unit = { next ->
         internalTab = next
+        setTrayExpanded(true)
         onTabSelected?.invoke(next)
     }
     val selectedDieVal = viewer?.unusedDice?.getOrNull(selectedDieIndex)
@@ -281,9 +312,9 @@ fun DowCommandDeckPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .guildNavBarSafePadding()
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             // 1. ACTION DICE TRAY + END TURN / COLONY PHASE CTA
             Row(
@@ -350,7 +381,7 @@ fun DowCommandDeckPanel(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("dow_end_turn_btn"),
-                        contentPaddingHorizontal = 14.dp,
+                        contentPaddingHorizontal = 12.dp,
                     ) {
                         Icon(Icons.Default.SkipNext, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -359,6 +390,26 @@ fun DowCommandDeckPanel(
                             color = IvoryCardSurface,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            haptics.cardTap()
+                            setTrayExpanded(!trayExpanded)
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("dow_command_deck_toggle_btn"),
+                    ) {
+                        Icon(
+                            imageVector = if (trayExpanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                            contentDescription = if (trayExpanded) {
+                                strings.t("Collapse command tray", "بستن پنل دستور")
+                            } else {
+                                strings.t("Expand command tray", "باز کردن پنل دستور")
+                            },
+                            tint = BurnishedGold,
                         )
                     }
                 }
@@ -370,13 +421,13 @@ fun DowCommandDeckPanel(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 FilterChip(
-                    selected = activeTab == DowDeckTab.SURVIVORS,
+                    selected = trayExpanded && activeTab == DowDeckTab.SURVIVORS,
                     onClick = { setActiveTab(DowDeckTab.SURVIVORS) },
                     label = { Text(strings.survivors, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.weight(1f).testTag("dow_tab_survivors"),
                 )
                 FilterChip(
-                    selected = activeTab == DowDeckTab.HAND,
+                    selected = trayExpanded && activeTab == DowDeckTab.HAND,
                     onClick = { setActiveTab(DowDeckTab.HAND) },
                     label = {
                         Text(
@@ -388,20 +439,26 @@ fun DowCommandDeckPanel(
                     modifier = Modifier.weight(1f).testTag("dow_tab_hand"),
                 )
                 FilterChip(
-                    selected = activeTab == DowDeckTab.OBJECTIVES,
+                    selected = trayExpanded && activeTab == DowDeckTab.OBJECTIVES,
                     onClick = { setActiveTab(DowDeckTab.OBJECTIVES) },
                     label = { Text(strings.crisis, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.weight(1f).testTag("dow_tab_objectives"),
                 )
                 FilterChip(
-                    selected = activeTab == DowDeckTab.TABLE,
+                    selected = trayExpanded && activeTab == DowDeckTab.TABLE,
                     onClick = { setActiveTab(DowDeckTab.TABLE) },
                     label = { Text(strings.log, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.weight(1f).testTag("dow_tab_table"),
                 )
             }
 
-            // 3. TAB CONTENT
+            // 3. COLLAPSIBLE TAB CONTENT
+            AnimatedVisibility(
+                visible = trayExpanded,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             when (activeTab) {
                 DowDeckTab.SURVIVORS -> {
                     val living = viewer?.livingSurvivors().orEmpty()
@@ -745,6 +802,8 @@ fun DowCommandDeckPanel(
                             }
                         }
                     }
+                }
+            }
                 }
             }
         }

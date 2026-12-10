@@ -63,6 +63,7 @@ import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.LocalIsDarkTheme
+import com.example.core.ui.GuildTopHudMenuButton
 import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.engine.MarsRulesEngine
 import com.example.games.mars.model.MarsMatchState
@@ -122,9 +123,10 @@ fun MarsTelemetryHud(
     viewingPlayer: MarsPlayerState,
     strings: MarsStringBundle,
     onBack: () -> Unit,
-    onOpenOpponents: () -> Unit,
-    onOpenLog: () -> Unit,
-    onOpenRules: () -> Unit,
+    onOpenOpponents: () -> Unit = {},
+    onOpenLog: () -> Unit = {},
+    onOpenRules: () -> Unit = {},
+    onOpenMenu: () -> Unit = onOpenRules,
     phaseOverrideStage: MarsTurnTrackerStage? = null,
     onOpenPhaseTracker: () -> Unit = {},
     onOpenProjectDeck: () -> Unit = {},
@@ -276,24 +278,6 @@ fun MarsTelemetryHud(
                     }
                 }
 
-                HudActionIconButton(
-                    icon = Icons.Default.Groups,
-                    contentDesc = strings.rivalsTitle,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = onOpenOpponents,
-                )
-                HudActionIconButton(
-                    icon = Icons.Default.History,
-                    contentDesc = strings.logTitle,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = onOpenLog,
-                )
-                HudActionIconButton(
-                    icon = Icons.AutoMirrored.Filled.MenuBook,
-                    contentDesc = strings.rulesTitle,
-                    tint = MarsTokens.uiAccentGold,
-                    onClick = onOpenRules,
-                )
                 if (showRoomChat) {
                     BadgedBox(
                         badge = {
@@ -312,14 +296,11 @@ fun MarsTelemetryHud(
                         )
                     }
                 }
-                if (onToggleSound != null) {
-                    HudActionIconButton(
-                        icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDesc = if (strings.isPersian) "صدا" else "Sound",
-                        tint = if (soundEnabled) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                        onClick = onToggleSound,
-                    )
-                }
+                GuildTopHudMenuButton(
+                    onClick = onOpenMenu,
+                    size = 34.dp,
+                    tint = MarsTokens.uiAccentGold,
+                )
             }
 
             // 2. Physical Copper-Accented Generation & Turn Phase Tracker (Research -> Action -> Prod -> Solar)

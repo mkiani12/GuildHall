@@ -107,6 +107,7 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.LacquerRedDark
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.GuildTopHudMenuButton
 import com.example.core.ui.LiveBeaconDot
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskWorldAtlas
@@ -152,6 +153,7 @@ fun RiskTopWarHud(
     onOpenObjectives: () -> Unit = {},
     showOtherPlayersDiceRolls: Boolean = true,
     onToggleOtherPlayersDiceRolls: () -> Unit = {},
+    onOpenMatchMenu: () -> Unit = onOpenRules,
 ) {
     val active = state.activePlayer()
     val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
@@ -288,34 +290,6 @@ fun RiskTopWarHud(
                             testTag = "risk_hud_mission_btn",
                         )
                     }
-                    HudPillChip(
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        label = strings.continentsLabel,
-                        highlighted = false,
-                        accent = ImperialJade,
-                        onClick = onOpenRules,
-                        testTag = "risk_hud_rules_btn",
-                    )
-                    HudPillChip(
-                        icon = Icons.Default.Groups,
-                        label = if (reconnectingCount > 0) {
-                            "${strings.commandersRosterBtn} (${strings.digits(reconnectingCount)}!)"
-                        } else {
-                            "${strings.commandersRosterBtn} (${strings.digits(state.players.count { !it.isEliminated })})"
-                        },
-                        highlighted = reconnectingCount > 0,
-                        accent = if (reconnectingCount > 0) BurnishedGoldBright else RiskPalette.Sepia_FFD2B48C,
-                        onClick = onOpenCommanders,
-                        testTag = "risk_hud_commanders_btn",
-                    )
-                    HudPillChip(
-                        icon = Icons.Default.History,
-                        label = "${strings.battleLogLabel} (${strings.digits(state.battleLog.size)})",
-                        highlighted = isBattleLogExpanded,
-                        accent = if (isBattleLogExpanded) BurnishedGoldBright else RiskPalette.Sepia_FFB5A38F,
-                        onClick = onOpenBattleLog,
-                        testTag = "risk_hud_log_btn",
-                    )
                 }
 
                 if (isOnlineMatch) {
@@ -326,19 +300,14 @@ fun RiskTopWarHud(
                     )
                 }
 
-                IconButton(
-                    onClick = onToggleSound,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("risk_sound_toggle_btn"),
-                ) {
-                    Icon(
-                        imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = strings.soundToggleDesc,
-                        tint = IvoryCardSurface.copy(alpha = 0.88f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                GuildTopHudMenuButton(
+                    onClick = onOpenMatchMenu,
+                    size = 44.dp,
+                    badgeCount = if (reconnectingCount > 0) reconnectingCount else if (isOnlineMatch) unreadChatCount else 0,
+                    tint = BurnishedGoldBright,
+                    containerColor = MahoganyInk.copy(alpha = 0.85f),
+                    testTag = "guild_match_menu_btn",
+                )
             }
         } else {
             // Two-row portrait fallback layout
@@ -419,19 +388,14 @@ fun RiskTopWarHud(
                         )
                     }
 
-                    IconButton(
-                        onClick = onToggleSound,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("risk_sound_toggle_btn"),
-                    ) {
-                        Icon(
-                            imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = strings.soundToggleDesc,
-                            tint = IvoryCardSurface.copy(alpha = 0.85f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    GuildTopHudMenuButton(
+                        onClick = onOpenMatchMenu,
+                        size = 44.dp,
+                        badgeCount = if (reconnectingCount > 0) reconnectingCount else if (isOnlineMatch) unreadChatCount else 0,
+                        tint = BurnishedGoldBright,
+                        containerColor = MahoganyInk.copy(alpha = 0.85f),
+                        testTag = "guild_match_menu_btn",
+                    )
                 }
 
                 Row(
@@ -480,30 +444,6 @@ fun RiskTopWarHud(
                             testTag = "risk_hud_mission_btn",
                         )
                     }
-                    HudPillChip(
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        label = strings.continentsLabel,
-                        highlighted = false,
-                        accent = ImperialJade,
-                        onClick = onOpenRules,
-                        testTag = "risk_hud_rules_btn",
-                    )
-                    HudPillChip(
-                        icon = Icons.Default.Groups,
-                        label = strings.commandersRosterBtn,
-                        highlighted = reconnectingCount > 0,
-                        accent = if (reconnectingCount > 0) BurnishedGoldBright else RiskPalette.Sepia_FFD2B48C,
-                        onClick = onOpenCommanders,
-                        testTag = "risk_hud_commanders_btn",
-                    )
-                    HudPillChip(
-                        icon = Icons.Default.History,
-                        label = strings.battleLogLabel,
-                        highlighted = isBattleLogExpanded,
-                        accent = RiskPalette.Sepia_FF9E8D7B,
-                        onClick = onOpenBattleLog,
-                        testTag = "risk_hud_log_btn",
-                    )
                 }
             }
         }

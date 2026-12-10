@@ -75,6 +75,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.ui.GuildEdgeToEdgeDialog
+import com.example.core.ui.guildNavBarSafePadding
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -221,16 +223,16 @@ fun ParchmentTradeDeskModal(
         tradeDraft.requestedLots.isNotEmpty() ||
         tradeDraft.requestedShops.isNotEmpty()
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        applySafeDrawingPadding = false,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MahoganyInk.copy(alpha = 0.72f))
                 .statusBarsPadding()
-                .navigationBarsPadding()
+                .guildNavBarSafePadding()
                 .padding(horizontal = 10.dp, vertical = 12.dp)
                 .onGloballyPositioned { coords ->
                     rootOriginInWindow = coords.positionInRoot()

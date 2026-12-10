@@ -552,6 +552,24 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         ),
     )
 
+    fun drawScavengerGear(survivorId: String? = _uiState.value.selectedSurvivorId) = sendLocalAction(
+        DowAction(
+            senderId = localActorId(),
+            actionType = DowActionTypes.DRAW_SCAVENGER_GEAR,
+            survivorId = survivorId,
+            dieIndex = _uiState.value.selectedDieIndex,
+        ),
+    )
+
+    fun resolveScavengerGear(keepIndex: Int, equipImmediately: Boolean = false) = sendLocalAction(
+        DowAction(
+            senderId = localActorId(),
+            actionType = DowActionTypes.RESOLVE_SCAVENGER_GEAR,
+            keepIndex = keepIndex,
+            equipImmediately = equipImmediately,
+        ),
+    )
+
     fun barricade(entranceIndex: Int = -1) = sendLocalAction(
         DowAction(
             senderId = localActorId(),

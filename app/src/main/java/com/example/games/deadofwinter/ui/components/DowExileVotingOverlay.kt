@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -118,13 +119,10 @@ fun DowExileVotingOverlay(
     val isMandatoryBallot = pendingExile != null && viewer != null && viewer.id in pendingExile.waitingFor
     val exiledInnocents = state.players.count { it.isExiled && !it.isBetrayer }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = { if (!isMandatoryBallot) onDismiss() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = !isMandatoryBallot,
-            dismissOnClickOutside = !isMandatoryBallot,
-        ),
+        dismissOnBackPress = !isMandatoryBallot,
+        dismissOnClickOutside = !isMandatoryBallot,
     ) {
         Surface(
             modifier = Modifier

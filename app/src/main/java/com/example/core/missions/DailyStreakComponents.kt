@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -244,9 +245,8 @@ fun DailyStreakDetailsDialog(
     // Number of filled medallions on the 7-day cycle bar (1..7 when streak > 0)
     val litDaysInCycle = if (streakDays <= 0) 0 else ((streakDays - 1) % 7) + 1
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
             shape = RoundedCornerShape(24.dp),

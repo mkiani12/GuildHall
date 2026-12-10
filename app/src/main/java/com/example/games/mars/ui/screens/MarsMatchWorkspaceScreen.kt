@@ -97,6 +97,8 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GuildInGameMenuSheet
+import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.MatchRecoveryOverlay
@@ -174,6 +176,7 @@ fun MarsMatchWorkspaceScreen(
 
     var selectedHexInfo by remember { mutableStateOf<MarsHexSpace?>(null) }
     var showLeaveConfirm by remember { mutableStateOf(false) }
+    var showMatchMenu by remember { mutableStateOf(false) }
     var showResourceLegend by remember { mutableStateOf(false) }
     var showPhaseTrackerDialog by remember { mutableStateOf(false) }
     var showProjectDeckDialog by remember { mutableStateOf(false) }
@@ -211,6 +214,10 @@ fun MarsMatchWorkspaceScreen(
 
     BackHandler {
         when {
+            showMatchMenu -> {
+                haptics.cardTap()
+                showMatchMenu = false
+            }
             isPeekingMapInResearch -> {
                 haptics.cardTap()
                 isPeekingMapInResearch = false
@@ -314,6 +321,7 @@ fun MarsMatchWorkspaceScreen(
                     onOpenOpponents = { viewModel.setOpponentsSheetVisible(true) },
                     onOpenLog = { viewModel.setLogSheetVisible(true) },
                     onOpenRules = { viewModel.setRulesSheetVisible(true) },
+                    onOpenMenu = { showMatchMenu = true },
                     phaseOverrideStage = phaseTransitionStage,
                     onOpenPhaseTracker = {
                         haptics.cardTap()
@@ -895,6 +903,85 @@ fun MarsMatchWorkspaceScreen(
             strings = strings,
             onPlayFlipSound = { viewModel.playDeckFlipSound() },
             onDismiss = { showProjectDeckDialog = false },
+        )
+    }
+
+    if (showMatchMenu) {
+        val marsModeLabel = when (state.mode) {
+            MarsPlayMode.SOLO_14_GEN -> if (strings.isPersian) "تک‌نفره" else "Solo"
+            MarsPlayMode.PASS_AND_PLAY -> appStrings.modeLabelPassAndPlay
+            MarsPlayMode.NEARBY_LOCAL -> appStrings.modeLabelNearbyLocal
+            MarsPlayMode.ONLINE -> appStrings.modeLabelOnline
+        }
+        val genStatusLabel = if (strings.isPersian) {
+            "نسل ${appStrings.digits(state.generation)} · ${strings.phaseLabel(state.phase)}"
+        } else {
+            "Gen ${state.generation} · ${strings.phaseLabel(state.phase)}"
+        }
+        GuildInGameMenuSheet(
+            gameTitle = strings.title,
+            statusLabel = genStatusLabel,
+            modeLabel = marsModeLabel,
+            soundEnabled = soundEnabled,
+            onToggleSound = { onToggleSound?.invoke() },
+            onOpenRules = { viewModel.setRulesSheetVisible(true) },
+            onLeaveTable = { showLeaveConfirm = true },
+            onDismiss = { showMatchMenu = false },
+            showRoomChat = state.mode == MarsPlayMode.ONLINE && uiState.activeOnlineRoomCode != null,
+            unreadChatCount = roomChatState.unreadCount,
+            onOpenRoomChat = { onSetRoomChatOpen(true) },
+            gameActions = listOf(
+                GuildMenuActionItem(
+                    id = "mars_rivals",
+                    title = strings.rivalsTitle,
+                    subtitle = if (strings.isPersian) "رتبه‌بندی شرکت‌ها و جزئیات امتیاز VP" else "Corporation standings & live VP breakdown",
+                    icon = Icons.Default.Groups,
+                    badgeText = "${state.players.size}",
+                    accent = BurnishedGold,
+                    onClick = { viewModel.setOpponentsSheetVisible(true) },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_log",
+                    title = strings.logTitle,
+                    subtitle = if (strings.isPersian) "گزارش رخدادها و کارت‌های بازی‌شده" else "Telemetry chronicle & played projects",
+                    icon = Icons.Default.History,
+                    accent = MarsTokens.CopperPrimary,
+                    onClick = { viewModel.setLogSheetVisible(true) },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_project_deck",
+                    title = strings.deckTitle,
+                    subtitle = if (strings.isPersian) "مرور دسته کارت‌های پروژه و دیسکارد" else "Browse project draw deck & discard pile",
+                    icon = Icons.Default.Style,
+                    badgeText = "${state.deckIds.size}",
+                    accent = MarsTokens.TrackCopperLight,
+                    onClick = { showProjectDeckDialog = true },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_phase_tracker",
+                    title = if (strings.isPersian) "ردیاب چرخه نسل" else "Generation Phase Tracker",
+                    subtitle = if (strings.isPersian) "پژوهش، اقدام، تولید و مرحله خورشیدی" else "Research, Action, Production & Solar order",
+                    icon = Icons.Default.Air,
+                    accent = ImperialJade,
+                    onClick = { showPhaseTrackerDialog = true },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_global_tracks",
+                    title = if (strings.isPersian) "شاخص‌های جهانی مریخ" else "Global Terraforming Tracks",
+                    subtitle = "${state.temperature}°C · ${state.oxygen}% O₂ · ${state.oceansPlaced}/9",
+                    icon = Icons.Default.Thermostat,
+                    accent = MarsTokens.OceanCerulean,
+                    onClick = { showGlobalTracksDialog = true },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_resource_legend",
+                    title = if (strings.isPersian) "راهنمای منابع و تبدیل‌ها" else "Resource & Conversion Guide",
+                    subtitle = if (strings.isPersian) "ارزش فولاد، تیتانیوم، گیاه و گرما" else "Steel, Titanium, Plant & Heat exchange rates",
+                    icon = Icons.Default.WaterDrop,
+                    accent = BurnishedGoldBright,
+                    onClick = { showResourceLegend = true },
+                ),
+            ),
         )
     }
 

@@ -516,6 +516,63 @@ data class DowNoiseDieRoll(
 
 @Immutable
 @JsonClass(generateAdapter = true)
+data class DowPendingScavenge(
+    val playerId: String,
+    val survivorId: String,
+    val drawnItemIds: List<String> = emptyList(),
+    val dieValueSpent: Int = 3,
+)
+
+object DowCrisisOutcomeTypes {
+    const val PREVENTED = "PREVENTED"
+    const val BONUS = "BONUS"
+    const val FAILED = "FAILED"
+}
+
+object DowMoraleSourceTypes {
+    const val CRISIS = "CRISIS"
+    const val STARVATION = "STARVATION"
+    const val WASTE = "WASTE"
+    const val SURVIVOR_DEATH = "SURVIVOR_DEATH"
+    const val CROSSROADS = "CROSSROADS"
+    const val PANIC = "PANIC"
+    const val IMPROVEMENT = "IMPROVEMENT"
+    const val EXILE = "EXILE"
+    const val OTHER = "OTHER"
+}
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DowCrisisResolutionRecord(
+    val id: String = "",
+    val round: Int = 1,
+    val crisisId: String = "",
+    val titleEn: String = "",
+    val titleFa: String = "",
+    val score: Int = 0,
+    val needed: Int = 1,
+    val outcome: String = DowCrisisOutcomeTypes.PREVENTED,
+    val moraleDelta: Int = 0,
+    val moraleAfter: Int = 0,
+    val zombiesAdded: Int = 0,
+    val wasteAdded: Int = 0,
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DowMoraleEventRecord(
+    val id: String = "",
+    val round: Int = 1,
+    val delta: Int = 0,
+    val moraleBefore: Int = 0,
+    val moraleAfter: Int = 0,
+    val source: String = DowMoraleSourceTypes.OTHER,
+    val reasonEn: String = "",
+    val reasonFa: String = "",
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
 data class DowGameState(
     val sessionId: String,
     val mode: String = GameMode.PASS_AND_PLAY.name,
@@ -573,6 +630,10 @@ data class DowGameState(
     val panicDiscard: List<String> = emptyList(),
     val activePanic: DowActivePanic? = null,
     val lastNoiseDieRoll: DowNoiseDieRoll? = null,
+    val scavengerDeck: List<String> = emptyList(),
+    val pendingScavenge: DowPendingScavenge? = null,
+    val crisisHistory: List<DowCrisisResolutionRecord> = emptyList(),
+    val moraleHistory: List<DowMoraleEventRecord> = emptyList(),
 ) {
     fun phaseEnum(): DowPhase = DowPhase.entries.firstOrNull { it.name == phase } ?: DowPhase.PLAYER_TURNS
     fun modeEnum(): GameMode = GameMode.entries.firstOrNull { it.name == mode } ?: GameMode.PASS_AND_PLAY
@@ -629,6 +690,8 @@ object DowActionTypes {
     const val DRAW_PANIC_CARD = "DOW_DRAW_PANIC_CARD"
     const val RESOLVE_PANIC = "DOW_RESOLVE_PANIC"
     const val TOGGLE_REST = "DOW_TOGGLE_REST"
+    const val DRAW_SCAVENGER_GEAR = "DOW_DRAW_SCAVENGER_GEAR"
+    const val RESOLVE_SCAVENGER_GEAR = "DOW_RESOLVE_SCAVENGER_GEAR"
 }
 
 @Immutable
@@ -657,6 +720,7 @@ data class DowAction(
     val biteChoice: String? = null,
     val autoPick: Boolean = true,
     val exileReason: String? = null,
+    val equipImmediately: Boolean = false,
 )
 
 @Immutable

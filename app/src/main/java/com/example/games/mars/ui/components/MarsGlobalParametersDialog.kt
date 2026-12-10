@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.theme.BurnishedGold
@@ -69,9 +70,8 @@ fun MarsGlobalParametersDialog(
     val oceansRemaining = (MarsRulesEngine.MAX_OCEANS - state.oceansPlaced).coerceAtLeast(0)
     val oceanAdjBonus = if (viewingPlayer.corporationId == MarsCorpCatalog.LAKEFRONT_RESORTS) 3 else 2
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
