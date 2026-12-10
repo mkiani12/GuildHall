@@ -41,6 +41,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -506,6 +510,28 @@ fun ShelemMatchOverDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (state.lastRoundSummary?.endedByScoreSpread == true) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = BurnishedGold.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shelem_score_spread_victory_badge"),
+                ) {
+                    Text(
+                        text = if (strings.isPersian) {
+                            "پیروزی زودهنگام با اختلاف امتیاز: فاصله نفر/تیم اول تا آخر از هدف (${strings.digits(state.rules.targetScore)}) عبور کرد!"
+                        } else {
+                            "Score-Spread Early Victory: Top minus bottom score passed the Goal (${state.rules.targetScore})!"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = BurnishedGold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
+            }
             if (state.usesIndividualScores()) {
                 state.players.sortedByDescending { state.seatScore(it.seat) }.forEachIndexed { idx, player ->
                     val score = state.seatScore(player.seat)
@@ -625,30 +651,108 @@ fun ShelemMatchOverDialog(
     }
 }
 
+enum class ShelemScoreboardTab {
+    STANDINGS,
+    PAST_ROUNDS,
+}
+
 /**
- * Scoreboard + Live Double-Negative Penalty Guide dialog.
+ * Scoreboard, Live Double-Negative Penalty Guide & Complete Past Rounds History dialog.
  */
 @Composable
 fun ShelemScoreboardDialog(
     state: ShelemMatchState,
     strings: ShelemStringBundle,
     onDismiss: () -> Unit,
+    initialTab: ShelemScoreboardTab = ShelemScoreboardTab.STANDINGS,
 ) {
     val guide = ShelemPenaltyGuide.derive(state)
+    var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
+    val rounds = state.roundHistory
+
     ShelemModalDialogFrame(
-        title = strings.scoreboard,
+        title = if (activeTab == ShelemScoreboardTab.PAST_ROUNDS) {
+            if (strings.isPersian) "تاریخچه دورهای گذشته" else "Past Rounds Log"
+        } else {
+            strings.scoreboard
+        },
         subtitle = if (strings.isPersian) state.rules.tableSummaryFa() else state.rules.tableSummaryEn(),
-        icon = Icons.Default.Scoreboard,
+        icon = if (activeTab == ShelemScoreboardTab.PAST_ROUNDS) Icons.Default.History else Icons.Default.Scoreboard,
         testTag = "shelem_scoreboard_dialog",
         onDismiss = onDismiss,
     ) {
+        // Segmented Switch: Standings | Past Rounds (N)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val standingsSelected = activeTab == ShelemScoreboardTab.STANDINGS
+            Surface(
+                onClick = { activeTab = ShelemScoreboardTab.STANDINGS },
+                shape = RoundedCornerShape(10.dp),
+                color = if (standingsSelected) BurnishedGold else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                border = BorderStroke(
+                    width = if (standingsSelected) 1.4.dp else 1.dp,
+                    color = if (standingsSelected) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 42.dp)
+                    .testTag("shelem_scoreboard_tab_standings"),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    Text(
+                        text = if (strings.isPersian) "جدول امتیاز" else "Standings",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                        color = if (standingsSelected) ShelemPalette.EmeraldFeltShadow else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            val roundsSelected = activeTab == ShelemScoreboardTab.PAST_ROUNDS
+            Surface(
+                onClick = { activeTab = ShelemScoreboardTab.PAST_ROUNDS },
+                shape = RoundedCornerShape(10.dp),
+                color = if (roundsSelected) BurnishedGold else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                border = BorderStroke(
+                    width = if (roundsSelected) 1.4.dp else 1.dp,
+                    color = if (roundsSelected) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 42.dp)
+                    .testTag("shelem_scoreboard_tab_rounds"),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    Text(
+                        text = if (strings.isPersian) {
+                            "دورهای گذشته (${strings.digits(rounds.size)})"
+                        } else {
+                            "Past Rounds (${rounds.size})"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                        color = if (roundsSelected) ShelemPalette.EmeraldFeltShadow else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 420.dp)
+                .heightIn(max = 400.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (activeTab == ShelemScoreboardTab.PAST_ROUNDS) {
+                ShelemPastRoundsLedgerContent(
+                    state = state,
+                    rounds = rounds,
+                    strings = strings,
+                )
+            } else {
             if (state.usesIndividualScores()) {
                 state.players.sortedByDescending { state.seatScore(it.seat) }.forEach { player ->
                     val seatFrozen = state.isSeatFrozen(player.seat)
@@ -811,9 +915,9 @@ fun ShelemScoreboardDialog(
                         guide.threshold?.let { limit ->
                             Text(
                                 text = if (strings.isPersian) {
-                                    "آستانه منفی دوبرابر: ${strings.digits(limit)} امتیاز کارت"
+                                    "آستانه منفی دوبرابر: کسب ${strings.digits(limit)}+ امتیاز (بیش از نصف کل ${strings.digits(state.rules.totalPoints)}) توسط مدافعان"
                                 } else {
-                                    "Double-Negative trigger threshold: $limit card points"
+                                    "Double-Penalty trigger: defenders earn $limit+ pts (> half of ${state.rules.totalPoints} total)"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -840,6 +944,301 @@ fun ShelemScoreboardDialog(
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = ShelemPalette.FrozenIceAccent,
                             )
+                        }
+                    }
+                    if (state.rules.scoreSpreadWinEnabled) {
+                        Text(
+                            text = if (strings.isPersian) {
+                                "پایان زودهنگام با اختلاف امتیاز فعال: اگر اختلاف نفر/تیم اول با آخر از ${strings.digits(state.rules.targetScore)} بگذرد، صدرنشین فوراً برنده است."
+                            } else {
+                                "Score-Spread Early Win ON: if top minus bottom exceeds ${state.rules.targetScore}, the leader wins immediately."
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = BurnishedGold,
+                        )
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+/**
+ * Complete round-by-round history ledger showing each finished round's full state:
+ * declarer, partner/solo, Hokm suit, bid, points & tricks collected, contract/penalty/freeze flags,
+ * round score deltas, and cumulative standings after that round (strictly round-level, not turns).
+ */
+@Composable
+private fun ShelemPastRoundsLedgerContent(
+    state: ShelemMatchState,
+    rounds: List<ShelemRoundSummary>,
+    strings: ShelemStringBundle,
+) {
+    if (rounds.isEmpty()) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("shelem_past_rounds_empty"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.History,
+                    contentDescription = null,
+                    tint = BurnishedGold,
+                    modifier = Modifier.size(28.dp),
+                )
+                Text(
+                    text = if (strings.isPersian) "هنوز دوری به پایان نرسیده است" else "No completed rounds yet",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = if (strings.isPersian) {
+                        "پس از پایان هر دست، وضعیت کامل آن دور (حاکم، حکم، تعهد، امتیازات و جمع کل) اینجا ثبت می‌شود."
+                    } else {
+                        "After each hand finishes, its complete round summary (declarer, Hokm, bid, points, penalties, and running scores) is recorded here."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        return
+    }
+
+    val individual = state.usesIndividualScores()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("shelem_past_rounds_list"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        rounds.asReversed().forEach { summary ->
+            val declarerName = state.playerAt(summary.declarerSeat)?.name
+                ?: if (strings.isPersian) "صندلی ${strings.digits(summary.declarerSeat + 1)}" else "Seat ${summary.declarerSeat + 1}"
+            val partnerName = summary.partnerSeat?.let { state.playerAt(it)?.name }
+            val declaringTeam = summary.declaringTeam
+            val defendingTeam = 1 - declaringTeam
+            val declEarned = summary.teamEarnedPoints.getOrElse(declaringTeam) { 0 }
+            val defEarned = summary.teamEarnedPoints.getOrElse(defendingTeam) { 0 }
+            val declTricks = summary.teamTrickCounts.getOrElse(declaringTeam) { 0 }
+            val defTricks = summary.teamTrickCounts.getOrElse(defendingTeam) { 0 }
+
+            val outcomeAccent = when {
+                summary.doubleNegative -> LacquerRed
+                !summary.contractMade -> ShelemPalette.DoubleNegWarn
+                summary.slam -> BurnishedGoldBright
+                else -> ImperialJade
+            }
+            val outcomeLabel = when {
+                summary.doubleNegative -> if (strings.isPersian) "منفی دوبرابر ×۲" else "Double Penalty ×2"
+                !summary.contractMade -> if (strings.isPersian) "تعهد شکست" else "Contract Broken"
+                summary.slam -> if (strings.isPersian) "شلم موفق ★" else "Shelem Slam ★"
+                else -> if (strings.isPersian) "تعهد برآورده شد" else "Contract Made"
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f),
+                border = BorderStroke(1.2.dp, outcomeAccent.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shelem_past_round_card_${summary.roundNumber}"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Row 1: Round # + Hokm + Bid + Outcome Pill
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) {
+                                    "دور ${strings.digits(summary.roundNumber)}"
+                                } else {
+                                    "Round ${summary.roundNumber}"
+                                },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                color = BurnishedGold,
+                            )
+                            summary.trumpSuit?.let { trump ->
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                                    border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.5f)),
+                                ) {
+                                    Text(
+                                        text = "${trump.symbol} ${if (strings.isPersian) trump.nameFa else trump.nameEn}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = if (trump.isRed) ShelemPalette.SuitCrimsonBright else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (strings.isPersian) {
+                                    "تعهد ${strings.digits(summary.bid)}"
+                                } else {
+                                    "Bid ${summary.bid}"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = outcomeAccent.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, outcomeAccent),
+                        ) {
+                            Text(
+                                text = outcomeLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 10.sp),
+                                color = outcomeAccent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+
+                    // Row 2: Declarer + Partner/Solo + Special rule tags
+                    val roleLine = buildString {
+                        append(if (strings.isPersian) "حاکم: $declarerName" else "Declarer: $declarerName")
+                        when {
+                            summary.solo -> append(if (strings.isPersian) " · تک‌نفره" else " · Solo")
+                            partnerName != null -> append(if (strings.isPersian) " · شریک: $partnerName" else " · Partner: $partnerName")
+                        }
+                        if (summary.frozenBlockedSeats.isNotEmpty() || summary.frozenBlockedTeam != null) {
+                            append(if (strings.isPersian) " · ❄ فریز" else " · ❄ Frozen Blocked")
+                        }
+                        if (summary.endedByScoreSpread) {
+                            append(if (strings.isPersian) " · اختلاف > هدف" else " · Spread Victory")
+                        }
+                    }
+                    Text(
+                        text = roleLine,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    // Row 3: Table Points & Tricks Collected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) {
+                                "حاکم: ${strings.digits(declEarned)} (${strings.digits(declTricks)} دست)"
+                            } else {
+                                "Declaring: $declEarned pts ($declTricks tricks)"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = BurnishedGold,
+                        )
+                        Text(
+                            text = if (strings.isPersian) {
+                                "مدافع: ${strings.digits(defEarned)} (${strings.digits(defTricks)} دست)"
+                            } else {
+                                "Defending: $defEarned pts ($defTricks tricks)"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = ImperialJade,
+                        )
+                    }
+
+                    // Row 4: Complete Round Score Deltas & Cumulative Standings After Round
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (individual && summary.cumulativeSeatScores.isNotEmpty()) {
+                            state.players.forEach { player ->
+                                val delta = summary.seatScoreDeltas.getOrElse(player.seat) { 0 }
+                                val total = summary.cumulativeSeatScores.getOrElse(player.seat) { 0 }
+                                val sign = if (delta > 0) "+" else ""
+                                val wasFrozen = player.seat in summary.frozenBlockedSeats
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = player.name + if (wasFrozen) (if (strings.isPersian) " ❄" else " (Frozen)") else "",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = if (strings.isPersian) {
+                                            "$sign${strings.digits(delta)}  →  ${strings.digits(total)}"
+                                        } else {
+                                            "$sign$delta  →  $total"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                        color = when {
+                                            delta < 0 -> LacquerRed
+                                            delta > 0 -> ImperialJade
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
+                        } else {
+                            listOf(0, 1).forEach { teamId ->
+                                val members = state.players.filter { it.teamId == teamId }.joinToString(" & ") { it.name }
+                                val delta = summary.teamScoreDelta.getOrElse(teamId) { 0 }
+                                val total = summary.cumulativeScores.getOrElse(teamId) { 0 }
+                                val sign = if (delta > 0) "+" else ""
+                                val wasFrozen = summary.frozenBlockedTeam == teamId
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = (if (strings.isPersian) "تیم ${strings.digits(teamId + 1)}" else "Team ${teamId + 1}") +
+                                            " ($members)" +
+                                            if (wasFrozen) " ❄" else "",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = if (strings.isPersian) {
+                                            "$sign${strings.digits(delta)}  →  ${strings.digits(total)}"
+                                        } else {
+                                            "$sign$delta  →  $total"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                        color = when {
+                                            delta < 0 -> LacquerRed
+                                            delta > 0 -> ImperialJade
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -911,11 +1310,12 @@ fun ShelemLookStudioDialog(
     onSelectTheme: (ShelemTableTheme) -> Unit,
     onSelectDeck: (ShelemDeckSkin) -> Unit,
     onDismiss: () -> Unit,
+    canEditTableFelt: Boolean = true,
 ) {
     val haptics = rememberBoardHaptics()
     ShelemModalDialogFrame(
         title = if (strings.isPersian) "ظاهر میز و کارت‌ها" else "Table & Deck Studio",
-        subtitle = if (strings.isPersian) "بافت ماهوت و سبک کارت‌ها را فوراً تغییر دهید." else "Customize velvet felt and parlor card stock live.",
+        subtitle = if (strings.isPersian) "رنگ ماهوت میز (میزبان) و سبک کارت‌های خود را تنظیم کنید." else "Customize host-synced table felt and personal card stock.",
         icon = Icons.Default.Palette,
         testTag = "shelem_look_studio_dialog",
         onDismiss = onDismiss,
@@ -958,22 +1358,36 @@ fun ShelemLookStudioDialog(
                 }
             }
 
-            Text(
-                text = if (strings.isPersian) "ماهوت میز" else "Table Velvet",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                color = BurnishedGold,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (strings.isPersian) "رنگ ماهوت میز (هماهنگ برای همه)" else "Table Felt Color (Host-Synced)",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = BurnishedGold,
+                )
+                if (!canEditTableFelt) {
+                    Text(
+                        text = if (strings.isPersian) "توسط میزبان انتخاب شده است." else "Controlled by the match host for all seats.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             ShelemTableTheme.entries.forEach { theme ->
                 val chosen = theme == selectedTheme
                 Surface(
                     onClick = {
-                        haptics.cardTap()
-                        onSelectTheme(theme)
+                        if (canEditTableFelt) {
+                            haptics.cardTap()
+                            onSelectTheme(theme)
+                        }
                     },
+                    enabled = canEditTableFelt,
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (chosen) 0.85f else 0.45f),
                     border = BorderStroke(if (chosen) 1.6.dp else 1.dp, if (chosen) BurnishedGold else MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shelem_studio_felt_${theme.storageKey}"),
                 ) {
                     Row(
                         modifier = Modifier.padding(10.dp),
@@ -1086,27 +1500,25 @@ fun ShelemRulesCodexDialog(
                 },
             )
             ShelemRuleSection(
-                title = if (strings.isPersian) "۳. حراج، شلم و منفی دوبرابر" else "3. Bidding, Slam & Double-Negative",
+                title = if (strings.isPersian) "۳. اعلام حکم، شلم و منفی دوبرابر" else "3. Hokm Lead, Slam & Double Penalty",
                 body = if (strings.isPersian) {
-                    "• حراج از ۱۰۰ با گام ۵ آغاز می‌شود و تا تمام امتیاز میز (شلم) بالا می‌رود.\n" +
+                    "• پس از دفن زمین، حاکم در همه حالت‌ها (۳، ۴ و ۵ نفره) ابتدا خال حکم را اعلام می‌کند و اولین کارت بازی‌شده حتماً باید از همان خال حکم باشد.\n" +
                         "• موفقیت در قرارداد شلم امتیاز دوبرابر می‌دهد.\n" +
-                        "• اگر حاکم تعهد را نگیرد، مبلغ تعهد منفی می‌شود؛ و اگر مدافعان از آستانه کارت عبور کنند (یا در ۴/۵ نفره حاکم زیر آستانه بماند)، جریمه منفی دوبرابر اعمال می‌شود."
+                        "• اگر حاکم تعهد را نگیرد، مبلغ تعهد منفی می‌شود؛ و در صورت فعال بودن منفی دوبرابر، اگر مدافعان بیش از نصف کل امتیاز میز را بگیرند (مثلاً ۱۰۵ از ۲۰۰ در ۴نفره جوکر)، جریمه حاکم ۲ برابر می‌شود (به‌جز تک‌نفره ۵ نفره)."
                 } else {
-                    "• Auction opens at 100 in steps of 5 up to all table points (Shelem Slam).\n" +
+                    "• After burying the widow, the declarer explicitly declares Hokm (trump suit) in all modes (3P, 4P, 5P), and their very first card MUST be of that declared Hokm suit.\n" +
                         "• Making a Shelem Slam contract awards double points.\n" +
-                        "• Failing a contract deducts the bid; crossing the card-point threshold triggers Double-Negative (2× loss, except 5-player Solo)."
+                        "• Failing a contract deducts the bid; when Double Penalty is enabled and defenders earn strictly more than half of all table points (e.g., 105+ out of 200 in 4P Jokers), the declarer's penalty doubles (exempt in 5P Solo)."
                 },
             )
             ShelemRuleSection(
-                title = if (strings.isPersian) "۴. قانون فریز / یخ (اختیاری)" else "4. Freezing Rule (Optional)",
+                title = if (strings.isPersian) "۴. قانون فریز و پایان زودهنگام (اختیاری)" else "4. Freezing & Score-Spread Rules (Optional)",
                 body = if (strings.isPersian) {
-                    "• در صورت فعال بودن در تنظیمات مسابقه، هر بازیکن یا تیمی که به امتیاز «سقف مسابقه − ۲۰۰» برسد یخ می‌زند.\n" +
-                        "• در حالت فریز، امتیازهایی که به عنوان مدافع جمع می‌کنید محاسبه نمی‌شود (۰ امتیاز)؛ برای کسب امتیاز باید برنده حراج (یا شریک حاکم در ۵ نفره) شوید.\n" +
-                        "• شکست در تعهد همچنان جریمه عادی یا منفی دوبرابر را اعمال می‌کند."
+                    "• قانون فریز (هدف − ۲۰۰): هر بازیکن یا تیمی که به امتیاز سقف − ۲۰۰ برسد، امتیاز دفاعی او محاسبه نمی‌شود (۰ امتیاز) و برای امتیازگیری باید حاکم (یا شریک در ۵نفره) باشد.\n" +
+                        "• پایان زودهنگام با اختلاف امتیاز: اگر اختلاف امتیاز نفر/تیم اول با نفر/تیم آخر از امتیاز هدف بیشتر شود (مثلاً هدف ۶۰۰، اول ۵۵۰ و آخر ۱۰۰-)، بازی فوراً پایان یافته و صدرنشین برنده می‌شود."
                 } else {
-                    "• When enabled in Match Settings, any player or team reaching Goal − 200 becomes Frozen.\n" +
-                        "• While Frozen, points earned while defending are not added (0 pts); you must be on the declaring side (including chosen 5-player partner) to score.\n" +
-                        "• Failed contracts still apply normal or Double-Negative penalties."
+                    "• Freezing Rule (Goal − 200): any player or team at Goal − 200+ scores 0 when defending; they must be on the declaring side (including chosen 5P partner) to gain points.\n" +
+                        "• Score-Spread Early Win: when enabled, if top minus bottom score exceeds the Goal (e.g., Goal 600, top 550, bottom −100), the match ends immediately and the leader wins."
                 },
             )
         }

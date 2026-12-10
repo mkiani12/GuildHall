@@ -254,8 +254,10 @@ data class ShelemRules(
     val doubleNegativeEnabled: Boolean = true,
     val fivePlayerPartnerEnabled: Boolean = true,
     val freezeRuleEnabled: Boolean = false,
+    val scoreSpreadWinEnabled: Boolean = false,
     val startingBid: Int = MINIMUM_BID,
     val bidStep: Int = DEFAULT_BID_STEP,
+    val tableFeltId: String = DEFAULT_TABLE_FELT_ID,
 ) {
     val seats: Int
         get() = playerCount.seats
@@ -336,25 +338,25 @@ data class ShelemRules(
         get() = maxBid
 
     /**
-     * Double-negative thresholds:
-     *  - classic tables: the declarer must reach the card-point threshold
-     *  - custom three-player: the two defenders must reach 115 combined
-     *    with jokers (80 in classic), leaving the solo declarer at most 20
-     *  - five-player solo: no double penalty at all (handled in scoring)
+     * Double Penalty threshold (strictly more than half of total table points):
+     * Since all earned points (cards + tricks) are multiples of 5, the lowest
+     * defender total strictly exceeding `totalPoints / 2` is:
+     *  - 4P Classic (165) -> 85+
+     *  - 4P Jokers  (200) -> 105+
+     *  - 3P Classic (175) -> 90+
+     *  - 3P Jokers  (215) -> 110+
+     *  - 5P Classic (180) -> 95+  (Partner mode only; 5P Solo exempt)
+     *  - 5P Jokers  (215) -> 110+ (Partner mode only; 5P Solo exempt)
      */
-    val doubleNegativeCardThreshold: Int
-        get() = when (playerCount) {
-            ShelemPlayerCount.THREE -> if (usesJokers) 115 else 80
-            ShelemPlayerCount.FOUR -> if (usesJokers) 100 else 85
-            ShelemPlayerCount.FIVE -> if (usesJokers) 110 else 90
-        }
+    val doubleNegativeDefendingThreshold: Int
+        get() = ((totalPoints / 2) / 5) * 5 + 5
 
-    val doubleNegativeOpponentThreshold: Int?
-        get() = if (playerCount == ShelemPlayerCount.THREE) {
-            if (usesJokers) 115 else 80
-        } else {
-            null
-        }
+    /** Legacy alias kept aligned with the defender total-point threshold. */
+    val doubleNegativeCardThreshold: Int
+        get() = doubleNegativeDefendingThreshold
+
+    val doubleNegativeOpponentThreshold: Int
+        get() = doubleNegativeDefendingThreshold
 
     val fivePlayerCouldPartner: Boolean
         get() = playerCount == ShelemPlayerCount.FIVE && fivePlayerPartnerEnabled
@@ -391,6 +393,7 @@ data class ShelemRules(
         const val DEFAULT_BID_STEP = 5
         const val DEFAULT_TARGET_SCORE = 1165
         const val FREEZE_MARGIN = 200
+        const val DEFAULT_TABLE_FELT_ID = "PERSIAN_EMERALD"
 
         val DEFAULT = ShelemRules()
 
@@ -553,6 +556,7 @@ data class ShelemRoundSummary(
     val cumulativeSeatScores: List<Int> = emptyList(),
     val frozenBlockedTeam: Int? = null,
     val frozenBlockedSeats: Set<Int> = emptySet(),
+    val endedByScoreSpread: Boolean = false,
 )
 
 enum class ShelemLogKind {
@@ -614,6 +618,7 @@ data class ShelemMatchState(
     val forcedPlays: List<ShelemForcedPlay> = emptyList(),
     val teamScores: List<Int> = listOf(0, 0),
     val lastRoundSummary: ShelemRoundSummary? = null,
+    val roundHistory: List<ShelemRoundSummary> = emptyList(),
     val winnerTeam: Int? = null,
     /** Individual cumulative scores for the rotating 3p/5p sides. */
     val seatScores: List<Int> = emptyList(),
@@ -730,6 +735,60 @@ data class ShelemMatchState(
         rules.isFrozen(seatScore(seat))
     } else {
         rules.isFrozen(teamScore(teamOf(seat)))
+    }
+
+    /** Public trick points (cards + 5 per trick) won on the table by [teamId] in the current hand. */
+    fun liveTrickPointsForTeam(teamId: Int): Int =
+        completedTricks.sumOf { trick ->
+            if (trick.winnerSeat?.let { teamOf(it) == teamId } == true) trick.points else 0
+        }
+
+    /** Live total points collected by the defending side in the current hand (100% public). */
+    fun liveDefendingEarned(): Int = defendingTeam?.let(::liveTrickPointsForTeam) ?: 0
+
+    /** Live table trick points collected by the declaring side (excludes face-down widow). */
+    fun liveDeclaringTrickPoints(): Int = declaringTeam?.let(::liveTrickPointsForTeam) ?: 0
+
+    /**
+     * Live declaring-side points visible to [viewerSeat]. Includes the buried widow
+     * card points + phantom trick only for the declarer (or once the hand is scored)
+     * so buried cards are never leaked to defenders during play.
+     */
+    fun liveDeclaringVisiblePoints(viewerSeat: Int?): Int {
+        val base = liveDeclaringTrickPoints()
+        val revealed = phase == ShelemPhase.HAND_SCORING || phase == ShelemPhase.MATCH_OVER
+        val canSeeBuried = revealed || (declarerSeat != null && viewerSeat == declarerSeat)
+        return if (canSeeBuried && discard.isNotEmpty()) {
+            base + discard.sumOf { it.points } + if (rules.discardCountsAsTrick) 5 else 0
+        } else {
+            base
+        }
+    }
+
+    /**
+     * Lowest defender score in the current hand that breaks the declarer's bid
+     * (`defendingEarned > totalPoints - bid`). E.g. 200-pt table, 120 bid -> 85 breaks it.
+     */
+    fun contractBreakDefendingThreshold(): Int? {
+        val bid = bidding?.highestBid ?: 0
+        if (bid <= 0) return null
+        val allowed = (rules.totalPoints - bid).coerceAtLeast(0)
+        return allowed + 5
+    }
+
+    fun isContractBrokenLive(): Boolean {
+        val bid = bidding?.highestBid ?: 0
+        if (bid <= 0 || phase != ShelemPhase.PLAYING) return false
+        return liveDefendingEarned() > rules.totalPoints - bid
+    }
+
+    fun isDoublePenaltyEligible(): Boolean =
+        rules.doubleNegativeEnabled && !(rules.playerCount == ShelemPlayerCount.FIVE && solo)
+
+    fun isDoublePenaltyLive(): Boolean {
+        val bid = bidding?.highestBid ?: 0
+        if (bid <= 0 || phase != ShelemPhase.PLAYING || !isDoublePenaltyEligible()) return false
+        return liveDefendingEarned() * 2 > rules.totalPoints
     }
 }
 

@@ -108,26 +108,19 @@ enum class ShelemTableTheme(
         blurbEn = "Deep emerald velvet felt with antique gold arabesque filigree.",
         blurbFa = "مخمل زمردی عمیق با حاشیه طلایی اسلیمی.",
     ),
-    ROYAL_SAPPHIRE(
-        storageKey = "ROYAL_SAPPHIRE",
-        nameEn = "Royal Sapphire",
-        nameFa = "لاجورد شاهانه",
-        blurbEn = "Cool Isfahan lapis-blue felt with warm brass trim.",
-        blurbFa = "ماهوت لاجوردی اصفهان با نوار برنجی گرم.",
+    ROYAL_CRIMSON(
+        storageKey = "ROYAL_CRIMSON",
+        nameEn = "Royal Crimson",
+        nameFa = "یاقوت شاهانه",
+        blurbEn = "Regal Safavid crimson parlor cloth lit by candle gold.",
+        blurbFa = "مخمل یاقوتی شاهانه با درخشش طلایی شمع.",
     ),
-    PERSIAN_RUBY(
-        storageKey = "PERSIAN_RUBY",
-        nameEn = "Persian Ruby",
-        nameFa = "یاقوت روناسی",
-        blurbEn = "Rich madder-crimson parlor cloth lit by candle gold.",
-        blurbFa = "پارچه روناسی عمیق با درخشش طلایی شمع.",
-    ),
-    OBSIDIAN_PARLOR(
-        storageKey = "OBSIDIAN_PARLOR",
-        nameEn = "Obsidian Parlor",
-        nameFa = "سالن آبنوس",
-        blurbEn = "Low-glare charcoal felt built for marathon hands.",
-        blurbFa = "ماهوت آبنوسی کم‌نور برای دست‌های طولانی.",
+    MIDNIGHT_OBSIDIAN(
+        storageKey = "MIDNIGHT_OBSIDIAN",
+        nameEn = "Midnight Obsidian",
+        nameFa = "آبنوس نیمه‌شب",
+        blurbEn = "Low-glare charcoal-obsidian felt inlaid with burnished gold.",
+        blurbFa = "ماهوت آبنوسی نیمه‌شب با قاب زرکوب کم‌نور.",
     );
 
     fun title(isPersian: Boolean): String = if (isPersian) nameFa else nameEn
@@ -136,25 +129,22 @@ enum class ShelemTableTheme(
     val feltDeep: Color
         get() = when (this) {
             PERSIAN_EMERALD -> ShelemPalette.EmeraldFeltDeep
-            ROYAL_SAPPHIRE -> ShelemPalette.RoyalSapphireDeep
-            PERSIAN_RUBY -> ShelemPalette.PersianRubyDeep
-            OBSIDIAN_PARLOR -> ShelemPalette.ObsidianParlorDeep
+            ROYAL_CRIMSON -> ShelemPalette.PersianRubyDeep
+            MIDNIGHT_OBSIDIAN -> ShelemPalette.ObsidianParlorDeep
         }
 
     val feltMid: Color
         get() = when (this) {
             PERSIAN_EMERALD -> ShelemPalette.EmeraldFeltMid
-            ROYAL_SAPPHIRE -> ShelemPalette.RoyalSapphireMid
-            PERSIAN_RUBY -> ShelemPalette.PersianRubyMid
-            OBSIDIAN_PARLOR -> ShelemPalette.ObsidianParlorMid
+            ROYAL_CRIMSON -> ShelemPalette.PersianRubyMid
+            MIDNIGHT_OBSIDIAN -> ShelemPalette.ObsidianParlorMid
         }
 
     val feltLight: Color
         get() = when (this) {
             PERSIAN_EMERALD -> ShelemPalette.EmeraldFeltLight
-            ROYAL_SAPPHIRE -> ShelemPalette.RoyalSapphireLight
-            PERSIAN_RUBY -> ShelemPalette.PersianRubyLight
-            OBSIDIAN_PARLOR -> ShelemPalette.ObsidianParlorLight
+            ROYAL_CRIMSON -> ShelemPalette.PersianRubyLight
+            MIDNIGHT_OBSIDIAN -> ShelemPalette.ObsidianParlorLight
         }
 }
 
@@ -176,7 +166,12 @@ object ShelemCosmetics {
         ShelemDeckSkin.entries.firstOrNull { it.storageKey.equals(rawKey, ignoreCase = true) }
             ?: defaultDeckSkin
 
-    fun tableTheme(rawKey: String?): ShelemTableTheme =
-        ShelemTableTheme.entries.firstOrNull { it.storageKey.equals(rawKey, ignoreCase = true) }
+    fun tableTheme(rawKey: String?): ShelemTableTheme = when {
+        rawKey == null -> defaultTableTheme
+        rawKey.equals("PERSIAN_RUBY", ignoreCase = true) -> ShelemTableTheme.ROYAL_CRIMSON
+        rawKey.equals("OBSIDIAN_PARLOR", ignoreCase = true) ||
+            rawKey.equals("ROYAL_SAPPHIRE", ignoreCase = true) -> ShelemTableTheme.MIDNIGHT_OBSIDIAN
+        else -> ShelemTableTheme.entries.firstOrNull { it.storageKey.equals(rawKey, ignoreCase = true) }
             ?: defaultTableTheme
+    }
 }

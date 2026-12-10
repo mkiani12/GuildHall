@@ -1,6 +1,7 @@
 package com.example.games.shelem.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -10,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,8 +72,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,11 +83,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.R
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.ShelemPalette
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import com.example.games.shelem.model.ShelemBidDraft
 import com.example.games.shelem.model.ShelemBiddingRules
 import com.example.games.shelem.model.ShelemCard
@@ -91,14 +100,18 @@ import com.example.games.shelem.model.ShelemMatchState
 import com.example.games.shelem.model.ShelemPenaltyGuide
 import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlayer
+import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.model.ShelemSuit
+import com.example.games.shelem.model.ShelemTrick
 import com.example.games.shelem.ui.ShelemStringBundle
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import com.example.games.shelem.ui.theme.ShelemTableTheme
+import com.example.games.shelem.viewmodel.ShelemDramaticCue
+import com.example.games.shelem.viewmodel.ShelemDramaticCueKind
 
 /**
- * Lush Persian emerald velvet tabletop canvas with warm parlor spotlight, carved walnut rail,
- * and antique gold geometric filigree borders. Adapts across all 4 [ShelemTableTheme] finishes.
+ * Royal Amethyst Purple & Antique Gold Persian silk carpet room backdrop that frames
+ * the carved-walnut Shelem card table with parlor chandelier depth and gold trim.
  */
 @Composable
 fun ShelemPersianFeltBackdrop(
@@ -109,63 +122,46 @@ fun ShelemPersianFeltBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(tableTheme.feltDeep),
+            .background(ShelemPalette.RoyalCarpetBase),
     ) {
+        // Ornate woven royal amethyst purple & gold Persian carpet tapestry
+        Image(
+            painter = painterResource(id = R.drawable.img_shelem_royal_carpet),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("shelem_royal_carpet_backdrop"),
+        )
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Radial parlor chandelier glow centered over the trick felt
+            // Subtle warm parlor spotlight & regal plum vignette so the oval table commands focus
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        tableTheme.feltLight,
-                        tableTheme.feltMid,
-                        tableTheme.feltDeep,
+                        ShelemPalette.RoyalCarpetPlumGlow,
+                        ShelemPalette.RoyalCarpetVignette.copy(alpha = 0.56f),
+                        ShelemPalette.RoyalCarpetVignette,
                     ),
-                    center = Offset(size.width * 0.5f, size.height * 0.42f),
+                    center = Offset(size.width * 0.5f, size.height * 0.44f),
                     radius = size.maxDimension * 0.72f,
                 ),
             )
 
-            // Carved walnut parlor rail frame along outer perimeter
-            val railStroke = 6.dp.toPx()
+            // Carved walnut parlor frame & antique gold hairline along outer edges
+            val railStroke = 4.dp.toPx()
             drawRect(
-                color = ShelemPalette.WalnutRailDark.copy(alpha = 0.72f),
+                color = ShelemPalette.WalnutRailDark.copy(alpha = 0.78f),
                 topLeft = Offset(railStroke / 2f, railStroke / 2f),
                 size = Size(size.width - railStroke, size.height - railStroke),
                 style = Stroke(width = railStroke),
             )
-
-            // Inner antique gold Persian filigree frame
-            val goldInset = 12.dp.toPx()
+            val goldInset = 9.dp.toPx()
             drawRoundRect(
-                color = ShelemPalette.FiligreeGold.copy(alpha = 0.24f),
+                color = ShelemPalette.FiligreeGold.copy(alpha = 0.34f),
                 topLeft = Offset(goldInset, goldInset),
                 size = Size(size.width - goldInset * 2, size.height - goldInset * 2),
-                cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
                 style = Stroke(width = 1.dp.toPx()),
-            )
-
-            // Subtle central Persian diamond medallion inlaid on the felt
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.41f
-            val rx = size.minDimension * 0.28f
-            val ry = size.minDimension * 0.21f
-            val medallion = Path().apply {
-                moveTo(cx, cy - ry)
-                lineTo(cx + rx, cy)
-                lineTo(cx, cy + ry)
-                lineTo(cx - rx, cy)
-                close()
-            }
-            drawPath(
-                path = medallion,
-                color = ShelemPalette.FiligreeGold.copy(alpha = 0.14f),
-                style = Stroke(width = 1.2.dp.toPx()),
-            )
-            drawOval(
-                color = ShelemPalette.FiligreeGold.copy(alpha = 0.10f),
-                topLeft = Offset(cx - rx * 1.18f, cy - ry * 1.18f),
-                size = Size(rx * 2.36f, ry * 2.36f),
-                style = Stroke(width = 0.9.dp.toPx()),
             )
         }
         content()
@@ -181,204 +177,403 @@ fun ShelemContractRiskRibbon(
     strings: ShelemStringBundle,
     onOpenScoreboard: () -> Unit,
     modifier: Modifier = Modifier,
+    viewerSeat: Int = 0,
 ) {
     val guide = ShelemPenaltyGuide.derive(state)
     val sides = ShelemPenaltyGuide.sides(state)
     val trump = state.trumpSuit
+    val showLiveHandScores = state.phase == ShelemPhase.PLAYING ||
+        (state.completedTricks.isNotEmpty() && state.phase != ShelemPhase.BIDDING)
+    val liveDeclaring = state.liveDeclaringVisiblePoints(viewerSeat)
+    val liveDefending = state.liveDefendingEarned()
+    val breakThreshold = state.contractBreakDefendingThreshold() ?: 0
+    val doubleThreshold = state.rules.doubleNegativeDefendingThreshold
+    val brokenLive = state.isContractBrokenLive()
+    val doubleLive = state.isDoublePenaltyLive()
+    val doubleEligible = state.isDoublePenaltyEligible()
 
     Surface(
         onClick = onOpenScoreboard,
         shape = RoundedCornerShape(16.dp),
         color = ShelemPalette.HudPillDark,
-        border = BorderStroke(1.dp, ShelemPalette.HudPillBorder),
+        border = BorderStroke(
+            width = if (doubleLive || brokenLive) 1.4.dp else 1.dp,
+            color = when {
+                doubleLive -> ShelemPalette.DoubleNegDanger
+                brokenLive -> ShelemPalette.DoubleNegWarn
+                else -> ShelemPalette.HudPillBorder
+            },
+        ),
         modifier = modifier
             .fillMaxWidth()
             .testTag("shelem_contract_risk_ribbon"),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // Left standing pill
-            val leftFrozen = !state.usesIndividualScores() && state.isTeamFrozen(0)
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = if (state.usesIndividualScores()) {
-                            if (strings.isPersian) "حاکم" else "Declaring"
-                        } else {
-                            if (strings.isPersian) "تیم ۱" else "Team A"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        color = if (leftFrozen) ShelemPalette.FrozenIceAccent else ShelemPalette.DeclarerCrownGold,
-                        maxLines = 1,
-                    )
-                    if (leftFrozen) {
-                        Icon(
-                            imageVector = Icons.Default.AcUnit,
-                            contentDescription = if (strings.isPersian) "یخ‌زده" else "Frozen",
-                            tint = ShelemPalette.FrozenIceAccent,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
-                }
-                Text(
-                    text = strings.digits(sides.left.headline),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                    color = if (leftFrozen) ShelemPalette.FrozenIceAccent else IvoryCardSurface,
-                    maxLines = 1,
-                )
-            }
-
-            // Center Contract + Trump + Target pill
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = ShelemPalette.EmeraldFeltDeep.copy(alpha = 0.92f),
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (guide.slam) ShelemPalette.LegalGlowGold else ShelemPalette.FiligreeGold.copy(alpha = 0.55f),
-                ),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (trump != null) {
-                        val suitTint = if (trump.isRed) ShelemPalette.SuitCrimsonBright else IvoryCardSurface
+                // Left standing pill
+                val leftFrozen = !state.usesIndividualScores() && state.isTeamFrozen(0)
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(
-                            text = trump.symbol,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                            color = suitTint,
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val bidText = if (guide.bid > 0) {
-                            if (guide.slam) {
-                                if (strings.isPersian) "شلم ${strings.digits(guide.bid)}" else "SHELEM ${guide.bid}"
+                            text = if (state.usesIndividualScores()) {
+                                if (strings.isPersian) "حاکم" else "Declaring"
                             } else {
-                                if (strings.isPersian) "تعهد ${strings.digits(guide.bid)}" else "Bid ${guide.bid}"
-                            }
-                        } else {
-                            if (strings.isPersian) "حراج باز" else "Open Bid"
-                        }
-                        Text(
-                            text = bidText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = ShelemPalette.FiligreeGoldBright,
-                            maxLines = 1,
-                        )
-                        val riskLine = if (guide.doubleEnabled && guide.threshold != null && guide.bid > 0) {
-                            if (strings.isPersian) {
-                                "منفی ۲×: ${strings.digits(guide.doublePenalty)}-"
-                            } else {
-                                "2× Risk: -${guide.doublePenalty}"
-                            }
-                        } else {
-                            if (strings.isPersian) {
-                                "هدف ${strings.digits(state.rules.targetScore)}"
-                            } else {
-                                "Goal ${state.rules.targetScore}"
-                            }
-                        }
-                        Text(
-                            text = riskLine,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                            color = if (guide.doubleEnabled && guide.bid > 0) {
-                                ShelemPalette.DoubleNegWarn
-                            } else {
-                                IvoryCardSurface.copy(alpha = 0.72f)
+                                if (strings.isPersian) "تیم ۱" else "Team A"
                             },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = if (leftFrozen) ShelemPalette.FrozenIceAccent else ShelemPalette.DeclarerCrownGold,
                             maxLines = 1,
                         )
-                    }
-                }
-            }
-
-            // Right standing pill
-            val rightFrozen = !state.usesIndividualScores() && state.isTeamFrozen(1)
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.End,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (rightFrozen) {
-                        Icon(
-                            imageVector = Icons.Default.AcUnit,
-                            contentDescription = if (strings.isPersian) "یخ‌زده" else "Frozen",
-                            tint = ShelemPalette.FrozenIceAccent,
-                            modifier = Modifier.size(11.dp),
-                        )
+                        if (leftFrozen) {
+                            Icon(
+                                imageVector = Icons.Default.AcUnit,
+                                contentDescription = if (strings.isPersian) "یخ‌زده" else "Frozen",
+                                tint = ShelemPalette.FrozenIceAccent,
+                                modifier = Modifier.size(11.dp),
+                            )
+                        }
                     }
                     Text(
-                        text = if (state.usesIndividualScores()) {
-                            if (strings.isPersian) "مدافع" else "Defending"
-                        } else {
-                            if (strings.isPersian) "تیم ۲" else "Team B"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        color = if (rightFrozen) ShelemPalette.FrozenIceAccent else ShelemPalette.PartnerEmerald,
+                        text = strings.digits(sides.left.headline),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                        color = if (leftFrozen) ShelemPalette.FrozenIceAccent else IvoryCardSurface,
                         maxLines = 1,
                     )
                 }
-                Text(
-                    text = strings.digits(sides.right.headline),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                    color = if (rightFrozen) ShelemPalette.FrozenIceAccent else IvoryCardSurface,
-                    maxLines = 1,
-                )
+
+                // Center Contract + Trump + Target pill
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ShelemPalette.RoyalCarpetBase.copy(alpha = 0.88f),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (guide.slam) ShelemPalette.LegalGlowGold else ShelemPalette.FiligreeGold.copy(alpha = 0.55f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (trump != null) {
+                            val suitTint = if (trump.isRed) ShelemPalette.SuitCrimsonBright else IvoryCardSurface
+                            Text(
+                                text = trump.symbol,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                color = suitTint,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val bidText = if (guide.bid > 0) {
+                                if (guide.slam) {
+                                    if (strings.isPersian) "شلم ${strings.digits(guide.bid)}" else "SHELEM ${guide.bid}"
+                                } else {
+                                    if (strings.isPersian) "تعهد ${strings.digits(guide.bid)}" else "Bid ${guide.bid}"
+                                }
+                            } else {
+                                if (strings.isPersian) "حراج باز" else "Open Bid"
+                            }
+                            Text(
+                                text = bidText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = ShelemPalette.FiligreeGoldBright,
+                                maxLines = 1,
+                            )
+                            val riskLine = if (guide.doubleEnabled && guide.threshold != null && guide.bid > 0) {
+                                if (strings.isPersian) {
+                                    "۲× در ${strings.digits(guide.threshold)}+ (${strings.digits(guide.doublePenalty)}-)"
+                                } else {
+                                    "2× at ${guide.threshold}+ (-${guide.doublePenalty})"
+                                }
+                            } else {
+                                if (strings.isPersian) {
+                                    "هدف ${strings.digits(state.rules.targetScore)}"
+                                } else {
+                                    "Goal ${state.rules.targetScore}"
+                                }
+                            }
+                            Text(
+                                text = riskLine,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                color = if (doubleLive) {
+                                    ShelemPalette.DoubleNegDanger
+                                } else if (guide.doubleEnabled && guide.bid > 0) {
+                                    ShelemPalette.DoubleNegWarn
+                                } else {
+                                    IvoryCardSurface.copy(alpha = 0.72f)
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                // Right standing pill
+                val rightFrozen = !state.usesIndividualScores() && state.isTeamFrozen(1)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (rightFrozen) {
+                            Icon(
+                                imageVector = Icons.Default.AcUnit,
+                                contentDescription = if (strings.isPersian) "یخ‌زده" else "Frozen",
+                                tint = ShelemPalette.FrozenIceAccent,
+                                modifier = Modifier.size(11.dp),
+                            )
+                        }
+                        Text(
+                            text = if (state.usesIndividualScores()) {
+                                if (strings.isPersian) "مدافع" else "Defending"
+                            } else {
+                                if (strings.isPersian) "تیم ۲" else "Team B"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = if (rightFrozen) ShelemPalette.FrozenIceAccent else ShelemPalette.PartnerEmerald,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = strings.digits(sides.right.headline),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                        color = if (rightFrozen) ShelemPalette.FrozenIceAccent else IvoryCardSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // Live In-Hand Collected Points Telemetry Bar
+            if (showLiveHandScores) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(
+                            when {
+                                doubleLive -> ShelemPalette.AlertDoubleBg.copy(alpha = 0.85f)
+                                brokenLive -> ShelemPalette.AlertBrokenBg.copy(alpha = 0.82f)
+                                else -> ShelemPalette.RoyalCarpetBase.copy(alpha = 0.78f)
+                            },
+                        )
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                        .testTag("shelem_live_hand_scores"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (strings.isPersian) {
+                            "امتیاز دست حاکم: ${strings.digits(liveDeclaring)}"
+                        } else {
+                            "Hand Decl: $liveDeclaring"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                        color = ShelemPalette.DeclarerCrownGold,
+                        maxLines = 1,
+                    )
+
+                    val statusBadge = when {
+                        doubleLive -> if (strings.isPersian) "منفی ۲×!" else "2× PENALTY!"
+                        brokenLive -> if (strings.isPersian) "تعهد شکست!" else "BROKEN!"
+                        else -> null
+                    }
+                    if (statusBadge != null) {
+                        Text(
+                            text = statusBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
+                            color = if (doubleLive) ShelemPalette.LegalGlowGold else ShelemPalette.DoubleNegWarn,
+                            maxLines = 1,
+                        )
+                    }
+
+                    val defLabel = if (doubleEligible && doubleThreshold > 0) {
+                        if (strings.isPersian) {
+                            "مدافع: ${strings.digits(liveDefending)} / ${strings.digits(breakThreshold)} (۲×:${strings.digits(doubleThreshold)})"
+                        } else {
+                            "Def: $liveDefending/$breakThreshold (2×:$doubleThreshold)"
+                        }
+                    } else {
+                        if (strings.isPersian) {
+                            "مدافع: ${strings.digits(liveDefending)} / ${strings.digits(breakThreshold)}"
+                        } else {
+                            "Def: $liveDefending / $breakThreshold"
+                        }
+                    }
+                    Text(
+                        text = defLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                        color = when {
+                            doubleLive -> ShelemPalette.DoubleNegDanger
+                            brokenLive -> ShelemPalette.DoubleNegWarn
+                            else -> ShelemPalette.PartnerEmerald
+                        },
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
 }
 
-private data class SeatTableAnchor(
-    val seatFx: Float,
-    val seatFy: Float,
-    val cardLandingFx: Float,
-    val cardLandingFy: Float,
+private data class OvalSeatPoint(
+    val seatCenterX: Float,
+    val seatCenterY: Float,
+    val cardLandingX: Float,
+    val cardLandingY: Float,
     val cardAngleDeg: Float,
+    val angleRad: Double,
+    val isSideSeat: Boolean,
+    val plaqueWidthPx: Float,
+    val plaqueHeightPx: Float,
 )
 
-private fun seatTableAnchorFor(relativeOffset: Int, seatCount: Int): SeatTableAnchor = when (seatCount) {
+private data class OvalTableGeometry(
+    val cx: Float,
+    val cy: Float,
+    val feltRx: Float,
+    val feltRy: Float,
+    val seats: List<OvalSeatPoint>,
+)
+
+/**
+ * Polar angles around the oval table (screen Y points downward: +90° = South / Viewer,
+ * 0° = East, -90° = North, 180° = West). Counter-clockwise seating order for 3P, 4P, and 5P.
+ */
+private fun seatAngleDegrees(relativeOffset: Int, seatCount: Int): Double = when (seatCount) {
     3 -> when (relativeOffset) {
-        0 -> SeatTableAnchor(0.50f, 0.92f, 0.50f, 0.63f, -2f)   // South (You)
-        1 -> SeatTableAnchor(0.82f, 0.22f, 0.62f, 0.41f, 9f)    // Upper-Right (CCW next)
-        else -> SeatTableAnchor(0.18f, 0.22f, 0.38f, 0.41f, -9f) // Upper-Left
+        0 -> 90.0    // South (You)
+        1 -> -34.0   // Upper-Right
+        else -> -146.0 // Upper-Left
     }
     5 -> when (relativeOffset) {
-        0 -> SeatTableAnchor(0.50f, 0.92f, 0.50f, 0.65f, -2f)   // South (You)
-        1 -> SeatTableAnchor(0.86f, 0.60f, 0.64f, 0.54f, 10f)   // East / Lower-Right
-        2 -> SeatTableAnchor(0.76f, 0.14f, 0.59f, 0.36f, 6f)    // North-East
-        3 -> SeatTableAnchor(0.24f, 0.14f, 0.41f, 0.36f, -6f)   // North-West
-        else -> SeatTableAnchor(0.14f, 0.60f, 0.36f, 0.54f, -10f) // West / Lower-Left
+        0 -> 90.0    // South (You)
+        1 -> 12.0    // Lower-East
+        2 -> -56.0   // Upper-East
+        3 -> -124.0  // Upper-West
+        else -> 168.0 // Lower-West
     }
     else -> when (relativeOffset) {
-        0 -> SeatTableAnchor(0.50f, 0.92f, 0.50f, 0.64f, -2f)   // South (You)
-        1 -> SeatTableAnchor(0.86f, 0.48f, 0.65f, 0.48f, 8f)    // East (Right)
-        2 -> SeatTableAnchor(0.50f, 0.11f, 0.50f, 0.33f, 2f)    // North (Partner across)
-        else -> SeatTableAnchor(0.14f, 0.48f, 0.35f, 0.48f, -8f) // West (Left)
+        0 -> 90.0    // South (You)
+        1 -> 0.0     // East
+        2 -> -90.0   // North (Partner across)
+        else -> 180.0 // West
     }
 }
 
+private fun computeOvalTableGeometry(
+    stageW: Float,
+    stageH: Float,
+    seatCount: Int,
+    topSeatWPx: Float,
+    topSeatHPx: Float,
+    sideSeatWPx: Float,
+    sideSeatHPx: Float,
+    cardWPx: Float,
+    cardHPx: Float,
+    southPadPx: Float,
+    clearancePx: Float,
+): OvalTableGeometry {
+    // Reserve dedicated outer left/right gutters for side seat plaques and top gutter for North seats
+    // so player names NEVER overlap cards thrown onto the inner oval felt.
+    val edgeMargin = 4f
+    val sideGutter = (sideSeatWPx + edgeMargin).coerceAtMost(stageW * 0.25f)
+    val topGutter = (topSeatHPx + edgeMargin).coerceAtMost(stageH * 0.26f)
+    val bottomGutter = southPadPx.coerceAtLeast(22f).coerceAtMost(stageH * 0.16f)
+
+    val cx = stageW * 0.5f
+    val clearInnerW = (stageW - sideGutter * 2f).coerceAtLeast(cardWPx * 2.15f)
+    val clearInnerH = (stageH - topGutter - bottomGutter).coerceAtLeast(cardHPx * 1.65f)
+    val cy = topGutter + clearInnerH * 0.50f
+
+    // Balanced, non-stretching seat & card ring so vertical proportions stay circular/soft-oval
+    // rather than elongating vertically on taller screens.
+    val feltRx = (clearInnerW * 0.50f + sideSeatWPx * 0.08f).coerceAtMost(stageW * 0.44f)
+    val feltRy = (clearInnerH * 0.48f)
+        .coerceAtMost(feltRx * 1.10f)
+        .coerceAtMost(stageH * 0.39f)
+        .coerceAtLeast(cardHPx * 0.75f)
+
+    // Strict non-overlapping card landing ring inside the clear inner carpet zone
+    val maxCardRx = (clearInnerW * 0.50f - cardWPx * 0.50f - clearancePx).coerceAtLeast(cardWPx * 0.34f)
+    val maxCardRy = (clearInnerH * 0.50f - cardHPx * 0.50f - clearancePx * 0.75f).coerceAtLeast(cardHPx * 0.26f)
+    val cardRx = (feltRx * 0.56f).coerceAtMost(maxCardRx)
+    val cardRy = (feltRy * 0.54f).coerceAtMost(maxCardRy).coerceAtMost(cardRx * 1.12f)
+
+    val seats = (0 until seatCount).map { offset ->
+        val rad = seatAngleDegrees(offset, seatCount) * PI / 180.0
+        val cosA = cos(rad).toFloat()
+        val sinA = sin(rad).toFloat()
+        val isSide = offset != 0 && abs(cosA) > 0.55f
+        val pW = if (isSide) sideSeatWPx else topSeatWPx
+        val pH = if (isSide) sideSeatHPx else topSeatHPx
+
+        val seatCenterX = when {
+            offset == 0 -> cx
+            isSide && cosA > 0f -> (stageW - pW * 0.5f - edgeMargin).coerceAtLeast(cx + feltRx * 0.78f)
+            isSide && cosA < 0f -> (pW * 0.5f + edgeMargin).coerceAtMost(cx - feltRx * 0.78f)
+            else -> (cx + cosA * (feltRx * 0.94f)).coerceIn(pW * 0.5f + edgeMargin, stageW - pW * 0.5f - edgeMargin)
+        }
+        val seatCenterY = when {
+            offset == 0 -> (stageH - 10f).coerceIn(cy + feltRy * 0.72f, stageH)
+            isSide -> (cy + sinA * (feltRy * 0.88f)).coerceIn(pH * 0.5f + edgeMargin, stageH - bottomGutter - pH * 0.35f)
+            else -> (pH * 0.5f + edgeMargin).coerceAtMost(cy - feltRy * 0.84f)
+        }
+
+        val landingX = cx + cosA * cardRx
+        val landingY = cy + sinA * cardRy
+        val angleDeg = when {
+            offset == 0 -> -2f
+            cosA > 0.25f -> (7f * cosA).coerceIn(3f, 8f)
+            cosA < -0.25f -> (7f * cosA).coerceIn(-8f, -3f)
+            else -> 2f
+        }
+        OvalSeatPoint(
+            seatCenterX = seatCenterX,
+            seatCenterY = seatCenterY,
+            cardLandingX = landingX,
+            cardLandingY = landingY,
+            cardAngleDeg = angleDeg,
+            angleRad = rad,
+            isSideSeat = isSide,
+            plaqueWidthPx = pW,
+            plaqueHeightPx = pH,
+        )
+    }
+
+    return OvalTableGeometry(
+        cx = cx,
+        cy = cy,
+        feltRx = feltRx,
+        feltRy = feltRy,
+        seats = seats,
+    )
+}
+
 /**
- * True round/oval Persian parlor card-table stage for 3, 4, and 5 players.
+ * Parametrically balanced round/oval Persian parlor card-table stage for 3, 4, and 5 players.
  *
- * - Seats wrap naturally around the carved-walnut emerald oval felt in counter-clockwise order
- *   with the local viewer anchored at South.
+ * - Seats wrap evenly around the carved-walnut oval felt in dedicated outer gutters so player names
+ *   NEVER overlap thrown cards.
  * - Thrown cards physically fly with bouncy spring motion from the throwing player's perimeter seat
- *   to land closest to that player inside the center trick zone — ZERO player-name text captions.
- * - During bidding, the highest/last bidder shines with a bold gilded plaque while earlier bidders
- *   keep their prior bid visible right beside their seat.
+ *   to their directional inner-ellipse lane closest to that player — ZERO player-name text captions.
+ * - Completed tricks hold cleanly (~1.2s) with a golden winner halo before sweeping smoothly
+ *   into the trick winner's seat (~380ms).
+ * - Displays dramatic shockwave alert banners on Contract Broken and ×2 Double Penalty triggers.
  */
 @Composable
 fun ShelemRoundTableStage(
@@ -388,10 +583,14 @@ fun ShelemRoundTableStage(
     tableTheme: ShelemTableTheme,
     strings: ShelemStringBundle,
     modifier: Modifier = Modifier,
+    heldCompletedTrick: ShelemTrick? = null,
+    trickSweepActive: Boolean = false,
+    dramaticCue: ShelemDramaticCue? = null,
+    onDismissDramaticCue: () -> Unit = {},
 ) {
     val seatCount = state.seatCount.coerceIn(3, 5)
-    val trick = state.currentTrick
-    val plays = trick?.plays.orEmpty()
+    val displayedTrick = heldCompletedTrick ?: state.currentTrick
+    val plays = displayedTrick?.plays.orEmpty()
     val density = LocalDensity.current
 
     BoxWithConstraints(
@@ -401,65 +600,72 @@ fun ShelemRoundTableStage(
     ) {
         val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val stageH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val compactTable = maxHeight < 300.dp || maxWidth < 360.dp
+        val compactTable = maxHeight < 290.dp || maxWidth < 380.dp
 
-        // 1. Carved walnut & inlaid gold oval table rim centered in the stage
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val ovalLeft = size.width * 0.11f
-            val ovalTop = size.height * 0.13f
-            val ovalW = size.width * 0.78f
-            val ovalH = size.height * 0.72f
+        val topSeatW = if (compactTable) 90.dp else 104.dp
+        val topSeatH = if (compactTable) 50.dp else 56.dp
+        val sideSeatW = if (compactTable) 64.dp else 72.dp
+        val sideSeatH = if (compactTable) 66.dp else 74.dp
+        val trickCardW = if (compactTable) 44.dp else 52.dp
+        val trickCardH = if (compactTable) 64.dp else 76.dp
 
-            // Soft table drop shadow
-            drawOval(
-                color = ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.55f),
-                topLeft = Offset(ovalLeft - 4.dp.toPx(), ovalTop + 4.dp.toPx()),
-                size = Size(ovalW + 8.dp.toPx(), ovalH + 6.dp.toPx()),
+        val topSeatWPx = with(density) { topSeatW.toPx() }
+        val topSeatHPx = with(density) { topSeatH.toPx() }
+        val sideSeatWPx = with(density) { sideSeatW.toPx() }
+        val sideSeatHPx = with(density) { sideSeatH.toPx() }
+        val cardWPx = with(density) { trickCardW.toPx() }
+        val cardHPx = with(density) { trickCardH.toPx() }
+        val southPadPx = with(density) { (if (compactTable) 22.dp else 28.dp).toPx() }
+        val clearancePx = with(density) { 8.dp.toPx() }
+
+        val geometry = remember(
+            stageW,
+            stageH,
+            seatCount,
+            topSeatWPx,
+            topSeatHPx,
+            sideSeatWPx,
+            sideSeatHPx,
+            cardWPx,
+            cardHPx,
+            southPadPx,
+            clearancePx,
+        ) {
+            computeOvalTableGeometry(
+                stageW = stageW,
+                stageH = stageH,
+                seatCount = seatCount,
+                topSeatWPx = topSeatWPx,
+                topSeatHPx = topSeatHPx,
+                sideSeatWPx = sideSeatWPx,
+                sideSeatHPx = sideSeatHPx,
+                cardWPx = cardWPx,
+                cardHPx = cardHPx,
+                southPadPx = southPadPx,
+                clearancePx = clearancePx,
             )
-            // Outer carved walnut table rail
-            drawOval(
-                color = ShelemPalette.WalnutRailMid.copy(alpha = 0.92f),
-                topLeft = Offset(ovalLeft - 6.dp.toPx(), ovalTop - 6.dp.toPx()),
-                size = Size(ovalW + 12.dp.toPx(), ovalH + 12.dp.toPx()),
-            )
-            drawOval(
-                color = ShelemPalette.WalnutRailHighlight.copy(alpha = 0.55f),
-                topLeft = Offset(ovalLeft - 6.dp.toPx(), ovalTop - 6.dp.toPx()),
-                size = Size(ovalW + 12.dp.toPx(), ovalH + 12.dp.toPx()),
-                style = Stroke(width = 1.6.dp.toPx()),
-            )
-            // Lush inner oval felt surface
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        tableTheme.feltLight,
-                        tableTheme.feltMid,
-                        tableTheme.feltDeep,
-                    ),
-                    center = Offset(size.width * 0.5f, size.height * 0.48f),
-                    radius = maxOf(ovalW, ovalH) * 0.62f,
-                ),
-                topLeft = Offset(ovalLeft, ovalTop),
-                size = Size(ovalW, ovalH),
-            )
-            // Inlaid antique gold parlor oval trim
-            drawOval(
-                color = ShelemPalette.FiligreeGold.copy(alpha = 0.36f),
-                topLeft = Offset(ovalLeft + 5.dp.toPx(), ovalTop + 5.dp.toPx()),
-                size = Size(ovalW - 10.dp.toPx(), ovalH - 10.dp.toPx()),
-                style = Stroke(width = 1.1.dp.toPx()),
-            )
-            // Subtle center play circle guide
-            val innerRx = ovalW * 0.30f
-            val innerRy = ovalH * 0.28f
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.49f
-            drawOval(
-                color = ShelemPalette.FiligreeGold.copy(alpha = 0.14f),
-                topLeft = Offset(cx - innerRx, cy - innerRy),
-                size = Size(innerRx * 2f, innerRy * 2f),
-                style = Stroke(width = 0.9.dp.toPx()),
-            )
+        }
+
+        // 1. Open Royal Persian Carpet Stage — no center green/colored oval or circle,
+        // letting the woven royal carpet serve as the uninterrupted full-screen background.
+        // Only subtle directional antique-gold lane ticks near each seat orient card throws.
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("shelem_open_carpet_arena"),
+        ) {
+            geometry.seats.forEach { seatPt ->
+                val cosA = cos(seatPt.angleRad).toFloat()
+                val sinA = sin(seatPt.angleRad).toFloat()
+                val p1 = Offset(geometry.cx + cosA * geometry.feltRx * 0.68f, geometry.cy + sinA * geometry.feltRy * 0.68f)
+                val p2 = Offset(geometry.cx + cosA * geometry.feltRx * 0.84f, geometry.cy + sinA * geometry.feltRy * 0.84f)
+                drawLine(
+                    color = ShelemPalette.FiligreeGold.copy(alpha = 0.26f),
+                    start = p1,
+                    end = p2,
+                    strokeWidth = 1.2.dp.toPx(),
+                )
+            }
         }
 
         // 2. Center felt content: Widow packet during bidding OR radially thrown trick cards
@@ -471,7 +677,14 @@ fun ShelemRoundTableStage(
             if (state.phase == ShelemPhase.BIDDING && plays.isEmpty()) {
                 // Face-down widow packet gleaming on the center felt
                 Column(
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (geometry.cx - stageW * 0.5f).roundToInt(),
+                                (geometry.cy - stageH * 0.5f).roundToInt(),
+                            )
+                        }
+                        .align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -519,28 +732,28 @@ fun ShelemRoundTableStage(
                     }
                 }
             } else if (plays.isNotEmpty()) {
-                val trickCardW = if (compactTable) 50.dp else 58.dp
-                val trickCardH = if (compactTable) 74.dp else 86.dp
-                val cardWPx = with(density) { trickCardW.toPx() }
-                val cardHPx = with(density) { trickCardH.toPx() }
+                val winnerSeat = displayedTrick?.winnerSeat
+                val winnerRel = winnerSeat?.let { Math.floorMod(it - viewerSeat, seatCount) }
+                val winnerPoint = winnerRel?.let { geometry.seats.getOrNull(it) }
 
                 plays.forEachIndexed { playIndex, play ->
                     val rel = Math.floorMod(play.seat - viewerSeat, seatCount)
-                    val anchor = seatTableAnchorFor(rel, seatCount)
-                    val playKey = "${state.roundNumber}_${trick?.index ?: 0}_${play.seat}_${play.card.id}"
+                    val seatPoint = geometry.seats.getOrElse(rel) { geometry.seats.first() }
+                    val isWinner = winnerSeat != null && winnerSeat == play.seat
+                    val playKey = "${state.roundNumber}_${displayedTrick?.index ?: 0}_${play.seat}_${play.card.id}"
                     key(playKey) {
                         ThrownTrickCard(
                             play = play,
-                            anchor = anchor,
-                            stageW = stageW,
-                            stageH = stageH,
+                            seatPoint = seatPoint,
+                            winnerPoint = winnerPoint,
+                            sweepActive = trickSweepActive && heldCompletedTrick != null,
                             cardW = trickCardW,
                             cardH = trickCardH,
                             cardWPx = cardWPx,
                             cardHPx = cardHPx,
-                            zOrder = 10f + playIndex,
+                            zOrder = if (isWinner && heldCompletedTrick != null) 20f else 10f + playIndex,
                             isTrump = play.card.suit != null && play.card.suit == state.trumpSuit,
-                            isWinner = trick?.winnerSeat == play.seat,
+                            isWinner = isWinner,
                             deckSkin = deckSkin,
                             isPersian = strings.isPersian,
                             compact = compactTable,
@@ -548,45 +761,81 @@ fun ShelemRoundTableStage(
                     }
                 }
 
-                // Subtle center trick pot badge tucked unobtrusively at top-center inside the oval
-                val trickPts = plays.sumOf { it.card.points } + 5
-                val leadSuit = trick?.leadSuit
-                if (leadSuit != null || trick?.specialLead == true) {
+                // Center trick pot / winner callout pill
+                val trickPts = if (heldCompletedTrick != null) {
+                    heldCompletedTrick.points
+                } else {
+                    plays.sumOf { it.card.points } + 5
+                }
+                val leadSuit = displayedTrick?.leadSuit
+                val winnerName = if (heldCompletedTrick != null && winnerSeat != null) {
+                    state.playerAt(winnerSeat)?.name
+                } else {
+                    null
+                }
+                if (leadSuit != null || displayedTrick?.specialLead == true || winnerName != null) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = ShelemPalette.HudPillDark.copy(alpha = 0.84f),
-                        border = BorderStroke(0.8.dp, ShelemPalette.HudPillBorder),
+                        color = if (winnerName != null) ShelemPalette.BidLeaderBg else ShelemPalette.HudPillDark.copy(alpha = 0.86f),
+                        border = BorderStroke(
+                            width = if (winnerName != null) 1.3.dp else 0.8.dp,
+                            color = if (winnerName != null) ShelemPalette.BrassGlow else ShelemPalette.HudPillBorder,
+                        ),
+                        shadowElevation = if (winnerName != null) 6.dp else 1.dp,
                         modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (geometry.cx - stageW * 0.5f).roundToInt(),
+                                    (geometry.cy - stageH * 0.5f).roundToInt(),
+                                )
+                            }
                             .align(Alignment.Center)
-                            .zIndex(2f),
+                            .zIndex(if (winnerName != null) 22f else 2f)
+                            .testTag("shelem_trick_pot_pill"),
                     ) {
-                        Text(
-                            text = buildString {
-                                if (trick.specialLead) {
+                        val badgeText = if (winnerName != null) {
+                            if (strings.isPersian) "★ $winnerName +${strings.digits(trickPts)}" else "★ $winnerName +$trickPts"
+                        } else {
+                            buildString {
+                                if (displayedTrick?.specialLead == true) {
                                     append("★ ")
                                 } else if (leadSuit != null) {
                                     append(leadSuit.symbol)
                                     append(" ")
                                 }
                                 append("+${strings.digits(trickPts)}")
-                            },
+                            }
+                        }
+                        Text(
+                            text = badgeText,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
+                                fontSize = if (winnerName != null) 10.5.sp else 10.sp,
                                 fontWeight = FontWeight.Black,
                             ),
-                            color = ShelemPalette.FiligreeGoldBright,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            color = if (winnerName != null) ShelemPalette.BidLeaderText else ShelemPalette.FiligreeGoldBright,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                         )
                     }
                 }
             } else {
                 // Idle / awaiting next lead prompt centered cleanly on the felt
                 val activeName = state.playerAt(state.currentSeat)?.name.orEmpty()
+                val hokmOpening = state.phase == ShelemPhase.PLAYING && state.firstLeadPending && state.trumpSuit != null
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = ShelemPalette.HudPillDark.copy(alpha = 0.86f),
-                    border = BorderStroke(1.dp, ShelemPalette.HudPillBorder),
-                    modifier = Modifier.align(Alignment.Center),
+                    color = ShelemPalette.HudPillDark.copy(alpha = 0.88f),
+                    border = BorderStroke(
+                        width = if (hokmOpening) 1.3.dp else 1.dp,
+                        color = if (hokmOpening) ShelemPalette.LegalGlowGold else ShelemPalette.HudPillBorder,
+                    ),
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (geometry.cx - stageW * 0.5f).roundToInt(),
+                                (geometry.cy - stageH * 0.5f).roundToInt(),
+                            )
+                        }
+                        .align(Alignment.Center),
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -594,7 +843,16 @@ fun ShelemRoundTableStage(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = strings.phaseLabel(state.phase),
+                            text = if (hokmOpening) {
+                                val t = state.trumpSuit
+                                if (strings.isPersian) {
+                                    "شروع با حکم (${t.symbol} ${t.nameFa})"
+                                } else {
+                                    "Lead Hokm (${t.symbol} ${t.nameEn})"
+                                }
+                            } else {
+                                strings.phaseLabel(state.phase)
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = ShelemPalette.FiligreeGoldBright,
                         )
@@ -610,25 +868,21 @@ fun ShelemRoundTableStage(
             }
         }
 
-        // 3. Perimeter Seats positioned around the oval table in counter-clockwise order
-        val seatNodeW = if (compactTable) 88.dp else 104.dp
-        val seatNodeH = if (compactTable) 62.dp else 72.dp
-        val seatNodeWPx = with(density) { seatNodeW.toPx() }
-        val seatNodeHPx = with(density) { seatNodeH.toPx() }
-
+        // 3. Perimeter Seats positioned cleanly in outer gutters — never covering thrown cards
         for (offset in 1 until seatCount) {
             val seat = (viewerSeat + offset) % seatCount
             val player = state.playerAt(seat) ?: continue
-            val anchor = seatTableAnchorFor(offset, seatCount)
-            val xPx = (anchor.seatFx * stageW - seatNodeWPx / 2f)
-                .coerceIn(2f, (stageW - seatNodeWPx - 2f).coerceAtLeast(2f))
-            val yPx = (anchor.seatFy * stageH - seatNodeHPx / 2f)
-                .coerceIn(2f, (stageH - seatNodeHPx - 2f).coerceAtLeast(2f))
+            val pt = geometry.seats.getOrElse(offset) { continue }
+            val plaqueW = if (pt.isSideSeat) sideSeatW else topSeatW
+            val xPx = (pt.seatCenterX - pt.plaqueWidthPx / 2f)
+                .coerceIn(2f, (stageW - pt.plaqueWidthPx - 2f).coerceAtLeast(2f))
+            val yPx = (pt.seatCenterY - pt.plaqueHeightPx / 2f)
+                .coerceIn(2f, (stageH - pt.plaqueHeightPx - 2f).coerceAtLeast(2f))
 
             Box(
                 modifier = Modifier
                     .offset { IntOffset(xPx.roundToInt(), yPx.roundToInt()) }
-                    .width(seatNodeW)
+                    .width(plaqueW)
                     .zIndex(25f),
                 contentAlignment = Alignment.Center,
             ) {
@@ -638,6 +892,7 @@ fun ShelemRoundTableStage(
                     viewerSeat = viewerSeat,
                     strings = strings,
                     compact = compactTable,
+                    verticalSideLayout = pt.isSideSeat,
                 )
             }
         }
@@ -655,19 +910,33 @@ fun ShelemRoundTableStage(
                     .zIndex(26f),
             )
         }
+
+        // 5. Dramatic Contract-Broken & Double-Penalty Shockwave Banner
+        if (dramaticCue != null) {
+            ShelemDramaticAlertBanner(
+                cue = dramaticCue,
+                strings = strings,
+                onDismiss = onDismissDramaticCue,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 20.dp)
+                    .zIndex(40f),
+            )
+        }
     }
 }
 
 /**
- * Spring-animated card physically thrown from a player's seat perimeter to their seat-closest
- * inner resting slot on the emerald felt. Intentionally displays ZERO player-name text captions.
+ * Spring-animated card physically thrown from a player's seat perimeter to their directional
+ * inner-ellipse lane closest to that player, then swept smoothly into the winning player's seat
+ * after the 1.2s completed-trick hold. Intentionally displays ZERO player-name text captions.
  */
 @Composable
 private fun ThrownTrickCard(
     play: com.example.games.shelem.model.ShelemPlay,
-    anchor: SeatTableAnchor,
-    stageW: Float,
-    stageH: Float,
+    seatPoint: OvalSeatPoint,
+    winnerPoint: OvalSeatPoint?,
+    sweepActive: Boolean,
     cardW: androidx.compose.ui.unit.Dp,
     cardH: androidx.compose.ui.unit.Dp,
     cardWPx: Float,
@@ -679,9 +948,11 @@ private fun ThrownTrickCard(
     isPersian: Boolean,
     compact: Boolean,
 ) {
-    val progress = remember { Animatable(0f) }
+    val throwProgress = remember { Animatable(0f) }
+    val sweepProgress = remember { Animatable(0f) }
+
     LaunchedEffect(Unit) {
-        progress.animateTo(
+        throwProgress.animateTo(
             targetValue = 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -690,16 +961,37 @@ private fun ThrownTrickCard(
         )
     }
 
-    val t = progress.value
-    val startX = anchor.seatFx * stageW - cardWPx / 2f
-    val startY = anchor.seatFy * stageH - cardHPx / 2f
-    val endX = anchor.cardLandingFx * stageW - cardWPx / 2f
-    val endY = anchor.cardLandingFy * stageH - cardHPx / 2f
+    LaunchedEffect(sweepActive) {
+        if (sweepActive) {
+            sweepProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+            )
+        }
+    }
 
-    val curX = startX + (endX - startX) * t
-    val curY = startY + (endY - startY) * t
-    val curScale = 0.72f + 0.28f * t
-    val curRot = anchor.cardAngleDeg + (1f - t) * (if (anchor.cardAngleDeg >= 0f) 18f else -18f)
+    val t = throwProgress.value
+    val s = sweepProgress.value
+    val startX = seatPoint.seatCenterX - cardWPx / 2f
+    val startY = seatPoint.seatCenterY - cardHPx / 2f
+    val landX = seatPoint.cardLandingX - cardWPx / 2f
+    val landY = seatPoint.cardLandingY - cardHPx / 2f
+
+    val throwX = startX + (landX - startX) * t
+    val throwY = startY + (landY - startY) * t
+
+    val targetWinnerX = (winnerPoint?.seatCenterX ?: seatPoint.cardLandingX) - cardWPx / 2f
+    val targetWinnerY = (winnerPoint?.seatCenterY ?: seatPoint.cardLandingY) - cardHPx / 2f
+
+    val curX = throwX + (targetWinnerX - throwX) * s
+    val curY = throwY + (targetWinnerY - throwY) * s
+    val baseScale = (0.72f + 0.28f * t) * (if (isWinner && !sweepActive) 1.07f else 1f)
+    val curScale = baseScale * (1f - 0.62f * s)
+    val baseRot = seatPoint.cardAngleDeg + (1f - t) * (if (seatPoint.cardAngleDeg >= 0f) 18f else -18f)
+    val curRot = baseRot * (1f - s)
+    val throwAlpha = (0.35f + 0.65f * t).coerceIn(0f, 1f)
+    val sweepAlpha = (1f - ((s - 0.55f) / 0.45f).coerceIn(0f, 1f))
+    val finalAlpha = (throwAlpha * sweepAlpha).coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
@@ -709,7 +1001,7 @@ private fun ThrownTrickCard(
                 scaleX = curScale
                 scaleY = curScale
                 rotationZ = curRot
-                alpha = (0.35f + 0.65f * t).coerceIn(0f, 1f)
+                alpha = finalAlpha
             }
             .testTag("shelem_trick_card_seat_${play.seat}"),
     ) {
@@ -726,6 +1018,133 @@ private fun ThrownTrickCard(
     }
 }
 
+/**
+ * Dramatic tabletop shockwave alert fired when defenders break the declarer's contract
+ * or push into the ×2 Double Penalty zone (>50% of total table points).
+ */
+@Composable
+fun ShelemDramaticAlertBanner(
+    cue: ShelemDramaticCue,
+    strings: ShelemStringBundle,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDouble = cue.kind == ShelemDramaticCueKind.DOUBLE_PENALTY
+    val pop = remember(cue.id) { Animatable(0.65f) }
+    val ringExpand = remember(cue.id) { Animatable(0f) }
+
+    LaunchedEffect(cue.id) {
+        pop.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+        )
+    }
+    LaunchedEffect(cue.id) {
+        ringExpand.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = if (isDouble) 900 else 700, easing = FastOutSlowInEasing),
+        )
+    }
+
+    val pulseTransition = rememberInfiniteTransition(label = "shelem_dramatic_pulse_${cue.id}")
+    val pulseBorder by pulseTransition.animateFloat(
+        initialValue = 0.65f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
+        label = "shelem_dramatic_pulse_border",
+    )
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+            }
+            .clickable(onClick = onDismiss)
+            .testTag("shelem_dramatic_cue_banner"),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Expanding radial shockwave rings behind the banner
+        Canvas(modifier = Modifier.size(if (isDouble) 220.dp else 180.dp)) {
+            val r1 = size.minDimension * (0.28f + 0.34f * ringExpand.value)
+            val a1 = (1f - ringExpand.value).coerceIn(0f, 1f) * 0.65f
+            drawCircle(
+                color = (if (isDouble) ShelemPalette.DoubleNegDanger else ShelemPalette.DoubleNegWarn).copy(alpha = a1),
+                radius = r1,
+                style = Stroke(width = (if (isDouble) 4.dp else 2.6.dp).toPx()),
+            )
+            if (isDouble) {
+                val r2 = size.minDimension * (0.18f + 0.44f * ringExpand.value)
+                drawCircle(
+                    color = ShelemPalette.LegalGlowGold.copy(alpha = a1 * 0.85f),
+                    radius = r2,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = if (isDouble) ShelemPalette.AlertDoubleBg else ShelemPalette.AlertBrokenBg,
+            border = BorderStroke(
+                width = if (isDouble) 2.2.dp else 1.6.dp,
+                color = (if (isDouble) ShelemPalette.LegalGlowGold else ShelemPalette.DoubleNegWarn).copy(alpha = pulseBorder),
+            ),
+            shadowElevation = 14.dp,
+            modifier = Modifier.widthIn(min = 210.dp, max = 310.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = if (isDouble) ShelemPalette.LegalGlowGold else ShelemPalette.DoubleNegWarn,
+                        modifier = Modifier.size(if (isDouble) 22.dp else 19.dp),
+                    )
+                    Text(
+                        text = if (isDouble) {
+                            if (strings.isPersian) "منفی دوبرابر ×۲!" else "DOUBLE PENALTY ×2!"
+                        } else {
+                            if (strings.isPersian) "تعهد شکست!" else "CONTRACT BROKEN!"
+                        },
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                        color = if (isDouble) ShelemPalette.LegalGlowGold else IvoryCardSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Text(
+                    text = if (isDouble) {
+                        if (strings.isPersian) {
+                            "مدافعان ${strings.digits(cue.defendingPoints)} از ${strings.digits(cue.totalPoints)} گرفتند (بیش از نصف) · جریمه -${strings.digits(cue.penaltyAmount)}"
+                        } else {
+                            "Defenders hit ${cue.defendingPoints}/${cue.totalPoints} (>50%) · Penalty -${cue.penaltyAmount}"
+                        }
+                    } else {
+                        if (strings.isPersian) {
+                            "مدافعان ${strings.digits(cue.defendingPoints)} امتیاز گرفتند · تعهد ${strings.digits(cue.bid)} شکست (-${strings.digits(cue.penaltyAmount)})"
+                        } else {
+                            "Defenders reached ${cue.defendingPoints} pts · Bid ${cue.bid} failed (-${cue.penaltyAmount})"
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = IvoryCardSurface.copy(alpha = 0.94f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ShelemTableSeatNode(
     player: ShelemPlayer,
@@ -733,6 +1152,7 @@ private fun ShelemTableSeatNode(
     viewerSeat: Int,
     strings: ShelemStringBundle,
     compact: Boolean,
+    verticalSideLayout: Boolean = false,
 ) {
     val isActiveTurn = state.currentSeat == player.seat &&
         state.phase != ShelemPhase.HAND_SCORING &&
@@ -770,6 +1190,26 @@ private fun ShelemTableSeatNode(
         isPartner || isTeammate -> ShelemPalette.PartnerEmerald.copy(alpha = 0.85f)
         else -> ShelemPalette.HudPillBorder
     }
+    val ringColor = when {
+        isHighestBidder -> ShelemPalette.BidLeaderBg
+        isActiveTurn -> ShelemPalette.LegalGlowGold
+        isFrozen -> ShelemPalette.FrozenIceAccent
+        else -> ShelemPalette.seatAccent(player.seat)
+    }
+    val subline = when {
+        isDeclarer -> if (strings.isPersian) "★ حاکم·${strings.digits(player.handSize)}" else "★ Decl·${player.handSize}"
+        isPartner -> if (strings.isPersian) "شریک·${strings.digits(player.handSize)}" else "Part·${player.handSize}"
+        isTeammate -> if (strings.isPersian) "یار·${strings.digits(player.handSize)}" else "Ally·${player.handSize}"
+        state.usesIndividualScores() ->
+            "${strings.digits(state.seatScore(player.seat))}·${strings.digits(player.handSize)}"
+        else -> if (strings.isPersian) "${strings.digits(player.handSize)} کارت" else "${player.handSize} cards"
+    }
+    val sublineColor = when {
+        isDeclarer -> ShelemPalette.DeclarerCrownGold
+        isPartner || isTeammate -> ShelemPalette.PartnerEmerald
+        isFrozen -> ShelemPalette.FrozenIceAccent
+        else -> ShelemPalette.FiligreeGoldBright.copy(alpha = 0.85f)
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -777,32 +1217,24 @@ private fun ShelemTableSeatNode(
         modifier = Modifier.testTag("shelem_seat_card_${player.seat}"),
     ) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(13.dp),
             color = containerColor,
             border = BorderStroke(if (isActiveTurn || isHighestBidder) 1.8.dp else 1.dp, borderColor),
             shadowElevation = if (isActiveTurn || isHighestBidder) 6.dp else 2.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                PixelAvatarMedallion(
-                    avatarId = player.avatarId,
-                    ringColor = when {
-                        isHighestBidder -> ShelemPalette.BidLeaderBg
-                        isActiveTurn -> ShelemPalette.LegalGlowGold
-                        isFrozen -> ShelemPalette.FrozenIceAccent
-                        else -> ShelemPalette.seatAccent(player.seat)
-                    },
-                    size = if (compact) 26.dp else 30.dp,
-                    isActive = isActiveTurn || isHighestBidder,
-                )
+            if (verticalSideLayout) {
                 Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    PixelAvatarMedallion(
+                        avatarId = player.avatarId,
+                        ringColor = ringColor,
+                        size = if (compact) 24.dp else 28.dp,
+                        isActive = isActiveTurn || isHighestBidder,
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -810,28 +1242,21 @@ private fun ShelemTableSeatNode(
                         Text(
                             text = player.name,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = if (compact) 9.5.sp else 10.5.sp,
+                                fontSize = if (compact) 9.sp else 9.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             ),
                             color = IvoryCardSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (player.isBot) {
-                            Icon(
-                                imageVector = Icons.Default.SmartToy,
-                                contentDescription = strings.bot,
-                                tint = ShelemPalette.FiligreeGoldBright,
-                                modifier = Modifier.size(10.dp),
-                            )
-                        }
                         if (isFrozen) {
                             Icon(
                                 imageVector = Icons.Default.AcUnit,
                                 contentDescription = if (strings.isPersian) "یخ‌زده" else "Frozen",
                                 tint = ShelemPalette.FrozenIceAccent,
-                                modifier = Modifier.size(10.dp),
+                                modifier = Modifier.size(9.dp),
                             )
                         }
                         if (player.disconnectedAtEpochMs != null) {
@@ -839,34 +1264,89 @@ private fun ShelemTableSeatNode(
                                 imageVector = Icons.Default.Warning,
                                 contentDescription = null,
                                 tint = ShelemPalette.DoubleNegWarn,
-                                modifier = Modifier.size(10.dp),
+                                modifier = Modifier.size(9.dp),
                             )
                         }
-                    }
-
-                    val subline = when {
-                        isDeclarer -> if (strings.isPersian) "★ حاکم · ${strings.digits(player.handSize)}" else "★ Decl · ${player.handSize}"
-                        isPartner -> if (strings.isPersian) "شریک · ${strings.digits(player.handSize)}" else "Part · ${player.handSize}"
-                        isTeammate -> if (strings.isPersian) "یار · ${strings.digits(player.handSize)}" else "Ally · ${player.handSize}"
-                        state.usesIndividualScores() ->
-                            "${strings.digits(state.seatScore(player.seat))} · ${strings.digits(player.handSize)}"
-                        else -> if (strings.isPersian) "${strings.digits(player.handSize)} کارت" else "${player.handSize} cards"
                     }
                     Text(
                         text = subline,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
+                            fontSize = 8.5.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
-                        color = when {
-                            isDeclarer -> ShelemPalette.DeclarerCrownGold
-                            isPartner || isTeammate -> ShelemPalette.PartnerEmerald
-                            isFrozen -> ShelemPalette.FrozenIceAccent
-                            else -> ShelemPalette.FiligreeGoldBright.copy(alpha = 0.85f)
-                        },
+                        color = sublineColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                     )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    PixelAvatarMedallion(
+                        avatarId = player.avatarId,
+                        ringColor = ringColor,
+                        size = if (compact) 25.dp else 28.dp,
+                        isActive = isActiveTurn || isHighestBidder,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = player.name,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = if (compact) 9.5.sp else 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (player.isBot) {
+                                Icon(
+                                    imageVector = Icons.Default.SmartToy,
+                                    contentDescription = strings.bot,
+                                    tint = ShelemPalette.FiligreeGoldBright,
+                                    modifier = Modifier.size(10.dp),
+                                )
+                            }
+                            if (isFrozen) {
+                                Icon(
+                                    imageVector = Icons.Default.AcUnit,
+                                    contentDescription = if (strings.isPersian) "یخ‌زده" else "Frozen",
+                                    tint = ShelemPalette.FrozenIceAccent,
+                                    modifier = Modifier.size(10.dp),
+                                )
+                            }
+                            if (player.disconnectedAtEpochMs != null) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = ShelemPalette.DoubleNegWarn,
+                                    modifier = Modifier.size(10.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = subline,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = sublineColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -1495,7 +1975,7 @@ fun ShelemFloatingActionDock(
                     if (!canAct) {
                         val declarerName = state.declarer?.name.orEmpty()
                         Text(
-                            text = if (strings.isPersian) "$declarerName در حال اعلام خال حکم…" else "$declarerName is naming the trump suit…",
+                            text = if (strings.isPersian) "$declarerName در حال اعلام خال حکم…" else "$declarerName is declaring Hokm…",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = ShelemPalette.FiligreeGoldBright,
                             textAlign = TextAlign.Center,
@@ -1503,29 +1983,56 @@ fun ShelemFloatingActionDock(
                         )
                     } else {
                         val hand = state.playerAt(seat)?.hand.orEmpty()
-                        Text(
-                            text = if (strings.isPersian) "خال حکم دست را انتخاب کنید:" else "Choose your trump suit:",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = ShelemPalette.FiligreeGoldBright,
-                        )
+                        val hasStandardCards = hand.any { !it.isSpecial }
+                        val isFiveSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (strings.isPersian) {
+                                    "خال حکم را اعلام کنید (کارت اول باید از همین خال باشد):"
+                                } else {
+                                    "Declare Hokm (your opening lead must be this suit):"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = ShelemPalette.FiligreeGoldBright,
+                            )
+                            if (isFiveSolo) {
+                                Text(
+                                    text = if (strings.isPersian) {
+                                        "تک‌نفره ۵نفره: تک‌حکم‌های حریفان پس از اعلام نمایان می‌شود."
+                                    } else {
+                                        "5P Solo: opponents' singleton trumps reveal automatically."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = IvoryCardSurface.copy(alpha = 0.78f),
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             ShelemSuit.entries.forEach { suit ->
-                                val suitCount = hand.count { it.suit == suit }
+                                val suitCount = hand.count { it.suit == suit && !it.isSpecial }
+                                val selectable = !hasStandardCards || suitCount > 0
                                 val suitColor = if (suit.isRed) ShelemPalette.SuitCrimsonBright else IvoryCardSurface
                                 Surface(
                                     onClick = {
-                                        haptics.cardTap()
-                                        onDeclareSoloTrump(suit)
+                                        if (selectable) {
+                                            haptics.cardTap()
+                                            onDeclareSoloTrump(suit)
+                                        }
                                     },
+                                    enabled = selectable,
                                     shape = RoundedCornerShape(12.dp),
-                                    color = ShelemPalette.EmeraldFeltMid,
-                                    border = BorderStroke(1.2.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.72f)),
+                                    color = if (selectable) ShelemPalette.EmeraldFeltMid else ShelemPalette.SeatCardPassed,
+                                    border = BorderStroke(
+                                        width = if (selectable) 1.3.dp else 0.8.dp,
+                                        color = if (selectable) ShelemPalette.FiligreeGold.copy(alpha = 0.78f) else ShelemPalette.HudPillBorder.copy(alpha = 0.3f),
+                                    ),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
+                                        .graphicsLayer { alpha = if (selectable) 1f else 0.42f }
                                         .testTag("shelem_solo_trump_${suit.id}"),
                                 ) {
                                     Column(

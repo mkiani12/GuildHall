@@ -117,6 +117,19 @@ object ShelemEngine {
         )
     }
 
+    /** Host-only felt theme synchronization inside authoritative match rules. */
+    fun updateTableFelt(
+        state: ShelemMatchState,
+        tableFeltId: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): ShelemMatchState {
+        if (state.rules.tableFeltId.equals(tableFeltId, ignoreCase = true)) return state
+        return bump(
+            state.copy(rules = state.rules.copy(tableFeltId = tableFeltId)),
+            nowEpochMs,
+        )
+    }
+
     fun reduce(
         state: ShelemMatchState,
         action: ShelemAction,
@@ -560,14 +573,14 @@ object ShelemEngine {
             ),
         )
 
-        val isFivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
-        val nextPhase = if (isFivePlayerSolo) ShelemPhase.SOLO_TRUMP else ShelemPhase.PLAYING
+        // All modes (3P, 4P, 5P Partner & 5P Solo) now explicitly declare Hokm
+        // immediately after burying the widow, then MUST lead a card of that Hokm suit.
         return ShelemMoveResult.accepted(
             bump(
                 logged.copy(
-                    phase = nextPhase,
+                    phase = ShelemPhase.SOLO_TRUMP,
                     currentSeat = declarerSeat,
-                    firstLeadPending = !isFivePlayerSolo,
+                    firstLeadPending = true,
                     trumpSuit = null,
                     trumpEstablished = false,
                     currentTrick = null,
@@ -587,36 +600,48 @@ object ShelemEngine {
         if (state.phase != ShelemPhase.SOLO_TRUMP) {
             return reject(state, "Trump is not waiting to be declared.", "حکم در انتظار اعلام نیست.")
         }
-        if (state.rules.playerCount != ShelemPlayerCount.FIVE || !state.solo) {
-            return reject(state, "Solo trump declaration is only used in five-player solo.", "اعلام حکم تنها مخصوص حالت تک‌نفره پنج‌نفره است.")
-        }
         val declarerSeat = state.declarerSeat
             ?: return reject(state, "The declarer is missing.", "حاکم مشخص نیست.")
         if (seat != declarerSeat) {
             return reject(state, "Only the declarer announces trump.", "فقط حاکم حکم را اعلام می‌کند.")
         }
-
-        val declarerTeam = state.playerAt(declarerSeat)?.teamId ?: 0
-        val forced = mutableListOf<ShelemForcedPlay>()
-        val updatedPlayers = state.players.map { player ->
-            if (player.teamId == declarerTeam) return@map player
-            val matching = player.hand.filter { it.suit == suit }
-            if (matching.size != 1) return@map player
-            val single = matching.first()
-            forced += ShelemForcedPlay(seat = player.seat, card = single)
-            player.copy(
-                hand = player.hand.filterNot { it.id == single.id },
-                revealedSingletonCardId = single.id,
+        val declarer = state.playerAt(declarerSeat)
+            ?: return reject(state, "The declarer is missing.", "حاکم مشخص نیست.")
+        val hasStandardCards = declarer.hand.any { !it.isSpecial }
+        if (hasStandardCards && declarer.hand.none { it.suit == suit }) {
+            return reject(
+                state,
+                "Choose a Hokm suit that you hold in your hand so you can lead it.",
+                "خال حکمی را انتخاب کنید که در دست خود کارت آن را داشته باشید.",
             )
         }
-        val declarerCaptured = state.playerAt(declarerSeat)?.captured.orEmpty() + forced.map { it.card }
+
+        val isFivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
+        val declarerTeam = declarer.teamId
+        val forced = mutableListOf<ShelemForcedPlay>()
+        val updatedPlayers = if (isFivePlayerSolo) {
+            state.players.map { player ->
+                if (player.teamId == declarerTeam) return@map player
+                val matching = player.hand.filter { it.suit == suit }
+                if (matching.size != 1) return@map player
+                val single = matching.first()
+                forced += ShelemForcedPlay(seat = player.seat, card = single)
+                player.copy(
+                    hand = player.hand.filterNot { it.id == single.id },
+                    revealedSingletonCardId = single.id,
+                )
+            }
+        } else {
+            state.players
+        }
+        val declarerCaptured = declarer.captured + forced.map { it.card }
         var nextState = state.copy(
             players = updatedPlayers.map { player ->
                 if (player.seat == declarerSeat) player.copy(captured = declarerCaptured) else player
             },
             trumpSuit = suit,
             trumpEstablished = true,
-            firstLeadPending = false,
+            firstLeadPending = true,
             forcedPlays = forced,
             phase = ShelemPhase.PLAYING,
             currentSeat = declarerSeat,
@@ -664,12 +689,24 @@ object ShelemEngine {
             ?: return reject(state, "That card is not in your hand.", "این کارت در دست شما نیست.")
 
         val firstLead = state.currentTrick == null
-        if (firstLead && state.firstLeadPending && card.isSpecial) {
-            return reject(
-                state,
-                "The opening lead must be a suit card so it can set trump.",
-                "کارت شروع باید از یک خال باشد تا حکم مشخص شود.",
-            )
+        if (firstLead && state.firstLeadPending) {
+            val declaredTrump = state.trumpSuit
+            if (declaredTrump != null) {
+                val hasDeclaredTrump = player.hand.any { it.suit == declaredTrump }
+                if (hasDeclaredTrump && (card.isSpecial || card.suit != declaredTrump)) {
+                    return reject(
+                        state,
+                        "Your opening lead must be the declared Hokm (${declaredTrump.nameEn}).",
+                        "کارت شروع باید از خال حکم اعلام‌شده (${declaredTrump.nameFa}) باشد.",
+                    )
+                }
+            } else if (card.isSpecial) {
+                return reject(
+                    state,
+                    "The opening lead must be a suit card so it can set trump.",
+                    "کارت شروع باید از یک خال باشد تا حکم مشخص شود.",
+                )
+            }
         }
         val trick = state.currentTrick
         if (trick != null && trick.plays.isNotEmpty()) {
@@ -715,25 +752,27 @@ object ShelemEngine {
         )
 
         if (firstLead && firstLeadPending) {
-            if (card.suit == null) {
-                return reject(
-                    state,
-                    "The opening lead must be a suit card.",
-                    "کارت شروع باید از یک خال باشد.",
+            if (trumpSuit == null) {
+                if (card.suit == null) {
+                    return reject(
+                        state,
+                        "The opening lead must be a suit card.",
+                        "کارت شروع باید از یک خال باشد.",
+                    )
+                }
+                trumpSuit = card.suit
+                trumpEstablished = true
+                working = working.withLog(
+                    ShelemLogEntry(
+                        id = newLogId(),
+                        roundNumber = state.roundNumber,
+                        kind = ShelemLogKind.TRUMP_DECLARED,
+                        seat = seat,
+                        suit = card.suit,
+                    ),
                 )
             }
-            trumpSuit = card.suit
-            trumpEstablished = true
             firstLeadPending = false
-            working = working.withLog(
-                ShelemLogEntry(
-                    id = newLogId(),
-                    roundNumber = state.roundNumber,
-                    kind = ShelemLogKind.TRUMP_DECLARED,
-                    seat = seat,
-                    suit = card.suit,
-                ),
-            )
         }
 
         working = working.copy(
@@ -904,13 +943,15 @@ object ShelemEngine {
         if (state.phase != ShelemPhase.PLAYING || state.currentSeat != seat) return emptyList()
         val player = state.playerAt(seat) ?: return emptyList()
         if (player.hand.isEmpty()) return emptyList()
-        val trick = state.currentTrick ?: return player.hand.filter {
-            if (state.firstLeadPending) !it.isSpecial else true
-        }
-        if (trick.plays.isEmpty()) {
-            return player.hand.filter {
-                if (state.firstLeadPending) !it.isSpecial else true
+        val trick = state.currentTrick
+        if (trick == null || trick.plays.isEmpty()) {
+            if (!state.firstLeadPending) return player.hand
+            val declaredTrump = state.trumpSuit
+            if (declaredTrump != null) {
+                val hokmCards = player.hand.filter { !it.isSpecial && it.suit == declaredTrump }
+                if (hokmCards.isNotEmpty()) return hokmCards
             }
+            return player.hand.filter { !it.isSpecial }.ifEmpty { player.hand }
         }
         if (trick.specialLead || trick.leadSuit == null) return player.hand
         val lead = trick.leadSuit
@@ -1203,15 +1244,13 @@ object ShelemEngine {
         val bid = state.bidding?.highestBid ?: 0
         val contractMade = teamEarned[declaringTeam] >= bid
         val slam = bid == rules.slamBid
-        val opponentThreshold = rules.doubleNegativeOpponentThreshold
+        // Optional Double Penalty: triggers when defenders collect strictly more
+        // than half of all table points (e.g. 105+ out of 200 in 4P Jokers).
+        // Five-player Solo is always exempt.
         val doubleNegative = rules.doubleNegativeEnabled &&
             !contractMade &&
             !(rules.playerCount == ShelemPlayerCount.FIVE && state.solo) &&
-            when {
-                opponentThreshold != null ->
-                    teamCardPoints[defendingTeam] >= opponentThreshold
-                else -> teamCardPoints[declaringTeam] < rules.doubleNegativeCardThreshold
-            }
+            teamEarned[defendingTeam] * 2 > rules.totalPoints
 
         val deltas = MutableList(2) { 0 }
         deltas[defendingTeam] = teamEarned[defendingTeam]
@@ -1261,9 +1300,15 @@ object ShelemEngine {
         val seatCumulative = priorSeatScores.mapIndexed { seat, score ->
             score + seatDeltas.getOrElse(seat) { 0 }
         }
+        var endedByScoreSpread = false
         val winnerSeat = if (individual) {
             val best = seatCumulative.maxOrNull() ?: 0
-            if (best >= rules.targetScore) {
+            val worst = seatCumulative.minOrNull() ?: 0
+            val spreadTrigger = rules.scoreSpreadWinEnabled && (best - worst) > rules.targetScore
+            if (best >= rules.targetScore || spreadTrigger) {
+                if (best < rules.targetScore && spreadTrigger) {
+                    endedByScoreSpread = true
+                }
                 val leaders = seatCumulative.indices.filter { seatCumulative[it] == best }
                 // Teammates share a side result, so ties are resolved by their
                 // own captured cards in the deciding hand, then seat order.
@@ -1277,6 +1322,25 @@ object ShelemEngine {
             }
         } else {
             null
+        }
+        val winnerTeam = if (individual) {
+            null
+        } else {
+            val spread = kotlin.math.abs(cumulative[0] - cumulative[1])
+            val spreadTrigger = rules.scoreSpreadWinEnabled && spread > rules.targetScore
+            when {
+                cumulative[0] >= rules.targetScore && cumulative[0] > cumulative[1] -> 0
+                cumulative[1] >= rules.targetScore && cumulative[1] > cumulative[0] -> 1
+                spreadTrigger && cumulative[0] > cumulative[1] -> {
+                    endedByScoreSpread = true
+                    0
+                }
+                spreadTrigger && cumulative[1] > cumulative[0] -> {
+                    endedByScoreSpread = true
+                    1
+                }
+                else -> null
+            }
         }
         val summary = ShelemRoundSummary(
             roundNumber = state.roundNumber,
@@ -1298,22 +1362,16 @@ object ShelemEngine {
             cumulativeSeatScores = seatCumulative,
             frozenBlockedTeam = frozenBlockedTeam,
             frozenBlockedSeats = frozenBlockedSeats,
+            endedByScoreSpread = endedByScoreSpread,
         )
-        val winnerTeam = if (individual) {
-            null
-        } else {
-            when {
-                cumulative[0] >= rules.targetScore && cumulative[0] > cumulative[1] -> 0
-                cumulative[1] >= rules.targetScore && cumulative[1] > cumulative[0] -> 1
-                else -> null
-            }
-        }
         val phaseFinished = winnerTeam != null || winnerSeat != null
         val nextPhase = if (phaseFinished) ShelemPhase.MATCH_OVER else ShelemPhase.HAND_SCORING
+        val updatedHistory = state.roundHistory.filterNot { it.roundNumber == summary.roundNumber } + summary
         var scored = state.copy(
             teamScores = cumulative,
             seatScores = seatCumulative,
             lastRoundSummary = summary,
+            roundHistory = updatedHistory,
             phase = nextPhase,
             currentSeat = null,
             currentTrick = null,

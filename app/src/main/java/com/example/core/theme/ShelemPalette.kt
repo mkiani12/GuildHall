@@ -89,6 +89,8 @@ object ShelemPalette {
     val DoubleNegDanger = Color(0xFFE03E47)
     val DoubleNegSafe = Color(0xFF34D399)
     val DoubleNegWarn = Color(0xFFF5A623)
+    val AlertBrokenBg = Color(0xEE5C1219)
+    val AlertDoubleBg = Color(0xF57A0B14)
 
     // Optional Freezing ("Yakh") rule frost accents
     val FrozenIceAccent = Color(0xFF7DD3FC)
@@ -99,6 +101,16 @@ object ShelemPalette {
     val BidLeaderBg = Color(0xFFF5C451)
     val BidLeaderText = Color(0xFF1A1206)
     val BidPriorBg = Color(0xD90E2E24)
+
+    // Royal Amethyst Persian Carpet atmosphere & vignette
+    val RoyalCarpetBase = Color(0xFF1F0C2E)
+    val RoyalCarpetPlumGlow = Color(0x55471968)
+    val RoyalCarpetVignette = Color(0xB810051A)
+
+    // Opaque playable-card bold emphasis tokens (zero alpha transparency on unplayable cards)
+    val PlayableCardTopSheen = Color(0xFFFFE28A)
+    val PlayableCardGlowShadow = Color(0xCCFFD66B)
+    val UnplayableCardMutedBorder = Color(0xFF9E927B)
 
     // Scrims & translucent table surfaces
     val HudPillDark = Color(0xCC071C15)

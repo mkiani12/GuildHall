@@ -56,6 +56,13 @@ class ShelemBotTest {
             state.declarerSeat!!,
             ShelemBotEngine.chooseDiscard(state, state.declarerSeat!!),
         ).state
+        assertEquals(ShelemPhase.SOLO_TRUMP, state.phase)
+        val declarer = state.declarerSeat!!
+        state = ShelemEngine.declareSoloTrump(
+            state,
+            declarer,
+            ShelemBotEngine.chooseSoloTrump(state, declarer),
+        ).state
         assertEquals(ShelemPhase.PLAYING, state.phase)
         assertEquals(0, state.currentSeat)
         return state

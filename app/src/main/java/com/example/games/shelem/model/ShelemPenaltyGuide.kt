@@ -3,15 +3,12 @@ package com.example.games.shelem.model
 /**
  * Pure scoring-side and penalty helper for the Shelem score ribbon.
  *
- * The formulas here mirror ShelemEngine.scoreHand (ShelemEngine.kt:1196-1217)
- * exactly:
+ * The formulas here mirror ShelemEngine.finishHand exactly:
  *  - a simple failed contract loses the bid, doubled for a Shelem (slam)
  *    contract;
- *  - a double negative doubles that loss again;
- *  - the custom three-player table arms the double when the *defenders*
- *    reach their combined card-point threshold;
- *  - the four-/five-player tables arm it when the *declaring side* stays
- *    under its card-point threshold;
+ *  - a double negative doubles that loss again whenever the defending side
+ *    earns strictly more than half of all table points (e.g. 105+ out of 200
+ *    in 4P Jokers, 85+ out of 165 in 4P Classic, 110+ out of 215 in 3P/5P Jokers);
  *  - a five-player solo never suffers a double negative.
  *
  * This file is deliberately free of Compose/Android imports and of copy:
@@ -205,22 +202,20 @@ data class ShelemPenaltyGuide(
                     ShelemPenaltyZone(ShelemPenaltyZoneKind.SIMPLE, simple),
                 )
             }
-            val armedRule = when {
-                !doubleEnabled -> ShelemPenaltyArmedRule.NONE
-                rules.playerCount == ShelemPlayerCount.THREE ->
-                    ShelemPenaltyArmedRule.DEFENDERS_AT_OR_ABOVE
-                else -> ShelemPenaltyArmedRule.DECLARER_BELOW
+            val armedRule = if (!doubleEnabled) {
+                ShelemPenaltyArmedRule.NONE
+            } else {
+                ShelemPenaltyArmedRule.DEFENDERS_AT_OR_ABOVE
             }
-            val threshold = when {
-                !doubleEnabled -> null
-                rules.playerCount == ShelemPlayerCount.THREE ->
-                    rules.doubleNegativeOpponentThreshold
-                else -> rules.doubleNegativeCardThreshold
+            val threshold = if (!doubleEnabled) {
+                null
+            } else {
+                rules.doubleNegativeDefendingThreshold
             }
-            val thresholdSide = when {
-                !doubleEnabled -> null
-                rules.playerCount == ShelemPlayerCount.THREE -> ShelemSideRole.DEFENDING
-                else -> ShelemSideRole.DECLARING
+            val thresholdSide = if (!doubleEnabled) {
+                null
+            } else {
+                ShelemSideRole.DEFENDING
             }
             return ShelemPenaltyGuide(
                 playerCount = rules.playerCount,

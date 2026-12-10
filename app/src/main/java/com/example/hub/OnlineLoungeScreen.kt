@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -172,6 +173,10 @@ fun OnlineLoungeScreen(
     onSetShelemFivePlayerPartner: (Boolean) -> Unit = {},
     shelemFreezeRuleEnabled: Boolean = false,
     onSetShelemFreezeRule: (Boolean) -> Unit = {},
+    shelemScoreSpreadWinEnabled: Boolean = false,
+    onSetShelemScoreSpreadWin: (Boolean) -> Unit = {},
+    shelemTableTheme: com.example.games.shelem.ui.theme.ShelemTableTheme = com.example.games.shelem.ui.theme.ShelemTableTheme.PERSIAN_EMERALD,
+    onSelectShelemTableTheme: (com.example.games.shelem.ui.theme.ShelemTableTheme) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -420,6 +425,10 @@ fun OnlineLoungeScreen(
                             onSetShelemFivePlayerPartner = onSetShelemFivePlayerPartner,
                             shelemFreezeRuleEnabled = shelemFreezeRuleEnabled,
                             onSetShelemFreezeRule = onSetShelemFreezeRule,
+                            shelemScoreSpreadWinEnabled = shelemScoreSpreadWinEnabled,
+                            onSetShelemScoreSpreadWin = onSetShelemScoreSpreadWin,
+                            shelemTableTheme = shelemTableTheme,
+                            onSelectShelemTableTheme = onSelectShelemTableTheme,
                             onInviteFriend = onInviteFriendToActiveRoom,
                             onSendRoomChat = onSendRoomChat,
                             onSetRoomChatOpen = onSetRoomChatOpen,
@@ -919,6 +928,10 @@ private fun OnlineWaitingRoomCard(
     onSetShelemFivePlayerPartner: (Boolean) -> Unit,
     shelemFreezeRuleEnabled: Boolean,
     onSetShelemFreezeRule: (Boolean) -> Unit,
+    shelemScoreSpreadWinEnabled: Boolean,
+    onSetShelemScoreSpreadWin: (Boolean) -> Unit,
+    shelemTableTheme: com.example.games.shelem.ui.theme.ShelemTableTheme,
+    onSelectShelemTableTheme: (com.example.games.shelem.ui.theme.ShelemTableTheme) -> Unit,
     onInviteFriend: (friendUid: String, friendName: String) -> Unit,
     onSendRoomChat: (String) -> Unit,
     onSetRoomChatOpen: (Boolean) -> Unit,
@@ -1354,6 +1367,62 @@ private fun OnlineWaitingRoomCard(
                                 checked = shelemFreezeRuleEnabled,
                                 onCheckedChange = onSetShelemFreezeRule,
                             )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "پایان با اختلاف امتیاز (> هدف)" else "Score-Spread Early Win (> Goal)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = shelemScoreSpreadWinEnabled,
+                                onCheckedChange = onSetShelemScoreSpreadWin,
+                            )
+                        }
+                        Text(
+                            text = if (strings.isPersian) "رنگ ماهوت میز (برای همه بازیکنان)" else "Table Felt Color (All Players)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            com.example.games.shelem.ui.theme.ShelemTableTheme.entries.forEach { theme ->
+                                val chosen = theme == shelemTableTheme
+                                Surface(
+                                    onClick = { onSelectShelemTableTheme(theme) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = theme.feltMid,
+                                    border = BorderStroke(
+                                        width = if (chosen) 2.dp else 1.dp,
+                                        color = if (chosen) BurnishedGold else MaterialTheme.colorScheme.outline,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("online_shelem_felt_${theme.storageKey}"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = theme.title(strings.isPersian),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (chosen) FontWeight.Black else FontWeight.SemiBold,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = com.example.core.theme.ShelemPalette.CardIvoryTop,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

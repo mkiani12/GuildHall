@@ -40,6 +40,9 @@ enum class BoardSfx(val fileName: String, val defaultVolume: Float) {
     WALKIE_KEY_ON("sfx_walkie_squelch_on.wav", 0.62f),
     WALKIE_ROGER_BEEP("sfx_walkie_roger_beep.wav", 0.60f),
     WALKIE_CALL_RING("sfx_walkie_call_ring.wav", 0.78f),
+    TRICK_SWEEP("sfx_shelem_trick_sweep.wav", 0.56f),
+    CONTRACT_BROKEN("sfx_shelem_contract_broken.wav", 0.92f),
+    DOUBLE_PENALTY("sfx_shelem_double_penalty.wav", 0.96f),
 }
 
 /**
@@ -702,6 +705,91 @@ private object ChinatownSfxSynthesizer {
         BoardSfx.WALKIE_KEY_ON -> synthWalkieKeyOn()
         BoardSfx.WALKIE_ROGER_BEEP -> synthWalkieRogerBeep()
         BoardSfx.WALKIE_CALL_RING -> synthWalkieCallRing()
+        BoardSfx.TRICK_SWEEP -> synthTrickSweep()
+        BoardSfx.CONTRACT_BROKEN -> synthContractBroken()
+        BoardSfx.DOUBLE_PENALTY -> synthDoublePenalty()
+    }
+
+    private fun synthTrickSweep(): ShortArray {
+        val len = (SR * 0.28).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(404)
+        var lp = 0.0
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val progress = t / 0.28
+            // Soft silk/felt card-slide envelope rising then tapering
+            val env = sin(PI * progress) * exp(-t * 2.8)
+            val white = rng.nextDouble() * 2.0 - 1.0
+            // Sweeping low-pass friction noise simulating cards gliding across felt
+            val alpha = 0.08 + 0.16 * (1.0 - progress)
+            lp += alpha * (white - lp)
+            val snap = if (t > 0.19) {
+                val dt = t - 0.19
+                sin(TWO_PI * 760.0 * dt) * exp(-dt * 75.0) * 0.28
+            } else 0.0
+            buf[i] = lp * env * 1.15 + snap
+        }
+        return normalizeToPcm16(buf, peak = 0.68)
+    }
+
+    private fun synthContractBroken(): ShortArray {
+        val len = (SR * 0.78).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(505)
+        // Dramatic Persian tombak thump + descending minor brass triad (D4 -> Bb3 -> G3)
+        val notes = listOf(
+            Triple(0.00, 293.66, 0.80),
+            Triple(0.14, 233.08, 0.85),
+            Triple(0.28, 196.00, 0.95),
+        )
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            // Initial frame-drum impact
+            val drum = sin(TWO_PI * (128.0 - 52.0 * min(1.0, t / 0.12)) * t) * exp(-t * 14.0) * 0.85
+            val slap = (rng.nextDouble() * 2.0 - 1.0) * exp(-t * 65.0) * 0.22
+            s += drum + slap
+            for ((start, freq, amp) in notes) {
+                val dt = t - start
+                if (dt >= 0.0) {
+                    val env = min(1.0, dt / 0.012) * exp(-dt * 4.4)
+                    val horn = sin(TWO_PI * freq * dt) * 0.62 +
+                        sin(TWO_PI * freq * 2.0 * dt) * 0.26 * exp(-dt * 5.0) +
+                        sin(TWO_PI * freq * 3.0 * dt) * 0.12 * exp(-dt * 9.0)
+                    s += amp * env * horn
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.90)
+    }
+
+    private fun synthDoublePenalty(): ShortArray {
+        val len = (SR * 1.18).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(606)
+        // Escalated double-strike bronze gong + ominous tritone brass swell
+        val strikes = listOf(0.00 to 0.88, 0.24 to 1.00)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            for ((offset, amp) in strikes) {
+                val dt = t - offset
+                if (dt >= 0.0) {
+                    val attack = min(1.0, dt / 0.008)
+                    val sub = sin(TWO_PI * 98.0 * dt) * exp(-dt * 2.6) * 0.72
+                    val gong1 = sin(TWO_PI * 196.0 * dt) * exp(-dt * 3.1) * 0.56
+                    val tritone = sin(TWO_PI * 277.18 * dt) * exp(-dt * 3.8) * 0.42
+                    val bronze = sin(TWO_PI * 421.0 * dt) * exp(-dt * 5.5) * 0.28 +
+                        sin(TWO_PI * 613.0 * dt) * exp(-dt * 8.0) * 0.18
+                    val shimmer = (rng.nextDouble() * 2.0 - 1.0) * exp(-dt * 32.0) * 0.24
+                    s += amp * attack * (sub + gong1 + tritone + bronze + shimmer)
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.95)
     }
 
     private fun synthWalkieKeyOn(): ShortArray {

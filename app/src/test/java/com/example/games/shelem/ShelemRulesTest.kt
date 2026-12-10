@@ -71,6 +71,7 @@ class ShelemRulesTest {
         assertEquals(200, fourJoker.totalPoints)
         assertEquals(54, fourJoker.deckSize)
         assertEquals(6, fourJoker.widowSize)
+        assertEquals(105, fourJoker.doubleNegativeDefendingThreshold)
 
         // Custom 3-player: 54 cards, 16 + 6 widow, 16 played tricks, no phantom discard trick.
         assertEquals(215, threeJoker.totalPoints)
@@ -78,7 +79,7 @@ class ShelemRulesTest {
         assertEquals(16, threeJoker.cardsPerPlayer)
         assertEquals(6, threeJoker.widowSize)
         assertEquals(16, threeJoker.totalTrickCount)
-        assertEquals(115, threeJoker.doubleNegativeOpponentThreshold)
+        assertEquals(110, threeJoker.doubleNegativeOpponentThreshold)
 
         // Custom 5-player: 55 cards, 10 + 5 widow, Barcode, phantom discard trick.
         assertEquals(215, fiveJoker.totalPoints)
@@ -178,6 +179,11 @@ class ShelemRulesTest {
             declarer,
             com.example.games.shelem.engine.ShelemBotEngine.chooseDiscard(state, declarer),
         ).state
+        state = com.example.games.shelem.engine.ShelemEngine.declareSoloTrump(
+            state,
+            declarer,
+            com.example.games.shelem.engine.ShelemBotEngine.chooseSoloTrump(state, declarer),
+        ).state
 
         // Place defendingTeam at 820 (frozen!) and declaringTeam at 400
         val preScores = MutableList(2) { 400 }
@@ -230,6 +236,11 @@ class ShelemRulesTest {
             s5,
             dec5,
             com.example.games.shelem.engine.ShelemBotEngine.chooseDiscard(s5, dec5),
+        ).state
+        s5 = com.example.games.shelem.engine.ShelemEngine.declareSoloTrump(
+            s5,
+            dec5,
+            com.example.games.shelem.engine.ShelemBotEngine.chooseSoloTrump(s5, dec5),
         ).state
 
         val initialSeatScores = MutableList(5) { 300 }

@@ -31,6 +31,7 @@ import com.example.games.shelem.model.ShelemPlayMode
 import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.model.ShelemRules
 import com.example.games.shelem.model.ShelemSeatDraft
+import com.example.games.shelem.model.ShelemTrick
 import com.example.games.shelem.ui.ShelemStringBundle
 import com.example.games.shelem.ui.theme.ShelemCosmetics
 import com.example.games.shelem.ui.theme.ShelemDealEvent
@@ -72,6 +73,21 @@ data class ShelemMatchCompletion(
     val onlineRoomCode: String? = null,
 )
 
+enum class ShelemDramaticCueKind {
+    CONTRACT_BROKEN,
+    DOUBLE_PENALTY,
+}
+
+data class ShelemDramaticCue(
+    val id: String,
+    val kind: ShelemDramaticCueKind,
+    val defendingPoints: Int,
+    val threshold: Int,
+    val bid: Int,
+    val totalPoints: Int,
+    val penaltyAmount: Int,
+)
+
 data class ShelemUiState(
     val localPlayerId: String = "",
     val localDisplayName: String = "Guild Player",
@@ -82,6 +98,7 @@ data class ShelemUiState(
     val doubleNegativeEnabled: Boolean = true,
     val fivePlayerPartnerEnabled: Boolean = true,
     val freezeRuleEnabled: Boolean = false,
+    val scoreSpreadWinEnabled: Boolean = false,
     val startingBid: Int = ShelemRules.MINIMUM_BID,
     val bidStep: Int = ShelemRules.DEFAULT_BID_STEP,
     val rules: ShelemRules = ShelemRules.DEFAULT,
@@ -89,6 +106,9 @@ data class ShelemUiState(
     val matchState: ShelemMatchState? = null,
     val viewingSeat: Int? = null,
     val privacyCurtainSeat: Int? = null,
+    val heldCompletedTrick: ShelemTrick? = null,
+    val trickSweepActive: Boolean = false,
+    val dramaticCue: ShelemDramaticCue? = null,
     val nearbyRoster: List<LobbySeat> = emptyList(),
     val nearbyVoiceChatEnabled: Boolean = true,
     val deckSkin: ShelemDeckSkin = ShelemCosmetics.defaultDeckSkin,
@@ -128,6 +148,9 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         ShelemUiState(
             deckSkin = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null)),
             tableTheme = ShelemCosmetics.tableTheme(cosmeticPrefs.getString(KEY_TABLE, null)),
+            rules = ShelemRules(
+                tableFeltId = ShelemCosmetics.tableTheme(cosmeticPrefs.getString(KEY_TABLE, null)).storageKey,
+            ),
         ),
     )
     val uiState: StateFlow<ShelemUiState> = _uiState.asStateFlow()
@@ -151,6 +174,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private var lastDealEventToken: String? = null
     private var devicePlayerId: String = ""
     private var botTurnJob: Job? = null
+    private var trickHoldJob: Job? = null
     private var onlineActionsJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private var activeOnlineRoster: List<LobbySeat> = emptyList()
@@ -163,6 +187,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private var disconnectGraceJob: Job? = null
     private val grandSlamSessions = mutableSetOf<String>()
     private val doubleNegDefenderSessions = mutableSetOf<String>()
+    private val contractBrokenAlertedHands = mutableSetOf<String>()
+    private val doublePenaltyAlertedHands = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
@@ -246,6 +272,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     target = safe,
                     doubleNegative = current.doubleNegativeEnabled,
                     fivePlayerPartner = current.fivePlayerPartnerEnabled,
+                    freezeRule = current.freezeRuleEnabled,
+                    scoreSpreadWin = current.scoreSpreadWinEnabled,
                     startingBid = current.startingBid,
                     bidStep = current.bidStep,
                 ),
@@ -263,6 +291,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     target = current.selectedTargetScore,
                     doubleNegative = enabled,
                     fivePlayerPartner = current.fivePlayerPartnerEnabled,
+                    freezeRule = current.freezeRuleEnabled,
+                    scoreSpreadWin = current.scoreSpreadWinEnabled,
                     startingBid = current.startingBid,
                     bidStep = current.bidStep,
                 ),
@@ -281,6 +311,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     doubleNegative = current.doubleNegativeEnabled,
                     fivePlayerPartner = enabled,
                     freezeRule = current.freezeRuleEnabled,
+                    scoreSpreadWin = current.scoreSpreadWinEnabled,
                     startingBid = current.startingBid,
                     bidStep = current.bidStep,
                 ),
@@ -299,6 +330,26 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     doubleNegative = current.doubleNegativeEnabled,
                     fivePlayerPartner = current.fivePlayerPartnerEnabled,
                     freezeRule = enabled,
+                    scoreSpreadWin = current.scoreSpreadWinEnabled,
+                    startingBid = current.startingBid,
+                    bidStep = current.bidStep,
+                ),
+            )
+        }
+    }
+
+    fun setScoreSpreadWinEnabled(enabled: Boolean) {
+        _uiState.update { current ->
+            current.copy(
+                scoreSpreadWinEnabled = enabled,
+                rules = rulesFor(
+                    count = current.selectedPlayerCount,
+                    variant = current.selectedDeckVariant,
+                    target = current.selectedTargetScore,
+                    doubleNegative = current.doubleNegativeEnabled,
+                    fivePlayerPartner = current.fivePlayerPartnerEnabled,
+                    freezeRule = current.freezeRuleEnabled,
+                    scoreSpreadWin = enabled,
                     startingBid = current.startingBid,
                     bidStep = current.bidStep,
                 ),
@@ -317,6 +368,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     target = current.selectedTargetScore,
                     doubleNegative = current.doubleNegativeEnabled,
                     fivePlayerPartner = current.fivePlayerPartnerEnabled,
+                    freezeRule = current.freezeRuleEnabled,
+                    scoreSpreadWin = current.scoreSpreadWinEnabled,
                     startingBid = safeBid,
                     bidStep = current.bidStep,
                 ),
@@ -340,8 +393,53 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setTableTheme(theme: ShelemTableTheme) {
+        val snapshot = _uiState.value
+        val active = snapshot.matchState
+        val canHostEditActiveFelt = when (active?.mode) {
+            null -> true
+            ShelemPlayMode.PASS_AND_PLAY -> true
+            ShelemPlayMode.NEARBY -> nearbyState.value.role == NearbyRole.HOST
+            ShelemPlayMode.ONLINE -> snapshot.activeOnlineHostUid != null && snapshot.activeOnlineHostUid == currentUid()
+        }
+        if (active != null && !canHostEditActiveFelt) {
+            postError(
+                "Only the match host can change the table felt color.",
+                "تنها میزبان بازی می‌تواند رنگ ماهوت میز را تغییر دهد.",
+            )
+            return
+        }
         persistLook(deck = null, table = theme)
-        _uiState.update { it.copy(tableTheme = theme) }
+        val updatedMatch = active?.let { ShelemEngine.updateTableFelt(it, theme.storageKey) }
+        _uiState.update {
+            it.copy(
+                tableTheme = theme,
+                rules = it.rules.copy(tableFeltId = theme.storageKey),
+                matchState = updatedMatch ?: it.matchState,
+            )
+        }
+        if (updatedMatch != null && updatedMatch.revision != active.revision) {
+            when (updatedMatch.mode) {
+                ShelemPlayMode.PASS_AND_PLAY -> syncLocalPersistence(updatedMatch)
+                ShelemPlayMode.NEARBY -> sendNearbyStateToAll(updatedMatch)
+                ShelemPlayMode.ONLINE -> {
+                    val roomCode = snapshot.activeOnlineRoomCode
+                    if (!roomCode.isNullOrBlank()) {
+                        latestOnlineStateRevision = updatedMatch.revision
+                        viewModelScope.launch {
+                            firestoreRepo.publishHostRawBoardState(
+                                roomCode = roomCode,
+                                status = if (updatedMatch.phase == ShelemPhase.MATCH_OVER) "FINISHED" else "IN_PROGRESS",
+                                turnNumber = updatedMatch.roundNumber,
+                                phase = updatedMatch.phase.name,
+                                revision = updatedMatch.revision,
+                                boardMap = ShelemStateCodec.encodeBoardMap(updatedMatch),
+                                updatedRoster = activeOnlineRoster.takeIf { it.isNotEmpty() },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun applyCosmetics(skin: ShelemDeckSkin, theme: ShelemTableTheme) {
@@ -353,8 +451,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
      * projection booth cannot leave the two preferences out of sync.
      */
     fun applyLook(skin: ShelemDeckSkin, theme: ShelemTableTheme) {
-        persistLook(deck = skin, table = theme)
-        _uiState.update { it.copy(deckSkin = skin, tableTheme = theme) }
+        setDeckSkin(skin)
+        setTableTheme(theme)
     }
 
     /**
@@ -411,6 +509,10 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(bannerEn = null, bannerFa = null) }
     }
 
+    fun clearDramaticCue() {
+        _uiState.update { it.copy(dramaticCue = null) }
+    }
+
     // ------------------------------------------------------------------
     // Pass & play
     // ------------------------------------------------------------------
@@ -452,6 +554,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun installLocalState(state: ShelemMatchState) {
+        trickHoldJob?.cancel()
+        trickHoldJob = null
         detachOnlineRuntime()
         val (view, curtain) = initialPassView(state)
         _uiState.update {
@@ -461,6 +565,9 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 activeOnlineHostUid = null,
                 viewingSeat = view,
                 privacyCurtainSeat = curtain,
+                heldCompletedTrick = null,
+                trickSweepActive = false,
+                dramaticCue = null,
                 botThinking = state.playerAt(state.currentSeat)?.isBot == true,
                 lastErrorEn = null,
                 lastErrorFa = null,
@@ -494,6 +601,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
 
     fun exitMatch() {
         botTurnJob?.cancel()
+        trickHoldJob?.cancel()
+        trickHoldJob = null
         onlineActionsJob?.cancel()
         latestOnlineRoom = null
         activeOnlineRoster = emptyList()
@@ -502,6 +611,9 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 matchState = null,
                 viewingSeat = null,
                 privacyCurtainSeat = null,
+                heldCompletedTrick = null,
+                trickSweepActive = false,
+                dramaticCue = null,
                 activeOnlineRoomCode = null,
                 activeOnlineHostUid = null,
                 botThinking = false,
@@ -629,13 +741,17 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             return
         }
         val next = result.state
+        val trickJustCompleted = isTrickCompletionTransition(state, next)
         val (view, curtain) = resolveViewAfterAction(current, next)
         _uiState.update {
             it.copy(
                 matchState = next,
                 viewingSeat = view,
                 privacyCurtainSeat = curtain,
-                botThinking = next.playerAt(next.currentSeat)?.isBot == true,
+                heldCompletedTrick = if (action is ShelemAction.NextHand || action is ShelemAction.Redeal) null else it.heldCompletedTrick,
+                trickSweepActive = if (action is ShelemAction.NextHand || action is ShelemAction.Redeal) false else it.trickSweepActive,
+                dramaticCue = if (action is ShelemAction.NextHand || action is ShelemAction.Redeal) null else it.dramaticCue,
+                botThinking = !trickJustCompleted && next.playerAt(next.currentSeat)?.isBot == true,
                 lastErrorEn = null,
                 lastErrorFa = null,
             )
@@ -647,9 +763,11 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             action is ShelemAction.Redeal ||
             next.log.lastOrNull()?.kind == ShelemLogKind.REDEAL
         ) {
+            trickHoldJob?.cancel()
+            trickHoldJob = null
             emitDealEvent(next)
         }
-        playActionSfx(action, next)
+        playActionSfx(action, next, trickJustCompleted = trickJustCompleted)
         syncLocalPersistence(next)
         if (broadcastNearby) {
             sendNearbyStateToAll(next)
@@ -665,12 +783,16 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 nearbyManager.updateHostMatchStatus(false)
             }
             emitCompletion(next)
-        } else {
+        }
+        if (trickJustCompleted) {
+            startTrickHoldAndSweep(next)
+        } else if (next.phase != ShelemPhase.MATCH_OVER) {
             scheduleBotsIfNeeded()
         }
     }
 
     private fun canLocalUserAct(ui: ShelemUiState, state: ShelemMatchState): Boolean {
+        if (ui.heldCompletedTrick != null) return false
         if (ui.privacyCurtainSeat != null && state.mode == ShelemPlayMode.PASS_AND_PLAY) return false
         val seat = when (state.mode) {
             ShelemPlayMode.PASS_AND_PLAY -> ui.viewingSeat
@@ -740,6 +862,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         if (state == null || state.phase == ShelemPhase.MATCH_OVER) return
         if (!isAuthoritative(state)) return
         if (current.privacyCurtainSeat != null) return
+        if (current.heldCompletedTrick != null) return
         val seat = actionableBotSeat(state) ?: return
         botTurnJob?.cancel()
         botTurnJob = viewModelScope.launch {
@@ -966,12 +1089,15 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             it.id == uid || it.id == _uiState.value.localPlayerId
         }?.seat
         val freshDeal = isNewDealSnapshot(current, decoded)
+        val trickJustCompleted = isTrickCompletionTransition(current, decoded)
+        val syncedFelt = ShelemCosmetics.tableTheme(decoded.rules.tableFeltId)
         _uiState.update {
             it.copy(
                 matchState = decoded,
+                tableTheme = syncedFelt,
                 viewingSeat = viewingSeat,
                 privacyCurtainSeat = null,
-                botThinking = decoded.playerAt(decoded.currentSeat)?.isBot == true,
+                botThinking = !trickJustCompleted && decoded.playerAt(decoded.currentSeat)?.isBot == true,
                 lastErrorEn = null,
                 lastErrorFa = null,
             )
@@ -983,7 +1109,11 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         latestOnlineStateRevision = decoded.revision
         ensureOnlineHostRuntime(room, uid)
         if (decoded.phase == ShelemPhase.MATCH_OVER) emitCompletion(decoded)
-        scheduleBotsIfNeeded()
+        if (trickJustCompleted) {
+            startTrickHoldAndSweep(decoded)
+        } else {
+            scheduleBotsIfNeeded()
+        }
     }
 
     private fun ensureOnlineHostRuntime(room: OnlineRoomSummary, uid: String?) {
@@ -1138,18 +1268,24 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
         }
         if (!changed) return
+        val trickJustCompleted = isTrickCompletionTransition(activeMatch, latest)
         val (view, curtain) = resolveViewAfterAction(_uiState.value, latest)
         _uiState.update {
             it.copy(
                 matchState = latest,
                 viewingSeat = view,
                 privacyCurtainSeat = curtain,
-                botThinking = latest.playerAt(latest.currentSeat)?.isBot == true,
+                botThinking = !trickJustCompleted && latest.playerAt(latest.currentSeat)?.isBot == true,
             )
         }
         latestOnlineStateRevision = latest.revision
         publishOnlineState(latest, roomCode)
-        if (latest.phase == ShelemPhase.MATCH_OVER) emitCompletion(latest) else scheduleBotsIfNeeded()
+        if (latest.phase == ShelemPhase.MATCH_OVER) emitCompletion(latest)
+        if (trickJustCompleted) {
+            startTrickHoldAndSweep(latest)
+        } else if (latest.phase != ShelemPhase.MATCH_OVER) {
+            scheduleBotsIfNeeded()
+        }
     }
 
     private fun publishOnlineState(state: ShelemMatchState, roomCode: String) {
@@ -1367,16 +1503,22 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                         val localId = _uiState.value.localPlayerId
                         val view = remote.players.firstOrNull { it.id == localId }?.seat
                         val freshDeal = isNewDealSnapshot(previous, remote)
+                        val trickJustCompleted = isTrickCompletionTransition(previous, remote)
+                        val syncedFelt = ShelemCosmetics.tableTheme(remote.rules.tableFeltId)
                         _uiState.update {
                             it.copy(
                                 matchState = remote,
+                                tableTheme = syncedFelt,
                                 viewingSeat = view,
                                 privacyCurtainSeat = null,
-                                botThinking = remote.playerAt(remote.currentSeat)?.isBot == true,
+                                botThinking = !trickJustCompleted && remote.playerAt(remote.currentSeat)?.isBot == true,
                             )
                         }
                         if (freshDeal) emitDealEvent(remote)
                         if (remote.phase == ShelemPhase.MATCH_OVER) emitCompletion(remote)
+                        if (trickJustCompleted) {
+                            startTrickHoldAndSweep(remote)
+                        }
                     }
                     "PLAYER_ACTION" -> {
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
@@ -1674,9 +1816,115 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    private fun playActionSfx(action: ShelemAction, next: ShelemMatchState) {
+    private fun isTrickCompletionTransition(
+        previous: ShelemMatchState?,
+        next: ShelemMatchState,
+    ): Boolean {
+        if (previous == null) return false
+        if (previous.sessionId != next.sessionId || previous.roundNumber != next.roundNumber) return false
+        val completed = next.lastTrick ?: return false
+        return next.completedTricks.size > previous.completedTricks.size &&
+            completed.plays.isNotEmpty()
+    }
+
+    private fun startTrickHoldAndSweep(next: ShelemMatchState) {
+        val completedTrick = next.lastTrick ?: return
+        botTurnJob?.cancel()
+        trickHoldJob?.cancel()
+        _uiState.update {
+            it.copy(
+                heldCompletedTrick = completedTrick,
+                trickSweepActive = false,
+                botThinking = false,
+            )
+        }
+        trickHoldJob = viewModelScope.launch {
+            // Keep the final card and trick winner clearly visible on the felt (~1.2s).
+            delay(TRICK_HOLD_MS)
+            _uiState.update { it.copy(trickSweepActive = true) }
+            playSfx(BoardSfx.TRICK_SWEEP)
+            // Sweep all cards smoothly into the trick winner's seat (~380ms).
+            delay(TRICK_SWEEP_MS)
+            _uiState.update {
+                it.copy(
+                    heldCompletedTrick = null,
+                    trickSweepActive = false,
+                )
+            }
+            val latest = _uiState.value.matchState ?: return@launch
+            val triggeredDramatic = evaluateDramaticCueAfterTrick(latest)
+            if (!triggeredDramatic &&
+                (latest.phase == ShelemPhase.HAND_SCORING || latest.phase == ShelemPhase.MATCH_OVER)
+            ) {
+                playSfx(BoardSfx.MILESTONE_FANFARE)
+            }
+            if (latest.phase != ShelemPhase.MATCH_OVER) {
+                scheduleBotsIfNeeded()
+            }
+        }
+    }
+
+    private fun evaluateDramaticCueAfterTrick(state: ShelemMatchState): Boolean {
+        val handKey = "${state.sessionId}:${state.roundNumber}"
+        val summary = state.lastRoundSummary?.takeIf { it.roundNumber == state.roundNumber }
+        val bid = summary?.bid ?: state.bidding?.highestBid ?: return false
+        val defendingEarned = summary?.let { it.teamEarnedPoints.getOrElse(1 - it.declaringTeam) { 0 } }
+            ?: state.liveDefendingEarned()
+        val doubleThreshold = state.rules.doubleNegativeDefendingThreshold
+        val contractThreshold = state.contractBreakDefendingThreshold()
+            ?: (state.rules.totalPoints - bid + 5).coerceAtLeast(5)
+
+        val isDoubleTriggered = (summary?.doubleNegative == true) || state.isDoublePenaltyLive()
+        if (isDoubleTriggered && doublePenaltyAlertedHands.add(handKey)) {
+            contractBrokenAlertedHands.add(handKey)
+            val penalty = if (bid >= state.rules.totalPoints) state.rules.totalPoints * 2 else bid * 2
+            _uiState.update {
+                it.copy(
+                    dramaticCue = ShelemDramaticCue(
+                        id = "${handKey}:double:${state.completedTricks.size}",
+                        kind = ShelemDramaticCueKind.DOUBLE_PENALTY,
+                        defendingPoints = defendingEarned,
+                        threshold = doubleThreshold,
+                        bid = bid,
+                        totalPoints = state.rules.totalPoints,
+                        penaltyAmount = penalty,
+                    ),
+                )
+            }
+            playSfx(BoardSfx.DOUBLE_PENALTY)
+            return true
+        }
+
+        val isContractBroken = (summary != null && !summary.contractMade) || state.isContractBrokenLive()
+        if (isContractBroken && contractBrokenAlertedHands.add(handKey)) {
+            val penalty = if (bid >= state.rules.totalPoints) state.rules.totalPoints * 2 else bid
+            _uiState.update {
+                it.copy(
+                    dramaticCue = ShelemDramaticCue(
+                        id = "${handKey}:broken:${state.completedTricks.size}",
+                        kind = ShelemDramaticCueKind.CONTRACT_BROKEN,
+                        defendingPoints = defendingEarned,
+                        threshold = contractThreshold,
+                        bid = bid,
+                        totalPoints = state.rules.totalPoints,
+                        penaltyAmount = penalty,
+                    ),
+                )
+            }
+            playSfx(BoardSfx.CONTRACT_BROKEN)
+            return true
+        }
+        return false
+    }
+
+    private fun playActionSfx(
+        action: ShelemAction,
+        next: ShelemMatchState,
+        trickJustCompleted: Boolean = false,
+    ) {
         val sfx = when {
-            next.phase == ShelemPhase.HAND_SCORING || next.phase == ShelemPhase.MATCH_OVER ->
+            !trickJustCompleted &&
+                (next.phase == ShelemPhase.HAND_SCORING || next.phase == ShelemPhase.MATCH_OVER) ->
                 BoardSfx.MILESTONE_FANFARE
             action is ShelemAction.PlayCard -> BoardSfx.TILE_PLACE
             action is ShelemAction.Bid -> BoardSfx.SLIDER_TICK
@@ -1708,8 +1956,10 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         doubleNegative: Boolean = _uiState.value.doubleNegativeEnabled,
         fivePlayerPartner: Boolean = _uiState.value.fivePlayerPartnerEnabled,
         freezeRule: Boolean = _uiState.value.freezeRuleEnabled,
+        scoreSpreadWin: Boolean = _uiState.value.scoreSpreadWinEnabled,
         startingBid: Int = _uiState.value.startingBid,
         bidStep: Int = _uiState.value.bidStep,
+        tableFeltId: String = _uiState.value.tableTheme.storageKey,
     ): ShelemRules = ShelemRules(
         playerCount = count,
         deckVariant = variant,
@@ -1717,8 +1967,10 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         doubleNegativeEnabled = doubleNegative,
         fivePlayerPartnerEnabled = fivePlayerPartner,
         freezeRuleEnabled = freezeRule,
+        scoreSpreadWinEnabled = scoreSpreadWin,
         startingBid = startingBid,
         bidStep = bidStep,
+        tableFeltId = tableFeltId,
     )
 
     private fun difficultyFromString(raw: String?): ShelemDifficulty =
@@ -1830,6 +2082,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     override fun onCleared() {
         super.onCleared()
         botTurnJob?.cancel()
+        trickHoldJob?.cancel()
         onlineActionsJob?.cancel()
         disconnectGraceJob?.cancel()
         nearbyManager.stopAll()
@@ -1841,5 +2094,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         const val KEY_TABLE = "table_theme"
         const val KEY_LOOK_VERSION = "look_version"
         const val LOOK_VERSION = 2
+        const val TRICK_HOLD_MS = 1_200L
+        const val TRICK_SWEEP_MS = 380L
     }
 }

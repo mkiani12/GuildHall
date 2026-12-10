@@ -148,7 +148,11 @@ object ShelemBotEngine {
 
     fun chooseSoloTrump(state: ShelemMatchState, seat: Int): ShelemSuit {
         val player = state.playerAt(seat) ?: return ShelemSuit.SPADES
-        return ShelemBotHeuristics.bestTrumpSuit(player.hand)
+        val preferred = ShelemBotHeuristics.bestTrumpSuit(player.hand)
+        if (player.hand.any { !it.isSpecial && it.suit == preferred }) {
+            return preferred
+        }
+        return player.hand.firstOrNull { !it.isSpecial }?.suit ?: preferred
     }
 
     fun chooseCard(

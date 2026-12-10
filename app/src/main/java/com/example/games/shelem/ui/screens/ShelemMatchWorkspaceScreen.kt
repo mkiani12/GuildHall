@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.theme.BurnishedGold
@@ -88,6 +90,8 @@ import com.example.games.shelem.ui.components.ShelemPrivacyHandoverOverlay
 import com.example.games.shelem.ui.components.ShelemRoundTableStage
 import com.example.games.shelem.ui.components.ShelemRulesCodexDialog
 import com.example.games.shelem.ui.components.ShelemScoreboardDialog
+import com.example.games.shelem.ui.components.ShelemScoreboardTab
+import com.example.games.shelem.ui.theme.ShelemCosmetics
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import com.example.games.shelem.ui.theme.ShelemTableTheme
 import com.example.games.shelem.viewmodel.ShelemUiState
@@ -121,6 +125,7 @@ fun ShelemMatchWorkspaceScreen(
     onSelectDeckSkin: (ShelemDeckSkin) -> Unit,
     onClearError: () -> Unit,
     onClearBanner: () -> Unit,
+    onClearDramaticCue: () -> Unit = {},
     onSendRoomChat: (String) -> Unit,
     onClearRoomChatError: () -> Unit,
     onMarkRoomChatRead: () -> Unit,
@@ -150,6 +155,7 @@ fun ShelemMatchWorkspaceScreen(
     var showMenuSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
     var showScoreboardDialog by remember { mutableStateOf(false) }
+    var scoreboardInitialTab by remember { mutableStateOf(ShelemScoreboardTab.STANDINGS) }
     var showLastTrickDialog by remember { mutableStateOf(false) }
     var showLookStudioDialog by remember { mutableStateOf(false) }
     var showRoomChat by remember { mutableStateOf(false) }
@@ -160,7 +166,8 @@ fun ShelemMatchWorkspaceScreen(
     val isViewerTurn = state.currentSeat == viewerSeat &&
         viewerPlayer != null &&
         !viewerPlayer.isBot &&
-        uiState.privacyCurtainSeat == null
+        uiState.privacyCurtainSeat == null &&
+        uiState.heldCompletedTrick == null
 
     val isAuthoritative = when (state.mode) {
         ShelemPlayMode.PASS_AND_PLAY -> true
@@ -201,6 +208,16 @@ fun ShelemMatchWorkspaceScreen(
             delay(3000L)
             onClearBanner()
         }
+    }
+    LaunchedEffect(uiState.dramaticCue?.id) {
+        val cue = uiState.dramaticCue ?: return@LaunchedEffect
+        haptics.tradeRejected()
+        if (cue.kind == com.example.games.shelem.viewmodel.ShelemDramaticCueKind.DOUBLE_PENALTY) {
+            delay(220L)
+            haptics.tradeRejected()
+        }
+        delay(2700L)
+        onClearDramaticCue()
     }
 
     BackHandler {
@@ -247,9 +264,12 @@ fun ShelemMatchWorkspaceScreen(
 
     val showOnlineChat = state.mode == ShelemPlayMode.ONLINE && !uiState.activeOnlineRoomCode.isNullOrBlank()
     val viewerIsFrozen = state.isSeatFrozen(viewerSeat)
+    val activeTableTheme = remember(state.rules.tableFeltId) {
+        ShelemCosmetics.tableTheme(state.rules.tableFeltId)
+    }
 
     ShelemPersianFeltBackdrop(
-        tableTheme = uiState.tableTheme,
+        tableTheme = activeTableTheme,
         modifier = Modifier.testTag("shelem_match_workspace"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -384,38 +404,56 @@ fun ShelemMatchWorkspaceScreen(
                 }
             }
 
-            // Main Emerald Felt Tabletop Stage
-            Column(
+            // Main Full-Carpet Playfield: Static Fixed-Geometry Table Stage + Layered Top/Bottom HUD
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // 2. Contract, Trump & Double-Negative Risk Ribbon
-                ShelemContractRiskRibbon(
-                    state = state,
-                    strings = strings,
-                    onOpenScoreboard = { showScoreboardDialog = true },
-                )
+                // Static, state-invariant insets derived ONLY from viewport height so the round table
+                // stage never stretches, shrinks, or shifts across Bidding, Widow Bury, Solo Trump,
+                // two-row/one-row hands, raised cards, or zero cards left.
+                val compactHeight = maxHeight < 620.dp
+                val staticTopInset = if (compactHeight) 74.dp else 88.dp
+                val staticBottomInset = (maxHeight * 0.35f).coerceIn(192.dp, 274.dp)
 
-                // 3. True Round/Oval Persian Parlor Table (3P / 4P / 5P perimeter seats + directional card throws)
+                // 1. Static Round Persian Carpet Table Stage (NEVER resizes on state or card-count changes)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                        .fillMaxSize()
+                        .padding(top = staticTopInset, bottom = staticBottomInset),
                     contentAlignment = Alignment.Center,
                 ) {
                     ShelemRoundTableStage(
                         state = state,
                         viewerSeat = viewerSeat,
                         deckSkin = uiState.deckSkin,
-                        tableTheme = uiState.tableTheme,
+                        tableTheme = activeTableTheme,
                         strings = strings,
+                        heldCompletedTrick = uiState.heldCompletedTrick,
+                        trickSweepActive = uiState.trickSweepActive,
+                        dramaticCue = uiState.dramaticCue,
+                        onDismissDramaticCue = onClearDramaticCue,
                         modifier = Modifier.fillMaxSize(),
                     )
+                }
 
-                // Floating error / event toast pinned gracefully at top of trick arena
+                // 2. Contract, Trump, Live Hand Score & Double-Negative Risk Ribbon (pinned at top)
+                ShelemContractRiskRibbon(
+                    state = state,
+                    strings = strings,
+                    onOpenScoreboard = {
+                        scoreboardInitialTab = ShelemScoreboardTab.STANDINGS
+                        showScoreboardDialog = true
+                    },
+                    viewerSeat = viewerSeat,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(30f),
+                )
+
+                // 3. Floating error / event toast pinned cleanly below the top ribbon
                 val errorText = if (strings.isPersian) uiState.lastErrorFa else uiState.lastErrorEn
                 val bannerText = if (strings.isPersian) uiState.bannerFa else uiState.bannerEn
                 val toastText = errorText ?: bannerText
@@ -427,7 +465,8 @@ fun ShelemMatchWorkspaceScreen(
                     exit = fadeOut() + slideOutVertically { -it / 2 },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 4.dp),
+                        .padding(top = staticTopInset + 4.dp)
+                        .zIndex(35f),
                 ) {
                     Surface(
                         onClick = {
@@ -466,145 +505,161 @@ fun ShelemMatchWorkspaceScreen(
                         }
                     }
                 }
-            }
 
-            // 5. Floating Action Dock right above hand
-            ShelemFloatingActionDock(
-                state = state,
-                viewerSeat = viewerSeat,
-                canAct = isViewerTurn,
-                bidDraft = bidDraft,
-                onBidDraftChange = { bidDraft = it },
-                onSubmitBid = { amount ->
-                    onDispatchAction(ShelemAction.Bid(seat = viewerSeat, amount = amount))
-                },
-                onPassBid = {
-                    onDispatchAction(ShelemAction.Pass(seat = viewerSeat))
-                },
-                onProposePartner = { candidateSeat ->
-                    onDispatchAction(ShelemAction.ProposePartner(seat = viewerSeat, candidateSeat = candidateSeat))
-                },
-                onGoSolo = {
-                    onDispatchAction(ShelemAction.GoSolo(seat = viewerSeat))
-                },
-                onRespondPartner = { accept ->
-                    onDispatchAction(ShelemAction.RespondPartner(seat = viewerSeat, accept = accept))
-                },
-                selectedBuryIds = selectedBuryIds,
-                onConfirmBury = {
-                    if (selectedBuryIds.size == state.rules.widowSize) {
-                        onDispatchAction(
-                            ShelemAction.DiscardWidow(
-                                seat = viewerSeat,
-                                cardIds = selectedBuryIds.toList(),
-                            ),
-                        )
-                        selectedBuryIds = emptySet()
-                    }
-                },
-                onDeclareSoloTrump = { suit ->
-                    onDispatchAction(ShelemAction.DeclareTrump(seat = viewerSeat, suit = suit))
-                },
-                raisedCard = raisedCard,
-                onPlayRaisedCard = { cardId ->
-                    onDispatchAction(ShelemAction.PlayCard(seat = viewerSeat, cardId = cardId))
-                    raisedCardId = null
-                },
-                strings = strings,
-            )
-
-            // 6. Local Player Identity Strip + Fanned Parlor Hand
-            if (viewerPlayer != null) {
-                Row(
+                // 4. Bottom Player Console (Floating Action Dock + Local Identity Strip + Hand)
+                // Anchored independently at BottomCenter so appearing/disappearing docks and
+                // changing hand sizes NEVER push or stretch the round table above.
+                Column(
                     modifier = Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .zIndex(32f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = viewerPlayer.name,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            color = if (isViewerTurn) ShelemPalette.LegalGlowGold else IvoryCardSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (state.declarerSeat == viewerSeat) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = ShelemPalette.DeclarerCrownGold.copy(alpha = 0.22f),
-                                border = BorderStroke(1.dp, ShelemPalette.DeclarerCrownGold),
-                            ) {
-                                Text(
-                                    text = if (strings.isPersian) "★ حاکم" else "★ Declarer",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                    color = ShelemPalette.DeclarerCrownGold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                    ShelemFloatingActionDock(
+                        state = state,
+                        viewerSeat = viewerSeat,
+                        canAct = isViewerTurn,
+                        bidDraft = bidDraft,
+                        onBidDraftChange = { bidDraft = it },
+                        onSubmitBid = { amount ->
+                            onDispatchAction(ShelemAction.Bid(seat = viewerSeat, amount = amount))
+                        },
+                        onPassBid = {
+                            onDispatchAction(ShelemAction.Pass(seat = viewerSeat))
+                        },
+                        onProposePartner = { candidateSeat ->
+                            onDispatchAction(ShelemAction.ProposePartner(seat = viewerSeat, candidateSeat = candidateSeat))
+                        },
+                        onGoSolo = {
+                            onDispatchAction(ShelemAction.GoSolo(seat = viewerSeat))
+                        },
+                        onRespondPartner = { accept ->
+                            onDispatchAction(ShelemAction.RespondPartner(seat = viewerSeat, accept = accept))
+                        },
+                        selectedBuryIds = selectedBuryIds,
+                        onConfirmBury = {
+                            if (selectedBuryIds.size == state.rules.widowSize) {
+                                onDispatchAction(
+                                    ShelemAction.DiscardWidow(
+                                        seat = viewerSeat,
+                                        cardIds = selectedBuryIds.toList(),
+                                    ),
                                 )
+                                selectedBuryIds = emptySet()
                             }
-                        } else if (!state.solo && state.partnerSeat == viewerSeat) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = ShelemPalette.PartnerEmerald.copy(alpha = 0.22f),
-                                border = BorderStroke(1.dp, ShelemPalette.PartnerEmerald),
-                            ) {
-                                Text(
-                                    text = if (strings.isPersian) "شریک" else "Partner",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                    color = ShelemPalette.PartnerEmerald,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    val turnHint = when {
-                        isBuryMode -> if (strings.isPersian) {
-                            "دفن ${strings.digits(selectedBuryIds.size)}/${strings.digits(state.rules.widowSize)}"
-                        } else {
-                            "Bury ${selectedBuryIds.size}/${state.rules.widowSize}"
-                        }
-                        state.phase == ShelemPhase.PLAYING && isViewerTurn ->
-                            if (strings.isPersian) "لمس یا کشیدن به بالا" else "Tap twice or swipe up"
-                        else -> if (strings.isPersian) "${strings.digits(viewerHand.size)} کارت" else "${viewerHand.size} cards"
-                    }
-                    Text(
-                        text = turnHint,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.85f),
+                        },
+                        onDeclareSoloTrump = { suit ->
+                            onDispatchAction(ShelemAction.DeclareTrump(seat = viewerSeat, suit = suit))
+                        },
+                        raisedCard = raisedCard,
+                        onPlayRaisedCard = { cardId ->
+                            onDispatchAction(ShelemAction.PlayCard(seat = viewerSeat, cardId = cardId))
+                            raisedCardId = null
+                        },
+                        strings = strings,
                     )
-                }
 
-                ShelemFannedHand(
-                    cards = viewerHand,
-                    legalCardIds = legalCardIds,
-                    selectedBuryIds = selectedBuryIds,
-                    raisedCardId = raisedCardId,
-                    trumpSuit = state.trumpSuit,
-                    deckSkin = uiState.deckSkin,
-                    isPersian = strings.isPersian,
-                    isBuryMode = isBuryMode,
-                    canInteract = canInteractWithHand,
-                    onRaiseCard = { raisedCardId = it },
-                    onPlayCard = { cardId ->
-                        onDispatchAction(ShelemAction.PlayCard(seat = viewerSeat, cardId = cardId))
-                        raisedCardId = null
-                    },
-                    onToggleBuryCard = { cardId ->
-                        val next = selectedBuryIds.toMutableSet()
-                        if (cardId in next) {
-                            next.remove(cardId)
-                        } else if (next.size < state.rules.widowSize) {
-                            next.add(cardId)
+                    if (viewerPlayer != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = viewerPlayer.name,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = if (isViewerTurn) ShelemPalette.LegalGlowGold else IvoryCardSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (state.declarerSeat == viewerSeat) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = ShelemPalette.DeclarerCrownGold.copy(alpha = 0.22f),
+                                        border = BorderStroke(1.dp, ShelemPalette.DeclarerCrownGold),
+                                    ) {
+                                        Text(
+                                            text = if (strings.isPersian) "★ حاکم" else "★ Declarer",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                            color = ShelemPalette.DeclarerCrownGold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                } else if (!state.solo && state.partnerSeat == viewerSeat) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = ShelemPalette.PartnerEmerald.copy(alpha = 0.22f),
+                                        border = BorderStroke(1.dp, ShelemPalette.PartnerEmerald),
+                                    ) {
+                                        Text(
+                                            text = if (strings.isPersian) "شریک" else "Partner",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                            color = ShelemPalette.PartnerEmerald,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            val turnHint = when {
+                                isBuryMode -> if (strings.isPersian) {
+                                    "دفن ${strings.digits(selectedBuryIds.size)}/${strings.digits(state.rules.widowSize)}"
+                                } else {
+                                    "Bury ${selectedBuryIds.size}/${state.rules.widowSize}"
+                                }
+                                state.phase == ShelemPhase.PLAYING && isViewerTurn && state.firstLeadPending && state.trumpSuit != null -> {
+                                    val t = state.trumpSuit
+                                    if (strings.isPersian) {
+                                        "کارت اول باید حکم (${t.symbol} ${t.nameFa}) باشد"
+                                    } else {
+                                        "Lead Hokm (${t.symbol} ${t.nameEn}) first"
+                                    }
+                                }
+                                state.phase == ShelemPhase.PLAYING && isViewerTurn ->
+                                    if (strings.isPersian) "لمس یا کشیدن به بالا" else "Tap twice or swipe up"
+                                else -> if (strings.isPersian) "${strings.digits(viewerHand.size)} کارت" else "${viewerHand.size} cards"
+                            }
+                            Text(
+                                text = turnHint,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.85f),
+                            )
                         }
-                        selectedBuryIds = next
-                    },
-                )
-            }
+
+                        ShelemFannedHand(
+                            cards = viewerHand,
+                            legalCardIds = legalCardIds,
+                            selectedBuryIds = selectedBuryIds,
+                            raisedCardId = raisedCardId,
+                            trumpSuit = state.trumpSuit,
+                            deckSkin = uiState.deckSkin,
+                            isPersian = strings.isPersian,
+                            isBuryMode = isBuryMode,
+                            canInteract = canInteractWithHand,
+                            onRaiseCard = { raisedCardId = it },
+                            onPlayCard = { cardId ->
+                                onDispatchAction(ShelemAction.PlayCard(seat = viewerSeat, cardId = cardId))
+                                raisedCardId = null
+                            },
+                            onToggleBuryCard = { cardId ->
+                                val next = selectedBuryIds.toMutableSet()
+                                if (cardId in next) {
+                                    next.remove(cardId)
+                                } else if (next.size < state.rules.widowSize) {
+                                    next.add(cardId)
+                                }
+                                selectedBuryIds = next
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -622,6 +677,26 @@ fun ShelemMatchWorkspaceScreen(
                     testTag = "shelem_menu_scoreboard_btn",
                     onClick = {
                         showMenuSheet = false
+                        scoreboardInitialTab = ShelemScoreboardTab.STANDINGS
+                        showScoreboardDialog = true
+                    },
+                ),
+            )
+            add(
+                GuildMenuActionItem(
+                    id = "shelem_past_rounds",
+                    title = if (strings.isPersian) "تاریخچه دورهای گذشته" else "Past Rounds Log",
+                    subtitle = if (strings.isPersian) {
+                        "${strings.digits(state.roundHistory.size)} دور ثبت‌شده · وضعیت کامل هر دور"
+                    } else {
+                        "${state.roundHistory.size} completed round(s) · Full round summaries"
+                    },
+                    icon = Icons.Default.History,
+                    accent = BurnishedGoldBright,
+                    testTag = "shelem_menu_past_rounds_btn",
+                    onClick = {
+                        showMenuSheet = false
+                        scoreboardInitialTab = ShelemScoreboardTab.PAST_ROUNDS
                         showScoreboardDialog = true
                     },
                 ),
@@ -646,7 +721,7 @@ fun ShelemMatchWorkspaceScreen(
                 GuildMenuActionItem(
                     id = "shelem_look_studio",
                     title = if (strings.isPersian) "ظاهر میز و کارت‌ها" else "Table & Deck Studio",
-                    subtitle = "${uiState.tableTheme.title(strings.isPersian)} · ${uiState.deckSkin.title(strings.isPersian)}",
+                    subtitle = "${activeTableTheme.title(strings.isPersian)} · ${uiState.deckSkin.title(strings.isPersian)}",
                     icon = Icons.Default.Palette,
                     accent = BurnishedGoldBright,
                     testTag = "shelem_menu_look_studio_btn",
@@ -718,6 +793,7 @@ fun ShelemMatchWorkspaceScreen(
         ShelemScoreboardDialog(
             state = state,
             strings = strings,
+            initialTab = scoreboardInitialTab,
             onDismiss = { showScoreboardDialog = false },
         )
     }
@@ -735,11 +811,12 @@ fun ShelemMatchWorkspaceScreen(
 
     if (showLookStudioDialog) {
         ShelemLookStudioDialog(
-            selectedTheme = uiState.tableTheme,
+            selectedTheme = activeTableTheme,
             selectedDeck = uiState.deckSkin,
             strings = strings,
             onSelectTheme = onSelectTableTheme,
             onSelectDeck = onSelectDeckSkin,
+            canEditTableFelt = isAuthoritative,
             onDismiss = { showLookStudioDialog = false },
         )
     }
@@ -774,8 +851,12 @@ fun ShelemMatchWorkspaceScreen(
         }
     }
 
-    // Hand Scoring Breakdown
-    if (state.phase == ShelemPhase.HAND_SCORING && state.lastRoundSummary != null && curtainSeat == null) {
+    // Hand Scoring Breakdown (waits until final trick finishes its 1.2s hold + sweep)
+    if (state.phase == ShelemPhase.HAND_SCORING &&
+        state.lastRoundSummary != null &&
+        curtainSeat == null &&
+        uiState.heldCompletedTrick == null
+    ) {
         ShelemHandSummaryDialog(
             state = state,
             summary = state.lastRoundSummary,
@@ -786,8 +867,8 @@ fun ShelemMatchWorkspaceScreen(
         )
     }
 
-    // Match Victory / Final Standings
-    if (state.phase == ShelemPhase.MATCH_OVER) {
+    // Match Victory / Final Standings (waits until final trick finishes its 1.2s hold + sweep)
+    if (state.phase == ShelemPhase.MATCH_OVER && uiState.heldCompletedTrick == null) {
         ShelemMatchOverDialog(
             state = state,
             strings = strings,

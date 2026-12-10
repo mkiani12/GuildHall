@@ -260,10 +260,10 @@ class ShelemStringBundle(val isPersian: Boolean) {
     val burySelected: String get() = t("Bury selected cards", "دفن کارت‌های انتخاب‌شده")
     val selectedCount: String get() = t("Selected", "انتخاب‌شده")
 
-    val soloTrump: String get() = t("Announce the solo trump", "حکم تنهایی را اعلام کن")
+    val soloTrump: String get() = t("Declare Hokm", "اعلام حکم")
     val soloTrumpHint: String get() = t(
-        "As a solo declarer you name trump before the first lead. Every opponent holding exactly one card of that suit must lay it down; players with none or two-plus do nothing. You may then open with a joker or the barcode.",
-        "به‌عنوان حاکم تنها، پیش از اولین بازی حکم را اعلام می‌کنید. هر حریف که دقیقاً یک کارت از آن خال داشته باشد باید آن را پایین بگذارد؛ صفر یا دو به بالا کاری نمی‌کنند. سپس می‌توانید با جوکر یا بارکد شروع کنید.",
+        "Declare the trump suit (Hokm) before trick 1, then lead a card of that Hokm suit. In 5-player Solo, opponents holding a singleton trump also reveal it.",
+        "پیش از دست اول خال حکم را اعلام کنید و کارت اول را از همین خال بازی کنید. در تک‌نفره ۵نفره، حریفانی که دقیقاً یک حکم دارند آن را نمایان می‌کنند.",
     )
     val singletonReveal: String get() = t("Singleton trump revealed", "حکم تک‌کارت رو شد")
     val forcedCards: String get() = t("Forced singleton trumps", "حکم‌های تک‌کارت اجباری")

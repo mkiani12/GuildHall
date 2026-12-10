@@ -46,8 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
@@ -88,6 +90,7 @@ fun ShelemPassAndPlayLobbyScreen(
     onSetDoubleNegative: (Boolean) -> Unit,
     onSetFivePlayerPartner: (Boolean) -> Unit,
     onSetFreezeRule: (Boolean) -> Unit = {},
+    onSetScoreSpreadWin: (Boolean) -> Unit = {},
     onSetStartingBid: (Int) -> Unit,
     onSelectTableTheme: (ShelemTableTheme) -> Unit,
     onSelectDeckSkin: (ShelemDeckSkin) -> Unit,
@@ -219,6 +222,7 @@ fun ShelemPassAndPlayLobbyScreen(
             onSetDoubleNegative = onSetDoubleNegative,
             onSetFivePlayerPartner = onSetFivePlayerPartner,
             onSetFreezeRule = onSetFreezeRule,
+            onSetScoreSpreadWin = onSetScoreSpreadWin,
             onSetStartingBid = onSetStartingBid,
             onSelectTableTheme = onSelectTableTheme,
             onSelectDeckSkin = onSelectDeckSkin,
@@ -370,6 +374,7 @@ fun ShelemNearbyLobbyScreen(
     onSetDoubleNegative: (Boolean) -> Unit,
     onSetFivePlayerPartner: (Boolean) -> Unit,
     onSetFreezeRule: (Boolean) -> Unit = {},
+    onSetScoreSpreadWin: (Boolean) -> Unit = {},
     onSetStartingBid: (Int) -> Unit,
     onSelectTableTheme: (ShelemTableTheme) -> Unit,
     onSelectDeckSkin: (ShelemDeckSkin) -> Unit,
@@ -586,6 +591,7 @@ fun ShelemNearbyLobbyScreen(
             onSetDoubleNegative = onSetDoubleNegative,
             onSetFivePlayerPartner = onSetFivePlayerPartner,
             onSetFreezeRule = onSetFreezeRule,
+            onSetScoreSpreadWin = onSetScoreSpreadWin,
             onSetStartingBid = onSetStartingBid,
             onSelectTableTheme = onSelectTableTheme,
             onSelectDeckSkin = onSelectDeckSkin,
@@ -613,6 +619,9 @@ private fun buildShelemSummaryPills(
     if (rules.freezeRuleEnabled) {
         add(if (strings.isPersian) "❄ فریز (${strings.digits(rules.freezeThreshold)})" else "❄ Freeze (${rules.freezeThreshold})")
     }
+    if (rules.scoreSpreadWinEnabled) {
+        add(if (strings.isPersian) "اختلاف > هدف" else "Spread > Goal")
+    }
     add(tableTheme.title(strings.isPersian))
     add(deckSkin.title(strings.isPersian))
 }
@@ -631,6 +640,7 @@ private fun ShelemMatchSettingsModal(
     onSetDoubleNegative: (Boolean) -> Unit,
     onSetFivePlayerPartner: (Boolean) -> Unit,
     onSetFreezeRule: (Boolean) -> Unit,
+    onSetScoreSpreadWin: (Boolean) -> Unit,
     onSetStartingBid: (Int) -> Unit,
     onSelectTableTheme: (ShelemTableTheme) -> Unit,
     onSelectDeckSkin: (ShelemDeckSkin) -> Unit,
@@ -711,7 +721,11 @@ private fun ShelemMatchSettingsModal(
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = if (strings.isPersian) "جریمه ۲ برابر در صورت نرسیدن به آستانه امتیاز کارت" else "2× deduction when card-point threshold is breached",
+                    text = if (strings.isPersian) {
+                        "اگر مدافعان بیش از نصف کل امتیاز (${strings.digits(rules.doubleNegativeDefendingThreshold)}+) را بگیرند جریمه ۲ برابر است (به‌جز تک‌نفره ۵نفره)"
+                    } else {
+                        "2× deduction if defenders win > half of total points (${rules.doubleNegativeDefendingThreshold}+; exempt in 5P Solo)"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -747,6 +761,33 @@ private fun ShelemMatchSettingsModal(
                 checked = uiState.freezeRuleEnabled,
                 onCheckedChange = onSetFreezeRule,
                 modifier = Modifier.testTag("shelem_freeze_rule_switch"),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (strings.isPersian) "پایان زودهنگام با اختلاف امتیاز" else "Score-Spread Early Win",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = if (strings.isPersian) {
+                        "اگر اختلاف نفر/تیم اول با آخر از هدف (${strings.digits(rules.targetScore)}) بیشتر شود، صدرنشین فوراً برنده می‌شود"
+                    } else {
+                        "If top minus bottom score exceeds the Goal (${rules.targetScore}), the leader wins immediately"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = uiState.scoreSpreadWinEnabled,
+                onCheckedChange = onSetScoreSpreadWin,
+                modifier = Modifier.testTag("shelem_score_spread_switch"),
             )
         }
 
@@ -808,26 +849,45 @@ private fun ShelemMatchSettingsModal(
             }
         }
 
-        // 5. Table Velvet & Card Stock Finish
-        GuildMenuSectionHeader(title = if (strings.isPersian) "بافت میز و کارت" else "TABLE & CARD FINISH")
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 5. Host-Synced Table Felt & Card Stock Finish
+        GuildMenuSectionHeader(title = if (strings.isPersian) "رنگ ماهوت میز (هماهنگ برای همه) و کارت" else "TABLE FELT COLOR (HOST-SYNCED) & DECK")
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ShelemTableTheme.entries.forEach { theme ->
                 val chosen = theme == uiState.tableTheme
                 Surface(
                     onClick = { onSelectTableTheme(theme) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = theme.feltMid,
-                    border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) BurnishedGold else ShelemPalette.HudPillBorder),
+                    border = BorderStroke(
+                        width = if (chosen) 2.2.dp else 1.dp,
+                        color = if (chosen) BurnishedGold else ShelemPalette.HudPillBorder,
+                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 52.dp)
+                        .testTag("shelem_felt_${theme.storageKey}"),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(theme.feltLight)
+                                .border(1.dp, if (chosen) BurnishedGold else ShelemPalette.FiligreeGold.copy(alpha = 0.7f), CircleShape),
+                        )
                         Text(
-                            text = theme.title(strings.isPersian).split(" ").first(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            text = theme.title(strings.isPersian),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (chosen) FontWeight.Black else FontWeight.Bold,
+                                fontSize = 10.sp,
+                            ),
                             color = ShelemPalette.CardIvoryTop,
-                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
                         )
                     }
                 }

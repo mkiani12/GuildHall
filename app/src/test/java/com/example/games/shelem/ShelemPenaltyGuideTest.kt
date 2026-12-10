@@ -61,7 +61,7 @@ class ShelemPenaltyGuideTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun fourPlayerClassicLadderUsesDeclarerBelowThreshold() {
+    fun fourPlayerClassicLadderUsesDefendersAboveHalfThreshold() {
         val guide = ShelemPenaltyGuide.derive(fourClassic, 120)
         assertEquals(ShelemPlayerCount.FOUR, guide.playerCount)
         assertEquals(165, guide.tableTotal)
@@ -69,8 +69,8 @@ class ShelemPenaltyGuideTest {
         assertEquals(240, guide.doublePenalty)
         assertEquals(240, guide.scaleMax)
         assertEquals(85, guide.threshold)
-        assertEquals(ShelemSideRole.DECLARING, guide.thresholdSide)
-        assertEquals(ShelemPenaltyArmedRule.DECLARER_BELOW, guide.armedRule)
+        assertEquals(ShelemSideRole.DEFENDING, guide.thresholdSide)
+        assertEquals(ShelemPenaltyArmedRule.DEFENDERS_AT_OR_ABOVE, guide.armedRule)
         assertEquals(2, guide.zones.size)
         assertFalse(guide.slam)
         assertTrue(guide.hasPenalty)
@@ -84,7 +84,7 @@ class ShelemPenaltyGuideTest {
         assertEquals(400, guide.simplePenalty)
         assertEquals(800, guide.doublePenalty)
         assertEquals(800, guide.scaleMax)
-        assertEquals(100, guide.threshold)
+        assertEquals(105, guide.threshold)
         assertEquals(400, guide.penaltyMagnitude(doubleNegative = false))
         assertEquals(800, guide.penaltyMagnitude(doubleNegative = true))
     }
@@ -95,25 +95,25 @@ class ShelemPenaltyGuideTest {
         assertEquals(215, guide.tableTotal)
         assertEquals(130, guide.simplePenalty)
         assertEquals(260, guide.doublePenalty)
-        assertEquals(115, guide.threshold)
+        assertEquals(110, guide.threshold)
         assertEquals(ShelemSideRole.DEFENDING, guide.thresholdSide)
         assertEquals(ShelemPenaltyArmedRule.DEFENDERS_AT_OR_ABOVE, guide.armedRule)
 
-        assertTrue(guide.armsDouble(declaringCardPoints = 500, defendingCardPoints = 115))
-        assertFalse(guide.armsDouble(declaringCardPoints = 500, defendingCardPoints = 114))
+        assertTrue(guide.armsDouble(declaringCardPoints = 500, defendingCardPoints = 110))
+        assertFalse(guide.armsDouble(declaringCardPoints = 500, defendingCardPoints = 105))
         // A made contract is never a double negative, whatever the threshold says.
         assertFalse(
             guide.isDoubleNegative(
                 contractMade = true,
                 declaringCardPoints = 0,
-                defendingCardPoints = 115,
+                defendingCardPoints = 110,
             ),
         )
         assertTrue(
             guide.isDoubleNegative(
                 contractMade = false,
                 declaringCardPoints = 0,
-                defendingCardPoints = 115,
+                defendingCardPoints = 110,
             ),
         )
     }
@@ -147,8 +147,8 @@ class ShelemPenaltyGuideTest {
         assertTrue(guide.doubleEnabled)
         assertEquals(260, guide.doublePenalty)
         assertEquals(110, guide.threshold)
-        assertEquals(ShelemSideRole.DECLARING, guide.thresholdSide)
-        assertEquals(ShelemPenaltyArmedRule.DECLARER_BELOW, guide.armedRule)
+        assertEquals(ShelemSideRole.DEFENDING, guide.thresholdSide)
+        assertEquals(ShelemPenaltyArmedRule.DEFENDERS_AT_OR_ABOVE, guide.armedRule)
     }
 
     @Test
@@ -192,10 +192,10 @@ class ShelemPenaltyGuideTest {
     }
 
     @Test
-    fun fourPlayerThresholdArmingIsStrictlyBelowTheLimit() {
+    fun fourPlayerThresholdArmingRequiresDefendersAtOrAboveHalfPlusFive() {
         val guide = ShelemPenaltyGuide.derive(fourClassic, 120)
-        assertTrue(guide.armsDouble(declaringCardPoints = 84, defendingCardPoints = 0))
-        assertFalse(guide.armsDouble(declaringCardPoints = 85, defendingCardPoints = 0))
+        assertTrue(guide.armsDouble(declaringCardPoints = 0, defendingCardPoints = 85))
+        assertFalse(guide.armsDouble(declaringCardPoints = 0, defendingCardPoints = 80))
         assertTrue(guide.zonesAt(doubleNegative = true).single { it.kind == ShelemPenaltyZoneKind.DOUBLE }.applied)
         assertFalse(guide.zonesAt(doubleNegative = true).single { it.kind == ShelemPenaltyZoneKind.SIMPLE }.applied)
     }

@@ -38,12 +38,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -96,36 +96,56 @@ fun ShelemPlayingCard(
     height: Dp = 94.dp,
     isTrump: Boolean = false,
     isHighlighted: Boolean = false,
+    isPlayableReady: Boolean = false,
     isSelectedForBury: Boolean = false,
     isDimmed: Boolean = false,
     compact: Boolean = false,
 ) {
     val shape = RoundedCornerShape(if (compact) 8.dp else 11.dp)
+    val isBoldPlayable = isHighlighted || isPlayableReady
     val borderColor = when {
         isSelectedForBury -> ShelemPalette.SelectedLiftCyan
         isHighlighted -> ShelemPalette.LegalGlowGold
+        isPlayableReady -> ShelemPalette.LegalGlowGold
         card.isSpecial -> when (card.kind) {
             ShelemCardKind.BARCODE -> ShelemPalette.BarcodeAccent
             ShelemCardKind.JOKER_RED -> ShelemPalette.JokerRedAccent
             ShelemCardKind.JOKER_BLACK -> ShelemPalette.JokerBlackAccent
             ShelemCardKind.STANDARD -> deckSkin.faceBorder
         }
+        isDimmed -> ShelemPalette.UnplayableCardMutedBorder
         isTrump -> ShelemPalette.FiligreeGold
         else -> deckSkin.faceBorder
     }
-    val borderWidth = if (isHighlighted || isSelectedForBury || card.isSpecial) 1.8.dp else 1.1.dp
+    val borderWidth = when {
+        isHighlighted -> 2.6.dp
+        isPlayableReady -> 2.3.dp
+        isSelectedForBury -> 2.2.dp
+        card.isSpecial -> 1.8.dp
+        isDimmed -> 0.9.dp
+        else -> 1.1.dp
+    }
+    val shadowElev = when {
+        isHighlighted -> 12.dp
+        isPlayableReady -> 9.dp
+        isSelectedForBury -> 8.dp
+        isDimmed -> 2.dp
+        else -> 4.dp
+    }
+    val shadowTint = if (isBoldPlayable) ShelemPalette.PlayableCardGlowShadow else ShelemPalette.CardShadow
 
     val a11yLabel = if (isPersian) card.accessibilityLabelFa else card.accessibilityLabelEn
 
+    // Cards ALWAYS stay 100% opaque (alpha = 1f). Legal playable cards stand out via bold
+    // gilded border, golden top sheen, and elevated shadow instead of fading other cards.
     Box(
         modifier = modifier
             .size(width = width, height = height)
-            .alpha(if (isDimmed) 0.44f else 1f)
             .shadow(
-                elevation = if (isHighlighted || isSelectedForBury) 10.dp else 4.dp,
+                elevation = shadowElev,
                 shape = shape,
-                ambientColor = ShelemPalette.CardShadow,
-                spotColor = ShelemPalette.CardShadow,
+                ambientColor = shadowTint,
+                spotColor = shadowTint,
             )
             .clip(shape)
             .then(
@@ -153,6 +173,25 @@ fun ShelemPlayingCard(
                 isTrump = isTrump,
                 isPersian = isPersian,
                 compact = compact,
+            )
+        }
+
+        // Bold luminous gold top glint bar on legal playable cards
+        if (isBoldPlayable && !isSelectedForBury) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                ShelemPalette.LegalGlowGold.copy(alpha = 0.25f),
+                                ShelemPalette.PlayableCardTopSheen,
+                                ShelemPalette.LegalGlowGold.copy(alpha = 0.25f),
+                            ),
+                        ),
+                    ),
             )
         }
 
@@ -506,11 +545,16 @@ fun ShelemCardBack(
 }
 
 /**
- * Ergonomic fanned card hand with:
- * - **Tap to raise** a legal card with spring elevation & luminous gold rim
- * - **Tap again OR swipe upward** to play the card straight onto the trick felt
- * - **Multi-select bury mode** during [WIDOW_DISCARD]
- * - Automatic [guildNavBarSafePadding] so 3-button Android navigation bars never cover cards
+ * Ergonomic adaptive hand tray with:
+ * - **Automatic Two-Row Layout (`> 9` cards)**: Splits large hands (Widow Burial, 3P/4P/5P opening)
+ *   into two balanced, unclipped rows so every card's rank, suit, and burial badge is visible at once.
+ * - **Smooth Auto-Sort Slide Animation**: Every card is keyed by `card.id` and interpolates X, Y,
+ *   and rotation via gentle springs whenever auto-sorting runs, widow cards join/leave, or the hand
+ *   transitions smoothly from 2 rows down to 1 curved fan.
+ * - **Bold Playable Cards (Zero Transparency)**: All cards remain 100% opaque; playable cards gain
+ *   a bold gilded border, top sheen, elevated shadow, and confident ready-stance micro-lift.
+ * - **Tap to raise, tap again or swipe up to play** + **In-deck Widow Burial lift**
+ * - Automatic [guildNavBarSafePadding] so 3-button Android navigation bars never cover cards.
  */
 @Composable
 fun ShelemFannedHand(
@@ -536,158 +580,230 @@ fun ShelemFannedHand(
             .guildNavBarSafePadding(extraBottom = 4.dp),
     ) {
         val count = cards.size
-        if (count == 0) return@BoxWithConstraints
+        if (count == 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+                    .testTag("shelem_hand_empty"),
+            )
+            return@BoxWithConstraints
+        }
+
+        val isTwoRows = count > 9
+        val topCount = if (isTwoRows) count / 2 else 0
+        val bottomCount = if (isTwoRows) count - topCount else count
+
+        val horizontalPad = 10.dp
+        val availW = (maxWidth - horizontalPad * 2).coerceAtLeast(240.dp)
 
         val cardWidth = when {
+            isTwoRows && (maxWidth < 360.dp || bottomCount >= 10) -> 52.dp
+            isTwoRows -> 58.dp
             maxWidth < 360.dp -> 58.dp
-            count >= 14 -> 62.dp
-            else -> 68.dp
+            else -> 66.dp
         }
-        val cardHeight = cardWidth * 1.46f
-
-        // Keep >= 60% of every card (including its center, corner index, and burial badge) unobstructed
-        // so tapping any card never collides with its right-hand neighbor; smooth scroll handles 14–22 card hands.
-        val horizontalPad = 12.dp
-        val availW = (maxWidth - horizontalPad * 2).coerceAtLeast(240.dp)
-        val rawStep = if (count <= 1) cardWidth else (availW - cardWidth) / (count - 1)
-        val minReadableStep = 38.dp
-        val step = rawStep.coerceIn(minReadableStep, cardWidth * 0.80f)
-        val totalHandWidth = cardWidth + step * (count - 1).coerceAtLeast(0)
-        val needsScroll = totalHandWidth > availW + 4.dp
-
-        val containerModifier = if (needsScroll) {
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = horizontalPad)
+        val cardHeight = cardWidth * (if (isTwoRows) 1.40f else 1.46f)
+        val rowVerticalOverlapOffset = cardHeight * 0.56f
+        val targetContainerHeight = if (isTwoRows) {
+            cardHeight + rowVerticalOverlapOffset + 28.dp
         } else {
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalPad)
+            cardHeight + 34.dp
         }
+        val containerHeight by animateDpAsState(
+            targetValue = targetContainerHeight,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "shelem_hand_container_h",
+        )
+
+        val hasSubsetFilter = !isBuryMode && canInteract && legalCardIds.isNotEmpty() && legalCardIds.size < count
 
         Box(
-            modifier = containerModifier
-                .height(cardHeight + 34.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPad)
+                .height(containerHeight)
+                .testTag(if (isTwoRows) "shelem_hand_two_rows" else "shelem_hand_single_row"),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Box(
                 modifier = Modifier
-                    .width(totalHandWidth)
-                    .height(cardHeight + 32.dp),
+                    .width(availW)
+                    .height(containerHeight),
             ) {
                 cards.forEachIndexed { index, card ->
-                    val isLegal = isBuryMode || (canInteract && card.id in legalCardIds)
-                    val isSelectedBury = isBuryMode && card.id in selectedBuryIds
-                    val isRaised = !isBuryMode && raisedCardId == card.id && isLegal
-                    val centerFrac = if (count <= 1) 0f else (index.toFloat() / (count - 1)) * 2f - 1f
-                    val fanRotation = (centerFrac * 6.5f).coerceIn(-8f, 8f)
-                    val fanArchDp = (centerFrac * centerFrac * 10f).dp
+                    key(card.id) {
+                        val rowIndex = if (isTwoRows && index < topCount) 0 else 1
+                        val rowCount = if (!isTwoRows) count else if (rowIndex == 0) topCount else bottomCount
+                        val colIndex = if (!isTwoRows) index else if (rowIndex == 0) index else index - topCount
 
-                    var dragOffsetY by remember(card.id) { mutableFloatStateOf(0f) }
-
-                    val targetLift = when {
-                        isSelectedBury -> (-16).dp
-                        isRaised -> (-24).dp
-                        else -> 0.dp
-                    }
-                    val liftDp by animateDpAsState(
-                        targetValue = targetLift,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                        label = "shelem_card_lift_${card.id}",
-                    )
-                    // Only single-card trick preview inflates/promotes; multi-select Widow Burial
-                    // keeps exact deck z-order, normal scale, and fan angle so adjacent cards
-                    // never slip underneath and remain 100% visible & tappable.
-                    val scale by animateFloatAsState(
-                        targetValue = if (isRaised) 1.07f else 1f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "shelem_card_scale_${card.id}",
-                    )
-
-                    val swipeModifier = if (!isBuryMode && isLegal && canInteract) {
-                        Modifier.pointerInput(card.id, isLegal, canInteract) {
-                            detectVerticalDragGestures(
-                                onDragEnd = {
-                                    if (dragOffsetY < -64f) {
-                                        haptics.cardTap()
-                                        onPlayCard(card.id)
-                                        onRaiseCard(null)
-                                    } else if (dragOffsetY < -18f) {
-                                        onRaiseCard(card.id)
-                                    }
-                                    dragOffsetY = 0f
-                                },
-                                onDragCancel = { dragOffsetY = 0f },
-                                onVerticalDrag = { _, dragAmount ->
-                                    dragOffsetY = (dragOffsetY + dragAmount).coerceIn(-120f, 18f)
-                                },
-                            )
+                        val rawRowStep = if (rowCount <= 1) {
+                            cardWidth
+                        } else {
+                            (availW - cardWidth) / (rowCount - 1)
                         }
-                    } else {
-                        Modifier
-                    }
+                        val minStep = if (isTwoRows) 24.dp else 32.dp
+                        val rowStep = rawRowStep.coerceIn(minStep, cardWidth * 0.80f)
+                        val rowTotalW = cardWidth + rowStep * (rowCount - 1).coerceAtLeast(0)
+                        val rowStartX = ((availW - rowTotalW) / 2f).coerceAtLeast(0.dp)
 
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .offset(x = step * index, y = liftDp + fanArchDp)
-                            .offset { IntOffset(0, dragOffsetY.roundToInt()) }
-                            .zIndex(if (isRaised) 40f + index else index.toFloat())
-                            .graphicsLayer {
-                                rotationZ = if (isRaised) 0f else fanRotation
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .then(swipeModifier)
-                            .clickable(
-                                enabled = canInteract && isLegal,
-                                role = Role.Button,
-                            ) {
-                                haptics.cardTap()
-                                if (isBuryMode) {
-                                    onToggleBuryCard(card.id)
-                                } else if (isRaised) {
-                                    onPlayCard(card.id)
-                                    onRaiseCard(null)
-                                } else {
-                                    onRaiseCard(card.id)
-                                }
-                            }
-                            .testTag("shelem_hand_card_${card.id}"),
-                    ) {
-                        ShelemPlayingCard(
-                            card = card,
-                            deckSkin = deckSkin,
-                            isPersian = isPersian,
-                            width = cardWidth,
-                            height = cardHeight,
-                            isTrump = card.suit != null && card.suit == trumpSuit,
-                            isHighlighted = isRaised,
-                            isSelectedForBury = isSelectedBury,
-                            isDimmed = canInteract && !isLegal,
+                        val targetX = rowStartX + rowStep * colIndex
+                        val rowBaseOffsetY = if (isTwoRows && rowIndex == 0) {
+                            -rowVerticalOverlapOffset
+                        } else {
+                            0.dp
+                        }
+
+                        val isLegal = isBuryMode || (canInteract && card.id in legalCardIds)
+                        val isPlayableReady = !isBuryMode && canInteract && isLegal
+                        val isSelectedBury = isBuryMode && card.id in selectedBuryIds
+                        val isRaised = !isBuryMode && raisedCardId == card.id && isLegal
+
+                        val centerFrac = if (rowCount <= 1) 0f else (colIndex.toFloat() / (rowCount - 1)) * 2f - 1f
+                        val fanRotation = if (isTwoRows) {
+                            (centerFrac * 3.0f).coerceIn(-4f, 4f)
+                        } else {
+                            (centerFrac * 6.5f).coerceIn(-8f, 8f)
+                        }
+                        val fanArchDp = if (isTwoRows) {
+                            (centerFrac * centerFrac * 4.5f).dp
+                        } else {
+                            (centerFrac * centerFrac * 9.5f).dp
+                        }
+
+                        var dragOffsetY by remember(card.id) { mutableFloatStateOf(0f) }
+
+                        val targetLift = when {
+                            isSelectedBury -> (-14).dp
+                            isRaised -> (-24).dp
+                            isPlayableReady && hasSubsetFilter -> (-6).dp
+                            else -> 0.dp
+                        }
+
+                        // Smooth spring-driven X, Y, and Rotation transitions for automatic suit/rank sorting
+                        val animX by animateDpAsState(
+                            targetValue = targetX,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            label = "shelem_card_x_${card.id}",
+                        )
+                        val animY by animateDpAsState(
+                            targetValue = rowBaseOffsetY + targetLift + fanArchDp,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            label = "shelem_card_y_${card.id}",
+                        )
+                        val animRot by animateFloatAsState(
+                            targetValue = if (isRaised) 0f else fanRotation,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "shelem_card_rot_${card.id}",
+                        )
+                        // Only single-card trick preview inflates/promotes; multi-select Widow Burial
+                        // keeps exact deck z-order, normal scale, and fan angle so adjacent cards
+                        // never slip underneath and remain 100% visible & tappable.
+                        val scale by animateFloatAsState(
+                            targetValue = if (isRaised) 1.07f else 1f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "shelem_card_scale_${card.id}",
                         )
 
-                        if (isRaised) {
-                            Surface(
-                                shape = CircleShape,
-                                color = ShelemPalette.LegalGlowGold,
-                                shadowElevation = 4.dp,
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .offset(y = (-10).dp)
-                                    .size(20.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowUp,
-                                        contentDescription = null,
-                                        tint = ShelemPalette.EmeraldFeltShadow,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                        val swipeModifier = if (!isBuryMode && isLegal && canInteract) {
+                            Modifier.pointerInput(card.id, isLegal, canInteract) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (dragOffsetY < -64f) {
+                                            haptics.cardTap()
+                                            onPlayCard(card.id)
+                                            onRaiseCard(null)
+                                        } else if (dragOffsetY < -18f) {
+                                            onRaiseCard(card.id)
+                                        }
+                                        dragOffsetY = 0f
+                                    },
+                                    onDragCancel = { dragOffsetY = 0f },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        dragOffsetY = (dragOffsetY + dragAmount).coerceIn(-120f, 18f)
+                                    },
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+
+                        val cardZOrder = when {
+                            isRaised -> 90f + index
+                            isTwoRows && rowIndex == 0 -> colIndex.toFloat()
+                            isTwoRows -> 30f + colIndex.toFloat()
+                            else -> index.toFloat()
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .offset(x = animX, y = animY)
+                                .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+                                .zIndex(cardZOrder)
+                                .graphicsLayer {
+                                    rotationZ = animRot
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .then(swipeModifier)
+                                .clickable(
+                                    enabled = canInteract && isLegal,
+                                    role = Role.Button,
+                                ) {
+                                    haptics.cardTap()
+                                    if (isBuryMode) {
+                                        onToggleBuryCard(card.id)
+                                    } else if (isRaised) {
+                                        onPlayCard(card.id)
+                                        onRaiseCard(null)
+                                    } else {
+                                        onRaiseCard(card.id)
+                                    }
+                                }
+                                .testTag("shelem_hand_card_${card.id}"),
+                        ) {
+                            ShelemPlayingCard(
+                                card = card,
+                                deckSkin = deckSkin,
+                                isPersian = isPersian,
+                                width = cardWidth,
+                                height = cardHeight,
+                                isTrump = card.suit != null && card.suit == trumpSuit,
+                                isHighlighted = isRaised,
+                                isPlayableReady = isPlayableReady && hasSubsetFilter,
+                                isSelectedForBury = isSelectedBury,
+                                isDimmed = canInteract && !isLegal,
+                                compact = isTwoRows,
+                            )
+
+                            if (isRaised) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ShelemPalette.LegalGlowGold,
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .offset(y = (-10).dp)
+                                        .size(20.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowUp,
+                                            contentDescription = null,
+                                            tint = ShelemPalette.EmeraldFeltShadow,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

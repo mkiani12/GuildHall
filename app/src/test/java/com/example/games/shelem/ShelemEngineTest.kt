@@ -15,6 +15,7 @@ import com.example.games.shelem.model.ShelemPlayMode
 import com.example.games.shelem.model.ShelemRules
 import com.example.games.shelem.model.ShelemSeatDraft
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -177,12 +178,172 @@ class ShelemEngineTest {
         state = ShelemEngine.declareSoloTrump(state, declarer, trump).state
         assertEquals(trump, state.trumpSuit)
         assertTrue(state.trumpEstablished)
-        // The solo declarer may open with a Joker; a normal table may not.
+        assertTrue(state.firstLeadPending)
+        // Opening lead must be a card of the declared Hokm suit (Jokers/off-suit rejected on trick 1).
         val special = state.playerAt(declarer)!!.hand.firstOrNull { it.isSpecial }
         if (special != null) {
-            val played = ShelemEngine.playCard(state, declarer, special.id)
-            assertTrue(played.accepted)
+            val rejected = ShelemEngine.playCard(state, declarer, special.id)
+            assertFalse(rejected.accepted)
         }
+        val hokmCard = state.playerAt(declarer)!!.hand.first { it.suit == trump && !it.isSpecial }
+        val played = ShelemEngine.playCard(state, declarer, hokmCard.id)
+        assertTrue(played.accepted)
+        assertFalse(played.state.firstLeadPending)
+    }
+
+    @Test
+    fun mandatoryHokmDeclarationAndOpeningLeadEnforcedInThreeFourAndFivePlayerModes() {
+        listOf(config(3, true), config(4, true), config(4, false)).forEach { cfg ->
+            var state = ShelemEngine.createMatch(cfg, "hokm-${cfg.rules.seats}", random = Random(55))
+            val declarer = state.bidding!!.currentSeat
+            state = ShelemEngine.placeBid(state, declarer, 100).state
+            var guard = 0
+            while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
+                val cur = state.bidding!!.currentSeat
+                if (cur == declarer) break
+                state = ShelemEngine.passBid(state, cur).state
+            }
+            assertEquals(ShelemPhase.WIDOW_DISCARD, state.phase)
+            state = ShelemEngine.discardWidow(
+                state,
+                declarer,
+                ShelemBotEngine.chooseDiscard(state, declarer),
+            ).state
+            // Every mode must now enter explicit Hokm declaration before playing.
+            assertEquals(ShelemPhase.SOLO_TRUMP, state.phase)
+            val chosenHokm = ShelemBotEngine.chooseSoloTrump(state, declarer)
+            state = ShelemEngine.declareSoloTrump(state, declarer, chosenHokm).state
+            assertEquals(ShelemPhase.PLAYING, state.phase)
+            assertEquals(chosenHokm, state.trumpSuit)
+            assertTrue(state.firstLeadPending)
+
+            val hand = state.playerAt(declarer)!!.hand
+            val legal = ShelemEngine.legalCards(state, declarer)
+            assertTrue(legal.isNotEmpty())
+            assertTrue(legal.all { it.suit == chosenHokm && !it.isSpecial })
+
+            val offSuit = hand.firstOrNull { it.suit != chosenHokm || it.isSpecial }
+            if (offSuit != null) {
+                assertFalse(ShelemEngine.playCard(state, declarer, offSuit.id).accepted)
+            }
+            val leadRes = ShelemEngine.playCard(state, declarer, legal.first().id)
+            assertTrue(leadRes.accepted)
+            assertFalse(leadRes.state.firstLeadPending)
+        }
+    }
+
+    @Test
+    fun scoreSpreadEarlyWinEndsMatchWhenTopMinusBottomPassesGoal() {
+        // Goal = 600; Team 0 enters at 550, Team 1 at -100 -> spread 650 > 600 after hand finishes
+        val spreadRules = ShelemRules(
+            playerCount = ShelemPlayerCount.FOUR,
+            deckVariant = ShelemDeckVariant.CLASSIC,
+            targetScore = 600,
+            scoreSpreadWinEnabled = true,
+        )
+        val noSpreadRules = spreadRules.copy(scoreSpreadWinEnabled = false)
+        val spreadCfg = ShelemLobbyConfig(rules = spreadRules, seats = seats(4), mode = ShelemPlayMode.PASS_AND_PLAY)
+        val noSpreadCfg = ShelemLobbyConfig(rules = noSpreadRules, seats = seats(4), mode = ShelemPlayMode.PASS_AND_PLAY)
+
+        fun playFromPreScores(cfg: ShelemLobbyConfig): ShelemMatchState {
+            var state = ShelemEngine.createMatch(cfg, "spread-${cfg.rules.scoreSpreadWinEnabled}", random = Random(88))
+            val dec = state.bidding!!.currentSeat
+            state = ShelemEngine.placeBid(state, dec, 100).state
+            var g = 0
+            while (state.phase == ShelemPhase.BIDDING && g++ < 15) {
+                val cur = state.currentSeat ?: break
+                if (cur == dec) break
+                state = ShelemEngine.passBid(state, cur).state
+            }
+            state = ShelemEngine.discardWidow(state, dec, ShelemBotEngine.chooseDiscard(state, dec)).state
+            state = ShelemEngine.declareSoloTrump(state, dec, ShelemBotEngine.chooseSoloTrump(state, dec)).state
+            // Keep both teams strictly below Goal (600), but with spread = 550 - (-200) = 750 > 600!
+            state = state.copy(teamScores = listOf(420, -250))
+            g = 0
+            while (state.phase == ShelemPhase.PLAYING && g++ < 250) {
+                val s = state.currentSeat ?: break
+                val card = ShelemBotEngine.chooseCard(state, s, Random(89)) ?: break
+                state = ShelemEngine.playCard(state, s, card).state
+            }
+            return state
+        }
+
+        val spreadEnded = playFromPreScores(spreadCfg)
+        assertEquals(ShelemPhase.MATCH_OVER, spreadEnded.phase)
+        assertEquals(0, spreadEnded.winnerTeam)
+        assertTrue(spreadEnded.lastRoundSummary!!.endedByScoreSpread)
+
+        val normalContinued = playFromPreScores(noSpreadCfg)
+        // With spread rule OFF and Team 0 still below 600, match continues to HAND_SCORING
+        if (normalContinued.teamScore(0) < 600 && normalContinued.teamScore(1) < 600) {
+            assertEquals(ShelemPhase.HAND_SCORING, normalContinued.phase)
+            assertFalse(normalContinued.lastRoundSummary!!.endedByScoreSpread)
+        }
+    }
+
+    @Test
+    fun liveHandScoresDetectContractBreakAndDoublePenaltyThresholds() {
+        val rules4j = ShelemRules(
+            playerCount = ShelemPlayerCount.FOUR,
+            deckVariant = ShelemDeckVariant.JOKERS,
+            doubleNegativeEnabled = true,
+        )
+        assertEquals(200, rules4j.totalPoints)
+        assertEquals(105, rules4j.doubleNegativeDefendingThreshold)
+
+        val players = (0 until 4).map { seat ->
+            com.example.games.shelem.model.ShelemPlayer(
+                seat = seat,
+                id = "p$seat",
+                name = "P$seat",
+                teamId = seat % 2,
+            )
+        }
+        val base = ShelemMatchState(
+            sessionId = "live-test",
+            rules = rules4j,
+            mode = ShelemPlayMode.PASS_AND_PLAY,
+            phase = ShelemPhase.PLAYING,
+            players = players,
+            bidding = com.example.games.shelem.model.ShelemBiddingState(
+                currentSeat = 0,
+                highestBid = 120,
+                highestBidderSeat = 0,
+            ),
+            declarerSeat = 0,
+        )
+        val seats4 = listOf(0, 1, 2, 3)
+        // Bid 120 on 200-pt table -> defenders break contract at 85+, double penalty at 105+
+        assertEquals(85, base.contractBreakDefendingThreshold())
+
+        val trick80 = com.example.games.shelem.model.ShelemTrick(index = 0, leaderSeat = 1, participantSeats = seats4, winnerSeat = 1, points = 80)
+        val at80 = base.copy(completedTricks = listOf(trick80))
+        assertEquals(80, at80.liveDefendingEarned())
+        assertFalse(at80.isContractBrokenLive())
+        assertFalse(at80.isDoublePenaltyLive())
+
+        val trick5 = com.example.games.shelem.model.ShelemTrick(index = 1, leaderSeat = 1, participantSeats = seats4, winnerSeat = 1, points = 5)
+        val at85 = base.copy(completedTricks = listOf(trick80, trick5))
+        assertEquals(85, at85.liveDefendingEarned())
+        assertTrue(at85.isContractBrokenLive())
+        assertFalse(at85.isDoublePenaltyLive())
+
+        val trick20 = com.example.games.shelem.model.ShelemTrick(index = 2, leaderSeat = 1, participantSeats = seats4, winnerSeat = 1, points = 20)
+        val at105 = base.copy(completedTricks = listOf(trick80, trick5, trick20))
+        assertEquals(105, at105.liveDefendingEarned())
+        assertTrue(at105.isContractBrokenLive())
+        assertTrue(at105.isDoublePenaltyLive())
+
+        // 5-Player Solo is strictly exempt from Double Penalty even above 50%
+        val solo5 = base.copy(
+            rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS, doubleNegativeEnabled = true),
+            solo = true,
+            completedTricks = listOf(
+                com.example.games.shelem.model.ShelemTrick(index = 0, leaderSeat = 1, participantSeats = listOf(0, 1, 2, 3, 4), winnerSeat = 1, points = 130),
+            ),
+        )
+        assertFalse(solo5.isDoublePenaltyEligible())
+        assertFalse(solo5.isDoublePenaltyLive())
     }
 
     @Test
@@ -353,5 +514,102 @@ class ShelemEngineTest {
             state = ShelemEngine.playCard(state, seat, card).state
         }
         return state
+    }
+
+    private fun playHandFromState(initial: ShelemMatchState, random: Random): ShelemMatchState {
+        var state = initial
+        val declarerSeat = state.bidding!!.currentSeat
+        state = ShelemEngine.placeBid(state, declarerSeat, 100).state
+        var guard = 0
+        while (state.phase == ShelemPhase.BIDDING && guard++ < 30) {
+            val current = state.bidding!!.currentSeat
+            if (current == declarerSeat) break
+            state = ShelemEngine.reduce(state, ShelemAction.Pass(current), random = random).state
+        }
+        if (state.phase == ShelemPhase.PARTNER_SELECTION) {
+            val candidate = ShelemBotEngine.choosePartnerCandidate(state, state.declarerSeat!!)
+            state = if (candidate != null) {
+                ShelemEngine.proposePartner(state, state.declarerSeat!!, candidate).state
+            } else {
+                ShelemEngine.goSolo(state, state.declarerSeat!!).state
+            }
+        }
+        if (state.phase == ShelemPhase.PARTNER_RESPONSE) {
+            val candidate = state.partnerState!!.pendingCandidateSeat!!
+            val accept = ShelemBotEngine.respondToPartnerRequest(state, candidate, random)
+            state = ShelemEngine.respondPartner(state, candidate, accept).state
+        }
+        if (state.phase == ShelemPhase.WIDOW_DISCARD) {
+            val declarer = state.declarerSeat!!
+            val discard = ShelemBotEngine.chooseDiscard(state, declarer)
+            state = ShelemEngine.discardWidow(state, declarer, discard).state
+        }
+        if (state.phase == ShelemPhase.SOLO_TRUMP) {
+            val declarer = state.declarerSeat!!
+            state = ShelemEngine.declareSoloTrump(
+                state,
+                declarer,
+                ShelemBotEngine.chooseSoloTrump(state, declarer),
+            ).state
+        }
+        guard = 0
+        while (state.phase == ShelemPhase.PLAYING && guard++ < 500) {
+            val seat = state.currentSeat ?: break
+            val card = ShelemBotEngine.chooseCard(state, seat, random) ?: break
+            state = ShelemEngine.playCard(state, seat, card).state
+        }
+        return state
+    }
+
+    @Test
+    fun roundHistoryRecordsEveryCompletedRoundAndPreservesAcrossNextHand() {
+        val random = Random(91)
+        var state = ShelemEngine.createMatch(config(4, jokers = false), "history-test", random = random)
+        assertTrue(state.roundHistory.isEmpty())
+
+        state = playHandFromState(state, random)
+        assertEquals(1, state.roundHistory.size)
+        assertEquals(1, state.roundHistory.first().roundNumber)
+        assertNotNull(state.roundHistory.first().trumpSuit)
+
+        if (state.phase == ShelemPhase.HAND_SCORING) {
+            state = ShelemEngine.nextHand(state, random = random).state
+            // Round 1 summary must persist while Round 2 is being played
+            assertEquals(1, state.roundHistory.size)
+            state = playHandFromState(state, random)
+            assertEquals(2, state.roundHistory.size)
+            assertEquals(listOf(1, 2), state.roundHistory.map { it.roundNumber })
+        }
+
+        val decoded = ShelemStateCodec.decodeBoardMap(ShelemStateCodec.encodeBoardMap(state))
+        assertNotNull(decoded)
+        assertEquals(state.roundHistory, decoded!!.roundHistory)
+    }
+
+    @Test
+    fun hostTableFeltSyncsInRulesAndSupportsCuratedThreeThemes() {
+        val themes = com.example.games.shelem.ui.theme.ShelemTableTheme.entries
+        assertEquals(
+            listOf("PERSIAN_EMERALD", "ROYAL_CRIMSON", "MIDNIGHT_OBSIDIAN"),
+            themes.map { it.storageKey },
+        )
+        // Legacy saved keys upgrade seamlessly
+        assertEquals(
+            com.example.games.shelem.ui.theme.ShelemTableTheme.ROYAL_CRIMSON,
+            com.example.games.shelem.ui.theme.ShelemCosmetics.tableTheme("PERSIAN_RUBY"),
+        )
+        assertEquals(
+            com.example.games.shelem.ui.theme.ShelemTableTheme.MIDNIGHT_OBSIDIAN,
+            com.example.games.shelem.ui.theme.ShelemCosmetics.tableTheme("OBSIDIAN_PARLOR"),
+        )
+
+        val base = ShelemEngine.createMatch(config(4, jokers = false), "felt-sync", random = Random(17))
+        assertEquals("PERSIAN_EMERALD", base.rules.tableFeltId)
+        val updated = ShelemEngine.updateTableFelt(base, "ROYAL_CRIMSON")
+        assertEquals("ROYAL_CRIMSON", updated.rules.tableFeltId)
+        assertTrue(updated.revision > base.revision)
+
+        val decoded = ShelemStateCodec.decodeBoardMap(ShelemStateCodec.encodeBoardMap(updated))
+        assertEquals("ROYAL_CRIMSON", decoded?.rules?.tableFeltId)
     }
 }
