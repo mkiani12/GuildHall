@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
@@ -75,6 +76,7 @@ import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowActionFocusPulse
+import com.example.games.deadofwinter.ui.components.DowBotActionTicker
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
 import com.example.games.deadofwinter.ui.components.DowArchiveTab
 import com.example.games.deadofwinter.ui.components.DowBetrayerDockChip
@@ -93,6 +95,9 @@ import com.example.games.deadofwinter.ui.components.DowHelpTip
 import com.example.games.deadofwinter.ui.components.DowLocationInspectorDialog
 import com.example.games.deadofwinter.ui.components.DowPanicOverlay
 import com.example.games.deadofwinter.ui.components.DowPrivacyCurtainDialog
+import com.example.games.deadofwinter.ui.components.DowRivalsLauncherButton
+import com.example.games.deadofwinter.ui.components.DowRivalsSheet
+import com.example.games.deadofwinter.ui.components.DowTrayMode
 import com.example.games.deadofwinter.ui.components.DowScavengerDrawModal
 import com.example.games.deadofwinter.ui.components.DowSearchDialog
 import com.example.games.deadofwinter.ui.components.DowStarvationPenaltyOverlay
@@ -139,6 +144,7 @@ fun DowMatchWorkspaceScreen(
     var showMatchMenu by rememberSaveable { mutableStateOf(false) }
     var showCrisisResolutionLog by rememberSaveable { mutableStateOf(false) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
+    var showRivalsSheet by rememberSaveable { mutableStateOf(false) }
     var showCrossroadsDrawer by rememberSaveable { mutableStateOf(false) }
     var showBetrayerPanel by rememberSaveable { mutableStateOf(false) }
     var manualCrisisOverlayOpen by rememberSaveable { mutableStateOf(false) }
@@ -147,11 +153,13 @@ fun DowMatchWorkspaceScreen(
     var boardViewMode by rememberSaveable { mutableStateOf(DowBoardViewMode.COLONY_HUB) }
     var commandDeckTab by rememberSaveable { mutableStateOf(DowDeckTab.SURVIVORS) }
     var commandDeckExpanded by rememberSaveable { mutableStateOf(true) }
+    var commandDeckMode by remember { mutableStateOf(DowTrayMode.HALF) }
     var inspectedLocationId by rememberSaveable { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = !showLeaveConfirm) {
         when {
             showMatchMenu -> showMatchMenu = false
+            showRivalsSheet -> showRivalsSheet = false
             showCrisisResolutionLog -> showCrisisResolutionLog = false
             showBetrayerPanel -> showBetrayerPanel = false
             manualPanicOverlayOpen -> manualPanicOverlayOpen = false
@@ -205,6 +213,12 @@ fun DowMatchWorkspaceScreen(
     // Automatically conceal the Betrayer Secret Panel whenever the active Pass-and-Play viewer changes.
     LaunchedEffect(viewer?.id, canAccessBetrayer) {
         if (!canAccessBetrayer) showBetrayerPanel = false
+    }
+
+    // Dismiss the public Rivals dossier during a pass-and-play handover so it does not re-open
+    // by itself once the next player takes the device.
+    LaunchedEffect(uiState.privacyCurtainForPlayerId) {
+        if (uiState.privacyCurtainForPlayerId != null) showRivalsSheet = false
     }
 
     // A criterion match auto-unfolds the parchment event modal, even if the review drawer was open.
@@ -388,6 +402,12 @@ fun DowMatchWorkspaceScreen(
                         onClick = { showBetrayerPanel = true },
                     )
                 }
+
+                // Read-only public dossier of every seat — one compact icon in the trailing cluster.
+                DowRivalsLauncherButton(
+                    strings = strings,
+                    onClick = { showRivalsSheet = true },
+                )
             }
 
             // 3. Adaptive Main Colony Hub / Outer Locations Atlas + Command Deck
@@ -500,18 +520,9 @@ fun DowMatchWorkspaceScreen(
                         )
                     }
                 } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        primaryBoardContent(
-                            if (commandDeckExpanded) {
-                                Modifier
-                                    .weight(1.25f)
-                                    .fillMaxWidth()
-                            } else {
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                            },
-                        )
+                    // One deck instance, sized by the current tray mode: half height under the
+                    // board, or the full screen when the player expands it.
+                    val compactDeck: @Composable (Modifier) -> Unit = { deckModifier ->
                         DowCommandDeckPanel(
                             state = state,
                             viewer = viewer,
@@ -548,16 +559,31 @@ fun DowMatchWorkspaceScreen(
                             onTabSelected = { commandDeckTab = it },
                             externalTrayExpanded = commandDeckExpanded,
                             onTrayExpandedChange = { commandDeckExpanded = it },
+                            onTrayModeChange = { commandDeckMode = it },
                             onOpenCrisisOverlay = { manualCrisisOverlayOpen = true },
                             onOpenBetrayerPanel = { if (canAccessBetrayer) showBetrayerPanel = true },
-                            modifier = if (commandDeckExpanded) {
-                                Modifier
-                                    .weight(0.75f)
-                                    .fillMaxWidth()
-                            } else {
-                                Modifier
-                                    .fillMaxWidth()
-                                    .wrapContentHeight()
+                            modifier = deckModifier,
+                        )
+                    }
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (commandDeckMode != DowTrayMode.FULL) {
+                            primaryBoardContent(
+                                if (commandDeckExpanded) {
+                                    Modifier
+                                        .weight(1.25f)
+                                        .fillMaxWidth()
+                                } else {
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                },
+                            )
+                        }
+                        compactDeck(
+                            when {
+                                commandDeckMode == DowTrayMode.FULL -> Modifier.weight(1f).fillMaxWidth()
+                                commandDeckExpanded -> Modifier.weight(0.75f).fillMaxWidth()
+                                else -> Modifier.fillMaxWidth().wrapContentHeight()
                             },
                         )
                     }
@@ -595,6 +621,26 @@ fun DowMatchWorkspaceScreen(
                     survivor = focusSurvivor,
                     strings = strings,
                     onDismiss = { viewModel.dismissActionFocus(shown.sequence) },
+                )
+            }
+        }
+
+        // Solo-vs-bots pass-and-play: every bot action leaves a tick note behind so a
+        // lone human can follow what happened without watching the board the whole time.
+        val botNotice = uiState.botActionNotices.firstOrNull()
+        if (botNotice != null && uiState.privacyCurtainForPlayerId == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 92.dp)
+                    .zIndex(41f),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                DowBotActionTicker(
+                    notice = botNotice,
+                    queuedCount = (uiState.botActionNotices.size - 1).coerceAtLeast(0),
+                    strings = strings,
+                    onDismiss = viewModel::dismissBotActionNotice,
                 )
             }
         }
@@ -910,6 +956,15 @@ fun DowMatchWorkspaceScreen(
             state = state,
             strings = strings,
             onDismiss = { showCrisisResolutionLog = false },
+        )
+    }
+
+    if (showRivalsSheet && uiState.privacyCurtainForPlayerId == null) {
+        DowRivalsSheet(
+            state = state,
+            viewingPlayerId = viewer?.id,
+            strings = strings,
+            onDismiss = { showRivalsSheet = false },
         )
     }
 

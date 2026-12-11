@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -65,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -271,6 +274,9 @@ fun DowTopTelemetryHud(
     }
 }
 
+/** Three resting heights for the command deck: a thin bar, half page, full page. */
+enum class DowTrayMode { COLLAPSED, HALF, FULL }
+
 /**
  * Tactile Survivor, Action Dice, Hand & Objectives Command Deck.
  * Renders cleanly at the bottom on Compact phones or as a side panel on Medium/Expanded tablets.
@@ -308,18 +314,30 @@ fun DowCommandDeckPanel(
     onTabSelected: ((DowDeckTab) -> Unit)? = null,
     externalTrayExpanded: Boolean? = null,
     onTrayExpandedChange: ((Boolean) -> Unit)? = null,
+    onTrayModeChange: ((DowTrayMode) -> Unit)? = null,
     onOpenCrisisOverlay: () -> Unit = {},
     onOpenBetrayerPanel: () -> Unit = {},
 ) {
     val haptics = rememberBoardHaptics()
     var internalTab by remember { mutableStateOf(DowDeckTab.SURVIVORS) }
-    var internalTrayExpanded by remember { mutableStateOf(true) }
+    var internalTrayMode by remember { mutableStateOf(DowTrayMode.HALF) }
     var itemActionSheetId by remember { mutableStateOf<String?>(null) }
-    val trayExpanded = externalTrayExpanded ?: internalTrayExpanded
-    val setTrayExpanded: (Boolean) -> Unit = { expanded ->
-        internalTrayExpanded = expanded
-        onTrayExpandedChange?.invoke(expanded)
+    // External callers still speak in expand/collapse; a FULL internal mode wins over `true`.
+    val trayMode = when (externalTrayExpanded) {
+        false -> DowTrayMode.COLLAPSED
+        true -> if (internalTrayMode == DowTrayMode.FULL) DowTrayMode.FULL else DowTrayMode.HALF
+        null -> internalTrayMode
     }
+    val trayExpanded = trayMode != DowTrayMode.COLLAPSED
+    val setTrayMode: (DowTrayMode) -> Unit = { next ->
+        internalTrayMode = next
+        onTrayModeChange?.invoke(next)
+        onTrayExpandedChange?.invoke(next != DowTrayMode.COLLAPSED)
+    }
+    val setTrayExpanded: (Boolean) -> Unit = { expanded ->
+        setTrayMode(if (expanded) DowTrayMode.HALF else DowTrayMode.COLLAPSED)
+    }
+    var trayDragTotal by remember { mutableStateOf(0f) }
     val activeTab = externalTab ?: internalTab
     val setActiveTab: (DowDeckTab) -> Unit = { next ->
         internalTab = next
@@ -331,7 +349,9 @@ fun DowCommandDeckPanel(
     val selectedDef = selectedSurvivor?.let { state.survivorCard(it.cardId) }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (trayMode == DowTrayMode.FULL) Modifier.fillMaxHeight() else Modifier),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.5f)),
         shadowElevation = 10.dp,
@@ -339,17 +359,58 @@ fun DowCommandDeckPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (trayMode == DowTrayMode.FULL) Modifier.fillMaxHeight() else Modifier)
                 .guildNavBarSafePadding()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(horizontal = 10.dp, vertical = if (trayExpanded) 7.dp else 3.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             // 1. ACTION DICE TRAY + END TURN / COLONY PHASE CTA
+            // Swipe up on the tray header to grow (half -> full), swipe down to shrink
+            // (full -> half -> collapsed). Taps on the controls still register normally.
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(trayMode) {
+                        detectVerticalDragGestures(
+                            onDragStart = { trayDragTotal = 0f },
+                            onDragEnd = {
+                                if (trayDragTotal <= -48f) {
+                                    setTrayMode(
+                                        when (trayMode) {
+                                            DowTrayMode.COLLAPSED -> DowTrayMode.HALF
+                                            DowTrayMode.HALF -> DowTrayMode.FULL
+                                            DowTrayMode.FULL -> DowTrayMode.FULL
+                                        },
+                                    )
+                                } else if (trayDragTotal >= 48f) {
+                                    setTrayMode(
+                                        when (trayMode) {
+                                            DowTrayMode.FULL -> DowTrayMode.HALF
+                                            DowTrayMode.HALF -> DowTrayMode.COLLAPSED
+                                            DowTrayMode.COLLAPSED -> DowTrayMode.COLLAPSED
+                                        },
+                                    )
+                                }
+                                trayDragTotal = 0f
+                            },
+                        ) { _, amount -> trayDragTotal += amount }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (state.phaseEnum() == DowPhase.COLONY_PHASE) {
+                if (!trayExpanded) {
+                    Text(
+                        text = strings.t(
+                            "Command deck · ${viewer?.unusedDice?.size ?: 0} dice · ${viewer?.hand?.size ?: 0} cards",
+                            "پنل دستور · ${strings.digit(viewer?.unusedDice?.size ?: 0)} تاس · ${strings.digit(viewer?.hand?.size ?: 0)} کارت",
+                        ),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else if (state.phaseEnum() == DowPhase.COLONY_PHASE) {
                     BeveledLacquerCtaButton(
                         onClick = {
                             haptics.milestoneConfirm()
@@ -431,10 +492,45 @@ fun DowCommandDeckPanel(
                         )
                     }
 
+                    if (trayExpanded) {
+                        // One tap flips between half page and full page, so the mode is
+                        // reachable without hunting for the chevron.
+                        Surface(
+                            onClick = {
+                                haptics.cardTap()
+                                setTrayMode(
+                                    if (trayMode == DowTrayMode.FULL) DowTrayMode.HALF else DowTrayMode.FULL,
+                                )
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = DeadOfWinterPalette.FrostTableSlate,
+                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .testTag("dow_tray_fullscreen_btn"),
+                        ) {
+                            Text(
+                                text = if (trayMode == DowTrayMode.FULL) {
+                                    strings.t("Half", "نیمه")
+                                } else {
+                                    strings.t("Full", "تمام")
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = BurnishedGold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = {
                             haptics.cardTap()
-                            setTrayExpanded(!trayExpanded)
+                            setTrayMode(
+                                when (trayMode) {
+                                    DowTrayMode.COLLAPSED -> DowTrayMode.HALF
+                                    DowTrayMode.HALF -> DowTrayMode.COLLAPSED
+                                    DowTrayMode.FULL -> DowTrayMode.COLLAPSED
+                                },
+                            )
                         },
                         modifier = Modifier
                             .size(48.dp)
@@ -510,6 +606,7 @@ fun DowCommandDeckPanel(
                 visible = trayExpanded,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
+                modifier = if (trayMode == DowTrayMode.FULL) Modifier.weight(1f) else Modifier,
             ) {
                 Column(
                     modifier = Modifier
@@ -517,8 +614,9 @@ fun DowCommandDeckPanel(
                         // The Survivors roster is taller than the phone tray viewport: let the
                         // whole tab scroll so the printed ability (now pinned first) and the die
                         // action row stay reachable instead of being silently clipped.
+                        .then(if (trayMode == DowTrayMode.FULL) Modifier.fillMaxHeight() else Modifier)
                         .then(
-                            if (activeTab == DowDeckTab.SURVIVORS) {
+                            if (activeTab == DowDeckTab.SURVIVORS || trayMode == DowTrayMode.FULL) {
                                 Modifier.verticalScroll(rememberScrollState())
                             } else {
                                 Modifier

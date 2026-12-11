@@ -22,6 +22,7 @@ import com.example.core.storage.SavedLocalMatchRecord
 import com.example.core.storage.SavedLocalMatchSummary
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.LobbySeat
+import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowBotAi
 import com.example.games.deadofwinter.engine.DowBiteChoice
@@ -101,6 +102,8 @@ data class DowUiState(
     val lastRolls: List<DowDiceRoll> = emptyList(),
     val searchReveal: List<String> = emptyList(),
     val actionFocus: DowActionFocus? = null,
+    /** Bot actions queued for the lone human in pass-and-play. */
+    val botActionNotices: List<DowBotActionNotice> = emptyList(),
     val savedLocalMatch: SavedLocalMatchSummary? = null,
     val preparationStageEnabled: Boolean = false,
     val activePreparation: GamePreparationState? = null,
@@ -147,6 +150,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     private val recordedCompletedSessionIds = mutableSetOf<String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
     private var focusSequence = 0L
+    private var botNoticeSequence = 0L
     private var nearbyEndpointToPlayerId: MutableMap<String, String> = mutableMapOf()
     private var nearbyRawSeats: MutableList<LobbySeat> = mutableListOf()
 
@@ -489,6 +493,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     fun dismissMoraleExilePrompt() = _uiState.update { it.copy(moraleTargetedExilePrompt = null) }
     fun dismissExileVerdict() = _uiState.update { it.copy(lastExileVerdict = null) }
     fun dismissSearchReveal() = _uiState.update { it.copy(searchReveal = emptyList()) }
+
+    /** Advance the solo-vs-bots action ticker to the next queued bot action. */
+    fun dismissBotActionNotice() = _uiState.update {
+        it.copy(botActionNotices = it.botActionNotices.drop(1))
+    }
 
     fun dismissActionFocus(sequence: Long) = _uiState.update { state ->
         if (state.actionFocus?.sequence == sequence) state.copy(actionFocus = null) else state
@@ -997,6 +1006,35 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val newRoundCrisisRevealed = next.currentCrisisId != null && !next.isOver() &&
             (previous == null || next.round > previous.round || next.currentCrisisId != previous.currentCrisisId)
         val moraleAlert = DowColonyFlowEngine.detectMoraleTargetAlert(previous, next, viewer)
+        // A lone human in pass-and-play needs to see what each bot just did, one tick at a time.
+        val soloHumanTable = next.modeEnum() == GameMode.PASS_AND_PLAY &&
+            next.players.count { !it.isBot && !it.isEliminated } == 1
+        val botActor = sourceAction?.let { action -> next.playerById(action.senderId)?.takeIf { it.isBot } }
+        val botNotice = if (soloHumanTable && botActor != null && sourceAction != null) {
+            val (labelEn, labelFa) = DowActionFeedback.label(sourceAction.actionType)
+            val locationId = sourceAction.locationId
+                ?: sourceAction.destinationId
+                ?: botActor.livingSurvivors().firstOrNull()?.locationId
+            val survivorDef = sourceAction.survivorId
+                ?.let { id -> botActor.survivorById(id) }
+                ?.let { survivor -> DowContent.survivorById(survivor.cardId) }
+            DowBotActionNotice(
+                id = ++botNoticeSequence,
+                playerName = botActor.name,
+                labelEn = labelEn,
+                labelFa = labelFa,
+                detailEn = listOfNotNull(
+                    locationId?.takeIf { it != DowBoard.COLONY_ID }?.let { DowBoard.nameFor(it, false) },
+                    survivorDef?.name,
+                ).joinToString(" · "),
+                detailFa = listOfNotNull(
+                    locationId?.takeIf { it != DowBoard.COLONY_ID }?.let { DowBoard.nameFor(it, true) },
+                    survivorDef?.nameFa,
+                ).joinToString(" · "),
+            )
+        } else {
+            null
+        }
         // Skip the focus camera for the viewer's own moves: the board change is already the
         // feedback, and a blocking overlay would eat their next tap. When a Crossroads auto-
         // opens, the modal is the single lead for that moment, so suppress the pulse too.
@@ -1022,6 +1060,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 lastRolls = outcome.rolls,
                 searchReveal = outcome.searchCards,
                 actionFocus = if (sourceAction != null) focus else it.actionFocus,
+                botActionNotices = if (botNotice != null) {
+                    (it.botActionNotices + botNotice).takeLast(6)
+                } else {
+                    it.botActionNotices
+                },
                 colonyReport = outcome.colonyReport,
                 starvationPenaltyReport = when {
                     next.isOver() -> null

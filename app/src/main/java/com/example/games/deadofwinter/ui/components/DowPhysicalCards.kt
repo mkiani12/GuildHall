@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -385,38 +386,59 @@ fun DowPhysicalItemCard(
         ),
     ) {
         Column {
-            Row(
+            // Original painted card art: every item kind gets its own winter scene
+            // and object silhouette so a hand reads at a glance.
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(accent)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .height(84.dp),
             ) {
-                if (primarySymbol != null) {
-                    Icon(
-                        imageVector = dowSymbolIcon(primarySymbol),
-                        contentDescription = dowSymbolLabel(primarySymbol, strings),
-                        tint = DeadOfWinterPalette.SnowdriftPaper,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Text(
-                    text = primarySymbol?.let { dowSymbolLabel(it, strings) } ?: strings.noSymbol,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = DeadOfWinterPalette.SnowdriftPaper,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                DowItemArtwork(item = item, modifier = Modifier.fillMaxSize())
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    DeadOfWinterPalette.WeatheredInk.copy(alpha = 0.82f),
+                                ),
+                            ),
+                        ),
                 )
-                if (matchesCrisis) {
-                    Surface(shape = CircleShape, color = BurnishedGoldBright) {
-                        Text(
-                            text = "+",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                            color = DeadOfWinterPalette.WeatheredInk,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (primarySymbol != null) {
+                        Icon(
+                            imageVector = dowSymbolIcon(primarySymbol),
+                            contentDescription = dowSymbolLabel(primarySymbol, strings),
+                            tint = DeadOfWinterPalette.SnowdriftPaper,
+                            modifier = Modifier.size(14.dp),
                         )
+                    }
+                    Text(
+                        text = primarySymbol?.let { dowSymbolLabel(it, strings) } ?: strings.noSymbol,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = DeadOfWinterPalette.SnowdriftPaper,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (matchesCrisis) {
+                        Surface(shape = CircleShape, color = BurnishedGoldBright) {
+                            Text(
+                                text = "+",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = DeadOfWinterPalette.WeatheredInk,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
                     }
                 }
             }

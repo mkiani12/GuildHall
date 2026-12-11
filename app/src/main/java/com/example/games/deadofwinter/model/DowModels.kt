@@ -761,6 +761,20 @@ data class DowActionOutcome(
     val exileVerdict: DowExileVerdict? = null,
 )
 
+/**
+ * One accepted bot action, surfaced to a lone human in pass-and-play so they can
+ * follow what the bots did. Only used when exactly one human is at the table.
+ */
+@Immutable
+data class DowBotActionNotice(
+    val id: Long,
+    val playerName: String,
+    val labelEn: String,
+    val labelFa: String,
+    val detailEn: String = "",
+    val detailFa: String = "",
+)
+
 @Immutable
 data class DowColonyReport(
     val foodPaid: Int = 0,

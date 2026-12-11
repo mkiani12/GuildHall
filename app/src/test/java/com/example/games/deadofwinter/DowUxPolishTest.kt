@@ -19,6 +19,7 @@ import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowAction
 import com.example.games.deadofwinter.model.DowActionOutcome
 import com.example.games.deadofwinter.model.DowActionTypes
+import com.example.games.deadofwinter.model.DowBotActionNotice
 import com.example.games.deadofwinter.model.DowActiveCrossroads
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowGameState
@@ -26,6 +27,7 @@ import com.example.games.deadofwinter.model.DowPlayEffect
 import com.example.games.deadofwinter.model.DowTriggerType
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDrawer
+import com.example.games.deadofwinter.ui.components.DowBotActionTicker
 import com.example.games.deadofwinter.ui.components.DowHelpTip
 import com.example.games.deadofwinter.ui.screens.DowSettingsSectionHeader
 import com.example.games.deadofwinter.ui.components.DowPhysicalSurvivorCard
@@ -336,6 +338,33 @@ class DowUxPolishTest {
         assertTrue(vm.uiState.value.settings.actionFocusEnabled)
     }
 
+
+
+    @Test
+    fun soloBotTickerShowsATickAndTheActionThatJustHappened() {
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowBotActionTicker(
+                    notice = DowBotActionNotice(
+                        id = 1L,
+                        playerName = "آرش",
+                        labelEn = "Search",
+                        labelFa = "جست‌وجو",
+                        detailEn = "Grocery Store",
+                        detailFa = "فروشگاه",
+                    ),
+                    queuedCount = 2,
+                    strings = DowStrings(isPersian = false),
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_bot_action_ticker").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_bot_action_tick_icon", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Search", substring = true).assertExists()
+        composeTestRule.onNodeWithText("Grocery Store", substring = true).assertExists()
+    }
 
     @Test
     fun settingsSectionHelpTipExplainsTheOptionsInAPopover() {
