@@ -375,7 +375,8 @@ fun DowSurvivorDetailSheet(
                             }
                         }
 
-                        // Printed ability in both languages, always fully readable.
+                        // Printed ability in the active language only; the app has one UI
+                        // language, so both readings at once would double every sheet.
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -390,16 +391,19 @@ fun DowSurvivorDetailSheet(
                                 ),
                                 color = DeadOfWinterPalette.WeatheredInkMuted,
                             )
-                            AbilityTextBlock(
-                                languageTag = "EN",
-                                text = abilityEn,
-                                accent = DeadOfWinterPalette.GlacierIceDeep,
-                            )
-                            AbilityTextBlock(
-                                languageTag = "FA",
-                                text = abilityFa,
-                                accent = DeadOfWinterPalette.CrossroadsHeaderAmber,
-                            )
+                            if (strings.isPersian) {
+                                AbilityTextBlock(
+                                    languageTag = "FA",
+                                    text = abilityFa,
+                                    accent = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                )
+                            } else {
+                                AbilityTextBlock(
+                                    languageTag = "EN",
+                                    text = abilityEn,
+                                    accent = DeadOfWinterPalette.GlacierIceDeep,
+                                )
+                            }
                         }
 
                         // Equipped gear resolved through DowContent.itemById.

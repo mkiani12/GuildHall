@@ -189,29 +189,34 @@ fun DowPhysicalSurvivorCard(
                                 color = DeadOfWinterPalette.CrossroadsHeaderAmber,
                                 maxLines = 1,
                             )
-                            if (def.abilityText.isNotBlank()) {
+                            // Show only the active language: the app has one UI language,
+                            // and printing both readings on every card doubles the text.
+                            val abilityBody = if (strings.isPersian) {
+                                def.abilityTextFa.ifBlank { def.abilityText }
+                            } else {
+                                def.abilityText.ifBlank { def.abilityTextFa }
+                            }
+                            if (abilityBody.isNotBlank()) {
                                 Text(
-                                    text = def.abilityText,
+                                    text = abilityBody,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 11.sp,
-                                        lineHeight = 14.sp,
+                                        lineHeight = if (strings.isPersian) 15.sp else 14.sp,
                                         fontWeight = FontWeight.Medium,
+                                        textDirection = if (strings.isPersian) {
+                                            TextDirection.Rtl
+                                        } else {
+                                            TextDirection.Ltr
+                                        },
                                     ),
                                     color = DeadOfWinterPalette.WeatheredInk,
-                                    modifier = Modifier.testTag("dow_survivor_ability_en_${survivor.instanceId}"),
-                                )
-                            }
-                            if (def.abilityTextFa.isNotBlank()) {
-                                Text(
-                                    text = def.abilityTextFa,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 11.sp,
-                                        lineHeight = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        textDirection = TextDirection.Rtl,
+                                    modifier = Modifier.testTag(
+                                        if (strings.isPersian) {
+                                            "dow_survivor_ability_fa_${survivor.instanceId}"
+                                        } else {
+                                            "dow_survivor_ability_en_${survivor.instanceId}"
+                                        },
                                     ),
-                                    color = DeadOfWinterPalette.WeatheredInkMuted,
-                                    modifier = Modifier.testTag("dow_survivor_ability_fa_${survivor.instanceId}"),
                                 )
                             }
                         }

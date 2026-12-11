@@ -277,9 +277,37 @@ class DowUxPolishTest {
         composeTestRule.onNodeWithTag("dow_survivor_ability_en_${survivor.instanceId}", useUnmergedTree = true)
             .assertExists()
             .assertTextContains(def.abilityText)
+        // One UI language per app: the Persian reading must not be printed alongside it.
+        composeTestRule.onNodeWithTag("dow_survivor_ability_fa_${survivor.instanceId}", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun footerSurvivorCardUsesTheActiveLanguageOnly() {
+        val state = match()
+        val p1 = state.players.first()
+        val survivor = p1.livingSurvivors().first()
+        val def = DowContent.survivorById(survivor.cardId)!!
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowPhysicalSurvivorCard(
+                    survivor = survivor,
+                    def = def,
+                    playerColorIndex = p1.colorIndex,
+                    selected = true,
+                    selectedDieValue = 6,
+                    strings = DowStrings(isPersian = true),
+                    onClick = {},
+                )
+            }
+        }
+
         composeTestRule.onNodeWithTag("dow_survivor_ability_fa_${survivor.instanceId}", useUnmergedTree = true)
             .assertExists()
             .assertTextContains(def.abilityTextFa)
+        composeTestRule.onNodeWithTag("dow_survivor_ability_en_${survivor.instanceId}", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test

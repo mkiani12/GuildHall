@@ -821,22 +821,19 @@ fun DowSurvivorAbilityTooltipCard(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        // One language at a time: the tooltip follows the app's UI language.
                         Text(
-                            text = abilityTextEn,
+                            text = if (strings.isPersian) abilityTextFa else abilityTextEn,
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.Medium,
-                                lineHeight = 18.sp,
+                                lineHeight = if (strings.isPersian) 19.sp else 18.sp,
+                                textDirection = if (strings.isPersian) {
+                                    androidx.compose.ui.text.style.TextDirection.Rtl
+                                } else {
+                                    androidx.compose.ui.text.style.TextDirection.Ltr
+                                },
                             ),
                             color = DeadOfWinterPalette.WeatheredInk,
-                        )
-                        Text(
-                            text = abilityTextFa,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.Medium,
-                                lineHeight = 19.sp,
-                                textDirection = androidx.compose.ui.text.style.TextDirection.Rtl,
-                            ),
-                            color = DeadOfWinterPalette.WeatheredInkMuted,
                         )
                     }
                 }
