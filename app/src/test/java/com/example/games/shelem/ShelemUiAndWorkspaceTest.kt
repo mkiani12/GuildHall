@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.DpRect
@@ -435,6 +436,61 @@ class ShelemUiAndWorkspaceTest {
         composeTestRule
             .onNodeWithTag("shelem_widow_badge_${cards.first().id}", useUnmergedTree = true)
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun scoreboardOffersALastHandRecap() {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
+                seats = listOf(
+                    ShelemSeatDraft("p0", "Host", isBot = false),
+                    ShelemSeatDraft("p1", "East", isBot = true),
+                    ShelemSeatDraft("p2", "North", isBot = true),
+                    ShelemSeatDraft("p3", "West", isBot = true),
+                ),
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_last_hand_tab",
+            random = Random(128L),
+        )
+        val summary = com.example.games.shelem.model.ShelemRoundSummary(
+            roundNumber = 2,
+            declarerSeat = 0,
+            partnerSeat = null,
+            solo = false,
+            bid = 110,
+            trumpSuit = com.example.games.shelem.model.ShelemSuit.DIAMONDS,
+            declaringTeam = 0,
+            teamCardPoints = listOf(55, 45),
+            teamTrickCounts = listOf(7, 6),
+            teamEarnedPoints = listOf(90, 75),
+            teamScoreDelta = listOf(-110, 75),
+            contractMade = false,
+            slam = false,
+            doubleNegative = false,
+            cumulativeScores = listOf(-110, 75),
+        )
+        val state = match.copy(
+            roundHistory = listOf(summary),
+            lastRoundSummary = summary,
+            teamScores = listOf(-110, 75),
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                com.example.games.shelem.ui.components.ShelemScoreboardDialog(
+                    state = state,
+                    strings = com.example.games.shelem.ui.ShelemStringBundle(false),
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_scoreboard_tab_last").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("shelem_last_hand_content", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Hand 2", substring = true).assertExists()
+        composeTestRule.onNodeWithText("Contract Set", substring = true).assertExists()
     }
 
     @Test

@@ -697,6 +697,7 @@ fun ShelemMatchOverDialog(
 
 enum class ShelemScoreboardTab {
     STANDINGS,
+    LAST_HAND,
     PAST_ROUNDS,
 }
 
@@ -715,10 +716,12 @@ fun ShelemScoreboardDialog(
     val rounds = state.roundHistory
 
     ShelemModalDialogFrame(
-        title = if (activeTab == ShelemScoreboardTab.PAST_ROUNDS) {
-            if (strings.isPersian) "تاریخچه دورهای گذشته" else "Past Rounds Log"
-        } else {
-            strings.scoreboard
+        title = when (activeTab) {
+            ShelemScoreboardTab.PAST_ROUNDS ->
+                if (strings.isPersian) "تاریخچه دورهای گذشته" else "Past Rounds Log"
+            ShelemScoreboardTab.LAST_HAND ->
+                if (strings.isPersian) "دست آخر" else "Last Hand"
+            ShelemScoreboardTab.STANDINGS -> strings.scoreboard
         },
         subtitle = if (strings.isPersian) state.rules.tableSummaryFa() else state.rules.tableSummaryEn(),
         icon = if (activeTab == ShelemScoreboardTab.PAST_ROUNDS) Icons.Default.History else Icons.Default.Scoreboard,
@@ -749,6 +752,30 @@ fun ShelemScoreboardDialog(
                         text = if (strings.isPersian) "جدول امتیاز" else "Standings",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
                         color = if (standingsSelected) ShelemPalette.EmeraldFeltShadow else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            val lastSelected = activeTab == ShelemScoreboardTab.LAST_HAND
+            Surface(
+                onClick = { activeTab = ShelemScoreboardTab.LAST_HAND },
+                shape = RoundedCornerShape(10.dp),
+                color = if (lastSelected) BurnishedGold else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                border = BorderStroke(
+                    width = if (lastSelected) 1.4.dp else 1.dp,
+                    color = if (lastSelected) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 42.dp)
+                    .testTag("shelem_scoreboard_tab_last"),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+                    Text(
+                        text = if (strings.isPersian) "دست آخر" else "Last hand",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                        color = if (lastSelected) ShelemPalette.EmeraldFeltShadow else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
                 }
@@ -794,6 +821,12 @@ fun ShelemScoreboardDialog(
                 ShelemPastRoundsLedgerContent(
                     state = state,
                     rounds = rounds,
+                    strings = strings,
+                )
+            } else if (activeTab == ShelemScoreboardTab.LAST_HAND) {
+                ShelemLastHandContent(
+                    state = state,
+                    summary = state.lastRoundSummary ?: rounds.lastOrNull(),
                     strings = strings,
                 )
             } else {
@@ -1683,3 +1716,167 @@ fun ShelemPrivacyHandoverOverlay(
         }
     }
 }
+
+/**
+ * Compact recap of the most recently finished hand, shown inside the scoreboard dialog
+ * next to Standings and the full Past Rounds ledger.
+ */
+@Composable
+private fun ShelemLastHandContent(
+    state: ShelemMatchState,
+    summary: ShelemRoundSummary?,
+    strings: ShelemStringBundle,
+    modifier: Modifier = Modifier,
+) {
+    if (summary == null) {
+        Text(
+            text = if (strings.isPersian) {
+                "هنوز دستی تمام نشده است. پس از پایان اولین دست، خلاصه آن اینجا نمایش داده می‌شود."
+            } else {
+                "No hand has finished yet. The first completed hand will be recapped here."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp)
+                .testTag("shelem_last_hand_empty"),
+        )
+        return
+    }
+
+    val declarerName = state.playerAt(summary.declarerSeat)?.name.orEmpty()
+    val partnerName = summary.partnerSeat?.let { state.playerAt(it)?.name }
+    val outcomeBadge = when {
+        summary.slam && summary.contractMade ->
+            if (strings.isPersian) "شلم کبیر موفق!" else "GRAND SHELEM MADE!"
+        summary.contractMade -> if (strings.isPersian) "تعهد تکمیل شد" else "Contract Fulfilled"
+        summary.doubleNegative -> if (strings.isPersian) "منفی دوبرابر!" else "DOUBLE NEGATIVE!"
+        else -> if (strings.isPersian) "تعهد شکست خورد" else "Contract Set"
+    }
+    val outcomeColor = if (summary.contractMade) ImperialJade else LacquerRed
+    val decTeam = summary.declaringTeam.coerceIn(0, 1)
+    val defTeam = 1 - decTeam
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("shelem_last_hand_content"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = outcomeColor.copy(alpha = 0.14f),
+            border = BorderStroke(1.2.dp, outcomeColor),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = if (strings.isPersian) {
+                        "دست ${strings.digits(summary.roundNumber)} · $outcomeBadge"
+                    } else {
+                        "Hand ${summary.roundNumber} · $outcomeBadge"
+                    },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                    color = outcomeColor,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = if (partnerName != null && !summary.solo) {
+                        if (strings.isPersian) {
+                            "حاکم $declarerName و $partnerName · تعهد ${strings.digits(summary.bid)}"
+                        } else {
+                            "Declarer $declarerName & $partnerName · Bid ${summary.bid}"
+                        }
+                    } else {
+                        if (strings.isPersian) {
+                            "حاکم $declarerName · تعهد ${strings.digits(summary.bid)}"
+                        } else {
+                            "Declarer $declarerName · Bid ${summary.bid}"
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ShelemSideBreakdownCard(
+                title = if (strings.isPersian) "تیم حاکم" else "Declaring",
+                earned = summary.teamEarnedPoints.getOrElse(decTeam) { 0 },
+                cardPts = summary.teamCardPoints.getOrElse(decTeam) { 0 },
+                tricks = summary.teamTrickCounts.getOrElse(decTeam) { 0 },
+                delta = summary.teamScoreDelta.getOrElse(decTeam) { 0 },
+                strings = strings,
+                modifier = Modifier.weight(1f),
+            )
+            ShelemSideBreakdownCard(
+                title = if (strings.isPersian) "مدافعان" else "Defenders",
+                earned = summary.teamEarnedPoints.getOrElse(defTeam) { 0 },
+                cardPts = summary.teamCardPoints.getOrElse(defTeam) { 0 },
+                tricks = summary.teamTrickCounts.getOrElse(defTeam) { 0 },
+                delta = summary.teamScoreDelta.getOrElse(defTeam) { 0 },
+                strings = strings,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (state.dealtWidow.isNotEmpty() || state.discard.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                state.dealtWidow.takeIf { it.isNotEmpty() }?.let { widow ->
+                    Text(
+                        text = (if (strings.isPersian) "زمین اصلی: " else "Original widow: ") +
+                            widow.joinToString(" ") { card ->
+                                "${card.displayRankFa}${card.suit?.symbol.orEmpty()}"
+                            },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                state.discard.takeIf { it.isNotEmpty() }?.let { buried ->
+                    Text(
+                        text = (if (strings.isPersian) "زمین دفن‌شده: " else "Buried widow: ") +
+                            buried.joinToString(" ") { card ->
+                                "${card.displayRankFa}${card.suit?.symbol.orEmpty()}"
+                            },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (state.usesIndividualScores() && summary.seatScoreDeltas.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                state.players.forEach { player ->
+                    val delta = summary.seatScoreDeltas.getOrElse(player.seat) { 0 }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = player.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "${if (delta >= 0) "+" else ""}${strings.digits(delta)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (delta >= 0) ImperialJade else LacquerRed,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
