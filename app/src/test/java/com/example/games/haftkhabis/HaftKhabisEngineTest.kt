@@ -317,4 +317,72 @@ class HaftKhabisEngineTest {
             ach.newlyUnlocked.map { it.spec.id }.toSet(),
         )
     }
+
+    @Test
+    fun hardHaftKhabisBotLocksWildJackEndgameChainsEightWinAndAvoidsFeedingOneCardRival() {
+        val c4 = HaftKhabisCard(HaftKhabisSuit.CLUBS, HaftKhabisRank.FOUR)
+        val c8 = HaftKhabisCard(HaftKhabisSuit.CLUBS, HaftKhabisRank.EIGHT)
+        val c10 = HaftKhabisCard(HaftKhabisSuit.CLUBS, HaftKhabisRank.TEN)
+        val cAce = HaftKhabisCard(HaftKhabisSuit.CLUBS, HaftKhabisRank.ACE)
+        val c9 = HaftKhabisCard(HaftKhabisSuit.CLUBS, HaftKhabisRank.NINE)
+        val dJack = HaftKhabisCard(HaftKhabisSuit.DIAMONDS, HaftKhabisRank.JACK)
+        val h5 = HaftKhabisCard(HaftKhabisSuit.HEARTS, HaftKhabisRank.FIVE)
+        val s6 = HaftKhabisCard(HaftKhabisSuit.SPADES, HaftKhabisRank.SIX)
+        val filler = listOf(
+            HaftKhabisCard(HaftKhabisSuit.SPADES, HaftKhabisRank.THREE),
+            HaftKhabisCard(HaftKhabisSuit.SPADES, HaftKhabisRank.FOUR),
+            HaftKhabisCard(HaftKhabisSuit.SPADES, HaftKhabisRank.FIVE),
+            HaftKhabisCard(HaftKhabisSuit.HEARTS, HaftKhabisRank.THREE),
+            HaftKhabisCard(HaftKhabisSuit.HEARTS, HaftKhabisRank.FOUR),
+        )
+
+        // 1) Endgame Wild Jack lock: holding [4♣, J♦] with takKartArmed=true on 3♣ -> MUST play 4♣ and save J♦ as unblockable winning last card!
+        val jackLockState = HaftKhabisMatchState(
+            sessionId = "hk_jack_lock",
+            mode = HaftKhabisPlayMode.PASS_AND_PLAY,
+            rules = HaftKhabisRules(playerCount = 3),
+            players = listOf(
+                HaftKhabisPlayer(0, "p0", "HardBot", isBot = true, difficulty = HaftKhabisDifficulty.HARD, hand = listOf(c4, dJack), takKartArmed = true),
+                HaftKhabisPlayer(1, "p1", "P1", hand = filler),
+                HaftKhabisPlayer(2, "p2", "P2", hand = filler),
+            ),
+            currentSeat = 0,
+            discardPile = listOf(HaftKhabisCard(HaftKhabisSuit.CLUBS, HaftKhabisRank.THREE)),
+            activeSuit = HaftKhabisSuit.CLUBS,
+            drawStock = listOf(s6),
+        )
+        assertEquals(
+            "Hard bot must play 4♣ and keep Wild Jack as an unblockable final winning card!",
+            HaftKhabisAction.PlayCard(0, c4.id),
+            HaftKhabisBotEngine.chooseAction(jackLockState, 0, HaftKhabisDifficulty.HARD, Random(1)),
+        )
+
+        // 2) Same-turn 8-chain win: holding [8♣, 4♣] with takKartArmed=true on 3♣ -> MUST lead 8♣ to chain 8♣ -> 4♣ and win immediately!
+        val chainWinState = jackLockState.copy(
+            players = jackLockState.players.mapIndexed { idx, p ->
+                if (idx == 0) p.copy(hand = listOf(c8, c4), takKartArmed = true) else p
+            },
+        )
+        assertEquals(
+            "Hard bot must start with 8♣ to chain 8♣ -> 4♣ for an instant same-turn victory!",
+            HaftKhabisAction.PlayCard(0, c8.id),
+            HaftKhabisBotEngine.chooseAction(chainWinState, 0, HaftKhabisDifficulty.HARD, Random(2)),
+        )
+
+        // 3) Direction & Skip danger avoidance in 3P: Seat 1 (next) has 5 cards, Seat 2 (prev & skipTarget!) has ONLY 1 card!
+        //    Bot holds [10♣, A♣, 9♣, 5♥] -> MUST play 9♣, NOT 10♣ (Reverse into 1-card Seat 2) and NOT A♣ (Skip into 1-card Seat 2)!
+        val dangerDirectionState = jackLockState.copy(
+            players = listOf(
+                HaftKhabisPlayer(0, "p0", "HardBot", isBot = true, difficulty = HaftKhabisDifficulty.HARD, hand = listOf(c10, cAce, c9, h5)),
+                HaftKhabisPlayer(1, "p1", "SafeNext", hand = filler),
+                HaftKhabisPlayer(2, "p2", "OneCardThreat", hand = listOf(s6), takKartDeclared = true),
+            ),
+        )
+        assertEquals(
+            "Hard bot must play 9♣ instead of reversing/skipping directly into a 1-card rival!",
+            HaftKhabisAction.PlayCard(0, c9.id),
+            HaftKhabisBotEngine.chooseAction(dangerDirectionState, 0, HaftKhabisDifficulty.HARD, Random(3)),
+        )
+    }
 }
+

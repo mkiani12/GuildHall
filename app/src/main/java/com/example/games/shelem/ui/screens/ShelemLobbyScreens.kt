@@ -97,6 +97,7 @@ fun ShelemPassAndPlayLobbyScreen(
     onUpdateSeatName: (Int, String) -> Unit,
     onToggleSeatBot: (Int) -> Unit,
     onSelectSeatDifficulty: (Int, ShelemDifficulty) -> Unit,
+    onSelectBotDifficulty: (ShelemDifficulty) -> Unit = {},
     onStartMatch: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -105,9 +106,10 @@ fun ShelemPassAndPlayLobbyScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
 
-    val summaryPills = remember(uiState.rules, uiState.tableTheme, uiState.deckSkin, appStrings.isPersian) {
+    val summaryPills = remember(uiState.rules, uiState.botDifficulty, uiState.tableTheme, uiState.deckSkin, appStrings.isPersian) {
         buildShelemSummaryPills(
             rules = uiState.rules,
+            botDifficulty = uiState.botDifficulty,
             tableTheme = uiState.tableTheme,
             deckSkin = uiState.deckSkin,
             strings = strings,
@@ -191,6 +193,28 @@ fun ShelemPassAndPlayLobbyScreen(
             }
 
             GuildMenuSectionHeader(
+                title = if (strings.isPersian) "سطح هوش مصنوعی ربات‌ها" else "BOT DIFFICULTY",
+                icon = Icons.Default.SmartToy,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ShelemDifficulty.entries.forEach { diff ->
+                    val selected = uiState.botDifficulty == diff
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectBotDifficulty(diff) },
+                        label = { Text(strings.difficultyLabel(diff), fontWeight = FontWeight.Bold) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("shelem_bot_diff_${diff.name.lowercase()}"),
+                    )
+                }
+            }
+
+            GuildMenuSectionHeader(
                 title = if (strings.isPersian) "صندلی‌های میز" else "TABLE SEATS",
                 icon = Icons.Default.Person,
             )
@@ -226,6 +250,7 @@ fun ShelemPassAndPlayLobbyScreen(
             onSetStartingBid = onSetStartingBid,
             onSelectTableTheme = onSelectTableTheme,
             onSelectDeckSkin = onSelectDeckSkin,
+            onSelectBotDifficulty = onSelectBotDifficulty,
             onToggleNearbyVoice = {},
             onDismiss = { showSettingsSheet = false },
         )
@@ -378,6 +403,7 @@ fun ShelemNearbyLobbyScreen(
     onSetStartingBid: (Int) -> Unit,
     onSelectTableTheme: (ShelemTableTheme) -> Unit,
     onSelectDeckSkin: (ShelemDeckSkin) -> Unit,
+    onSelectBotDifficulty: (ShelemDifficulty) -> Unit = {},
     onToggleNearbyVoice: (Boolean) -> Unit,
     onStartMatchAsHost: () -> Unit,
     onBack: () -> Unit,
@@ -388,9 +414,10 @@ fun ShelemNearbyLobbyScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
 
-    val summaryPills = remember(uiState.rules, uiState.tableTheme, uiState.deckSkin, appStrings.isPersian) {
+    val summaryPills = remember(uiState.rules, uiState.botDifficulty, uiState.tableTheme, uiState.deckSkin, appStrings.isPersian) {
         buildShelemSummaryPills(
             rules = uiState.rules,
+            botDifficulty = uiState.botDifficulty,
             tableTheme = uiState.tableTheme,
             deckSkin = uiState.deckSkin,
             strings = strings,
@@ -595,6 +622,7 @@ fun ShelemNearbyLobbyScreen(
             onSetStartingBid = onSetStartingBid,
             onSelectTableTheme = onSelectTableTheme,
             onSelectDeckSkin = onSelectDeckSkin,
+            onSelectBotDifficulty = onSelectBotDifficulty,
             onToggleNearbyVoice = onToggleNearbyVoice,
             onDismiss = { showSettingsSheet = false },
         )
@@ -607,6 +635,7 @@ fun ShelemNearbyLobbyScreen(
 
 private fun buildShelemSummaryPills(
     rules: ShelemRules,
+    botDifficulty: ShelemDifficulty,
     tableTheme: ShelemTableTheme,
     deckSkin: ShelemDeckSkin,
     strings: ShelemStringBundle,
@@ -615,6 +644,7 @@ private fun buildShelemSummaryPills(
     add(if (rules.usesJokers) strings.jokerDeck else strings.classicDeck)
     if (rules.usesBarcode) add(if (strings.isPersian) "بارکد ۲۵" else "Barcode 25")
     add(if (strings.isPersian) "هدف ${strings.digits(rules.targetScore)}" else "Goal ${rules.targetScore}")
+    add(strings.difficultyLabel(botDifficulty))
     if (rules.doubleNegativeEnabled) add(if (strings.isPersian) "منفی ۲×" else "2× Negative")
     if (rules.freezeRuleEnabled) {
         add(if (strings.isPersian) "❄ فریز (${strings.digits(rules.freezeThreshold)})" else "❄ Freeze (${rules.freezeThreshold})")
@@ -644,6 +674,7 @@ private fun ShelemMatchSettingsModal(
     onSetStartingBid: (Int) -> Unit,
     onSelectTableTheme: (ShelemTableTheme) -> Unit,
     onSelectDeckSkin: (ShelemDeckSkin) -> Unit,
+    onSelectBotDifficulty: (ShelemDifficulty) -> Unit,
     onToggleNearbyVoice: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -846,6 +877,21 @@ private fun ShelemMatchSettingsModal(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "+")
                 }
+            }
+        }
+
+        // 4b. Smart Bot Difficulty
+        GuildMenuSectionHeader(title = if (strings.isPersian) "سطح هوش مصنوعی ربات‌ها" else "SMART BOT DIFFICULTY")
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ShelemDifficulty.entries.forEach { diff ->
+                FilterChip(
+                    selected = uiState.botDifficulty == diff,
+                    onClick = { onSelectBotDifficulty(diff) },
+                    label = { Text(strings.difficultyLabel(diff)) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("shelem_settings_bot_diff_${diff.name.lowercase()}"),
+                )
             }
         }
 

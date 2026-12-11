@@ -101,6 +101,7 @@ data class ShelemUiState(
     val scoreSpreadWinEnabled: Boolean = false,
     val startingBid: Int = ShelemRules.MINIMUM_BID,
     val bidStep: Int = ShelemRules.DEFAULT_BID_STEP,
+    val botDifficulty: ShelemDifficulty = ShelemDifficulty.MEDIUM,
     val rules: ShelemRules = ShelemRules.DEFAULT,
     val passAndPlaySeats: List<ShelemSeatDraft> = emptyList(),
     val matchState: ShelemMatchState? = null,
@@ -496,6 +497,20 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             current.copy(
                 passAndPlaySeats = current.passAndPlaySeats.mapIndexed { index, seat ->
                     if (index == seatIndex) seat.copy(difficulty = difficulty) else seat
+                },
+            )
+        }
+    }
+
+    fun setBotDifficulty(difficulty: ShelemDifficulty) {
+        _uiState.update { current ->
+            current.copy(
+                botDifficulty = difficulty,
+                passAndPlaySeats = current.passAndPlaySeats.mapIndexed { index, seat ->
+                    if (index > 0 && seat.isBot) seat.copy(difficulty = difficulty) else seat
+                },
+                nearbyRoster = current.nearbyRoster.map { seat ->
+                    if (seat.isBot) seat.copy(botDifficulty = difficulty.name) else seat
                 },
             )
         }
@@ -1359,7 +1374,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             colorIndex = current.nearbyRoster.size % 5,
             ready = true,
             isBot = true,
-            botDifficulty = ShelemDifficulty.MEDIUM.name,
+            botDifficulty = current.botDifficulty.name,
         )
         val roster = current.nearbyRoster + bot
         _uiState.update { it.copy(nearbyRoster = roster) }
@@ -1409,7 +1424,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                                 colorIndex = size % 5,
                                 ready = true,
                                 isBot = true,
-                                botDifficulty = ShelemDifficulty.MEDIUM.name,
+                                botDifficulty = current.botDifficulty.name,
                             ),
                         )
                     }
@@ -2007,7 +2022,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 name = "Bot $index",
                 avatarId = 0,
                 isBot = true,
-                difficulty = ShelemDifficulty.MEDIUM,
+                difficulty = _uiState.value.botDifficulty,
             )
         }
     }
@@ -2062,7 +2077,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     colorIndex = clean.size % 5,
                     ready = true,
                     isBot = true,
-                    botDifficulty = ShelemDifficulty.MEDIUM.name,
+                    botDifficulty = _uiState.value.botDifficulty.name,
                 ),
             )
         }

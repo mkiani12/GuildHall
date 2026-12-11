@@ -2199,6 +2199,7 @@ fun GuildHallApp(
                         onUpdateSeatName = shelemViewModel::updatePassAndPlaySeatName,
                         onToggleSeatBot = shelemViewModel::togglePassAndPlaySeatBot,
                         onSelectSeatDifficulty = shelemViewModel::setPassAndPlaySeatDifficulty,
+                        onSelectBotDifficulty = shelemViewModel::setBotDifficulty,
                         onStartMatch = {
                             shelemViewModel.startPassAndPlayMatch()
                             navController.navigate(GuildHallRoutes.SHELEM_MATCH) { launchSingleTop = true }
@@ -2226,6 +2227,7 @@ fun GuildHallApp(
                         onSetStartingBid = shelemViewModel::setStartingBid,
                         onSelectTableTheme = shelemViewModel::setTableTheme,
                         onSelectDeckSkin = shelemViewModel::setDeckSkin,
+                        onSelectBotDifficulty = shelemViewModel::setBotDifficulty,
                         onToggleNearbyVoice = shelemViewModel::setNearbyVoiceChatEnabled,
                         onStartMatchAsHost = {
                             shelemViewModel.startNearbyMatchAsHost()

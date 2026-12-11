@@ -188,6 +188,32 @@ fun HokmPassAndPlayLobbyScreen(
             )
 
             GuildMenuSectionHeader(
+                title = if (strings.isPersian) "سطح هوش مصنوعی ربات‌ها" else "BOT DIFFICULTY",
+                icon = Icons.Default.SmartToy,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HokmDifficulty.entries.forEach { diff ->
+                    FilterChip(
+                        selected = uiState.botDifficulty == diff,
+                        onClick = { onSelectBotDifficulty(diff) },
+                        label = {
+                            Text(
+                                text = if (strings.isPersian) diff.labelFa else diff.labelEn,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("hokm_lobby_bot_diff_${diff.name.lowercase()}"),
+                    )
+                }
+            }
+
+            GuildMenuSectionHeader(
                 title = if (strings.isPersian) "صندلی‌های ثابت ۲ در برابر ۲" else "FIXED 2V2 PARTNERSHIP SEATS",
                 icon = Icons.Default.Person,
             )
@@ -589,6 +615,7 @@ private fun buildHokmSummaryPills(
     if (rules.allowNoTrumpModes) {
         add(if (strings.isPersian) "سرس و نرس" else "Saras & Naras")
     }
+    add(if (strings.isPersian) rules.botDifficulty.labelFa else rules.botDifficulty.labelEn)
     add(deckSkin.title(strings.isPersian))
 }
 

@@ -118,4 +118,92 @@ class ShelemBotTest {
         val solo = ShelemEngine.createMatch(config(5, jokers = true), "bot5solo", random = Random(78))
         assertNotNull(solo.bidding)
     }
+
+    @Test
+    fun mediumAndHardBotsSmearPointsOntoLockedPartnerTrickAndBankUnprotectedTensInWidow() {
+        val suitSpades = com.example.games.shelem.model.ShelemSuit.SPADES
+        val suitHearts = com.example.games.shelem.model.ShelemSuit.HEARTS
+        val suitClubs = com.example.games.shelem.model.ShelemSuit.CLUBS
+        val suitDiamonds = com.example.games.shelem.model.ShelemSuit.DIAMONDS
+
+        val hA = com.example.games.shelem.model.ShelemCard.standard(suitHearts, com.example.games.shelem.model.ShelemRank.ACE)
+        val h4 = com.example.games.shelem.model.ShelemCard.standard(suitHearts, com.example.games.shelem.model.ShelemRank.FOUR)
+        val h10 = com.example.games.shelem.model.ShelemCard.standard(suitHearts, com.example.games.shelem.model.ShelemRank.TEN)
+        val h3 = com.example.games.shelem.model.ShelemCard.standard(suitHearts, com.example.games.shelem.model.ShelemRank.THREE)
+        val c2 = com.example.games.shelem.model.ShelemCard.standard(suitClubs, com.example.games.shelem.model.ShelemRank.TWO)
+        val d2 = com.example.games.shelem.model.ShelemCard.standard(suitDiamonds, com.example.games.shelem.model.ShelemRank.TWO)
+
+        // Seat 2 (last to act, team 0) follows Hearts while partner Seat 0 already won with A♥!
+        val trickState = com.example.games.shelem.model.ShelemMatchState(
+            sessionId = "smear-test",
+            mode = ShelemPlayMode.PASS_AND_PLAY,
+            rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR, deckVariant = ShelemDeckVariant.CLASSIC),
+            phase = ShelemPhase.PLAYING,
+            declarerSeat = 0,
+            trumpSuit = suitSpades,
+            trumpEstablished = true,
+            firstLeadPending = false,
+            currentSeat = 2,
+            players = listOf(
+                com.example.games.shelem.model.ShelemPlayer(0, "p0", "P0", teamId = 0, isBot = true, difficulty = ShelemDifficulty.MEDIUM, hand = listOf(c2)),
+                com.example.games.shelem.model.ShelemPlayer(1, "p1", "P1", teamId = 1, isBot = true, difficulty = ShelemDifficulty.MEDIUM, hand = listOf(d2)),
+                com.example.games.shelem.model.ShelemPlayer(2, "p2", "P2", teamId = 0, isBot = true, difficulty = ShelemDifficulty.MEDIUM, hand = listOf(h10, h3)),
+                com.example.games.shelem.model.ShelemPlayer(3, "p3", "P3", teamId = 1, isBot = true, difficulty = ShelemDifficulty.MEDIUM, hand = listOf(c2)),
+            ),
+            currentTrick = com.example.games.shelem.model.ShelemTrick(
+                index = 3,
+                leaderSeat = 3,
+                participantSeats = listOf(3, 0, 1, 2),
+                leadSuit = suitHearts,
+                plays = listOf(
+                    com.example.games.shelem.model.ShelemPlay(3, h4),
+                    com.example.games.shelem.model.ShelemPlay(0, hA),
+                    com.example.games.shelem.model.ShelemPlay(1, com.example.games.shelem.model.ShelemCard.standard(suitHearts, com.example.games.shelem.model.ShelemRank.SIX)),
+                ),
+            ),
+        )
+        assertEquals(
+            "Medium bot must smear 10♥ onto partner's locked A♥ trick!",
+            h10.id,
+            ShelemBotEngine.chooseCard(trickState, 2, Random(1)),
+        )
+
+        // Widow burial: declarer holds strong Spades trumps + side A♦ + unprotected 10♣ & 5♣ -> must bank 10♣/5♣ and KEEP Spades & A♦!
+        val spades = listOf(
+            com.example.games.shelem.model.ShelemRank.ACE,
+            com.example.games.shelem.model.ShelemRank.KING,
+            com.example.games.shelem.model.ShelemRank.QUEEN,
+            com.example.games.shelem.model.ShelemRank.JACK,
+            com.example.games.shelem.model.ShelemRank.NINE,
+            com.example.games.shelem.model.ShelemRank.EIGHT,
+        ).map { com.example.games.shelem.model.ShelemCard.standard(suitSpades, it) }
+        val dAce = com.example.games.shelem.model.ShelemCard.standard(suitDiamonds, com.example.games.shelem.model.ShelemRank.ACE)
+        val c10 = com.example.games.shelem.model.ShelemCard.standard(suitClubs, com.example.games.shelem.model.ShelemRank.TEN)
+        val c5 = com.example.games.shelem.model.ShelemCard.standard(suitClubs, com.example.games.shelem.model.ShelemRank.FIVE)
+        val h2 = com.example.games.shelem.model.ShelemCard.standard(suitHearts, com.example.games.shelem.model.ShelemRank.TWO)
+        val h6 = com.example.games.shelem.model.ShelemCard.standard(suitHearts, com.example.games.shelem.model.ShelemRank.SIX)
+        val h7 = com.example.games.shelem.model.ShelemCard.standard(suitHearts, com.example.games.shelem.model.ShelemRank.SEVEN)
+        val d3 = com.example.games.shelem.model.ShelemCard.standard(suitDiamonds, com.example.games.shelem.model.ShelemRank.THREE)
+        val d4 = com.example.games.shelem.model.ShelemCard.standard(suitDiamonds, com.example.games.shelem.model.ShelemRank.FOUR)
+        val d6 = com.example.games.shelem.model.ShelemCard.standard(suitDiamonds, com.example.games.shelem.model.ShelemRank.SIX)
+        val d7 = com.example.games.shelem.model.ShelemCard.standard(suitDiamonds, com.example.games.shelem.model.ShelemRank.SEVEN)
+
+        val widowState = trickState.copy(
+            phase = ShelemPhase.WIDOW_DISCARD,
+            trumpSuit = null,
+            players = trickState.players.mapIndexed { idx, p ->
+                if (idx == 0) p.copy(
+                    difficulty = ShelemDifficulty.HARD,
+                    hand = spades + listOf(dAce, c10, c5, h2, h6, h7, d3, d4, d6, d7),
+                ) else p
+            },
+        )
+        val buried = ShelemBotEngine.chooseDiscard(widowState, 0).toSet()
+        assertEquals(4, buried.size)
+        assertTrue("Hard declarer should bank unprotected 10♣ in widow", c10.id in buried)
+        assertTrue("Hard declarer should bank unprotected 5♣ in widow (also creating a Clubs void!)", c5.id in buried)
+        assertTrue("Hard declarer must never bury side-suit Ace", dAce.id !in buried)
+        assertTrue("Hard declarer must never bury trumps", spades.none { it.id in buried })
+    }
 }
+

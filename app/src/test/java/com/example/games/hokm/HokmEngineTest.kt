@@ -338,4 +338,122 @@ class HokmEngineTest {
         }
         return s
     }
+
+    @Test
+    fun smartHokmBotsTrackPartnerVoidsPlaySecondHandLowAndNeverCheat() {
+        // 1) Partner-void ruff feeding: Seat 2 showed out on Hearts earlier; Seat 0 leads low Heart for partner to ruff!
+        val prevTrick = HokmTrick(
+            index = 0,
+            leaderSeat = 0,
+            plays = listOf(
+                HokmPlay(0, HokmCard.of(HokmSuit.HEARTS, HokmRank.ACE)),
+                HokmPlay(1, HokmCard.of(HokmSuit.HEARTS, HokmRank.THREE)),
+                HokmPlay(2, HokmCard.of(HokmSuit.CLUBS, HokmRank.TWO)), // Seat 2 proven VOID in Hearts!
+                HokmPlay(3, HokmCard.of(HokmSuit.HEARTS, HokmRank.FIVE)),
+            ),
+            winnerSeat = 0,
+        )
+        val leadState = HokmMatchState(
+            sessionId = "hokm_partner_void",
+            mode = HokmPlayMode.PASS_AND_PLAY,
+            rules = HokmRules.DEFAULT,
+            phase = HokmPhase.PLAYING,
+            players = listOf(
+                HokmPlayer(
+                    0, "p0", "P0", teamId = 0, isBot = true, difficulty = HokmDifficulty.MEDIUM,
+                    hand = listOf(
+                        HokmCard.of(HokmSuit.HEARTS, HokmRank.FOUR),
+                        HokmCard.of(HokmSuit.DIAMONDS, HokmRank.KING),
+                        HokmCard.of(HokmSuit.DIAMONDS, HokmRank.SEVEN),
+                        HokmCard.of(HokmSuit.SPADES, HokmRank.SIX),
+                    ),
+                ),
+                HokmPlayer(1, "p1", "P1", teamId = 1, isBot = true, hand = listOf(HokmCard.of(HokmSuit.HEARTS, HokmRank.KING), HokmCard.of(HokmSuit.CLUBS, HokmRank.FIVE), HokmCard.of(HokmSuit.DIAMONDS, HokmRank.ACE), HokmCard.of(HokmSuit.SPADES, HokmRank.TEN))),
+                HokmPlayer(2, "p2", "P2", teamId = 0, isBot = true, hand = listOf(HokmCard.of(HokmSuit.SPADES, HokmRank.SEVEN), HokmCard.of(HokmSuit.CLUBS, HokmRank.SIX), HokmCard.of(HokmSuit.DIAMONDS, HokmRank.THREE), HokmCard.of(HokmSuit.CLUBS, HokmRank.SEVEN))),
+                HokmPlayer(3, "p3", "P3", teamId = 1, isBot = true, hand = listOf(HokmCard.of(HokmSuit.HEARTS, HokmRank.TEN), HokmCard.of(HokmSuit.CLUBS, HokmRank.EIGHT), HokmCard.of(HokmSuit.DIAMONDS, HokmRank.FOUR), HokmCard.of(HokmSuit.SPADES, HokmRank.EIGHT))),
+            ),
+            hakemSeat = 1,
+            currentSeat = 0,
+            trumpMode = HokmTrumpMode.SPADES,
+            completedTricks = listOf(prevTrick),
+            currentTrick = HokmTrick(index = 1, leaderSeat = 0),
+        )
+        assertEquals(
+            "Medium Hokm bot should feed partner's proven void suit (Hearts) for a ruff!",
+            HokmCard.of(HokmSuit.HEARTS, HokmRank.FOUR),
+            HokmBotEngine.chooseCard(leadState, 0, Random(1)),
+        )
+
+        // 2) Second-hand-low: Seat 1 led 6♣, Seat 2 holds K♣ and 4♣ (A♣ unseen) -> must play 4♣, NOT waste K♣!
+        val secondHandState = leadState.copy(
+            players = leadState.players.mapIndexed { idx, p ->
+                if (idx == 2) p.copy(
+                    difficulty = HokmDifficulty.MEDIUM,
+                    hand = listOf(HokmCard.of(HokmSuit.CLUBS, HokmRank.KING), HokmCard.of(HokmSuit.CLUBS, HokmRank.FOUR)),
+                ) else p
+            },
+            currentSeat = 2,
+            currentTrick = HokmTrick(
+                index = 2,
+                leaderSeat = 1,
+                plays = listOf(HokmPlay(1, HokmCard.of(HokmSuit.CLUBS, HokmRank.SIX))),
+            ),
+        )
+        assertEquals(
+            "Second seat should play low (4♣) instead of wasting K♣ into unseen A♣!",
+            HokmCard.of(HokmSuit.CLUBS, HokmRank.FOUR),
+            HokmBotEngine.chooseCard(secondHandState, 2, Random(2)),
+        )
+
+        // 3) Hard Hokm bot NEVER peeks at hidden hands (swapping hidden cards between rivals changes nothing!)
+        val hardState = leadState.copy(
+            players = leadState.players.mapIndexed { idx, p ->
+                if (idx == 0) p.copy(difficulty = HokmDifficulty.HARD) else p
+            },
+        )
+        val p1 = hardState.players[1]
+        val p3 = hardState.players[3]
+        val swapped = hardState.copy(
+            players = hardState.players.map { p ->
+                when (p.seat) {
+                    1 -> p.copy(hand = p1.hand.drop(1) + p3.hand.first())
+                    3 -> p.copy(hand = p3.hand.drop(1) + p1.hand.first())
+                    else -> p
+                }
+            },
+        )
+        assertEquals(
+            "Hard Hokm bot must never read hidden opponent hands",
+            HokmBotEngine.chooseCard(hardState, 0, Random(77)),
+            HokmBotEngine.chooseCard(swapped, 0, Random(77)),
+        )
+
+        // 4) Hard Hokm bot NEVER risks Baam when taking Kot (+2) already wins the match!
+        val kotWinsMatchState = hardState.copy(
+            rules = HokmRules(targetScore = 7, allowBaamPush = true),
+            hakemSeat = 0,
+            teamScores = listOf(5, 0),
+            teamTricks = listOf(7, 0),
+            phase = HokmPhase.BAAM_DECISION,
+            baamDecisionSeat = 0,
+            players = hardState.players.mapIndexed { idx, p ->
+                if (idx == 0) p.copy(
+                    difficulty = HokmDifficulty.HARD,
+                    hand = listOf(
+                        HokmCard.of(HokmSuit.SPADES, HokmRank.ACE),
+                        HokmCard.of(HokmSuit.SPADES, HokmRank.KING),
+                        HokmCard.of(HokmSuit.SPADES, HokmRank.QUEEN),
+                        HokmCard.of(HokmSuit.DIAMONDS, HokmRank.ACE),
+                        HokmCard.of(HokmSuit.CLUBS, HokmRank.ACE),
+                        HokmCard.of(HokmSuit.HEARTS, HokmRank.ACE),
+                    ),
+                ) else p
+            },
+        )
+        assertFalse(
+            "Hard bot must lock in Kot (+2) to win the match at 5/7 instead of risking Baam!",
+            HokmBotEngine.decideBaam(kotWinsMatchState, 0, Random(1)),
+        )
+    }
 }
+

@@ -4,14 +4,14 @@ import com.example.games.shelem.model.ShelemCard
 import com.example.games.shelem.model.ShelemMatchState
 import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlay
+import com.example.games.shelem.model.ShelemPlayer
 import com.example.games.shelem.model.ShelemRoundSummary
-import com.example.games.shelem.model.ShelemRulesText
 import kotlin.random.Random
 
 /**
- * Fast perfect-information rollout used by the hard bot's determinization.
- * This is only ever run against sampled worlds. The real bot decision code
- * does not use this policy on the live hidden hands.
+ * Fast perfect-information rollout and endgame alpha-beta solver used by the hard
+ * bot's PIMC determinization. This is ONLY ever run against sampled worlds built
+ * from public knowledge — the live decision code never reads hidden hands.
  */
 internal object ShelemBotSimulator {
 
@@ -60,61 +60,119 @@ internal object ShelemBotSimulator {
         val leading = trick == null || trick.plays.isEmpty()
 
         if (leading) {
-            return chooseLead(state, player, legal, random)
+            return chooseLead(state, player, legal)
         }
 
         val plays = trick!!.plays
         val currentWinner = ShelemBotHeuristics.trickWinnerPlay(state, plays)
         val partnerWinning = currentWinner != null &&
             ShelemBotHeuristics.isPartner(state, seat, currentWinner.seat)
-        val lastToPlay = plays.size >= trick.participantSeats.size - 1
-        val trickHasPoints = plays.any { it.card.points > 0 }
+        val playedSeats = plays.map { it.seat }.toSet()
+        val remainingSeats = trick.participantSeats.filter { it != seat && it !in playedSeats }
+        val lastToPlay = remainingSeats.isEmpty()
+        val trickPoints = plays.sumOf { it.card.points }
 
         val winningCards = legal.filter { card ->
             ShelemBotHeuristics.canWinTrick(state, seat, card, plays)
         }
-        val cheapestWinner = winningCards.minWithOrNull(
-            compareBy<ShelemCard> { ShelemBotHeuristics.cardStrength(state, it) }
-                .thenBy { it.points }
-                .thenBy { it.normalStrength },
-        )
 
-        if (partnerWinning) {
-            if (lastToPlay) {
-                return ShelemBotHeuristics.lowestNonPoint(legal) ?: legal.first()
+        if (partnerWinning && currentWinner != null) {
+            // In the sampled world, check whether any remaining opponent can beat partner's winning play
+            val opponentCanBeatPartner = remainingSeats.any { oppSeat ->
+                if (!ShelemBotHeuristics.isOpponent(state, seat, oppSeat)) return@any false
+                val oppLegal = ShelemEngine.legalCards(state, oppSeat)
+                oppLegal.any { oppCard ->
+                    ShelemBotHeuristics.canWinTrick(state, oppSeat, oppCard, plays)
+                }
             }
-            val safe = legal.filter { card ->
-                !ShelemBotHeuristics.canWinTrick(state, seat, card, plays)
+            if (lastToPlay || !opponentCanBeatPartner) {
+                // Partner has this trick locked! Smear 10s/5s safely without overtaking partner.
+                val nonOvertaking = legal.filter { !ShelemBotHeuristics.canWinTrick(state, seat, it, plays) }
+                val smearPool = nonOvertaking.ifEmpty { legal }
+                return ShelemBotHeuristics.bestPointSmear(smearPool, state.trumpSuit, player.hand)
+                    ?: smearPool.first()
             }
-            return ShelemBotHeuristics.lowestNonPoint(safe.ifEmpty { legal }) ?: legal.first()
+            // Opponent behind CAN beat partner's card: if trick has points or we hold a boss stopper, take over!
+            val safeWinners = winningCards.filter { cand ->
+                val afterPlays = plays + ShelemPlay(seat, cand)
+                remainingSeats.none { oppSeat ->
+                    ShelemBotHeuristics.isOpponent(state, seat, oppSeat) &&
+                        ShelemEngine.legalCards(state, oppSeat).any { oppCard ->
+                            ShelemBotHeuristics.canWinTrick(state, oppSeat, oppCard, afterPlays)
+                        }
+                }
+            }
+            if (safeWinners.isNotEmpty() && (trickPoints >= 5 || currentWinner.card.points >= 5)) {
+                return safeWinners.minWithOrNull(
+                    compareBy<ShelemCard> { it.isSpecial }
+                        .thenBy { ShelemBotHeuristics.cardStrength(state, it) },
+                ) ?: safeWinners.first()
+            }
+            val cheap = legal.filter { !ShelemBotHeuristics.canWinTrick(state, seat, it, plays) }
+            return ShelemBotHeuristics.smartNonPointDiscard(cheap.ifEmpty { legal }, state.trumpSuit, player.hand)
+                ?: legal.first()
         }
 
-        if (cheapestWinner != null) {
-            if (lastToPlay || trickHasPoints || winningCards.size < legal.size) {
-                return cheapestWinner
+        // Opponent is winning: evaluate cheapest winning card that actually holds against seats behind
+        if (winningCards.isNotEmpty()) {
+            val holdingWinners = if (lastToPlay) {
+                winningCards
+            } else {
+                winningCards.filter { cand ->
+                    val afterPlays = plays + ShelemPlay(seat, cand)
+                    remainingSeats.none { oppSeat ->
+                        ShelemBotHeuristics.isOpponent(state, seat, oppSeat) &&
+                            ShelemEngine.legalCards(state, oppSeat).any { oppCard ->
+                                ShelemBotHeuristics.canWinTrick(state, oppSeat, oppCard, afterPlays)
+                            }
+                    }
+                }
+            }
+            if (holdingWinners.isNotEmpty()) {
+                // If last to play and we can win with a 10 or 5 (same winning outcome), score those points!
+                if (lastToPlay) {
+                    val pointWinner = holdingWinners
+                        .filter { !it.isSpecial && (it.rank?.id == "10" || it.rank?.id == "5") }
+                        .maxByOrNull { it.points }
+                    if (pointWinner != null) return pointWinner
+                }
+                // Don't waste a Joker/Barcode on a 0-point trick unless it's our only choice or endgame
+                val nonSpecialWinners = holdingWinners.filter { !it.isSpecial }
+                val bestPool = if (nonSpecialWinners.isNotEmpty()) nonSpecialWinners
+                else if (trickPoints >= 10 || player.hand.size <= 4) holdingWinners
+                else emptyList()
+                if (bestPool.isNotEmpty()) {
+                    return bestPool.minWithOrNull(
+                        compareBy<ShelemCard> { ShelemBotHeuristics.cardStrength(state, it) }
+                            .thenByDescending { it.points },
+                    ) ?: bestPool.first()
+                }
+            } else if (trickPoints >= 10) {
+                // Force out opponent's higher card with our cheapest non-special winner
+                val cheapNonSpecial = winningCards.filter { !it.isSpecial }
+                    .minByOrNull { ShelemBotHeuristics.cardStrength(state, it) }
+                if (cheapNonSpecial != null) return cheapNonSpecial
             }
         }
 
-        // Partner has already played but is not winning: prefer a cheap card,
-        // and never throw a point card unless it is the only option.
-        val nonPoint = legal.filter { it.points == 0 }
-        val safeDiscard = (nonPoint.ifEmpty { legal }).minWithOrNull(
-            compareBy<ShelemCard> { it.isSpecial }
-                .thenBy { it.normalStrength },
-        )
-        return safeDiscard ?: legal.first()
+        // Cannot safely win: protect 10s/5s/Aces/Specials and shed lowest non-point card.
+        return ShelemBotHeuristics.smartNonPointDiscard(legal, state.trumpSuit, player.hand)
+            ?: ShelemBotHeuristics.lowestNonPoint(legal)
+            ?: legal.first()
     }
 
     private fun chooseLead(
         state: ShelemMatchState,
-        player: com.example.games.shelem.model.ShelemPlayer,
+        player: ShelemPlayer,
         legal: List<ShelemCard>,
-        random: Random,
     ): ShelemCard {
         val declarerTeam = state.declaringTeam ?: 0
         val botIsDeclaring = player.teamId == declarerTeam
-        val trumpsRemaining = state.players.sumOf { p ->
-            p.hand.count { card -> card.effectiveSuit(state.trumpSuit) == state.trumpSuit }
+        val enemyCards = state.players
+            .filter { it.seat != player.seat && it.teamId != player.teamId }
+            .flatMap { it.hand }
+        val enemyTrumpsRemaining = enemyCards.count { card ->
+            card.effectiveSuit(state.trumpSuit) == state.trumpSuit
         }
         val ownTrumps = legal.filter { it.effectiveSuit(state.trumpSuit) == state.trumpSuit && !it.isSpecial }
         val specials = legal.filter { it.isSpecial }
@@ -122,12 +180,12 @@ internal object ShelemBotSimulator {
         if (state.firstLeadPending) {
             if (state.trumpSuit != null) {
                 if (ShelemEngine.canPlaySpecialOnFirstMove(state, player.seat) && specials.isNotEmpty()) {
-                    val higherSpecialStillOut = state.players
-                        .filter { it.seat != player.seat }
-                        .flatMap { it.hand }
-                        .any { it.isSpecial && it.specialStrength > specials.maxOf { s -> s.specialStrength } }
-                    if (!higherSpecialStillOut) {
-                        return specials.maxByOrNull { it.specialStrength } ?: specials.first()
+                    val topSpecial = specials.maxByOrNull { it.specialStrength }
+                    val higherSpecialStillOut = topSpecial != null && enemyCards.any {
+                        it.isSpecial && it.specialStrength > topSpecial.specialStrength
+                    }
+                    if (topSpecial != null && !higherSpecialStillOut) {
+                        return topSpecial
                     }
                 }
                 return ShelemBotHeuristics.highest(ownTrumps.ifEmpty { legal }) ?: legal.first()
@@ -138,44 +196,64 @@ internal object ShelemBotSimulator {
                 ?: legal.first()
         }
 
-        if (specials.isNotEmpty() && (botIsDeclaring || legal.size == 1)) {
-            // Leading a special card demands Hokm and beats every normal trump.
-            val higherSpecialStillOut = state.players
-                .filter { it.seat != player.seat }
-                .flatMap { it.hand }
-                .count { it.isSpecial && it.specialStrength > specials.maxOf { s -> s.specialStrength } }
-            if (higherSpecialStillOut == 0) {
-                return specials.maxByOrNull { it.specialStrength } ?: specials.first()
+        // Pull enemy trumps with a boss Special when enemies still hold trumps or high points
+        if (specials.isNotEmpty() && (botIsDeclaring || enemyTrumpsRemaining > 0 || legal.size <= 3)) {
+            val topSpecial = specials.maxByOrNull { it.specialStrength }
+            val higherSpecialStillOut = topSpecial != null && enemyCards.any {
+                it.isSpecial && it.specialStrength > topSpecial.specialStrength
+            }
+            if (topSpecial != null && !higherSpecialStillOut && (enemyTrumpsRemaining > 0 || botIsDeclaring)) {
+                return topSpecial
             }
         }
 
-        if (botIsDeclaring && trumpsRemaining > 0 && ownTrumps.isNotEmpty()) {
-            return ShelemBotHeuristics.highest(ownTrumps) ?: ownTrumps.first()
+        // Declarer pulls enemy trumps while opponents still have trumps
+        if (botIsDeclaring && enemyTrumpsRemaining > 0 && ownTrumps.isNotEmpty()) {
+            val bossTrump = ownTrumps.firstOrNull { card ->
+                enemyCards.none { opp ->
+                    opp.isSpecial || (opp.effectiveSuit(state.trumpSuit) == state.trumpSuit && opp.normalStrength > card.normalStrength)
+                }
+            }
+            if (bossTrump != null) return bossTrump
+            // Otherwise lead mid/high non-point trump to draw out opponent honors
+            val nonPointTrump = ownTrumps.filter { it.points == 0 }
+            return ShelemBotHeuristics.highest(nonPointTrump.ifEmpty { ownTrumps }) ?: ownTrumps.first()
         }
 
-        // Cash a top card in a suit where no opponent can beat it.
-        val topCards = legal.filter { !it.isSpecial && it.points > 0 }
-            .sortedByDescending { it.points + it.normalStrength }
-        topCards.firstOrNull { card ->
-            val suit = card.suit ?: return@firstOrNull false
+        // Cash a true boss side-suit card where NO opponent can beat it or ruff it!
+        val bossSideWinners = legal.filter { card ->
+            if (card.isSpecial || card.effectiveSuit(state.trumpSuit) == state.trumpSuit) return@filter false
+            val suit = card.suit ?: return@filter false
             state.players.none { opponent ->
                 opponent.seat != player.seat &&
                     opponent.teamId != player.teamId &&
-                    opponent.hand.any { oppCard ->
-                        oppCard.effectiveSuit(state.trumpSuit) == suit &&
-                            (oppCard.isSpecial || oppCard.normalStrength > card.normalStrength)
-                    }
+                    (
+                        opponent.hand.any { oppCard ->
+                            !oppCard.isSpecial && oppCard.suit == suit && oppCard.normalStrength > card.normalStrength
+                        } || (
+                            opponent.hand.none { !it.isSpecial && it.suit == suit } &&
+                                opponent.hand.any { it.effectiveSuit(state.trumpSuit) == state.trumpSuit }
+                            )
+                        )
             }
-        }?.let { return it }
+        }.sortedByDescending { it.points * 3 + it.normalStrength }
+        bossSideWinners.firstOrNull()?.let { return it }
 
-        // Long-suit low lead in the sampled perfect-information world.
-        val preferred = legal
-            .filter { !it.isSpecial }
-            .groupBy { it.suit }
-            .maxByOrNull { (_, cards) ->
-                cards.size * 3 + cards.count { it.points > 0 }
-            }?.value
-        return ShelemBotHeuristics.lowest(preferred ?: legal) ?: legal.first()
+        // Avoid leading unprotected 10s/5s or suits where opponents are void with trumps!
+        val safeLeads = legal.filter { card ->
+            if (card.isSpecial) return@filter false
+            val suit = card.suit ?: return@filter false
+            if (!botIsDeclaring && suit == state.trumpSuit) return@filter false
+            val oppVoidWithTrump = state.players.any { opp ->
+                opp.seat != player.seat &&
+                    opp.teamId != player.teamId &&
+                    opp.hand.none { !it.isSpecial && it.suit == suit } &&
+                    opp.hand.any { it.effectiveSuit(state.trumpSuit) == state.trumpSuit }
+            }
+            !oppVoidWithTrump && card.points == 0
+        }
+        val pool = safeLeads.ifEmpty { legal.filter { !it.isSpecial && it.points == 0 } }.ifEmpty { legal }
+        return ShelemBotHeuristics.lowest(pool) ?: legal.first()
     }
 
     fun evaluateCandidate(
@@ -199,33 +277,55 @@ internal object ShelemBotSimulator {
         }
         val delta = summary?.teamScoreDelta?.getOrNull(botTeam)
             ?: return Int.MIN_VALUE
-        // Prefer keeping the contract alive when the raw deltas are close;
-        // this is still purely a team-score objective.
-        return delta * 10 + if (summary.contractMade && summary.declaringTeam == botTeam) 1 else 0
+        val oppDelta = summary.teamScoreDelta.getOrNull(1 - botTeam) ?: 0
+        // Maximize score differential + contract achievement bonus
+        val contractBonus = if (summary.contractMade && summary.declaringTeam == botTeam) 18
+        else if (!summary.contractMade && summary.declaringTeam != botTeam) 18
+        else 0
+        return (delta - oppDelta / 2) * 10 + contractBonus
     }
 
     /**
-     * A small exhaustive solve for the final tricks. With few cards left the
-     * sample tree is cheap enough to be exact, which materially improves the
-     * hard bot's closure.
+     * Alpha-beta double-dummy endgame solver for the final 2-3 tricks (up to 12 total cards).
+     * Bounded by [maxNodes] so 5-player tables stay instant even on mobile CPUs.
      */
     fun solveEndgame(
         state: ShelemMatchState,
         seat: Int,
         botTeam: Int,
-        maxCards: Int = 8,
+        maxCards: Int = 12,
+        maxNodes: Int = 6000,
     ): ShelemCard? {
         val totalCards = state.players.sumOf { it.hand.size }
         if (totalCards > maxCards) return null
         val legal = ShelemEngine.legalCards(state, seat)
         if (legal.isEmpty()) return null
-        val best = legal.maxByOrNull { card ->
+        if (legal.size == 1) return legal.first()
+
+        val budget = intArrayOf(maxNodes)
+        var bestCard: ShelemCard? = null
+        var bestVal = Int.MIN_VALUE
+        val orderedRoot = legal.sortedByDescending {
+            ShelemBotHeuristics.cardStrength(state, it) + it.points * 2
+        }
+        for (card in orderedRoot) {
             val after = ShelemEngine.playCard(state, seat, card.id, 0L)
-            if (!after.accepted) Int.MIN_VALUE else {
-                minimax(after.state, botTeam, 0, Int.MIN_VALUE + 1, Int.MAX_VALUE - 1)
+            if (!after.accepted) continue
+            val value = minimax(
+                state = after.state.copy(log = emptyList()),
+                botTeam = botTeam,
+                depth = 0,
+                alphaIn = Int.MIN_VALUE + 1,
+                betaIn = Int.MAX_VALUE - 1,
+                budget = budget,
+            )
+            if (budget[0] <= 0 && bestCard != null) break
+            if (value > bestVal) {
+                bestVal = value
+                bestCard = card
             }
-        } ?: return null
-        return best
+        }
+        return bestCard
     }
 
     private fun minimax(
@@ -234,11 +334,16 @@ internal object ShelemBotSimulator {
         depth: Int,
         alphaIn: Int,
         betaIn: Int,
+        budget: IntArray,
     ): Int {
+        budget[0]--
         if (state.phase == ShelemPhase.HAND_SCORING || state.phase == ShelemPhase.MATCH_OVER) {
-            return state.lastRoundSummary?.teamScoreDelta?.getOrNull(botTeam) ?: 0
+            val summary = state.lastRoundSummary ?: return 0
+            val mine = summary.teamScoreDelta.getOrNull(botTeam) ?: 0
+            val opp = summary.teamScoreDelta.getOrNull(1 - botTeam) ?: 0
+            return mine * 2 - opp
         }
-        if (state.phase != ShelemPhase.PLAYING || depth > 12) return 0
+        if (state.phase != ShelemPhase.PLAYING || depth > 14 || budget[0] <= 0) return 0
         val seat = state.currentSeat ?: return 0
         val legal = ShelemEngine.legalCards(state, seat)
         if (legal.isEmpty()) return 0
@@ -254,7 +359,7 @@ internal object ShelemBotSimulator {
         for (card in ordered) {
             val after = ShelemEngine.playCard(state, seat, card.id, 0L)
             if (!after.accepted) continue
-            val value = minimax(after.state, botTeam, depth + 1, alpha, beta)
+            val value = minimax(after.state.copy(log = emptyList()), botTeam, depth + 1, alpha, beta, budget)
             if (maximizing) {
                 if (value > best) best = value
                 if (best > alpha) alpha = best
@@ -262,7 +367,7 @@ internal object ShelemBotSimulator {
                 if (value < best) best = value
                 if (best < beta) beta = best
             }
-            if (alpha >= beta) break
+            if (alpha >= beta || budget[0] <= 0) break
         }
         return best
     }

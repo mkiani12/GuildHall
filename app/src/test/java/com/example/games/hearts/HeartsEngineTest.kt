@@ -505,4 +505,86 @@ class HeartsEngineTest {
         assertEquals(HeartsPhase.MATCH_OVER, state5.phase)
         assertNotNull(state5.winnerSeat)
     }
+
+    @Test
+    fun smartHeartsBotsSloughHighClubOnTrick1RespectGoneQueenAndBlockMoonThreat() {
+        val c2 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.TWO)
+        val c4 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.FOUR)
+        val cAce = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.ACE)
+        val sAce = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.ACE)
+        val sQueen = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.QUEEN)
+        val hAce = HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.ACE)
+        val h7 = HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.SEVEN)
+        val h9 = HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.NINE)
+        val d5 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.FIVE)
+
+        // 1) Trick 1 safe slough: Seat 1 holds A♣ and 4♣ on Trick 1 (no penalties allowed!) -> must slough A♣!
+        val trick1State = HeartsMatchState(
+            sessionId = "hearts_t1_slough",
+            mode = HeartsPlayMode.PASS_AND_PLAY,
+            rules = HeartsRules.DEFAULT,
+            roundNumber = 1,
+            phase = HeartsPhase.PLAYING,
+            passDirection = HeartsPassDirection.HOLD,
+            players = listOf(
+                HeartsPlayer(0, "p0", "Saba", hand = listOf(d5)),
+                HeartsPlayer(1, "p1", "Kian", isBot = true, difficulty = HeartsDifficulty.MEDIUM, hand = listOf(c4, cAce, d5)),
+                HeartsPlayer(2, "p2", "Nima", hand = listOf(HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.FIVE))),
+                HeartsPlayer(3, "p3", "Dorsa", hand = listOf(HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.SIX))),
+            ),
+            currentSeat = 1,
+            heartsBroken = false,
+            currentTrick = HeartsTrick(index = 0, leaderSeat = 0, plays = listOf(HeartsPlay(0, c2))),
+        )
+        assertEquals(
+            "Medium/Hard bot should safely slough A♣ on Trick 1 when penalties are forbidden!",
+            cAce,
+            HeartsBotEngine.chooseCard(trick1State, 1, Random(1)),
+        )
+
+        // 2) Post-Q♠ awareness: Q♠ was ALREADY played on Trick 2; Seat 1 is void in Clubs holding A♠ and A♥ -> must dump A♥, NOT A♠!
+        val postQueenState = trick1State.copy(
+            heartsBroken = true,
+            completedTricks = listOf(
+                HeartsTrick(
+                    index = 1,
+                    leaderSeat = 0,
+                    plays = listOf(
+                        HeartsPlay(0, HeartsCard.of(HeartsSuit.SPADES, HeartsRank.TWO)),
+                        HeartsPlay(1, sQueen),
+                        HeartsPlay(2, HeartsCard.of(HeartsSuit.SPADES, HeartsRank.THREE)),
+                        HeartsPlay(3, HeartsCard.of(HeartsSuit.SPADES, HeartsRank.FOUR)),
+                    ),
+                    winnerSeat = 1,
+                ),
+            ),
+            players = trick1State.players.mapIndexed { idx, p ->
+                if (idx == 1) p.copy(difficulty = HeartsDifficulty.HARD, hand = listOf(sAce, hAce, d5)) else p
+            },
+            currentTrick = HeartsTrick(index = 2, leaderSeat = 0, plays = listOf(HeartsPlay(0, c4))),
+        )
+        assertEquals(
+            "Once Q♠ is already played, void bot must dump A♥ instead of harmless A♠!",
+            hAce,
+            HeartsBotEngine.chooseCard(postQueenState, 1, Random(2)),
+        )
+
+        // 3) Hard Moon defense: Seat 0 already has 12 points alone and leads 7♥ -> Seat 1 (Hard) overtakes with 9♥ to shatter the Moon!
+        val moonDefenseState = postQueenState.copy(
+            players = listOf(
+                HeartsPlayer(0, "p0", "Saba", hand = listOf(d5), capturedHeartsCount = 12),
+                HeartsPlayer(1, "p1", "Kian", isBot = true, difficulty = HeartsDifficulty.HARD, hand = listOf(HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.TWO), h9)),
+                HeartsPlayer(2, "p2", "Nima", hand = listOf(HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.THREE))),
+                HeartsPlayer(3, "p3", "Dorsa", hand = listOf(HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.FOUR))),
+            ),
+            currentSeat = 1,
+            currentTrick = HeartsTrick(index = 6, leaderSeat = 0, plays = listOf(HeartsPlay(0, h7))),
+        )
+        assertEquals(
+            "Hard bot must overtake a Moon shooter's Heart trick to break the Moon!",
+            h9,
+            HeartsBotEngine.chooseCard(moonDefenseState, 1, Random(3)),
+        )
+    }
 }
+
