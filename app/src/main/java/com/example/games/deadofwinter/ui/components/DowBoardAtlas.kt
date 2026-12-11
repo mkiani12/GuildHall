@@ -50,11 +50,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -790,57 +790,41 @@ fun DowScarcityBadge(
     strings: DowStrings,
     modifier: Modifier = Modifier,
     diameter: Dp = 18.dp,
-    fontSize: TextUnit = 9.sp,
-    maxEntries: Int = 3,
+    maxEntries: Int = Int.MAX_VALUE,
 ) {
-    val distribution = remember(locationId) { DowItems.deckDistribution(locationId) }
-    if (distribution.isEmpty()) return
-    val shown = distribution.take(maxEntries)
-    val hidden = distribution.size - shown.size
+    // Fixed printed order, captured before any search. This composable deliberately receives
+    // no game state: drawing from the location deck can never reorder or shrink the strip.
+    val order = remember(locationId) { DowItems.scarcityOrder(locationId) }
+    if (order.isEmpty()) return
+    val shown = order.take(maxEntries)
+    val labels = shown.joinToString(if (strings.isPersian) "، " else ", ") {
+        dowSymbolLabel(it, strings)
+    }
     Row(
         // mergeDescendants makes the strip its own semantics boundary, so the tag stays
         // findable inside the clickable location card.
         modifier = modifier.semantics(mergeDescendants = true) {
             this[SemanticsProperties.TestTag] = "dow_scarcity_badge_$locationId"
+            contentDescription = strings.t("Scarcity: $labels", "فراوانی: $labels")
         },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        shown.forEach { (symbol, count) ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                Icon(
-                    imageVector = dowSymbolIcon(symbol),
-                    contentDescription = dowSymbolLabel(symbol, strings),
-                    tint = dowSymbolColor(symbol),
-                    modifier = Modifier.size(diameter * 0.7f),
-                )
-                Text(
-                    text = strings.digit(count),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = fontSize,
-                        fontWeight = FontWeight.Black,
-                    ),
-                    color = BurnishedGoldBright,
-                    maxLines = 1,
-                )
-            }
-        }
-        if (hidden > 0) {
-            Text(
-                text = "+${strings.digit(hidden)}",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSize),
-                color = DeadOfWinterPalette.WeatheredInkMuted,
-                maxLines = 1,
+        shown.forEach { symbol ->
+            Icon(
+                imageVector = dowSymbolIcon(symbol),
+                contentDescription = null,
+                tint = dowSymbolColor(symbol),
+                modifier = Modifier
+                    .size(diameter * 0.58f)
+                    .testTag("dow_scarcity_icon_${locationId}_${symbol.name}"),
             )
         }
     }
 }
 
 /**
- * Scarcity strip with a tap explanation listing the full deck composition in order.
+ * Scarcity strip with a tap explanation listing the fixed printed order.
  */
 @Composable
 fun DowScarcityHintBadge(
@@ -848,13 +832,11 @@ fun DowScarcityHintBadge(
     strings: DowStrings,
     modifier: Modifier = Modifier,
 ) {
-    val distribution = remember(locationId) { DowItems.deckDistribution(locationId) }
-    if (distribution.isEmpty()) return
-    val orderEn = distribution.joinToString(" · ") { (symbol, count) ->
-        "${dowSymbolLabel(symbol, strings)} $count"
-    }
+    val order = remember(locationId) { DowItems.scarcityOrder(locationId) }
+    if (order.isEmpty()) return
+    val orderEn = order.joinToString(" · ") { dowSymbolLabel(it, strings) }
     // Labels are localized independently, so build the Persian line from Persian labels.
-    val orderFa = distribution.joinToString(" · ") { (symbol, count) ->
+    val orderFa = order.joinToString(" · ") { symbol ->
         val fa = when (symbol) {
             DowSymbol.FOOD -> "غذا"
             DowSymbol.FUEL -> "سوخت"
@@ -865,13 +847,13 @@ fun DowScarcityHintBadge(
             DowSymbol.BULLET -> "گلوله"
             DowSymbol.JUNK -> "آهن‌پاره"
         }
-        "$fa ${strings.digit(count)}"
+        fa
     }
     DowStatusHint(
         titleEn = "Search deck scarcity order",
         titleFa = "ترتیب فراوانی دسته جست‌وجو",
-        bodyEn = "This site's deck, most to least common: $orderEn. Rarer types show up less often when searching here.",
-        bodyFa = "دسته این مکان از فراوان به کم‌یاب: $orderFa. انواع کم‌یاب‌تر هنگام جست‌وجو کمتر پیدا می‌شوند.",
+        bodyEn = "This site's deck, most to least common: $orderEn. The icons always show this printed order; searching never changes it.",
+        bodyFa = "دسته این مکان از فراوان به کم‌یاب: $orderFa. آیکون‌ها همیشه همین ترتیب چاپ‌شده را نشان می‌دهند و جست‌وجو آن را تغییر نمی‌دهد.",
         strings = strings,
         testTag = "dow_status_hint_scarcity_$locationId",
         modifier = modifier,
@@ -881,8 +863,6 @@ fun DowScarcityHintBadge(
             locationId = locationId,
             strings = strings,
             diameter = 20.dp,
-            fontSize = 10.sp,
-            maxEntries = 3,
         )
     }
 }

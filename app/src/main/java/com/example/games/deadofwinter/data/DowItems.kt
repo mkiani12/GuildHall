@@ -407,15 +407,7 @@ object DowItems {
     fun deckDistribution(deckId: String): List<Pair<DowSymbol, Int>> {
         // Template counts use compact deck keys ("POLICE"); board locations use full ids
         // ("police_station"). Accept either so the UI cannot silently show an empty strip.
-        val deckKey = when (deckId) {
-            DowBoard.GROCERY -> "GROCERY"
-            DowBoard.SCHOOL -> "SCHOOL"
-            DowBoard.GAS -> "GAS"
-            DowBoard.POLICE -> "POLICE"
-            DowBoard.HOSPITAL -> "HOSPITAL"
-            DowBoard.LIBRARY -> "LIBRARY"
-            else -> deckId
-        }
+        val deckKey = normalizeDeckKey(deckId)
         val totals = mutableMapOf<DowSymbol, Int>()
         templates.forEach { template ->
             val copies = template.counts[deckKey] ?: 0
@@ -427,5 +419,28 @@ object DowItems {
         return totals.entries
             .sortedWith(compareByDescending<Map.Entry<DowSymbol, Int>> { it.value }.thenBy { it.key.ordinal })
             .map { it.key to it.value }
+    }
+
+    /**
+     * Printed scarcity order for a site, most common first and least common last.
+     *
+     * This is captured once from the deck's starting composition and is deliberately
+     * independent of the live location deck. Searching draws cards, but the strip must keep
+     * showing the same order — it communicates scarcity, never how many cards are left.
+     */
+    fun scarcityOrder(deckId: String): List<DowSymbol> =
+        printedScarcityOrder[normalizeDeckKey(deckId)].orEmpty()
+
+    private val printedScarcityOrder: Map<String, List<DowSymbol>> by lazy {
+        listOf(
+            "GROCERY", "SCHOOL", "GAS", "POLICE", "HOSPITAL", "LIBRARY", "GRAVEYARD",
+            "RAXXON", "BANDIT", "LONE_WOLF", "SCAVENGER",
+        ).associateWith { key -> deckDistribution(key).map { it.first } }
+    }
+
+    private fun normalizeDeckKey(deckId: String): String {
+        // Board locations carry their own deck key ("graveyard" -> "GRAVEYARD"), so resolve
+        // through the full location catalog instead of a hand-maintained six-site list.
+        return DowBoard.allLocations.firstOrNull { it.id == deckId }?.deck ?: deckId
     }
 }

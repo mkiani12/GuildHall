@@ -1403,7 +1403,6 @@ fun DowColonyHubScreen(
                                                     locationId = locDef.id,
                                                     strings = strings,
                                                     diameter = 18.dp,
-                                                    fontSize = 9.sp,
                                                 )
                                                 Text(
                                                     text = locName,

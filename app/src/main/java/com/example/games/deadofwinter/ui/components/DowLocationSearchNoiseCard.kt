@@ -301,7 +301,6 @@ fun DowColonyLocationSearchCard(
                                     locationId = activeLocDef.id,
                                     strings = strings,
                                     diameter = 18.dp,
-                                    fontSize = 9.sp,
                                 )
                                 DowAnimatedNoiseBadge(noise = activeLocState.noise, strings = strings)
                             }

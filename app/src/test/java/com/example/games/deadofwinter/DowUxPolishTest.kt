@@ -3,7 +3,9 @@ package com.example.games.deadofwinter
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -441,20 +443,98 @@ class DowUxPolishTest {
     }
 
     @Test
-    fun scarcityStripRendersTheOrderedTypeCounts() {
+    fun scarcityStripShowsOnlyTheFixedPrintedIconOrder() {
+        val strings = DowStrings(isPersian = false)
         composeTestRule.setContent {
             GuildHallTheme(darkTheme = false) {
                 DowScarcityBadge(
                     locationId = DowBoard.POLICE,
-                    strings = DowStrings(isPersian = false),
+                    strings = strings,
                 )
             }
         }
         composeTestRule.onNodeWithTag("dow_scarcity_badge_${DowBoard.POLICE}", useUnmergedTree = true)
             .assertExists()
-        // Top three: Weapons 12, Bullets 11, Tools 4.
-        composeTestRule.onNodeWithText("12", substring = true).assertExists()
-        composeTestRule.onNodeWithText("11", substring = true).assertExists()
+        // Icons, not copy counts: the old strip printed 12 weapons and 11 ammo.
+        composeTestRule.onNodeWithText("12", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("11", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription(
+            "Scarcity: Weapon, Ammo, Tool, Medicine, Junk",
+        ).assertExists()
+
+        // Most common on the left, least common on the right.
+        val order = listOf(
+            DowSymbol.WEAPON,
+            DowSymbol.BULLET,
+            DowSymbol.TOOL,
+            DowSymbol.MEDICINE,
+            DowSymbol.JUNK,
+        )
+        val lefts = order.map { symbol ->
+            composeTestRule.onNodeWithTag(
+                "dow_scarcity_icon_${DowBoard.POLICE}_${symbol.name}",
+                useUnmergedTree = true,
+            ).assertExists().getUnclippedBoundsInRoot().left
+        }
+        lefts.zipWithNext().forEach { (left, right) ->
+            assertTrue("scarcity icons must stay sorted most to least", left < right)
+        }
+    }
+
+    @Test
+    fun scarcityOrderDoesNotChangeWhenAStationIsSearched() {
+        val state = match(seed = 771L)
+        val beforeOrder = DowItems.scarcityOrder(DowBoard.GROCERY)
+        assertEquals(
+            listOf(DowSymbol.FOOD, DowSymbol.JUNK, DowSymbol.SURVIVOR),
+            beforeOrder,
+        )
+        // Expansion sites resolve through their location definition too, not only the six
+        // original board ids (this used to come back empty for the graveyard).
+        assertEquals(
+            listOf(
+                DowSymbol.JUNK,
+                DowSymbol.TOOL,
+                DowSymbol.WEAPON,
+                DowSymbol.FOOD,
+                DowSymbol.FUEL,
+                DowSymbol.MEDICINE,
+            ),
+            DowItems.scarcityOrder(DowBoard.GRAVEYARD),
+        )
+        val beforeDeckSize = state.locations.getValue(DowBoard.GROCERY).itemDeck.size
+        val p1 = state.players.first()
+        val survivor = p1.livingSurvivors().first()
+
+        val search = DowEngine.applyAction(
+            state,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.SEARCH,
+                survivorId = survivor.instanceId,
+                dieIndex = 0,
+                noise = 0,
+            ),
+            Random(5),
+        )
+        assertTrue(search.accepted)
+        assertNotNull(search.state.pendingSearch)
+        val resolve = DowEngine.applyAction(
+            search.state,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.RESOLVE_SEARCH, keepIndex = 0),
+            Random(6),
+        )
+        assertTrue(resolve.accepted)
+
+        assertTrue(
+            "a search must actually consume the live deck",
+            resolve.state.locations.getValue(DowBoard.GROCERY).itemDeck.size < beforeDeckSize,
+        )
+        assertEquals(
+            "scarcity is the printed order, not the remaining deck",
+            beforeOrder,
+            DowItems.scarcityOrder(DowBoard.GROCERY),
+        )
     }
 
     @Test
