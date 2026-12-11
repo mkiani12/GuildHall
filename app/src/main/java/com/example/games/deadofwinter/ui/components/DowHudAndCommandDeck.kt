@@ -956,9 +956,11 @@ fun DowCommandDeckPanel(
 
                 DowDeckTab.OBJECTIVES -> {
                     Column(
+                        // Fill the tab viewport and scroll inside it: a fixed 220dp cap
+                        // cut the crisis board mid-card whenever the deck was taller.
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 220.dp)
+                            .fillMaxHeight()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1026,7 +1028,7 @@ fun DowCommandDeckPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 210.dp)
+                            .fillMaxHeight()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
