@@ -556,6 +556,11 @@ object ShelemEngine {
 
         val chosenIds = chosen.map { it.id }.toSet()
         val remainingHand = declarer.hand.filterNot { it.id in chosenIds }
+        val pickedWidowIds = if (state.widowPickedCardIds.isNotEmpty()) {
+            state.widowPickedCardIds
+        } else {
+            state.dealtWidow.map { it.id }.toSet()
+        }
         val updatedDeclarer = declarer.copy(
             hand = remainingHand,
             captured = declarer.captured + chosen,
@@ -563,7 +568,11 @@ object ShelemEngine {
         val updatedPlayers = state.players.map {
             if (it.seat == declarerSeat) updatedDeclarer else it
         }
-        val logged = state.copy(players = updatedPlayers, discard = chosen).withLog(
+        val logged = state.copy(
+            players = updatedPlayers,
+            discard = chosen,
+            widowPickedCardIds = pickedWidowIds - chosenIds,
+        ).withLog(
             ShelemLogEntry(
                 id = newLogId(),
                 roundNumber = state.roundNumber,
@@ -573,12 +582,14 @@ object ShelemEngine {
             ),
         )
 
-        // All modes (3P, 4P, 5P Partner & 5P Solo) now explicitly declare Hokm
-        // immediately after burying the widow, then MUST lead a card of that Hokm suit.
+        // Five-player Solo is the only table that names Hokm up front. Every
+        // other table starts playing immediately with Hokm unset: the first
+        // suit card led becomes trump (specials cannot open that lead).
+        val fivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
         return ShelemMoveResult.accepted(
             bump(
                 logged.copy(
-                    phase = ShelemPhase.SOLO_TRUMP,
+                    phase = if (fivePlayerSolo) ShelemPhase.SOLO_TRUMP else ShelemPhase.PLAYING,
                     currentSeat = declarerSeat,
                     firstLeadPending = true,
                     trumpSuit = null,
@@ -691,16 +702,14 @@ object ShelemEngine {
         val firstLead = state.currentTrick == null
         if (firstLead && state.firstLeadPending) {
             val declaredTrump = state.trumpSuit
-            if (declaredTrump != null) {
-                val hasDeclaredTrump = player.hand.any { it.suit == declaredTrump }
-                if (hasDeclaredTrump && (card.isSpecial || card.suit != declaredTrump)) {
+            if (!ShelemRulesText.canLeadOpening(card, player.hand, declaredTrump)) {
+                if (declaredTrump != null) {
                     return reject(
                         state,
                         "Your opening lead must be the declared Hokm (${declaredTrump.nameEn}).",
                         "کارت شروع باید از خال حکم اعلام‌شده (${declaredTrump.nameFa}) باشد.",
                     )
                 }
-            } else if (card.isSpecial) {
                 return reject(
                     state,
                     "The opening lead must be a suit card so it can set trump.",
@@ -711,15 +720,12 @@ object ShelemEngine {
         val trick = state.currentTrick
         if (trick != null && trick.plays.isNotEmpty()) {
             val leadId = trick.leadSuit
-            if (!trick.specialLead && leadId != null) {
-                val hasLead = player.hand.any { it.suit == leadId }
-                if (hasLead && card.suit != leadId) {
-                    return reject(
-                        state,
-                        "You must follow ${leadId.nameEn}.",
-                        "باید ${leadId.nameFa} بازی کنید.",
-                    )
-                }
+            if (!ShelemRulesText.canPlayOnLedTrick(card, player.hand, leadId, trick.specialLead)) {
+                return reject(
+                    state,
+                    "You must follow ${leadId?.nameEn.orEmpty()}.",
+                    "باید ${leadId?.nameFa.orEmpty()} بازی کنید.",
+                )
             }
         }
 
@@ -950,13 +956,17 @@ object ShelemEngine {
             if (declaredTrump != null) {
                 val hokmCards = player.hand.filter { !it.isSpecial && it.suit == declaredTrump }
                 if (hokmCards.isNotEmpty()) return hokmCards
+                // Five-player solo declarer void in the declared Hokm may open
+                // with any card (the engine permits specials here too).
+                return player.hand
             }
             return player.hand.filter { !it.isSpecial }.ifEmpty { player.hand }
         }
-        if (trick.specialLead || trick.leadSuit == null) return player.hand
-        val lead = trick.leadSuit
-        val following = player.hand.filter { it.suit == lead }
-        return following.ifEmpty { player.hand }
+        return ShelemRulesText.legalFollowCards(
+            hand = player.hand,
+            leadSuit = trick.leadSuit,
+            specialLead = trick.specialLead,
+        )
     }
 
     fun canAct(state: ShelemMatchState, seat: Int): Boolean = when (state.phase) {
@@ -969,6 +979,25 @@ object ShelemEngine {
         -> state.currentSeat == seat
         ShelemPhase.HAND_SCORING -> true
         ShelemPhase.MATCH_OVER -> false
+    }
+
+    /**
+     * Older local saves could leave a non-solo table waiting in SOLO_TRUMP
+     * after the bury. Current rules start play immediately and let the first
+     * suit lead name Hokm, so migrate those saves instead of stranding them.
+     */
+    fun migrateLegacyTrumpPhase(state: ShelemMatchState): ShelemMatchState {
+        val fivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
+        if (state.phase != ShelemPhase.SOLO_TRUMP || fivePlayerSolo) return state
+        return state.copy(
+            phase = ShelemPhase.PLAYING,
+            currentSeat = state.declarerSeat,
+            firstLeadPending = true,
+            trumpSuit = null,
+            trumpEstablished = false,
+            currentTrick = null,
+            lastTrick = null,
+        )
     }
 
     private fun finishBidding(
@@ -1080,11 +1109,14 @@ object ShelemEngine {
                 it
             }
         }
+        val dealtWidow = state.dealtWidow.ifEmpty { state.widow }
         return ShelemMoveResult.accepted(
             bump(
                 state.copy(
                     players = updatedPlayers,
                     widow = emptyList(),
+                    dealtWidow = dealtWidow,
+                    widowPickedCardIds = dealtWidow.map { it.id }.toSet(),
                     widowTaken = true,
                     phase = ShelemPhase.WIDOW_DISCARD,
                     currentSeat = declarerSeat,
@@ -1185,6 +1217,8 @@ object ShelemEngine {
             partnerSeat = null,
             solo = false,
             widow = widow.toList(),
+            dealtWidow = widow.toList(),
+            widowPickedCardIds = emptySet(),
             discard = emptyList(),
             widowTaken = false,
             trumpSuit = null,

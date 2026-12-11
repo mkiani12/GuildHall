@@ -1,6 +1,7 @@
 package com.example.games.shelem
 
 import com.example.games.shelem.model.ShelemCard
+import com.example.games.shelem.model.ShelemCardKind
 import com.example.games.shelem.model.ShelemDeck
 import com.example.games.shelem.model.ShelemDeckVariant
 import com.example.games.shelem.model.ShelemPlayerCount
@@ -144,6 +145,112 @@ class ShelemRulesTest {
     }
 
     @Test
+    fun specialCardsNeverSatisfyFollowSuitAndOnlyLedSuitIsLegal() {
+        val ledSuit = ShelemSuit.HEARTS
+        val heartAce = ShelemCard.standard(ShelemSuit.HEARTS, ShelemRank.ACE)
+        val clubTwo = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val hand = listOf(ShelemCard.JOKER_BLACK, ShelemCard.JOKER_RED, heartAce, clubTwo)
+
+        assertTrue(ShelemRulesText.mustFollowSuit(hand, ledSuit, specialLead = false))
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(ShelemCard.JOKER_BLACK, hand, ledSuit, specialLead = false),
+        )
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(ShelemCard.JOKER_RED, hand, ledSuit, specialLead = false),
+        )
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(clubTwo, hand, ledSuit, specialLead = false),
+        )
+        assertTrue(
+            ShelemRulesText.canPlayOnLedTrick(heartAce, hand, ledSuit, specialLead = false),
+        )
+        assertEquals(
+            listOf(heartAce.id),
+            ShelemRulesText.legalFollowCards(hand, ledSuit, specialLead = false).map { it.id },
+        )
+    }
+
+    @Test
+    fun voidHandCanPlaySpecialAndSpecialLedTricksAllowAnything() {
+        val clubTwo = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val voidHand = listOf(ShelemCard.JOKER_BLACK, clubTwo)
+        assertFalse(ShelemRulesText.mustFollowSuit(voidHand, ShelemSuit.HEARTS, specialLead = false))
+        assertTrue(
+            ShelemRulesText.canPlayOnLedTrick(ShelemCard.JOKER_BLACK, voidHand, ShelemSuit.HEARTS, specialLead = false),
+        )
+        assertEquals(voidHand, ShelemRulesText.legalFollowCards(voidHand, ShelemSuit.HEARTS, false))
+
+        // A special-led trick has no led suit, so any card may follow.
+        val freeHand = listOf(ShelemCard.standard(ShelemSuit.HEARTS, ShelemRank.ACE), ShelemCard.JOKER_RED)
+        assertFalse(ShelemRulesText.mustFollowSuit(freeHand, leadSuit = null, specialLead = true))
+        assertTrue(ShelemRulesText.canPlayOnLedTrick(ShelemCard.JOKER_RED, freeHand, null, specialLead = true))
+        assertEquals(freeHand, ShelemRulesText.legalFollowCards(freeHand, null, specialLead = true))
+    }
+
+    @Test
+    fun fivePlayerBarcodeNeverSatisfiesFollowSuit() {
+        val spadeTen = ShelemCard.standard(ShelemSuit.SPADES, ShelemRank.TEN)
+        val clubTwo = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val hand = listOf(ShelemCard.BARCODE, spadeTen, clubTwo)
+
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(ShelemCard.BARCODE, hand, ShelemSuit.SPADES, specialLead = false),
+        )
+        assertEquals(
+            listOf(spadeTen.id),
+            ShelemRulesText.legalFollowCards(hand, ShelemSuit.SPADES, specialLead = false).map { it.id },
+        )
+
+        // Void in the led suit: the Barcode is a legal special play.
+        val voidHand = listOf(ShelemCard.BARCODE, clubTwo)
+        assertTrue(
+            ShelemRulesText.canPlayOnLedTrick(ShelemCard.BARCODE, voidHand, ShelemSuit.SPADES, specialLead = false),
+        )
+    }
+
+    @Test
+    fun aSpecialCardWithAStraySuitStillNeverFollows() {
+        // Defensive rule: decoded/legacy states must not let a special card
+        // masquerade as the led suit just because it carries a suit id.
+        val straySuitJoker = ShelemCard(
+            id = "JOKER_RED_STRAY",
+            kind = ShelemCardKind.JOKER_RED,
+            suit = ShelemSuit.HEARTS,
+        )
+        val heartAce = ShelemCard.standard(ShelemSuit.HEARTS, ShelemRank.ACE)
+        val hand = listOf(straySuitJoker, heartAce)
+
+        assertTrue(ShelemRulesText.mustFollowSuit(hand, ShelemSuit.HEARTS, specialLead = false))
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(straySuitJoker, hand, ShelemSuit.HEARTS, specialLead = false),
+        )
+        assertEquals(
+            listOf(heartAce.id),
+            ShelemRulesText.legalFollowCards(hand, ShelemSuit.HEARTS, specialLead = false).map { it.id },
+        )
+    }
+
+    @Test
+    fun openingLeadMustBeSuitCardUnlesFivePlayerSoloDeclaredHokm() {
+        val heartAce = ShelemCard.standard(ShelemSuit.HEARTS, ShelemRank.ACE)
+        val spadeTwo = ShelemCard.standard(ShelemSuit.SPADES, ShelemRank.TWO)
+        val hand = listOf(ShelemCard.JOKER_BLACK, heartAce, spadeTwo)
+
+        // Normal table: Hokm is not declared, so only a suit card may open.
+        assertFalse(ShelemRulesText.canLeadOpening(ShelemCard.JOKER_BLACK, hand, declaredTrumpSuit = null))
+        assertTrue(ShelemRulesText.canLeadOpening(heartAce, hand, declaredTrumpSuit = null))
+
+        // Five-player solo: lead the declared Hokm when held.
+        assertTrue(ShelemRulesText.canLeadOpening(spadeTwo, hand, declaredTrumpSuit = ShelemSuit.SPADES))
+        assertFalse(ShelemRulesText.canLeadOpening(heartAce, hand, declaredTrumpSuit = ShelemSuit.SPADES))
+        assertFalse(ShelemRulesText.canLeadOpening(ShelemCard.JOKER_BLACK, hand, declaredTrumpSuit = ShelemSuit.SPADES))
+
+        // A solo declarer void in the declared Hokm may open with anything.
+        val voidHokm = listOf(ShelemCard.JOKER_BLACK, heartAce)
+        assertTrue(ShelemRulesText.canLeadOpening(ShelemCard.JOKER_BLACK, voidHokm, ShelemSuit.SPADES))
+    }
+
+    @Test
     fun freezeRuleZeroesDefendingPointsAtGoalMinus200WhileAllowingDeclaringAndPenalties() {
         val rules4p = ShelemRules(
             playerCount = ShelemPlayerCount.FOUR,
@@ -179,11 +286,10 @@ class ShelemRulesTest {
             declarer,
             com.example.games.shelem.engine.ShelemBotEngine.chooseDiscard(state, declarer),
         ).state
-        state = com.example.games.shelem.engine.ShelemEngine.declareSoloTrump(
-            state,
-            declarer,
-            com.example.games.shelem.engine.ShelemBotEngine.chooseSoloTrump(state, declarer),
-        ).state
+        // Burial now starts play directly; the first suit lead names Hokm.
+        assertEquals(com.example.games.shelem.model.ShelemPhase.PLAYING, state.phase)
+        assertTrue(state.firstLeadPending)
+        assertTrue(state.trumpSuit == null)
 
         // Place defendingTeam at 820 (frozen!) and declaringTeam at 400
         val preScores = MutableList(2) { 400 }
@@ -237,11 +343,9 @@ class ShelemRulesTest {
             dec5,
             com.example.games.shelem.engine.ShelemBotEngine.chooseDiscard(s5, dec5),
         ).state
-        s5 = com.example.games.shelem.engine.ShelemEngine.declareSoloTrump(
-            s5,
-            dec5,
-            com.example.games.shelem.engine.ShelemBotEngine.chooseSoloTrump(s5, dec5),
-        ).state
+        // Five-player Partner uses the first-lead Hokm rule, not an explicit declaration.
+        assertEquals(com.example.games.shelem.model.ShelemPhase.PLAYING, s5.phase)
+        assertTrue(s5.firstLeadPending)
 
         val initialSeatScores = MutableList(5) { 300 }
         initialSeatScores[partner5] = 850        // Frozen, but on DECLARING side -> still scores/penalizes!

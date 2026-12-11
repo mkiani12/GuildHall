@@ -30,12 +30,23 @@ object ShelemStateCodec {
     /**
      * Network snapshot for one nearby seat: only that player's hand is
      * serialized. Opponents keep their hand counts via opaque placeholder
-     * cards, and the declarer's buried widow is removed until scoring.
+     * cards, the face-down widow is hidden at the start of the hand, and the
+     * declarer's buried widow is removed until scoring.
+     *
+     * The original dealt widow is deliberately empty here until the hand is
+     * scored: it may only be rendered in the end-of-hand summary.
      */
     fun encodeRedactedJson(state: ShelemMatchState, viewerSeat: Int?): String {
         val revealed = state.phase == com.example.games.shelem.model.ShelemPhase.HAND_SCORING ||
             state.phase == com.example.games.shelem.model.ShelemPhase.MATCH_OVER
         val discardIds = state.discard.map { it.id }.toSet()
+        fun hiddenCard(seat: Int, index: Int, prefix: String = "HIDDEN"): com.example.games.shelem.model.ShelemCard =
+            com.example.games.shelem.model.ShelemCard(
+                id = "${prefix}_${seat}_$index",
+                kind = com.example.games.shelem.model.ShelemCardKind.STANDARD,
+                suit = com.example.games.shelem.model.ShelemSuit.CLUBS,
+                rank = com.example.games.shelem.model.ShelemRank.TWO,
+            )
         val redactedPlayers = state.players.map { player ->
             val hideHand = player.seat != viewerSeat
             val hideBuried = player.seat == state.declarerSeat &&
@@ -43,14 +54,7 @@ object ShelemStateCodec {
                 !revealed
             player.copy(
                 hand = if (hideHand) {
-                    List(player.hand.size) { index ->
-                        com.example.games.shelem.model.ShelemCard(
-                            id = "HIDDEN_${player.seat}_$index",
-                            kind = com.example.games.shelem.model.ShelemCardKind.STANDARD,
-                            suit = com.example.games.shelem.model.ShelemSuit.CLUBS,
-                            rank = com.example.games.shelem.model.ShelemRank.TWO,
-                        )
-                    }
+                    List(player.hand.size) { index -> hiddenCard(player.seat, index) }
                 } else {
                     player.hand
                 },
@@ -63,6 +67,19 @@ object ShelemStateCodec {
         }
         val redacted = state.copy(
             players = redactedPlayers,
+            // The facedown widow is never serialized before scoring; only its
+            // card count survives as opaque placeholders.
+            widow = if (revealed || state.widow.isEmpty()) {
+                state.widow
+            } else {
+                state.widow.mapIndexed { index, _ -> hiddenCard(-1, index, "HIDDEN_WIDOW") }
+            },
+            dealtWidow = if (revealed) state.dealtWidow else emptyList(),
+            widowPickedCardIds = if (revealed || viewerSeat == state.declarerSeat) {
+                state.widowPickedCardIds
+            } else {
+                emptySet()
+            },
             discard = if (revealed || viewerSeat == state.declarerSeat) state.discard else emptyList(),
         )
         return encodeJson(redacted)

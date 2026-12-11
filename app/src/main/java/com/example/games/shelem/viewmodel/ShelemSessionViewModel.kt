@@ -767,7 +767,12 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             trickHoldJob = null
             emitDealEvent(next)
         }
-        playActionSfx(action, next, trickJustCompleted = trickJustCompleted)
+        playActionSfx(
+            action,
+            next,
+            trickJustCompleted = trickJustCompleted,
+            trumpEstablishedNow = state.trumpSuit == null && next.trumpSuit != null,
+        )
         syncLocalPersistence(next)
         if (broadcastNearby) {
             sendNearbyStateToAll(next)
@@ -921,11 +926,13 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
 
     fun resumeSavedLocalMatch(): Boolean {
         val record = matchStore.loadLocalMatch(GameCatalog.SHELEM_ID) ?: return false
-        val decoded = ShelemStateCodec.decodeJson(record.stateJson) ?: run {
-            matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
-            _uiState.update { it.copy(savedLocalMatch = null) }
-            return false
-        }
+        val decoded = ShelemStateCodec.decodeJson(record.stateJson)
+            ?.let(ShelemEngine::migrateLegacyTrumpPhase)
+            ?: run {
+                matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
+                _uiState.update { it.copy(savedLocalMatch = null) }
+                return false
+            }
         if (decoded.phase == ShelemPhase.MATCH_OVER || decoded.mode != ShelemPlayMode.PASS_AND_PLAY) {
             matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
             _uiState.update { it.copy(savedLocalMatch = null) }
@@ -1921,11 +1928,14 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         action: ShelemAction,
         next: ShelemMatchState,
         trickJustCompleted: Boolean = false,
+        trumpEstablishedNow: Boolean = false,
     ) {
         val sfx = when {
             !trickJustCompleted &&
                 (next.phase == ShelemPhase.HAND_SCORING || next.phase == ShelemPhase.MATCH_OVER) ->
                 BoardSfx.MILESTONE_FANFARE
+            // The first suit lead now names Hokm, so that play gets the trump cue.
+            action is ShelemAction.PlayCard && trumpEstablishedNow -> BoardSfx.TRADE_ACCEPTED
             action is ShelemAction.PlayCard -> BoardSfx.TILE_PLACE
             action is ShelemAction.Bid -> BoardSfx.SLIDER_TICK
             action is ShelemAction.Pass -> BoardSfx.BUTTON_CLICK

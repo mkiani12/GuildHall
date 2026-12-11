@@ -1,10 +1,16 @@
 package com.example.games.shelem.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -25,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -71,6 +78,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -191,6 +199,42 @@ fun ShelemContractRiskRibbon(
     val brokenLive = state.isContractBrokenLive()
     val doubleLive = state.isDoublePenaltyLive()
     val doubleEligible = state.isDoublePenaltyEligible()
+
+    // Viewer-relative two-sided live bar: viewer side versus opponents.
+    val viewerOnDeclaringSide = state.isDeclaringSeat(viewerSeat)
+    val viewerLivePoints = if (viewerOnDeclaringSide) liveDeclaring else liveDefending
+    val opponentLivePoints = if (viewerOnDeclaringSide) liveDefending else liveDeclaring
+    val liveTotal = viewerLivePoints + opponentLivePoints
+    val viewerShareTarget = if (liveTotal <= 0) 0.5f else viewerLivePoints.toFloat() / liveTotal
+    // Tricks land often, so this stays snappy: a strong ease-out under 200ms. The value
+    // retargets from its current position, so a new trick mid-tween reverses cleanly.
+    val viewerShare by animateFloatAsState(
+        targetValue = viewerShareTarget,
+        animationSpec = tween(
+            durationMillis = 180,
+            easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
+        ),
+        label = "shelem_live_score_share",
+    )
+    // Colour each side by its role, not by the viewer: gold always means declaring,
+    // emerald always means defending, matching the contract pills above.
+    val viewerBarColor = if (viewerOnDeclaringSide) {
+        ShelemPalette.DeclarerCrownGold
+    } else {
+        ShelemPalette.PartnerEmerald
+    }
+    val opponentBarColor = if (viewerOnDeclaringSide) {
+        ShelemPalette.PartnerEmerald
+    } else {
+        ShelemPalette.DeclarerCrownGold
+    }
+    val lastSummary = state.lastRoundSummary ?: state.roundHistory.lastOrNull()
+    val lastHandDeltas = lastSummary?.let { summary ->
+        val declaringTeam = summary.declaringTeam.coerceIn(0, 1)
+        summary.teamScoreDelta.getOrElse(declaringTeam) { 0 } to
+            summary.teamScoreDelta.getOrElse(1 - declaringTeam) { 0 }
+    }
+    fun signed(value: Int): String = if (value > 0) "+$value" else "$value"
 
     Surface(
         onClick = onOpenScoreboard,
@@ -316,6 +360,17 @@ fun ShelemContractRiskRibbon(
                                 },
                                 maxLines = 1,
                             )
+                            if (state.rules.playerCount == ShelemPlayerCount.FIVE &&
+        state.declarerSeat != null &&
+        (state.solo || state.partnerSeat != null)) {
+                                Text(
+                                    text = if (state.solo) strings.soloTeam else strings.partnerTeam,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Black),
+                                    color = if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("shelem_ribbon_team_mode"),
+                                )
+                            }
                         }
                     }
                 }
@@ -424,6 +479,87 @@ fun ShelemContractRiskRibbon(
                         },
                         maxLines = 1,
                     )
+                }
+
+                // Two-sided smooth progress bar: viewer side versus opponents.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .testTag("shelem_live_side_progress_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = "${strings.yourSide} ${strings.digits(viewerLivePoints)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Black),
+                        color = viewerBarColor,
+                        maxLines = 1,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(ShelemPalette.HudPillDark)
+                            .border(0.7.dp, ShelemPalette.HudPillBorder, RoundedCornerShape(999.dp))
+                            .testTag("shelem_live_side_progress_bar"),
+                    ) {
+                        // Scale on the compositor instead of animating layout weights:
+                        // this bar retargets on every trick and must not re-measure.
+                        val share = viewerShare.coerceIn(0.02f, 0.98f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = share
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
+                                .background(viewerBarColor),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = 1f - share
+                                    transformOrigin = TransformOrigin(1f, 0.5f)
+                                }
+                                .background(opponentBarColor.copy(alpha = 0.9f)),
+                        )
+                    }
+                    Text(
+                        text = "${strings.opponents} ${strings.digits(opponentLivePoints)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Black),
+                        color = opponentBarColor,
+                        maxLines = 1,
+                    )
+                }
+
+                // Last-hand chip lives on its own line so its arrival never re-measures the bar.
+                AnimatedVisibility(
+                    visible = lastHandDeltas != null,
+                    enter = fadeIn(tween(durationMillis = 150)) +
+                        scaleIn(initialScale = 0.95f, animationSpec = tween(durationMillis = 150)),
+                    exit = fadeOut(tween(durationMillis = 120)),
+                    modifier = Modifier.padding(top = 3.dp),
+                ) {
+                    val deltas = lastHandDeltas
+                    if (deltas != null) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = ShelemPalette.HudPillDark,
+                            border = BorderStroke(0.8.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.7f)),
+                            modifier = Modifier.testTag("shelem_last_hand_chip"),
+                        ) {
+                            Text(
+                                text = "${strings.lastHandChip} ${signed(deltas.first)}/${signed(deltas.second)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold),
+                                color = ShelemPalette.FiligreeGoldBright,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -821,12 +957,15 @@ fun ShelemRoundTableStage(
                 // Idle / awaiting next lead prompt centered cleanly on the felt
                 val activeName = state.playerAt(state.currentSeat)?.name.orEmpty()
                 val hokmOpening = state.phase == ShelemPhase.PLAYING && state.firstLeadPending && state.trumpSuit != null
+                val firstLeadDeclaresHokm = state.phase == ShelemPhase.PLAYING &&
+                    state.firstLeadPending && state.trumpSuit == null
+                val openingHighlight = hokmOpening || firstLeadDeclaresHokm
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = ShelemPalette.HudPillDark.copy(alpha = 0.88f),
                     border = BorderStroke(
-                        width = if (hokmOpening) 1.3.dp else 1.dp,
-                        color = if (hokmOpening) ShelemPalette.LegalGlowGold else ShelemPalette.HudPillBorder,
+                        width = if (openingHighlight) 1.3.dp else 1.dp,
+                        color = if (openingHighlight) ShelemPalette.LegalGlowGold else ShelemPalette.HudPillBorder,
                     ),
                     modifier = Modifier
                         .offset {
@@ -843,19 +982,29 @@ fun ShelemRoundTableStage(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = if (hokmOpening) {
-                                val t = state.trumpSuit
-                                if (strings.isPersian) {
-                                    "شروع با حکم (${t.symbol} ${t.nameFa})"
-                                } else {
-                                    "Lead Hokm (${t.symbol} ${t.nameEn})"
+                            text = when {
+                                hokmOpening -> {
+                                    val t = state.trumpSuit
+                                    if (strings.isPersian) {
+                                        "شروع با حکم (${t.symbol} ${t.nameFa})"
+                                    } else {
+                                        "Lead Hokm (${t.symbol} ${t.nameEn})"
+                                    }
                                 }
-                            } else {
-                                strings.phaseLabel(state.phase)
+                                firstLeadDeclaresHokm -> strings.firstLeadDeclaresHokm
+                                else -> strings.phaseLabel(state.phase)
                             },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = ShelemPalette.FiligreeGoldBright,
                         )
+                        if (firstLeadDeclaresHokm) {
+                            Text(
+                                text = strings.firstLeadDeclaresHokmHint,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = IvoryCardSurface.copy(alpha = 0.76f),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                         if (activeName.isNotBlank()) {
                             Text(
                                 text = if (strings.isPersian) "نوبت $activeName" else "$activeName's turn",
@@ -1167,6 +1316,14 @@ private fun ShelemTableSeatNode(
     val isTeammate = state.rules.playerCount == com.example.games.shelem.model.ShelemPlayerCount.FOUR &&
         state.playerAt(viewerSeat)?.teamId == player.teamId
     val isFrozen = state.isSeatFrozen(player.seat)
+    val isFivePlayer = state.rules.playerCount == ShelemPlayerCount.FIVE &&
+        state.declarerSeat != null &&
+        (state.solo || state.partnerSeat != null)
+    val fivePlayerMode = if (isFivePlayer) {
+        if (state.solo) strings.soloTeam else strings.partnerTeam
+    } else {
+        null
+    }
 
     val pulseTransition = rememberInfiniteTransition(label = "shelem_seat_pulse_${player.seat}")
     val pulseAlpha by pulseTransition.animateFloat(
@@ -1197,6 +1354,14 @@ private fun ShelemTableSeatNode(
         else -> ShelemPalette.seatAccent(player.seat)
     }
     val subline = when {
+        isFivePlayer && state.solo && isDeclarer ->
+            if (strings.isPersian) "★ تنها·${strings.digits(player.handSize)}" else "★ Solo·${player.handSize}"
+        isFivePlayer && isDeclarer ->
+            if (strings.isPersian) "★ حاکم·${strings.digits(player.handSize)}" else "★ Decl·${player.handSize}"
+        isFivePlayer && isPartner ->
+            if (strings.isPersian) "شریک·${strings.digits(player.handSize)}" else "Partner·${player.handSize}"
+        isFivePlayer ->
+            if (strings.isPersian) "مدافع·${strings.digits(player.handSize)}" else "Defender·${player.handSize}"
         isDeclarer -> if (strings.isPersian) "★ حاکم·${strings.digits(player.handSize)}" else "★ Decl·${player.handSize}"
         isPartner -> if (strings.isPersian) "شریک·${strings.digits(player.handSize)}" else "Part·${player.handSize}"
         isTeammate -> if (strings.isPersian) "یار·${strings.digits(player.handSize)}" else "Ally·${player.handSize}"
@@ -1362,6 +1527,28 @@ private fun ShelemTableSeatNode(
                 hasPassed = hasPassed,
                 strings = strings,
             )
+        } else if (fivePlayerMode != null) {
+            // Five-player partner (3 vs 2) versus solo (1 vs 4) table badge.
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = ShelemPalette.HudPillDark,
+                border = BorderStroke(
+                    1.dp,
+                    if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
+                ),
+                modifier = Modifier.testTag("shelem_seat_mode_badge_${player.seat}"),
+            ) {
+                Text(
+                    text = fivePlayerMode,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 7.5.sp,
+                        fontWeight = FontWeight.Black,
+                    ),
+                    color = if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+            }
         }
     }
 }
@@ -1381,9 +1568,16 @@ private fun ShelemViewerSouthAnchor(
     val isDeclarer = state.declarerSeat == player.seat
     val isPartner = !state.solo && state.partnerSeat == player.seat
     val isFrozen = state.isSeatFrozen(player.seat)
+    val fivePlayerMode = if (state.rules.playerCount == ShelemPlayerCount.FIVE &&
+        state.declarerSeat != null &&
+        (state.solo || state.partnerSeat != null)) {
+        if (state.solo) strings.soloTeam else strings.partnerTeam
+    } else {
+        null
+    }
 
     val hasContent = isBidding && (isHighestBidder || priorBid != null || hasPassed) ||
-        isDeclarer || isPartner || isFrozen || state.usesIndividualScores()
+        isDeclarer || isPartner || isFrozen || state.usesIndividualScores() || fivePlayerMode != null
     if (!hasContent) return
 
     Row(
@@ -1410,15 +1604,30 @@ private fun ShelemViewerSouthAnchor(
                     if (isDeclarer) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
                 ),
             ) {
+                val modeSuffix = fivePlayerMode?.let { " · $it" }.orEmpty()
                 Text(
                     text = if (isDeclarer) {
-                        if (strings.isPersian) "★ شما حاکمید" else "★ You are Declarer"
+                        if (strings.isPersian) "★ شما حاکمید$modeSuffix" else "★ You are Declarer$modeSuffix"
                     } else {
-                        if (strings.isPersian) "شما شریک هستید" else "You are Partner"
+                        if (strings.isPersian) "شما شریک هستید$modeSuffix" else "You are Partner$modeSuffix"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Black),
                     color = if (isDeclarer) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                )
+            }
+        } else if (fivePlayerMode != null) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = ShelemPalette.HudPillDark,
+                border = BorderStroke(1.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.65f)),
+                modifier = Modifier.testTag("shelem_viewer_team_mode"),
+            ) {
+                Text(
+                    text = fivePlayerMode,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                    color = if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }
@@ -1947,6 +2156,13 @@ fun ShelemFloatingActionDock(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = IvoryCardSurface.copy(alpha = 0.78f),
                                 )
+                                if (state.widowPickedCardIds.isNotEmpty()) {
+                                    Text(
+                                        text = strings.widowPickedLegend,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                        color = ShelemPalette.LegalGlowGold.copy(alpha = 0.9f),
+                                    )
+                                }
                             }
                             Button(
                                 onClick = {
@@ -1972,7 +2188,17 @@ fun ShelemFloatingActionDock(
                 }
 
                 ShelemPhase.SOLO_TRUMP -> {
-                    if (!canAct) {
+                    val isFiveSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
+                    if (!isFiveSolo) {
+                        // Explicit Hokm declaration is a five-player solo rule only.
+                        Text(
+                            text = strings.firstLeadDeclaresHokm,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = ShelemPalette.FiligreeGoldBright,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else if (!canAct) {
                         val declarerName = state.declarer?.name.orEmpty()
                         Text(
                             text = if (strings.isPersian) "$declarerName در حال اعلام خال حکم…" else "$declarerName is declaring Hokm…",
@@ -1984,7 +2210,6 @@ fun ShelemFloatingActionDock(
                     } else {
                         val hand = state.playerAt(seat)?.hand.orEmpty()
                         val hasStandardCards = hand.any { !it.isSpecial }
-                        val isFiveSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = if (strings.isPersian) {
@@ -1995,17 +2220,11 @@ fun ShelemFloatingActionDock(
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = ShelemPalette.FiligreeGoldBright,
                             )
-                            if (isFiveSolo) {
-                                Text(
-                                    text = if (strings.isPersian) {
-                                        "تک‌نفره ۵نفره: تک‌حکم‌های حریفان پس از اعلام نمایان می‌شود."
-                                    } else {
-                                        "5P Solo: opponents' singleton trumps reveal automatically."
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = IvoryCardSurface.copy(alpha = 0.78f),
-                                )
-                            }
+                            Text(
+                                text = strings.soloTrumpHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = IvoryCardSurface.copy(alpha = 0.78f),
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

@@ -235,8 +235,12 @@ object ShelemBotEngine {
         }
 
         // Void in the led suit: a low trump is usually the cheapest ruff.
+        // Specials never count as following, so only standard cards are
+        // checked here.
         val lead = trick.leadSuit
-        if (!trick.specialLead && lead != null && player.hand.none { it.suit == lead }) {
+        if (!trick.specialLead && lead != null &&
+            player.hand.none { !it.isSpecial && it.suit == lead }
+        ) {
             val trumps = winners.filter { it.suit == state.trumpSuit }
             if (trumps.isNotEmpty() && points > 0) {
                 return trumps.maxByOrNull { it.normalStrength } ?: trumps.first()
@@ -264,14 +268,44 @@ object ShelemBotEngine {
         if (declaring && trumpsInPlay > 0 && ownTrumps.isNotEmpty()) {
             return ShelemBotHeuristics.highest(ownTrumps) ?: ownTrumps.first()
         }
-        val safeAces = legal.filter { it.rank?.id == "A" || it.rank?.id == "10" }
-        if (safeAces.isNotEmpty()) {
-            return safeAces.minByOrNull { it.normalStrength } ?: safeAces.first()
-        }
         val avoidSuits = knowledge.voids
             .filterKeys { it != player.seat }
             .flatMap { it.value }
             .toSet()
+        // 5P-solo declarer has no partner: every known void here is a
+        // defender who can ruff, so skip a blind A/10 cash into those suits
+        // and fall through to the void-avoiding low lead below. Uses only
+        // the public solo flag and full-history inferred voids, never a
+        // hidden hand.
+        val isFiveSoloDeclarer = state.rules.playerCount == ShelemPlayerCount.FIVE &&
+            state.solo &&
+            player.teamId == state.declaringTeam
+        // 5P-partnered declaring side faces void-coordinated 3-way defense:
+        // skip a blind A/10 cash into a suit where any defender is known void
+        // from full trick history, falling through to the void-avoiding low
+        // lead. Uses only public teamIds and inferred voids, never a hidden hand.
+        val isFivePartneredDeclarer = state.rules.playerCount == ShelemPlayerCount.FIVE &&
+            !state.solo &&
+            player.teamId == state.declaringTeam
+        // 3P solo declarer faces 1-vs-2 void-coordinated ruffs: skip a blind
+        // A/10 cash into a suit where any defender is known void from full
+        // trick history, falling through to the void-avoiding low lead.
+        // Uses only public teamIds and inferred voids, never a hidden hand.
+        val isThreeDeclarer = state.rules.playerCount == ShelemPlayerCount.THREE &&
+            player.teamId == state.declaringTeam
+        val defenderVoidSuits = knowledge.voids
+            .filterKeys { seat -> state.playerAt(seat)?.teamId != player.teamId }
+            .flatMap { it.value }
+            .toSet()
+        val safeAces = legal.filter { it.rank?.id == "A" || it.rank?.id == "10" }
+            .filterNot { card ->
+                (isFiveSoloDeclarer && card.suit != null && card.suit in avoidSuits) ||
+                    (isFivePartneredDeclarer && card.suit != null && card.suit in defenderVoidSuits) ||
+                    (isThreeDeclarer && card.suit != null && card.suit in defenderVoidSuits)
+            }
+        if (safeAces.isNotEmpty()) {
+            return safeAces.minByOrNull { it.normalStrength } ?: safeAces.first()
+        }
         val candidates = legal.filter { !it.isSpecial && it.suit !in avoidSuits }
         return ShelemBotHeuristics.lowest(candidates.ifEmpty { legal }) ?: legal.first()
     }
@@ -284,11 +318,15 @@ object ShelemBotEngine {
     ): ShelemCard {
         val knowledge = ShelemBotKnowledge.fromState(state, player.seat)
         val botTeam = player.teamId
+        // 5P-solo faces 4 unteamed defenders, so rare void/singleton layouts
+        // need denser coverage than the 16/24/36 ladder; +12 uses only the
+        // public solo flag and legal size, never a hidden hand.
+        val isFiveSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
         val sampleCount = when {
             legal.size >= 12 -> 16
             legal.size >= 8 -> 24
             else -> 36
-        }
+        } + if (isFiveSolo) 12 else 0
         val totalCards = state.players.sumOf { it.hand.size }
         val worlds = buildList {
             repeat(sampleCount) {

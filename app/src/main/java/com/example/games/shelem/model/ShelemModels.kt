@@ -606,6 +606,10 @@ data class ShelemMatchState(
     val partnerSeat: Int? = null,
     val solo: Boolean = false,
     val widow: List<ShelemCard> = emptyList(),
+    /** The face-down widow exactly as it was dealt. Revealed only on the hand summary. */
+    val dealtWidow: List<ShelemCard> = emptyList(),
+    /** Dealt-widow cards the declarer picked up and still holds (hand highlight). */
+    val widowPickedCardIds: Set<String> = emptySet(),
     val discard: List<ShelemCard> = emptyList(),
     val widowTaken: Boolean = false,
     val trumpSuit: ShelemSuit? = null,
@@ -894,6 +898,63 @@ object ShelemRulesText {
             return 100 + card.normalStrength
         }
         return 0
+    }
+
+    /**
+     * True when the hand must follow the led suit. Special trump cards
+     * (Black/Red Joker, 5P Barcode) never satisfy follow-suit, and a
+     * special-led trick has no led suit at all, so anything may be played.
+     */
+    fun mustFollowSuit(
+        hand: List<ShelemCard>,
+        leadSuit: ShelemSuit?,
+        specialLead: Boolean,
+    ): Boolean {
+        if (specialLead || leadSuit == null) return false
+        return hand.any { !it.isSpecial && it.suit == leadSuit }
+    }
+
+    /** Cards the hand may legally play while following the trick's lead. */
+    fun legalFollowCards(
+        hand: List<ShelemCard>,
+        leadSuit: ShelemSuit?,
+        specialLead: Boolean,
+    ): List<ShelemCard> {
+        if (!mustFollowSuit(hand, leadSuit, specialLead)) return hand
+        return hand.filter { !it.isSpecial && it.suit == leadSuit }
+    }
+
+    /**
+     * Whether [card] may be played into a trick that already has a lead.
+     * A holder of the led suit must play that suit, and a special card never
+     * counts as the led suit even if a decoded state gives it a stray suit id.
+     */
+    fun canPlayOnLedTrick(
+        card: ShelemCard,
+        hand: List<ShelemCard>,
+        leadSuit: ShelemSuit?,
+        specialLead: Boolean,
+    ): Boolean {
+        if (!mustFollowSuit(hand, leadSuit, specialLead)) return true
+        return !card.isSpecial && card.suit == leadSuit
+    }
+
+    /**
+     * Opening-lead rule after burial:
+     *  - Five-player solo: Hokm was declared up front, so lead it when held;
+     *    a declarer void in Hokm may open with anything (including specials).
+     *  - Every other table: Hokm is not declared yet, so only a suit card can
+     *    open the hand; its suit becomes trump.
+     */
+    fun canLeadOpening(
+        card: ShelemCard,
+        hand: List<ShelemCard>,
+        declaredTrumpSuit: ShelemSuit?,
+    ): Boolean {
+        if (declaredTrumpSuit == null) return !card.isSpecial
+        val holdsDeclaredTrump = hand.any { !it.isSpecial && it.suit == declaredTrumpSuit }
+        if (!holdsDeclaredTrump) return true
+        return !card.isSpecial && card.suit == declaredTrumpSuit
     }
 
     fun trickWinner(

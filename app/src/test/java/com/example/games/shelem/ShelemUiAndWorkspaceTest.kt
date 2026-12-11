@@ -276,8 +276,9 @@ class ShelemUiAndWorkspaceTest {
             declarer,
             match.playerAt(declarer)!!.hand.take(match.rules.widowSize).map { it.id },
         ).state
-        val hokm = com.example.games.shelem.engine.ShelemBotEngine.chooseSoloTrump(match, declarer)
-        match = ShelemEngine.declareSoloTrump(match, declarer, hokm).state
+        assertEquals(com.example.games.shelem.model.ShelemPhase.PLAYING, match.phase)
+        assertTrue(match.firstLeadPending)
+        assertTrue(match.trumpSuit == null)
 
         var cleared = false
         val uiState = ShelemUiState(
@@ -373,6 +374,223 @@ class ShelemUiAndWorkspaceTest {
         composeTestRule.runOnUiThread { handState.value = eightCards }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("shelem_hand_single_row").assertIsDisplayed()
+    }
+
+    @Test
+    fun widowPickedCardsShowGoldWidowBadgeInHand() {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
+                seats = listOf(
+                    ShelemSeatDraft("p0", "Host", isBot = false),
+                    ShelemSeatDraft("p1", "East", isBot = true),
+                    ShelemSeatDraft("p2", "North", isBot = true),
+                    ShelemSeatDraft("p3", "West", isBot = true),
+                ),
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_widow_badge",
+            random = Random(93L),
+        )
+        val cards = match.players.first().hand.take(6)
+        val widowPicked = setOf(cards.first().id)
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                com.example.games.shelem.ui.components.ShelemFannedHand(
+                    cards = cards,
+                    legalCardIds = emptySet(),
+                    selectedBuryIds = emptySet(),
+                    raisedCardId = null,
+                    trumpSuit = null,
+                    deckSkin = com.example.games.shelem.ui.theme.ShelemDeckSkin.GILDED_PARLOR,
+                    isPersian = false,
+                    isBuryMode = false,
+                    canInteract = false,
+                    onRaiseCard = {},
+                    onPlayCard = {},
+                    onToggleBuryCard = {},
+                    widowPickedIds = widowPicked,
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithTag("shelem_widow_badge_${cards.first().id}", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun handSummaryShowsDealtAndBuriedWidowSections() {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
+                seats = listOf(
+                    ShelemSeatDraft("p0", "Host", isBot = false),
+                    ShelemSeatDraft("p1", "East", isBot = true),
+                    ShelemSeatDraft("p2", "North", isBot = true),
+                    ShelemSeatDraft("p3", "West", isBot = true),
+                ),
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_summary_widows",
+            random = Random(94L),
+        )
+        val dealtWidow = match.widow
+        val buried = match.players.first().hand.take(match.rules.widowSize)
+        val summary = com.example.games.shelem.model.ShelemRoundSummary(
+            roundNumber = 1,
+            declarerSeat = 0,
+            partnerSeat = null,
+            solo = false,
+            bid = 100,
+            trumpSuit = com.example.games.shelem.model.ShelemSuit.SPADES,
+            declaringTeam = 0,
+            teamCardPoints = listOf(50, 50),
+            teamTrickCounts = listOf(6, 7),
+            teamEarnedPoints = listOf(80, 85),
+            teamScoreDelta = listOf(80, 85),
+            contractMade = false,
+            slam = false,
+            doubleNegative = false,
+            cumulativeScores = listOf(80, 85),
+        )
+        val scoringState = match.copy(
+            phase = com.example.games.shelem.model.ShelemPhase.HAND_SCORING,
+            declarerSeat = 0,
+            partnerSeat = null,
+            solo = false,
+            dealtWidow = dealtWidow,
+            discard = buried,
+            lastRoundSummary = summary,
+            currentSeat = null,
+            currentTrick = null,
+            trumpSuit = com.example.games.shelem.model.ShelemSuit.SPADES,
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemMatchWorkspaceScreen(
+                    uiState = ShelemUiState(
+                        localPlayerId = "p0",
+                        matchState = scoringState,
+                        viewingSeat = 0,
+                    ),
+                    soundEnabled = true,
+                    isCurrentUserHost = true,
+                    roomChatState = RoomChatUiState(),
+                    currentUid = "",
+                    onToggleSound = {},
+                    onDispatchAction = {},
+                    onDismissPrivacyCurtain = {},
+                    onSelectTableTheme = {},
+                    onSelectDeckSkin = {},
+                    onClearError = {},
+                    onClearBanner = {},
+                    onClearDramaticCue = {},
+                    onSendRoomChat = {},
+                    onClearRoomChatError = {},
+                    onMarkRoomChatRead = {},
+                    onRestartLocalMatch = {},
+                    onLeaveTable = {},
+                    onTerminateHostMatch = {},
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithTag("shelem_summary_dealt_widow", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("shelem_summary_buried_widow", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun fivePlayerPartnerAndSoloRenderDistinctTeamBadges() {
+        val base = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS),
+                seats = (0 until 5).map { index ->
+                    ShelemSeatDraft("p$index", "P$index", isBot = index != 0)
+                },
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_team_badges",
+            random = Random(95L),
+        )
+        val partnerState = base.copy(
+            phase = com.example.games.shelem.model.ShelemPhase.PLAYING,
+            declarerSeat = 0,
+            partnerSeat = 1,
+            solo = false,
+            currentSeat = 2,
+            trumpSuit = com.example.games.shelem.model.ShelemSuit.SPADES,
+            firstLeadPending = false,
+            players = base.players.map { player ->
+                if (player.seat == 0 || player.seat == 1) {
+                    player.copy(
+                        teamId = 0,
+                        isDeclarer = player.seat == 0,
+                        isPartner = player.seat == 1,
+                    )
+                } else {
+                    player.copy(teamId = 1)
+                }
+            },
+        )
+        val soloState = partnerState.copy(
+            partnerSeat = null,
+            solo = true,
+            players = partnerState.players.map { player ->
+                player.copy(
+                    teamId = if (player.seat == 0) 0 else 1,
+                    isDeclarer = player.seat == 0,
+                    isPartner = false,
+                )
+            },
+        )
+        val activeMatch = androidx.compose.runtime.mutableStateOf(partnerState)
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemMatchWorkspaceScreen(
+                    uiState = ShelemUiState(
+                        localPlayerId = "p0",
+                        matchState = activeMatch.value,
+                        viewingSeat = 0,
+                    ),
+                    soundEnabled = true,
+                    isCurrentUserHost = true,
+                    roomChatState = RoomChatUiState(),
+                    currentUid = "",
+                    onToggleSound = {},
+                    onDispatchAction = {},
+                    onDismissPrivacyCurtain = {},
+                    onSelectTableTheme = {},
+                    onSelectDeckSkin = {},
+                    onClearError = {},
+                    onClearBanner = {},
+                    onClearDramaticCue = {},
+                    onSendRoomChat = {},
+                    onClearRoomChatError = {},
+                    onMarkRoomChatRead = {},
+                    onRestartLocalMatch = {},
+                    onLeaveTable = {},
+                    onTerminateHostMatch = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_ribbon_team_mode", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_hud_team_mode").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.runOnUiThread { activeMatch.value = soloState }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("shelem_ribbon_team_mode", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_hud_team_mode").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
