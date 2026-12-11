@@ -760,6 +760,31 @@ class ShelemEngineTest {
     }
 
     @Test
+    fun lastHandTricksSurviveTheNextDeal() {
+        val base = ShelemEngine.createMatch(config(4, true), "last-hand-tricks", random = Random(19))
+        val trick = ShelemTrick(
+            index = 0,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(
+                ShelemPlay(0, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)),
+                ShelemPlay(1, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.THREE)),
+                ShelemPlay(2, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.FOUR)),
+                ShelemPlay(3, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.ACE)),
+            ),
+            leadSuit = ShelemSuit.CLUBS,
+            winnerSeat = 3,
+            points = 15,
+        )
+        val scored = base.copy(
+            phase = ShelemPhase.HAND_SCORING,
+            lastHandTricks = listOf(trick),
+        )
+        val next = ShelemEngine.nextHand(scored, random = Random(23)).state
+        assertEquals("the recap must survive dealing the next hand", listOf(trick), next.lastHandTricks)
+    }
+
+    @Test
     fun passingRemovesASeatFromTheRestOfTheAuction() {
         var state = ShelemEngine.createMatch(config(4, true), "pass-lock", random = Random(11))
         val opener = state.bidding!!.currentSeat

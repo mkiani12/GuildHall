@@ -616,9 +616,24 @@ class ShelemUiAndWorkspaceTest {
             doubleNegative = false,
             cumulativeScores = listOf(-110, 75),
         )
+        val playedTrick = com.example.games.shelem.model.ShelemTrick(
+            index = 0,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(
+                com.example.games.shelem.model.ShelemPlay(0, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)),
+                com.example.games.shelem.model.ShelemPlay(1, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.THREE)),
+                com.example.games.shelem.model.ShelemPlay(2, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.FOUR)),
+                com.example.games.shelem.model.ShelemPlay(3, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.ACE)),
+            ),
+            leadSuit = ShelemSuit.CLUBS,
+            winnerSeat = 3,
+            points = 15,
+        )
         val state = match.copy(
             roundHistory = listOf(summary),
             lastRoundSummary = summary,
+            lastHandTricks = listOf(playedTrick),
             teamScores = listOf(-110, 75),
         )
 
@@ -636,6 +651,10 @@ class ShelemUiAndWorkspaceTest {
         composeTestRule.onNodeWithTag("shelem_last_hand_content", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithText("Hand 2", substring = true).assertExists()
         composeTestRule.onNodeWithText("Contract Set", substring = true).assertExists()
+        // Trick-by-trick cards: 2C, 3C, 4C, AC of clubs in order.
+        composeTestRule.onNodeWithTag("shelem_last_hand_tricks", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("2♣", substring = true).assertExists()
+        composeTestRule.onNodeWithText("A♣", substring = true).assertExists()
     }
 
     @Test

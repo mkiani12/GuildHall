@@ -652,6 +652,9 @@ data class ShelemMatchState(
     val currentTrick: ShelemTrick? = null,
     val lastTrick: ShelemTrick? = null,
     val completedTricks: List<ShelemTrick> = emptyList(),
+    /** Every trick of the most recently finished hand, kept for the Last-hand recap.
+     * Replaced when the next hand finishes, so only one hand of history is held. */
+    val lastHandTricks: List<ShelemTrick> = emptyList(),
     val forcedPlays: List<ShelemForcedPlay> = emptyList(),
     val teamScores: List<Int> = listOf(0, 0),
     val lastRoundSummary: ShelemRoundSummary? = null,

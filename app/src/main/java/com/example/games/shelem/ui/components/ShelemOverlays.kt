@@ -1856,6 +1856,65 @@ private fun ShelemLastHandContent(
             )
         }
 
+        // Every card played in that hand, trick by trick — the recap the table asked for.
+        val playedTricks = state.lastHandTricks
+        if (playedTricks.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shelem_last_hand_tricks"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = if (strings.isPersian) "کارت‌های بازی‌شده" else "Cards played",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = BurnishedGold,
+                )
+                playedTricks.sortedBy { it.index }.forEach { trick ->
+                    val winnerName = trick.winnerSeat?.let { state.playerAt(it)?.name }.orEmpty()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("shelem_last_hand_trick_${trick.index}"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = buildString {
+                                append(if (strings.isPersian) "دست ${strings.digits(trick.index + 1)}" else "Trick ${trick.index + 1}")
+                                if (winnerName.isNotBlank()) {
+                                    append(" · ")
+                                    append(if (strings.isPersian) "برنده $winnerName" else "won by $winnerName")
+                                }
+                                append(" · ")
+                                append(strings.digits(trick.points))
+                                append(if (strings.isPersian) " امتیاز" else " pts")
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = ShelemPalette.FiligreeGoldBright,
+                        )
+                        val playsLine = trick.plays.joinToString(separator = "   ") { play ->
+                            val name = state.playerAt(play.seat)?.name.orEmpty()
+                            val cardLabel = if (strings.isPersian) {
+                                "${play.card.displayRankFa}${play.card.suit?.symbol.orEmpty()}"
+                            } else {
+                                "${play.card.displayRankEn}${play.card.suit?.symbol.orEmpty()}"
+                            }
+                            val marker = if (play.seat == trick.winnerSeat) "★ " else ""
+                            "$marker$name: $cardLabel"
+                        }
+                        Text(
+                            text = playsLine,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
         if (state.dealtWidow.isNotEmpty() || state.discard.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 state.dealtWidow.takeIf { it.isNotEmpty() }?.let { widow ->

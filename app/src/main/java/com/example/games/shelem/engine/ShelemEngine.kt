@@ -1417,6 +1417,9 @@ object ShelemEngine {
             teamScores = cumulative,
             seatScores = seatCumulative,
             lastRoundSummary = summary,
+            // The played cards of this hand, kept for the Last-hand recap until the next
+            // hand finishes and overwrites it.
+            lastHandTricks = state.completedTricks,
             roundHistory = updatedHistory,
             phase = nextPhase,
             currentSeat = null,
