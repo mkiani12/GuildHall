@@ -461,7 +461,26 @@ object ShelemEngine {
                     targetSeat = declarerSeat,
                 ),
             )
-            return beginWidow(accepted, nowEpochMs)
+            // The bury already happened, so accepting a partner starts play at once.
+            return ShelemMoveResult.accepted(
+                bump(
+                    accepted.copy(
+                        phase = ShelemPhase.PLAYING,
+                        currentSeat = declarerSeat,
+                        partnerState = state.partnerState?.copy(
+                            pendingCandidateSeat = null,
+                            partnerSeat = seat,
+                            solo = false,
+                        ),
+                        firstLeadPending = true,
+                        trumpSuit = null,
+                        trumpEstablished = false,
+                        currentTrick = null,
+                        lastTrick = null,
+                    ),
+                    nowEpochMs,
+                ),
+            )
         }
 
         val declined = partnerState.copy(
@@ -507,14 +526,40 @@ object ShelemEngine {
     ): ShelemMoveResult {
         if (
             state.phase != ShelemPhase.PARTNER_SELECTION &&
-            state.phase != ShelemPhase.PARTNER_RESPONSE
+            state.phase != ShelemPhase.PARTNER_RESPONSE &&
+            state.phase != ShelemPhase.WIDOW_DISCARD
         ) {
-            return reject(state, "Solo can only be declared before the widow.", "تنها بازی فقط پیش از برداشتن زمین ممکن است.")
+            return reject(state, "Solo can be declared only around the widow and partner call.", "تنها بازی فقط در مرحله زمین و انتخاب شریک ممکن است.")
         }
         val declarerSeat = state.declarerSeat
             ?: return reject(state, "The declarer is missing.", "حاکم مشخص نیست.")
         if (seat != declarerSeat) {
             return reject(state, "Only the declarer can go solo.", "فقط حاکم می‌تواند تنها بازی کند.")
+        }
+        if (state.phase == ShelemPhase.WIDOW_DISCARD) {
+            // Solo declared after seeing the widow: mark it, then finish the bury.
+            val partnership = assignPartnership(
+                state = state,
+                declarerSeat = declarerSeat,
+                partnerSeat = null,
+                solo = true,
+            )
+            return ShelemMoveResult.accepted(
+                bump(
+                    partnership.copy(
+                        phase = ShelemPhase.WIDOW_DISCARD,
+                        currentSeat = declarerSeat,
+                    ).withLog(
+                        ShelemLogEntry(
+                            id = newLogId(),
+                            roundNumber = state.roundNumber,
+                            kind = ShelemLogKind.SOLO,
+                            seat = declarerSeat,
+                        ),
+                    ),
+                    nowEpochMs,
+                ),
+            )
         }
         return beginSolo(state, declarerSeat, nowEpochMs)
     }
@@ -585,12 +630,26 @@ object ShelemEngine {
         // Five-player Solo is the only table that names Hokm up front. Every
         // other table starts playing immediately with Hokm unset: the first
         // suit card led becomes trump (specials cannot open that lead).
-        val fivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
+        val fivePlayer = state.rules.playerCount == ShelemPlayerCount.FIVE
+        val needsPartnerCall = fivePlayer &&
+            state.rules.fivePlayerCouldPartner &&
+            !state.solo &&
+            state.partnerSeat == null
+        val nextPhase = when {
+            fivePlayer && state.solo -> ShelemPhase.SOLO_TRUMP
+            needsPartnerCall -> ShelemPhase.PARTNER_SELECTION
+            else -> ShelemPhase.PLAYING
+        }
         return ShelemMoveResult.accepted(
             bump(
                 logged.copy(
-                    phase = if (fivePlayerSolo) ShelemPhase.SOLO_TRUMP else ShelemPhase.PLAYING,
+                    phase = nextPhase,
                     currentSeat = declarerSeat,
+                    partnerState = if (needsPartnerCall) {
+                        ShelemPartnerState(declarerSeat = declarerSeat)
+                    } else {
+                        state.partnerState
+                    },
                     firstLeadPending = true,
                     trumpSuit = null,
                     trumpEstablished = false,
@@ -1064,23 +1123,15 @@ object ShelemEngine {
             }
 
             ShelemPlayerCount.FIVE -> {
-                if (state.rules.fivePlayerCouldPartner) {
-                    val partnerState = ShelemPartnerState(declarerSeat = declarerSeat)
-                    return ShelemMoveResult.accepted(
-                        bump(
-                            updated.copy(
-                                phase = ShelemPhase.PARTNER_SELECTION,
-                                currentSeat = declarerSeat,
-                                partnerState = partnerState,
-                                solo = false,
-                                partnerSeat = null,
-                            ),
-                            nowEpochMs,
-                        ),
-                    )
-                }
-                return beginSolo(updated, declarerSeat, nowEpochMs)
-            }
+                // Five-player order: the declarer takes and buries the widow first,
+                // then decides whether to call a partner or play solo.
+                updated = assignPartnership(
+                    state = updated,
+                    declarerSeat = declarerSeat,
+                    partnerSeat = null,
+                    solo = false,
+                )
+                return beginWidow(updated, nowEpochMs)}
         }
     }
 
@@ -1103,7 +1154,27 @@ object ShelemEngine {
                 seat = declarerSeat,
             ),
         )
-        return beginWidow(logged, nowEpochMs)
+        if (!state.widowTaken) return beginWidow(logged, nowEpochMs)
+        val fiveSolo = state.rules.playerCount == ShelemPlayerCount.FIVE
+        return ShelemMoveResult.accepted(
+            bump(
+                logged.copy(
+                    phase = if (fiveSolo) ShelemPhase.SOLO_TRUMP else ShelemPhase.PLAYING,
+                    currentSeat = declarerSeat,
+                    partnerState = state.partnerState?.copy(
+                        pendingCandidateSeat = null,
+                        partnerSeat = null,
+                        solo = true,
+                    ),
+                    firstLeadPending = true,
+                    trumpSuit = null,
+                    trumpEstablished = false,
+                    currentTrick = null,
+                    lastTrick = null,
+                ),
+                nowEpochMs,
+            ),
+        )
     }
 
     private fun beginWidow(

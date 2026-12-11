@@ -773,13 +773,13 @@ class ShelemRulesTest {
             if (s == dec5) break
             s5 = com.example.games.shelem.engine.ShelemEngine.passBid(s5, s).state
         }
-        s5 = com.example.games.shelem.engine.ShelemEngine.proposePartner(s5, dec5, partner5).state
-        s5 = com.example.games.shelem.engine.ShelemEngine.respondPartner(s5, partner5, true).state
         s5 = com.example.games.shelem.engine.ShelemEngine.discardWidow(
             s5,
             dec5,
             com.example.games.shelem.engine.ShelemBotEngine.chooseDiscard(s5, dec5),
         ).state
+        s5 = com.example.games.shelem.engine.ShelemEngine.proposePartner(s5, dec5, partner5).state
+        s5 = com.example.games.shelem.engine.ShelemEngine.respondPartner(s5, partner5, true).state
         // Five-player Partner uses the first-lead Hokm rule, not an explicit declaration.
         assertEquals(com.example.games.shelem.model.ShelemPhase.PLAYING, s5.phase)
         assertTrue(s5.firstLeadPending)

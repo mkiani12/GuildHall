@@ -207,12 +207,19 @@ class ShelemEngineTest {
             if (current == declarer) break
             state = ShelemEngine.passBid(state, current).state
         }
+        // Bidding opens the widow first: bury it, then call the partner.
+        assertEquals(ShelemPhase.WIDOW_DISCARD, state.phase)
+        state = ShelemEngine.discardWidow(
+            state,
+            declarer,
+            ShelemBotEngine.chooseDiscard(state, declarer),
+        ).state
         assertEquals(ShelemPhase.PARTNER_SELECTION, state.phase)
         val candidate = (declarer + 1) % 5
         state = ShelemEngine.proposePartner(state, declarer, candidate).state
         assertEquals(ShelemPhase.PARTNER_RESPONSE, state.phase)
         state = ShelemEngine.respondPartner(state, candidate, true).state
-        assertEquals(ShelemPhase.WIDOW_DISCARD, state.phase)
+        assertEquals("partner accepted, play starts immediately", ShelemPhase.PLAYING, state.phase)
         assertEquals(candidate, state.partnerSeat)
         assertEquals(0, state.playerAt(declarer)!!.teamId)
         assertEquals(0, state.playerAt(candidate)!!.teamId)
@@ -385,16 +392,17 @@ class ShelemEngineTest {
             if (cur == declarer) break
             state = ShelemEngine.passBid(state, cur).state
         }
-        assertEquals(ShelemPhase.PARTNER_SELECTION, state.phase)
-        val candidate = (declarer + 1) % 5
-        state = ShelemEngine.proposePartner(state, declarer, candidate).state
-        state = ShelemEngine.respondPartner(state, candidate, true).state
+        // Widow first, partner call second.
         assertEquals(ShelemPhase.WIDOW_DISCARD, state.phase)
         state = ShelemEngine.discardWidow(
             state,
             declarer,
             ShelemBotEngine.chooseDiscard(state, declarer),
         ).state
+        assertEquals(ShelemPhase.PARTNER_SELECTION, state.phase)
+        val candidate = (declarer + 1) % 5
+        state = ShelemEngine.proposePartner(state, declarer, candidate).state
+        state = ShelemEngine.respondPartner(state, candidate, true).state
         assertEquals(ShelemPhase.PLAYING, state.phase)
         assertEquals(null, state.trumpSuit)
         assertTrue(state.firstLeadPending)
@@ -916,6 +924,15 @@ class ShelemEngineTest {
                 ShelemAction.Pass(current)
             }
             state = ShelemEngine.reduce(state, action, random = random).state
+        }
+        // Five-player: the declarer buries the widow before calling a partner.
+        if (state.phase == ShelemPhase.WIDOW_DISCARD) {
+            val declarer = state.declarerSeat!!
+            state = ShelemEngine.discardWidow(
+                state,
+                declarer,
+                ShelemBotEngine.chooseDiscard(state, declarer),
+            ).state
         }
         if (state.phase == ShelemPhase.PARTNER_SELECTION) {
             val candidate = ShelemBotEngine.choosePartnerCandidate(state, state.declarerSeat!!)
