@@ -901,42 +901,59 @@ object ShelemRulesText {
     }
 
     /**
-     * True when the hand must follow the led suit. Special trump cards
-     * (Black/Red Joker, 5P Barcode) never satisfy follow-suit, and a
-     * special-led trick has no led suit at all, so anything may be played.
+     * True when the hand must follow the led suit. A special-led trick has no
+     * led suit at all, so anything may be played.
      */
     fun mustFollowSuit(
         hand: List<ShelemCard>,
         leadSuit: ShelemSuit?,
         specialLead: Boolean,
+        trumpSuit: ShelemSuit? = null,
     ): Boolean {
         if (specialLead || leadSuit == null) return false
         return hand.any { !it.isSpecial && it.suit == leadSuit }
     }
+
+    /**
+     * Whether a special card counts as the led suit. Jokers and the Barcode are
+     * the highest trumps, so they follow a trick led in the trump suit; against
+     * any other lead they are still illegal while the hand can follow suit.
+     */
+    private fun specialFollowsLead(
+        leadSuit: ShelemSuit?,
+        trumpSuit: ShelemSuit?,
+    ): Boolean = leadSuit != null && trumpSuit != null && leadSuit == trumpSuit
 
     /** Cards the hand may legally play while following the trick's lead. */
     fun legalFollowCards(
         hand: List<ShelemCard>,
         leadSuit: ShelemSuit?,
         specialLead: Boolean,
+        trumpSuit: ShelemSuit? = null,
     ): List<ShelemCard> {
-        if (!mustFollowSuit(hand, leadSuit, specialLead)) return hand
-        return hand.filter { !it.isSpecial && it.suit == leadSuit }
+        if (!mustFollowSuit(hand, leadSuit, specialLead, trumpSuit)) return hand
+        val specialsFollow = specialFollowsLead(leadSuit, trumpSuit)
+        return hand.filter { card ->
+            if (card.isSpecial) specialsFollow else card.suit == leadSuit
+        }
     }
 
     /**
      * Whether [card] may be played into a trick that already has a lead.
-     * A holder of the led suit must play that suit, and a special card never
-     * counts as the led suit even if a decoded state gives it a stray suit id.
+     * A holder of the led suit must play that suit; specials only satisfy it
+     * when the led suit is trump. A decoded state can give a special a stray
+     * suit id, which never makes it a suit card.
      */
     fun canPlayOnLedTrick(
         card: ShelemCard,
         hand: List<ShelemCard>,
         leadSuit: ShelemSuit?,
         specialLead: Boolean,
+        trumpSuit: ShelemSuit? = null,
     ): Boolean {
-        if (!mustFollowSuit(hand, leadSuit, specialLead)) return true
-        return !card.isSpecial && card.suit == leadSuit
+        if (!mustFollowSuit(hand, leadSuit, specialLead, trumpSuit)) return true
+        if (card.isSpecial) return specialFollowsLead(leadSuit, trumpSuit)
+        return card.suit == leadSuit
     }
 
     /**

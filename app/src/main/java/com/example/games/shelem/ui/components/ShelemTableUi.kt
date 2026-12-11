@@ -960,6 +960,9 @@ fun ShelemRoundTableStage(
                 val firstLeadDeclaresHokm = state.phase == ShelemPhase.PLAYING &&
                     state.firstLeadPending && state.trumpSuit == null
                 val openingHighlight = hokmOpening || firstLeadDeclaresHokm
+                // The opening prompt sits a little lower on the felt so the seat
+                // avatars around the table never cover it.
+                val openingDropPx = if (openingHighlight) (stageH * 0.09f).roundToInt() else 0
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = ShelemPalette.HudPillDark.copy(alpha = 0.88f),
@@ -971,7 +974,7 @@ fun ShelemRoundTableStage(
                         .offset {
                             IntOffset(
                                 (geometry.cx - stageW * 0.5f).roundToInt(),
-                                (geometry.cy - stageH * 0.5f).roundToInt(),
+                                (geometry.cy - stageH * 0.5f).roundToInt() + openingDropPx,
                             )
                         }
                         .align(Alignment.Center),

@@ -171,6 +171,44 @@ class ShelemRulesTest {
     }
 
     @Test
+    fun specialsFollowATrickLedInTrumpButNotInAnotherSuit() {
+        val spadeKing = ShelemCard.standard(ShelemSuit.SPADES, ShelemRank.KING)
+        val heartTwo = ShelemCard.standard(ShelemSuit.HEARTS, ShelemRank.TWO)
+        val hand = listOf(ShelemCard.JOKER_RED, spadeKing, heartTwo)
+
+        // Spades are trump: leading a spade means a joker is a legal trump follow.
+        assertTrue(
+            ShelemRulesText.canPlayOnLedTrick(
+                ShelemCard.JOKER_RED,
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertEquals(
+            listOf(ShelemCard.JOKER_RED.id, spadeKing.id).sorted(),
+            ShelemRulesText.legalFollowCards(
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ).map { it.id }.sorted(),
+        )
+
+        // Leading a non-trump suit still forces the suit: the joker stays out.
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(
+                ShelemCard.JOKER_RED,
+                hand,
+                ShelemSuit.HEARTS,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+    }
+
+    @Test
     fun voidHandCanPlaySpecialAndSpecialLedTricksAllowAnything() {
         val clubTwo = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)
         val voidHand = listOf(ShelemCard.JOKER_BLACK, clubTwo)

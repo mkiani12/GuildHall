@@ -720,7 +720,15 @@ object ShelemEngine {
         val trick = state.currentTrick
         if (trick != null && trick.plays.isNotEmpty()) {
             val leadId = trick.leadSuit
-            if (!ShelemRulesText.canPlayOnLedTrick(card, player.hand, leadId, trick.specialLead)) {
+            if (
+                !ShelemRulesText.canPlayOnLedTrick(
+                    card,
+                    player.hand,
+                    leadId,
+                    trick.specialLead,
+                    trumpSuit = state.trumpSuit,
+                )
+            ) {
                 return reject(
                     state,
                     "You must follow ${leadId?.nameEn.orEmpty()}.",
@@ -966,6 +974,7 @@ object ShelemEngine {
             hand = player.hand,
             leadSuit = trick.leadSuit,
             specialLead = trick.specialLead,
+            trumpSuit = state.trumpSuit,
         )
     }
 
