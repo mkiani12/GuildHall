@@ -530,7 +530,7 @@ class ShelemUiAndWorkspaceTest {
     }
 
     @Test
-    fun lastHandTabFallsBackToHistoryAfterTheNextHandIsDealt() {
+    fun lastTrickTabExplainsWhenNoTrickHasFinished() {
         val match = ShelemEngine.createMatch(
             config = ShelemLobbyConfig(
                 rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
@@ -542,40 +542,15 @@ class ShelemUiAndWorkspaceTest {
                 ),
                 mode = ShelemPlayMode.PASS_AND_PLAY,
             ),
-            sessionId = "shelem_last_hand_fallback",
+            sessionId = "shelem_last_trick_empty",
             random = Random(207L),
         )
-        val summary = com.example.games.shelem.model.ShelemRoundSummary(
-            roundNumber = 1,
-            declarerSeat = 0,
-            partnerSeat = null,
-            solo = false,
-            bid = 100,
-            trumpSuit = ShelemSuit.HEARTS,
-            declaringTeam = 0,
-            teamCardPoints = listOf(50, 50),
-            teamTrickCounts = listOf(7, 6),
-            teamEarnedPoints = listOf(85, 80),
-            teamScoreDelta = listOf(85, 80),
-            contractMade = false,
-            slam = false,
-            doubleNegative = false,
-            cumulativeScores = listOf(85, 80),
-        )
-        // Exactly the state after "Deal next hand": summary cleared, history kept.
-        val afterDeal = match.copy(
-            phase = com.example.games.shelem.model.ShelemPhase.BIDDING,
-            roundNumber = 2,
-            lastRoundSummary = null,
-            roundHistory = listOf(summary),
-            teamScores = listOf(85, 80),
-            discard = emptyList(),
-        )
+        val fresh = match.copy(phase = ShelemPhase.PLAYING, lastTrick = null)
 
         composeTestRule.setContent {
             GuildHallTheme(darkTheme = false) {
                 com.example.games.shelem.ui.components.ShelemScoreboardDialog(
-                    state = afterDeal,
+                    state = fresh,
                     strings = com.example.games.shelem.ui.ShelemStringBundle(false),
                     onDismiss = {},
                 )
@@ -583,8 +558,8 @@ class ShelemUiAndWorkspaceTest {
         }
 
         composeTestRule.onNodeWithTag("shelem_scoreboard_tab_last").assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("shelem_last_hand_content", useUnmergedTree = true).assertExists()
-        composeTestRule.onNodeWithText("Hand 1", substring = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_last_trick_empty", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("No trick played yet", substring = true).assertExists()
     }
 
     @Test
@@ -652,7 +627,7 @@ class ShelemUiAndWorkspaceTest {
     }
 
     @Test
-    fun scoreboardOffersALastHandRecap() {
+    fun scoreboardOffersTheLastCompletedTrickWithItsCards() {
         val match = ShelemEngine.createMatch(
             config = ShelemLobbyConfig(
                 rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
@@ -664,25 +639,8 @@ class ShelemUiAndWorkspaceTest {
                 ),
                 mode = ShelemPlayMode.PASS_AND_PLAY,
             ),
-            sessionId = "shelem_last_hand_tab",
+            sessionId = "shelem_last_trick_tab",
             random = Random(128L),
-        )
-        val summary = com.example.games.shelem.model.ShelemRoundSummary(
-            roundNumber = 2,
-            declarerSeat = 0,
-            partnerSeat = null,
-            solo = false,
-            bid = 110,
-            trumpSuit = com.example.games.shelem.model.ShelemSuit.DIAMONDS,
-            declaringTeam = 0,
-            teamCardPoints = listOf(55, 45),
-            teamTrickCounts = listOf(7, 6),
-            teamEarnedPoints = listOf(90, 75),
-            teamScoreDelta = listOf(-110, 75),
-            contractMade = false,
-            slam = false,
-            doubleNegative = false,
-            cumulativeScores = listOf(-110, 75),
         )
         val playedTrick = com.example.games.shelem.model.ShelemTrick(
             index = 0,
@@ -699,10 +657,9 @@ class ShelemUiAndWorkspaceTest {
             points = 15,
         )
         val state = match.copy(
-            roundHistory = listOf(summary),
-            lastRoundSummary = summary,
-            lastHandTricks = listOf(playedTrick),
-            teamScores = listOf(-110, 75),
+            phase = ShelemPhase.PLAYING,
+            trumpSuit = ShelemSuit.DIAMONDS,
+            lastTrick = playedTrick,
         )
 
         composeTestRule.setContent {
@@ -716,13 +673,13 @@ class ShelemUiAndWorkspaceTest {
         }
 
         composeTestRule.onNodeWithTag("shelem_scoreboard_tab_last").assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("shelem_last_hand_content", useUnmergedTree = true).assertExists()
-        composeTestRule.onNodeWithText("Hand 2", substring = true).assertExists()
-        composeTestRule.onNodeWithText("Contract Set", substring = true).assertExists()
-        // The actual card faces are laid down, in play order, not text.
-        composeTestRule.onNodeWithTag("shelem_last_hand_tricks", useUnmergedTree = true).assertExists()
-        composeTestRule.onNodeWithTag("shelem_last_hand_card_0_0", useUnmergedTree = true).assertExists()
-        composeTestRule.onNodeWithTag("shelem_last_hand_card_0_3", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_last_trick_content", useUnmergedTree = true).assertExists()
+        // The four cards of that trick, in play order.
+        (0..3).forEach { index ->
+            composeTestRule.onNodeWithTag("shelem_last_trick_card_$index", useUnmergedTree = true).assertExists()
+        }
+        composeTestRule.onNodeWithText("Trick 1", substring = true).assertExists()
+        composeTestRule.onNodeWithText("won by West", substring = true).assertExists()
     }
 
     @Test

@@ -722,7 +722,7 @@ fun ShelemScoreboardDialog(
             ShelemScoreboardTab.PAST_ROUNDS ->
                 if (strings.isPersian) "تاریخچه دورهای گذشته" else "Past Rounds Log"
             ShelemScoreboardTab.LAST_HAND ->
-                if (strings.isPersian) "دست آخر" else "Last Hand"
+                if (strings.isPersian) "آخرین دستِ بازی‌شده" else "Last Trick Played"
             ShelemScoreboardTab.STANDINGS -> strings.scoreboard
         },
         subtitle = if (strings.isPersian) state.rules.tableSummaryFa() else state.rules.tableSummaryEn(),
@@ -775,7 +775,7 @@ fun ShelemScoreboardDialog(
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
                     Text(
-                        text = if (strings.isPersian) "دست آخر" else "Last hand",
+                        text = if (strings.isPersian) "آخرین دست" else "Last trick",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
                         color = if (lastSelected) ShelemPalette.EmeraldFeltShadow else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -828,9 +828,8 @@ fun ShelemScoreboardDialog(
                     strings = strings,
                 )
             } else if (activeTab == ShelemScoreboardTab.LAST_HAND) {
-                ShelemLastHandContent(
+                ShelemLastTrickContent(
                     state = state,
-                    summary = state.lastRoundSummary ?: rounds.lastOrNull(),
                     strings = strings,
                     deckSkin = deckSkin,
                 )
@@ -1723,25 +1722,29 @@ fun ShelemPrivacyHandoverOverlay(
 }
 
 /**
- * Compact recap of the most recently finished hand, shown inside the scoreboard dialog
- * next to Standings and the full Past Rounds ledger.
+ * The last completed trick, shown as the cards that were actually laid down.
+ *
+ * In Shelem a "دست" is one trick: the leader's card plus one answer from every other
+ * seat. This view keeps the most recent completed trick until the next one finishes
+ * (the engine keeps [ShelemMatchState.lastTrick] for exactly that), so the table can
+ * always look back at what was just played.
  */
 @Composable
-private fun ShelemLastHandContent(
+private fun ShelemLastTrickContent(
     state: ShelemMatchState,
-    summary: ShelemRoundSummary?,
     strings: ShelemStringBundle,
     deckSkin: ShelemDeckSkin,
     modifier: Modifier = Modifier,
 ) {
-    if (summary == null) {
+    val trick = state.lastTrick
+    if (trick == null || trick.plays.isEmpty()) {
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
             modifier = modifier
                 .fillMaxWidth()
-                .testTag("shelem_last_hand_empty"),
+                .testTag("shelem_last_trick_empty"),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -1756,15 +1759,15 @@ private fun ShelemLastHandContent(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (strings.isPersian) "هنوز دستی تمام نشده" else "No completed hand yet",
+                        text = if (strings.isPersian) "هنوز دستی بازی نشده" else "No trick played yet",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = if (strings.isPersian) {
-                            "پس از پایان اولین دست، خلاصه کامل آن اینجا نمایش داده می‌شود."
+                            "با کامل شدن اولین دست، کارت‌های همان دست اینجا نمایش داده می‌شود."
                         } else {
-                            "The first finished hand is recapped here: outcome, bid, points and widows."
+                            "The first completed trick appears here with every card that was played."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1775,227 +1778,64 @@ private fun ShelemLastHandContent(
         return
     }
 
-    val declarerName = state.playerAt(summary.declarerSeat)?.name.orEmpty()
-    val partnerName = summary.partnerSeat?.let { state.playerAt(it)?.name }
-    val outcomeBadge = when {
-        summary.slam && summary.contractMade ->
-            if (strings.isPersian) "شلم کبیر موفق!" else "GRAND SHELEM MADE!"
-        summary.contractMade -> if (strings.isPersian) "تعهد تکمیل شد" else "Contract Fulfilled"
-        summary.doubleNegative -> if (strings.isPersian) "منفی دوبرابر!" else "DOUBLE NEGATIVE!"
-        else -> if (strings.isPersian) "تعهد شکست خورد" else "Contract Set"
-    }
-    val outcomeColor = if (summary.contractMade) ImperialJade else LacquerRed
-    val decTeam = summary.declaringTeam.coerceIn(0, 1)
-    val defTeam = 1 - decTeam
-
+    val winnerName = trick.winnerSeat?.let { state.playerAt(it)?.name }.orEmpty()
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("shelem_last_hand_content"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .testTag("shelem_last_trick_content"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = outcomeColor.copy(alpha = 0.14f),
-            border = BorderStroke(1.2.dp, outcomeColor),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = if (strings.isPersian) {
-                        "دست ${strings.digits(summary.roundNumber)} · $outcomeBadge"
-                    } else {
-                        "Hand ${summary.roundNumber} · $outcomeBadge"
-                    },
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                    color = outcomeColor,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = if (partnerName != null && !summary.solo) {
-                        if (strings.isPersian) {
-                            "حاکم $declarerName و $partnerName · تعهد ${strings.digits(summary.bid)}"
-                        } else {
-                            "Declarer $declarerName & $partnerName · Bid ${summary.bid}"
-                        }
-                    } else {
-                        if (strings.isPersian) {
-                            "حاکم $declarerName · تعهد ${strings.digits(summary.bid)}"
-                        } else {
-                            "Declarer $declarerName · Bid ${summary.bid}"
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
+        Text(
+            text = buildString {
+                append(if (strings.isPersian) "دست ${strings.digits(trick.index + 1)}" else "Trick ${trick.index + 1}")
+                if (winnerName.isNotBlank()) {
+                    append(" · ")
+                    append(if (strings.isPersian) "برنده $winnerName" else "won by $winnerName")
+                }
+                append(" · ")
+                append(strings.digits(trick.points))
+                append(if (strings.isPersian) " امتیاز" else " pts")
+            },
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = ShelemPalette.FiligreeGoldBright,
+        )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            ShelemSideBreakdownCard(
-                title = if (strings.isPersian) "تیم حاکم" else "Declaring",
-                earned = summary.teamEarnedPoints.getOrElse(decTeam) { 0 },
-                cardPts = summary.teamCardPoints.getOrElse(decTeam) { 0 },
-                tricks = summary.teamTrickCounts.getOrElse(decTeam) { 0 },
-                delta = summary.teamScoreDelta.getOrElse(decTeam) { 0 },
-                strings = strings,
-                modifier = Modifier.weight(1f),
-            )
-            ShelemSideBreakdownCard(
-                title = if (strings.isPersian) "مدافعان" else "Defenders",
-                earned = summary.teamEarnedPoints.getOrElse(defTeam) { 0 },
-                cardPts = summary.teamCardPoints.getOrElse(defTeam) { 0 },
-                tricks = summary.teamTrickCounts.getOrElse(defTeam) { 0 },
-                delta = summary.teamScoreDelta.getOrElse(defTeam) { 0 },
-                strings = strings,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        // Every card played in that hand, trick by trick — the recap the table asked for.
-        val playedTricks = state.lastHandTricks
-        if (playedTricks.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("shelem_last_hand_tricks"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = if (strings.isPersian) "کارت‌های بازی‌شده" else "Cards played",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = BurnishedGold,
-                )
-                playedTricks.sortedBy { it.index }.forEach { trick ->
-                    val winnerName = trick.winnerSeat?.let { state.playerAt(it)?.name }.orEmpty()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .testTag("shelem_last_hand_trick_${trick.index}"),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = buildString {
-                                append(if (strings.isPersian) "دست ${strings.digits(trick.index + 1)}" else "Trick ${trick.index + 1}")
-                                if (winnerName.isNotBlank()) {
-                                    append(" · ")
-                                    append(if (strings.isPersian) "برنده $winnerName" else "won by $winnerName")
-                                }
-                                append(" · ")
-                                append(strings.digits(trick.points))
-                                append(if (strings.isPersian) " امتیاز" else " pts")
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = ShelemPalette.FiligreeGoldBright,
-                        )
-                        // The cards themselves, laid down in play order — not a text log.
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            trick.plays.forEachIndexed { playIndex, play ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = state.playerAt(play.seat)?.name.orEmpty()
-                                            .substringBefore(" "),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 8.sp,
-                                            fontWeight = if (play.seat == trick.winnerSeat) {
-                                                FontWeight.Black
-                                            } else {
-                                                FontWeight.Medium
-                                            },
-                                        ),
-                                        color = if (play.seat == trick.winnerSeat) {
-                                            ShelemPalette.FiligreeGoldBright
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                    )
-                                    ShelemPlayingCard(
-                                        card = play.card,
-                                        deckSkin = deckSkin,
-                                        isPersian = strings.isPersian,
-                                        width = 40.dp,
-                                        height = 58.dp,
-                                        isTrump = play.card.suit != null &&
-                                            play.card.suit == state.trumpSuit,
-                                        isHighlighted = play.seat == trick.winnerSeat,
-                                        compact = true,
-                                        modifier = Modifier.testTag(
-                                            "shelem_last_hand_card_${trick.index}_$playIndex",
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (state.dealtWidow.isNotEmpty() || state.discard.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                state.dealtWidow.takeIf { it.isNotEmpty() }?.let { widow ->
+            trick.plays.forEachIndexed { playIndex, play ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Text(
-                        text = (if (strings.isPersian) "زمین اصلی: " else "Original widow: ") +
-                            widow.joinToString(" ") { card ->
-                                "${card.displayRankFa}${card.suit?.symbol.orEmpty()}"
-                            },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = state.playerAt(play.seat)?.name.orEmpty().substringBefore(" "),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.sp,
+                            fontWeight = if (play.seat == trick.winnerSeat) FontWeight.Black else FontWeight.Medium,
+                        ),
+                        color = if (play.seat == trick.winnerSeat) {
+                            ShelemPalette.FiligreeGoldBright
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
                     )
-                }
-                state.discard.takeIf { it.isNotEmpty() }?.let { buried ->
-                    Text(
-                        text = (if (strings.isPersian) "زمین دفن‌شده: " else "Buried widow: ") +
-                            buried.joinToString(" ") { card ->
-                                "${card.displayRankFa}${card.suit?.symbol.orEmpty()}"
-                            },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ShelemPlayingCard(
+                        card = play.card,
+                        deckSkin = deckSkin,
+                        isPersian = strings.isPersian,
+                        width = 46.dp,
+                        height = 66.dp,
+                        isTrump = play.card.suit != null && play.card.suit == state.trumpSuit,
+                        isHighlighted = play.seat == trick.winnerSeat,
+                        compact = true,
+                        modifier = Modifier.testTag("shelem_last_trick_card_$playIndex"),
                     )
-                }
-            }
-        }
-
-        if (state.usesIndividualScores() && summary.seatScoreDeltas.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                state.players.forEach { player ->
-                    val delta = summary.seatScoreDeltas.getOrElse(player.seat) { 0 }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = player.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "${if (delta >= 0) "+" else ""}${strings.digits(delta)}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (delta >= 0) ImperialJade else LacquerRed,
-                        )
-                    }
                 }
             }
         }

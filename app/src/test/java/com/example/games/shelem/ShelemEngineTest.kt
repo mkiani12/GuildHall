@@ -768,8 +768,8 @@ class ShelemEngineTest {
     }
 
     @Test
-    fun lastHandTricksSurviveTheNextDeal() {
-        val base = ShelemEngine.createMatch(config(4, true), "last-hand-tricks", random = Random(19))
+    fun theLastCompletedTrickSurvivesUntilTheNextDeal() {
+        val base = ShelemEngine.createMatch(config(4, true), "last-trick", random = Random(19))
         val trick = ShelemTrick(
             index = 0,
             leaderSeat = 0,
@@ -784,12 +784,13 @@ class ShelemEngineTest {
             winnerSeat = 3,
             points = 15,
         )
-        val scored = base.copy(
-            phase = ShelemPhase.HAND_SCORING,
-            lastHandTricks = listOf(trick),
-        )
+        // During play the last completed trick is retained for the recap.
+        val playing = base.copy(phase = ShelemPhase.PLAYING, lastTrick = trick)
+        assertEquals(trick, playing.lastTrick)
+        // Dealing the next hand clears it; the table then waits for the new hand's first trick.
+        val scored = playing.copy(phase = ShelemPhase.HAND_SCORING)
         val next = ShelemEngine.nextHand(scored, random = Random(23)).state
-        assertEquals("the recap must survive dealing the next hand", listOf(trick), next.lastHandTricks)
+        assertEquals(null, next.lastTrick)
     }
 
     @Test
