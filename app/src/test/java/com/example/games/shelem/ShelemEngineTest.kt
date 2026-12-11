@@ -782,6 +782,49 @@ class ShelemEngineTest {
     }
 
     @Test
+    fun barcodeLeadAfterTrumpForcesFollowersToPlayTrump() {
+        // Exact reported scenario: trump is diamonds, declarer is out of trumps and leads
+        // the Barcode. A follower holding a diamond must play it, not discard another suit.
+        var state = ShelemEngine.createMatch(config(5, true), "barcode-lead", random = Random(77))
+        val leader = 0
+        val follower = 1
+        val diamondTwo = ShelemCard.standard(ShelemSuit.DIAMONDS, ShelemRank.TWO)
+        val clubThree = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.THREE)
+        val clubFour = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.FOUR)
+        val leaderHand = listOf(ShelemCard.BARCODE) +
+            listOf(ShelemRank.TWO, ShelemRank.THREE, ShelemRank.FOUR, ShelemRank.SIX, ShelemRank.SEVEN)
+                .map { ShelemCard.standard(ShelemSuit.CLUBS, it) }
+        val followerHand = listOf(diamondTwo, clubThree, clubFour) +
+            listOf(ShelemRank.FIVE, ShelemRank.SIX)
+                .map { ShelemCard.standard(ShelemSuit.HEARTS, it) }
+        state = state.copy(
+            phase = ShelemPhase.PLAYING,
+            declarerSeat = leader,
+            trumpSuit = ShelemSuit.DIAMONDS,
+            trumpEstablished = true,
+            firstLeadPending = false,
+            currentSeat = leader,
+            currentTrick = null,
+            players = state.players.map { player ->
+                when (player.seat) {
+                    leader -> player.copy(hand = leaderHand)
+                    follower -> player.copy(hand = followerHand)
+                    else -> player
+                }
+            },
+        )
+
+        val led = ShelemEngine.playCard(state, leader, ShelemCard.BARCODE.id)
+        assertTrue("A special lead must be accepted once trump exists", led.accepted)
+        assertEquals(ShelemSuit.DIAMONDS, led.state.currentTrick?.leadSuit)
+
+        val offSuit = ShelemEngine.playCard(led.state, follower, clubThree.id)
+        assertFalse("Holding a trump, the follower may not discard another suit", offSuit.accepted)
+        val trump = ShelemEngine.playCard(led.state, follower, diamondTwo.id)
+        assertTrue("Playing the trump follows the special lead", trump.accepted)
+    }
+
+    @Test
     fun individualSeatScoresAlwaysMoveInFives() {
         listOf(3, 5).forEach { count ->
             repeat(6) { index ->

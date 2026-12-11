@@ -216,10 +216,15 @@ data class ShelemBotKnowledge(
             fun markTrick(trick: com.example.games.shelem.model.ShelemTrick) {
                 if (trick.specialLead || trick.leadSuit == null) return
                 val lead = trick.leadSuit
+                // Jokers and the Barcode are trumps: following a trump-led
+                // trick with a special is NOT a void in trump. Against any
+                // other lead a special still proves a void in the led suit.
+                val leadIsTrump = state.trumpSuit != null && state.trumpSuit == lead
                 trick.plays.drop(1).forEach { play ->
-                    // Special trump cards never satisfy follow-suit, so playing
-                    // one also proves the seat is void in the led suit.
-                    if (play.card.isSpecial || play.card.suit != lead) {
+                    val specialFollowsTrump = play.card.isSpecial && leadIsTrump
+                    if (!specialFollowsTrump &&
+                        (play.card.isSpecial || play.card.suit != lead)
+                    ) {
                         voids.getOrPut(play.seat) { mutableSetOf() }.add(lead)
                     }
                 }

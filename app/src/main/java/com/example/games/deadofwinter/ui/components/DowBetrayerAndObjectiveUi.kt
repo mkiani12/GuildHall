@@ -462,42 +462,55 @@ fun DowBetrayerDockChip(
         label = "dow_betrayer_border_alpha",
     )
 
-    Surface(
-        modifier = modifier
-            .defaultMinSize(minHeight = 36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable {
-                haptics.cardTap()
-                onClick()
-            }
-            .testTag("dow_betrayer_secret_panel_btn"),
-        shape = RoundedCornerShape(10.dp),
-        color = DeadOfWinterPalette.BetrayerCrimson,
-        border = BorderStroke(1.5.dp, BurnishedGoldBright.copy(alpha = borderAlpha)),
-        shadowElevation = 4.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+    // A compact icon, not a labelled chip: the sabotage entry shares the mode switcher row with
+    // the Colony / Outskirts / Crossroads chips, and a text label stole enough width to ellipsize
+    // their names. 40dp matches the neighbouring rivals launcher and never borrows board width.
+    Box(modifier = modifier) {
+        Surface(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable {
+                    haptics.cardTap()
+                    onClick()
+                }
+                .testTag("dow_betrayer_secret_panel_btn"),
+            shape = RoundedCornerShape(10.dp),
+            color = DeadOfWinterPalette.BetrayerCrimson,
+            border = BorderStroke(1.5.dp, BurnishedGoldBright.copy(alpha = borderAlpha)),
+            shadowElevation = 4.dp,
         ) {
-            Icon(
-                imageVector = Icons.Default.Dangerous,
-                contentDescription = strings.betrayer,
-                tint = BurnishedGoldBright,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = if (poisonReadyCount > 0) {
-                    "${strings.t("Sabotage", "خرابکاری")} (${strings.digit(poisonReadyCount)})"
-                } else {
-                    strings.t("Sabotage", "خرابکاری")
-                },
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = DeadOfWinterPalette.SnowdriftPaper,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Dangerous,
+                    contentDescription = strings.t("Secret sabotage dossier", "پرونده محرمانه خرابکاری"),
+                    tint = BurnishedGoldBright,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
+        if (poisonReadyCount > 0) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(16.dp),
+                shape = CircleShape,
+                color = BurnishedGoldBright,
+                border = BorderStroke(1.dp, DeadOfWinterPalette.WeatheredInk),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = strings.digit(poisonReadyCount.coerceAtMost(9)),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.Black,
+                        ),
+                        color = DeadOfWinterPalette.WeatheredInk,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

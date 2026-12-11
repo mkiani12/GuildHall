@@ -291,7 +291,20 @@ fun DowColonyLocationSearchCard(
                                 }
                             }
 
-                            DowAnimatedNoiseBadge(noise = activeLocState.noise, strings = strings)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                // Printed scarcity is part of the search decision here, so it sits
+                                // beside the live noise badge instead of only in the atlas.
+                                DowScarcityBadge(
+                                    locationId = activeLocDef.id,
+                                    strings = strings,
+                                    diameter = 18.dp,
+                                    fontSize = 9.sp,
+                                )
+                                DowAnimatedNoiseBadge(noise = activeLocState.noise, strings = strings)
+                            }
                         }
 
                         // Noise Boost Selector (Quiet 0 / +1 Noise / +2 Noise)

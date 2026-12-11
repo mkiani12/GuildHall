@@ -110,6 +110,7 @@ import com.example.games.deadofwinter.ui.components.DowImprovementsWorkshopCard
 import com.example.games.deadofwinter.ui.components.DowLoneWolfDenCard
 import com.example.games.deadofwinter.ui.components.DowPhysicalTokenKind
 import com.example.games.deadofwinter.ui.components.DowRaxxonContainmentCard
+import com.example.games.deadofwinter.ui.components.DowScarcityBadge
 import com.example.games.deadofwinter.ui.components.DowScavengerCacheCard
 import com.example.games.deadofwinter.ui.components.DowStatusHint
 import com.example.games.deadofwinter.ui.components.DowSurvivorAbilityTooltipCard
@@ -1379,19 +1380,34 @@ fun DowColonyHubScreen(
                                                     }
                                                 }
                                             }
-                                            Text(
-                                                text = locName,
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    lineHeight = 15.sp,
-                                                ),
-                                                color = DeadOfWinterPalette.SnowdriftPaper,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Clip,
+                                            // Printed scarcity says up front whether this site
+                                            // is still worth searching before the card is opened.
+                                            Row(
                                                 modifier = Modifier
+                                                    .fillMaxWidth()
                                                     .align(Alignment.BottomStart)
                                                     .padding(horizontal = 8.dp, vertical = 5.dp),
-                                            )
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                DowScarcityBadge(
+                                                    locationId = locDef.id,
+                                                    strings = strings,
+                                                    diameter = 18.dp,
+                                                    fontSize = 9.sp,
+                                                )
+                                                Text(
+                                                    text = locName,
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        lineHeight = 15.sp,
+                                                    ),
+                                                    color = DeadOfWinterPalette.SnowdriftPaper,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Clip,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
                                         }
                                         Row(
                                             modifier = Modifier

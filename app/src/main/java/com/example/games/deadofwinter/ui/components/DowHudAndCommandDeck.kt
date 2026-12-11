@@ -1,11 +1,11 @@
 package com.example.games.deadofwinter.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -60,19 +60,30 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
@@ -90,6 +101,7 @@ import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowModule
 import com.example.games.deadofwinter.model.DowPhase
+import com.example.games.deadofwinter.model.DowPlayEffect
 import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.ui.DowStrings
 
@@ -274,12 +286,45 @@ fun DowTopTelemetryHud(
     }
 }
 
-/** Three resting heights for the command deck: a thin bar, half page, full page. */
-enum class DowTrayMode { COLLAPSED, HALF, FULL }
+/**
+ * Three resting heights for the compact command deck: a thin header bar, half page, full page.
+ * A free drag moves the deck continuously between them; the chevron steps through the same rests.
+ */
+enum class DowTrayRest { COLLAPSED, HALF, FULL }
+
+/**
+ * 220ms strong ease-out settle for the deck. The deck is translated on the compositor, so this
+ * only ever animates a transform: no layout pass per frame and no overshoot past the screen edge.
+ */
+private val DowDeckSettleSpec = tween<Float>(
+    durationMillis = 220,
+    easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
+)
+
+private fun deckRestFraction(rest: DowTrayRest, collapsedFraction: Float): Float = when (rest) {
+    DowTrayRest.COLLAPSED -> collapsedFraction
+    // Keep half visually separate even when the header bar is unusually tall.
+    DowTrayRest.HALF -> 0.5f.coerceAtLeast(collapsedFraction + 0.08f)
+    DowTrayRest.FULL -> 1f
+}
+
+private fun nearestDeckRest(fraction: Float, collapsedFraction: Float): DowTrayRest {
+    val rests = listOf(
+        DowTrayRest.COLLAPSED to collapsedFraction,
+        DowTrayRest.HALF to deckRestFraction(DowTrayRest.HALF, collapsedFraction),
+        DowTrayRest.FULL to 1f,
+    )
+    return rests.minByOrNull { (_, value) -> abs(value - fraction) }?.first ?: DowTrayRest.HALF
+}
 
 /**
  * Tactile Survivor, Action Dice, Hand & Objectives Command Deck.
  * Renders cleanly at the bottom on Compact phones or as a side panel on Medium/Expanded tablets.
+ *
+ * On compact phones [swipeResizable] turns the panel into a free-resize bottom sheet. The whole
+ * sheet is laid out at full height and translated down, so the height fraction can follow the
+ * finger without measuring the board or the deck every frame. The host places the board behind it
+ * in the same Box: the board never reflows, and the deck simply covers it as it rises.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -301,6 +346,11 @@ fun DowCommandDeckPanel(
     onCleanWaste: () -> Unit,
     onUseAbility: (String) -> Unit,
     onPlayItem: (String, String?) -> Unit,
+    /**
+     * Optional direct fuel wiring: (fuelItemId, destinationId). When absent, the deck routes the
+     * destination through [onPlayItem]'s second slot, which the view model translates into a MOVE.
+     */
+    onMoveWithFuel: ((String, String) -> Unit)? = null,
     onAddSelectedToCrisis: () -> Unit,
     onSpendFood: (Int, Int) -> Unit,
     onBuildImprovement: () -> Unit,
@@ -310,257 +360,301 @@ fun DowCommandDeckPanel(
     onEndTurn: () -> Unit,
     onResolveColonyPhase: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Compact phone: the header drags the deck freely and the chevron cycles its three rests. */
+    swipeResizable: Boolean = false,
     externalTab: DowDeckTab? = null,
     onTabSelected: ((DowDeckTab) -> Unit)? = null,
-    externalTrayExpanded: Boolean? = null,
-    onTrayExpandedChange: ((Boolean) -> Unit)? = null,
-    onTrayModeChange: ((DowTrayMode) -> Unit)? = null,
     onOpenCrisisOverlay: () -> Unit = {},
     onOpenBetrayerPanel: () -> Unit = {},
 ) {
     val haptics = rememberBoardHaptics()
     var internalTab by remember { mutableStateOf(DowDeckTab.SURVIVORS) }
-    var internalTrayMode by remember { mutableStateOf(DowTrayMode.HALF) }
     var itemActionSheetId by remember { mutableStateOf<String?>(null) }
-    // External callers still speak in expand/collapse; a FULL internal mode wins over `true`.
-    val trayMode = when (externalTrayExpanded) {
-        false -> DowTrayMode.COLLAPSED
-        true -> if (internalTrayMode == DowTrayMode.FULL) DowTrayMode.FULL else DowTrayMode.HALF
-        null -> internalTrayMode
+
+    // Visible-height fraction of the sheet's own (always full) height. 0 would be fully hidden,
+    // so the collapsed rest is clamped to the measured thin-bar height; 0.5 is half, 1 is full.
+    // This is the raw drag fraction: one finger pixel moves exactly one sheet pixel.
+    val revealFraction = remember { Animatable(0.5f) }
+    var deckRest by remember { mutableStateOf(DowTrayRest.HALF) }
+    // Settled fraction feeds the list's bottom padding only at rest, never per drag frame.
+    var settledFraction by remember { mutableStateOf(0.5f) }
+    var deckHeightPx by remember { mutableStateOf(0f) }
+    var collapsedHeightPx by remember { mutableStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val deckTopPadding = if (swipeResizable) 5.dp else 7.dp
+
+    // The collapsed rest is the top padding + grab-handle + header height, measured from the
+    // sheet's top edge, so the thin bar shows the whole header and never clips its bottom row.
+    val collapsedFraction = if (swipeResizable && deckHeightPx > 0f && collapsedHeightPx > 0f) {
+        val topPaddingPx = with(density) { deckTopPadding.toPx() }
+        ((collapsedHeightPx + topPaddingPx) / deckHeightPx).coerceIn(0.08f, 0.45f)
+    } else {
+        0f
     }
-    val trayExpanded = trayMode != DowTrayMode.COLLAPSED
-    val setTrayMode: (DowTrayMode) -> Unit = { next ->
-        internalTrayMode = next
-        onTrayModeChange?.invoke(next)
-        onTrayExpandedChange?.invoke(next != DowTrayMode.COLLAPSED)
+
+    fun settleTo(rest: DowTrayRest) {
+        deckRest = rest
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            revealFraction.animateTo(
+                targetValue = deckRestFraction(rest, collapsedFraction),
+                animationSpec = DowDeckSettleSpec,
+            )
+            settledFraction = revealFraction.value
+        }
     }
-    val setTrayExpanded: (Boolean) -> Unit = { expanded ->
-        setTrayMode(if (expanded) DowTrayMode.HALF else DowTrayMode.COLLAPSED)
+
+    // Re-clamp the rest if the available height changes (rotation, window resize, header growth).
+    LaunchedEffect(swipeResizable, collapsedFraction) {
+        if (!swipeResizable || isDragging) return@LaunchedEffect
+        val target = deckRestFraction(deckRest, collapsedFraction)
+        if (abs(revealFraction.value - target) > 0.001f) {
+            revealFraction.animateTo(target, DowDeckSettleSpec)
+        }
+        settledFraction = revealFraction.value
     }
-    var trayDragTotal by remember { mutableStateOf(0f) }
+
+    val deckDragModifier = if (swipeResizable) {
+        Modifier.pointerInput(deckHeightPx, collapsedFraction) {
+            if (deckHeightPx <= 0f) return@pointerInput
+            detectVerticalDragGestures(
+                onDragStart = {
+                    isDragging = true
+                    settleJob?.cancel()
+                },
+                onDragEnd = {
+                    isDragging = false
+                    settleTo(nearestDeckRest(revealFraction.value, collapsedFraction))
+                },
+                onDragCancel = {
+                    isDragging = false
+                    settleTo(nearestDeckRest(revealFraction.value, collapsedFraction))
+                },
+            ) { change, dragAmount ->
+                change.consume()
+                // Finger-follow: one pixel of drag moves the sheet one pixel. Never snap mid-drag.
+                val next = (revealFraction.value - dragAmount / deckHeightPx)
+                    .coerceIn(if (collapsedFraction > 0f) collapsedFraction else 0.05f, 1f)
+                scope.launch { revealFraction.snapTo(next) }
+            }
+        }
+    } else {
+        Modifier
+    }
+
     val activeTab = externalTab ?: internalTab
     val setActiveTab: (DowDeckTab) -> Unit = { next ->
         internalTab = next
-        setTrayExpanded(true)
+        if (swipeResizable && deckRest == DowTrayRest.COLLAPSED) settleTo(DowTrayRest.HALF)
         onTabSelected?.invoke(next)
     }
     val selectedDieVal = viewer?.unusedDice?.getOrNull(selectedDieIndex)
     val selectedSurvivor = viewer?.survivorById(selectedSurvivorId) ?: viewer?.livingSurvivors()?.firstOrNull()
     val selectedDef = selectedSurvivor?.let { state.survivorCard(it.cardId) }
+    // The scroll viewport is full height even when only half is on screen. Reserve the hidden
+    // portion at the end of the list so the last card can still reach the visible bottom edge.
+    val hiddenBottom = with(density) {
+        (if (swipeResizable) ((1f - settledFraction) * deckHeightPx).coerceAtLeast(0f) else 0f).toDp()
+    }
 
-    Surface(
+    Box(
         modifier = modifier
-            .fillMaxWidth()
-            .then(if (trayMode == DowTrayMode.FULL) Modifier.fillMaxHeight() else Modifier),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.5f)),
-        shadowElevation = 10.dp,
+            .onSizeChanged { deckHeightPx = it.height.toFloat() }
+            .testTag("dow_command_deck")
+            .then(if (swipeResizable) Modifier.semantics { stateDescription = deckRest.name } else Modifier),
     ) {
-        Column(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (trayMode == DowTrayMode.FULL) Modifier.fillMaxHeight() else Modifier)
-                .guildNavBarSafePadding()
-                .padding(horizontal = 10.dp, vertical = if (trayExpanded) 7.dp else 3.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+                .fillMaxHeight()
+                // Transform-only height animation: the whole sheet is laid out once, then slid.
+                .graphicsLayer {
+                    translationY = if (swipeResizable) size.height * (1f - revealFraction.value) else 0f
+                },
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.5f)),
+            shadowElevation = 10.dp,
         ) {
-            // 1. ACTION DICE TRAY + END TURN / COLONY PHASE CTA
-            // Swipe up on the tray header to grow (half -> full), swipe down to shrink
-            // (full -> half -> collapsed). Taps on the controls still register normally.
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pointerInput(trayMode) {
-                        detectVerticalDragGestures(
-                            onDragStart = { trayDragTotal = 0f },
-                            onDragEnd = {
-                                if (trayDragTotal <= -48f) {
-                                    setTrayMode(
-                                        when (trayMode) {
-                                            DowTrayMode.COLLAPSED -> DowTrayMode.HALF
-                                            DowTrayMode.HALF -> DowTrayMode.FULL
-                                            DowTrayMode.FULL -> DowTrayMode.FULL
-                                        },
-                                    )
-                                } else if (trayDragTotal >= 48f) {
-                                    setTrayMode(
-                                        when (trayMode) {
-                                            DowTrayMode.FULL -> DowTrayMode.HALF
-                                            DowTrayMode.HALF -> DowTrayMode.COLLAPSED
-                                            DowTrayMode.COLLAPSED -> DowTrayMode.COLLAPSED
+                    .fillMaxHeight()
+                    .guildNavBarSafePadding()
+                    .padding(horizontal = 10.dp, vertical = deckTopPadding),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                // 1. DRAG HANDLE + ACTION DICE TRAY + END TURN / COLONY PHASE CTA
+                // The header is the grab surface: vertical drags grow/shrink the sheet, taps on
+                // the dice and buttons still register normally.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(deckDragModifier)
+                        .onSizeChanged { collapsedHeightPx = it.height.toFloat() },
+                ) {
+                    if (swipeResizable) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 1.dp, bottom = 3.dp)
+                                .testTag("dow_tray_drag_handle"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(42.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(BurnishedGold.copy(alpha = 0.55f)),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (state.phaseEnum() == DowPhase.COLONY_PHASE) {
+                            BeveledLacquerCtaButton(
+                                onClick = {
+                                    haptics.milestoneConfirm()
+                                    onResolveColonyPhase()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("dow_resolve_colony_phase_btn"),
+                            ) {
+                                Text(
+                                    text = strings.resolveColonyPhase,
+                                    color = IvoryCardSurface,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        } else {
+                            LazyRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                contentPadding = PaddingValues(vertical = 2.dp),
+                            ) {
+                                // Full action-die set, unspent first: the selectable indices stay aligned
+                                // with viewer.unusedDice, while spent dice trail the row dimmed so a
+                                // consumed die never simply vanishes from the tray.
+                                val allDice = viewer?.let { DowDiceSystem.legacyDice(it) }.orEmpty()
+                                val unspentDice = allDice.filter { !it.spent }
+                                val spentDice = allDice.filter { it.spent }
+                                if (unspentDice.isEmpty()) {
+                                    item(key = "dow_dice_status") {
+                                        Text(
+                                            text = if (isMyTurn) strings.t("All Action Dice spent", "همه تاس‌های اقدام مصرف شدند")
+                                            else strings.t("Waiting for ${state.activePlayer()?.name ?: "turn"}...", "منتظر نوبت ${state.activePlayer()?.name ?: ""}..."),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(vertical = 12.dp),
+                                        )
+                                    }
+                                }
+                                itemsIndexed(unspentDice, key = { _, die -> die.id }) { idx, die ->
+                                    DowPhysicalActionDie(
+                                        value = die.rank,
+                                        selected = idx == selectedDieIndex,
+                                        enabled = isMyTurn,
+                                        testTagName = "dow_action_die_$idx",
+                                        onClick = {
+                                            haptics.diceRoll()
+                                            onSelectDie(if (selectedDieIndex == idx) -1 else idx)
                                         },
                                     )
                                 }
-                                trayDragTotal = 0f
-                            },
-                        ) { _, amount -> trayDragTotal += amount }
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (!trayExpanded) {
-                    Text(
-                        text = strings.t(
-                            "Command deck · ${viewer?.unusedDice?.size ?: 0} dice · ${viewer?.hand?.size ?: 0} cards",
-                            "پنل دستور · ${strings.digit(viewer?.unusedDice?.size ?: 0)} تاس · ${strings.digit(viewer?.hand?.size ?: 0)} کارت",
-                        ),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else if (state.phaseEnum() == DowPhase.COLONY_PHASE) {
-                    BeveledLacquerCtaButton(
-                        onClick = {
-                            haptics.milestoneConfirm()
-                            onResolveColonyPhase()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("dow_resolve_colony_phase_btn"),
-                    ) {
-                        Text(
-                            text = strings.resolveColonyPhase,
-                            color = IvoryCardSurface,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                } else {
-                    LazyRow(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                    ) {
-                        // Full action-die set, unspent first: the selectable indices stay aligned
-                        // with viewer.unusedDice, while spent dice trail the row dimmed so a
-                        // consumed die never simply vanishes from the tray.
-                        val allDice = viewer?.let { DowDiceSystem.legacyDice(it) }.orEmpty()
-                        val unspentDice = allDice.filter { !it.spent }
-                        val spentDice = allDice.filter { it.spent }
-                        if (unspentDice.isEmpty()) {
-                            item(key = "dow_dice_status") {
+                                itemsIndexed(spentDice, key = { _, die -> "spent_${die.id}" }) { idx, die ->
+                                    DowSpentActionDie(
+                                        rank = die.rank,
+                                        strings = strings,
+                                        modifier = Modifier.testTag("dow_action_die_spent_$idx"),
+                                    )
+                                }
+                            }
+
+                            BeveledLacquerCtaButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onEndTurn()
+                                },
+                                enabled = isMyTurn,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("dow_end_turn_btn"),
+                                contentPaddingHorizontal = 12.dp,
+                            ) {
+                                Icon(Icons.Default.SkipNext, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = if (isMyTurn) strings.t("All Action Dice spent", "همه تاس‌های اقدام مصرف شدند")
-                                    else strings.t("Waiting for ${state.activePlayer()?.name ?: "turn"}...", "منتظر نوبت ${state.activePlayer()?.name ?: ""}..."),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 12.dp),
+                                    text = strings.endTurn,
+                                    color = IvoryCardSurface,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
                                 )
                             }
                         }
-                        itemsIndexed(unspentDice, key = { _, die -> die.id }) { idx, die ->
-                            DowPhysicalActionDie(
-                                value = die.rank,
-                                selected = idx == selectedDieIndex,
-                                enabled = isMyTurn,
-                                testTagName = "dow_action_die_$idx",
+
+                        // The chevron is present at every height: it steps full -> half -> collapsed
+                        // and collapsed -> half, so the deck is always recoverable without a drag.
+                        if (swipeResizable) {
+                            IconButton(
                                 onClick = {
-                                    haptics.diceRoll()
-                                    onSelectDie(if (selectedDieIndex == idx) -1 else idx)
+                                    haptics.cardTap()
+                                    val current = nearestDeckRest(revealFraction.value, collapsedFraction)
+                                    settleTo(
+                                        when (current) {
+                                            DowTrayRest.FULL -> DowTrayRest.HALF
+                                            DowTrayRest.HALF -> DowTrayRest.COLLAPSED
+                                            DowTrayRest.COLLAPSED -> DowTrayRest.HALF
+                                        },
+                                    )
                                 },
-                            )
-                        }
-                        itemsIndexed(spentDice, key = { _, die -> "spent_${die.id}" }) { idx, die ->
-                            DowSpentActionDie(
-                                rank = die.rank,
-                                strings = strings,
-                                modifier = Modifier.testTag("dow_action_die_spent_$idx"),
-                            )
-                        }
-                    }
-
-                    BeveledLacquerCtaButton(
-                        onClick = {
-                            haptics.cardTap()
-                            onEndTurn()
-                        },
-                        enabled = isMyTurn,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("dow_end_turn_btn"),
-                        contentPaddingHorizontal = 12.dp,
-                    ) {
-                        Icon(Icons.Default.SkipNext, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = strings.endTurn,
-                            color = IvoryCardSurface,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                        )
-                    }
-
-                    if (trayExpanded) {
-                        // One tap flips between half page and full page, so the mode is
-                        // reachable without hunting for the chevron.
-                        Surface(
-                            onClick = {
-                                haptics.cardTap()
-                                setTrayMode(
-                                    if (trayMode == DowTrayMode.FULL) DowTrayMode.HALF else DowTrayMode.FULL,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("dow_command_deck_toggle_btn"),
+                            ) {
+                                val expanded = deckRest != DowTrayRest.COLLAPSED
+                                Icon(
+                                    imageVector = if (expanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                    contentDescription = when (deckRest) {
+                                        DowTrayRest.FULL -> strings.t(
+                                            "Half-height command tray",
+                                            "پنل دستور نیمه‌ارتفاع",
+                                        )
+                                        DowTrayRest.HALF -> strings.t(
+                                            "Collapse command tray",
+                                            "بستن پنل دستور",
+                                        )
+                                        DowTrayRest.COLLAPSED -> strings.t(
+                                            "Expand command tray",
+                                            "باز کردن پنل دستور",
+                                        )
+                                    },
+                                    tint = BurnishedGold,
                                 )
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            color = DeadOfWinterPalette.FrostTableSlate,
-                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
-                            modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .testTag("dow_tray_fullscreen_btn"),
-                        ) {
-                            Text(
-                                text = if (trayMode == DowTrayMode.FULL) {
-                                    strings.t("Half", "نیمه")
-                                } else {
-                                    strings.t("Full", "تمام")
-                                },
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = BurnishedGold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
+                            }
                         }
-                    }
-                    IconButton(
-                        onClick = {
-                            haptics.cardTap()
-                            setTrayMode(
-                                when (trayMode) {
-                                    DowTrayMode.COLLAPSED -> DowTrayMode.HALF
-                                    DowTrayMode.HALF -> DowTrayMode.COLLAPSED
-                                    DowTrayMode.FULL -> DowTrayMode.COLLAPSED
-                                },
-                            )
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("dow_command_deck_toggle_btn"),
-                    ) {
-                        Icon(
-                            imageVector = if (trayExpanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                            contentDescription = if (trayExpanded) {
-                                strings.t("Collapse command tray", "بستن پنل دستور")
-                            } else {
-                                strings.t("Expand command tray", "باز کردن پنل دستور")
-                            },
-                            tint = BurnishedGold,
+
+                        // The manual tip lives in the header row, not the chip row, so the four tab
+                        // labels get the full width they need to render without truncation.
+                        DowHelpTip(
+                            textEn = "Survivors shows your living roster and die actions; Hand holds item cards; Crisis opens the current crisis; Log is the shared table chronicle.",
+                            textFa = "بازمانده‌ها فهرست زنده و اقدام‌های تاس را نشان می‌دهد؛ دست کارت‌های کالا را دارد؛ بحران بحران فعلی را باز می‌کند؛ گزارش تاریخچه مشترک میز است.",
+                            strings = strings,
+                            compact = true,
+                            testTag = "dow_footer_help_tip",
                         )
                     }
                 }
 
-                // The manual tip lives in the header row, not the chip row, so the four tab
-                // labels get the full width they need to render without truncation.
-                DowHelpTip(
-                    textEn = "Survivors shows your living roster and die actions; Hand holds item cards; Crisis opens the current crisis; Log is the shared table chronicle.",
-                    textFa = "بازمانده‌ها فهرست زنده و اقدام‌های تاس را نشان می‌دهد؛ دست کارت‌های کالا را دارد؛ بحران بحران فعلی را باز می‌کند؛ گزارش تاریخچه مشترک میز است.",
-                    strings = strings,
-                    compact = true,
-                    testTag = "dow_footer_help_tip",
-                )
-            }
-
-            // A banked free move (from a fuel card) must be visible, otherwise the card
-            // simply disappears from hand with no explanation.
+            // Legacy banked free moves (old saves) stay visible so the resource is not hidden.
+            // New fuel plays spend the card inside a MOVE instead of banking here.
             if ((viewer?.freeMoves ?: 0) > 0) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -591,13 +685,13 @@ fun DowCommandDeckPanel(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 FilterChip(
-                    selected = trayExpanded && activeTab == DowDeckTab.SURVIVORS,
+                    selected = activeTab == DowDeckTab.SURVIVORS,
                     onClick = { setActiveTab(DowDeckTab.SURVIVORS) },
                     label = { Text(strings.survivors, style = deckChipLabelStyle, maxLines = 1) },
                     modifier = Modifier.weight(1f).testTag("dow_tab_survivors"),
                 )
                 FilterChip(
-                    selected = trayExpanded && activeTab == DowDeckTab.HAND,
+                    selected = activeTab == DowDeckTab.HAND,
                     onClick = { setActiveTab(DowDeckTab.HAND) },
                     label = {
                         Text(
@@ -609,69 +703,75 @@ fun DowCommandDeckPanel(
                     modifier = Modifier.weight(1f).testTag("dow_tab_hand"),
                 )
                 FilterChip(
-                    selected = trayExpanded && activeTab == DowDeckTab.OBJECTIVES,
+                    selected = activeTab == DowDeckTab.OBJECTIVES,
                     onClick = { setActiveTab(DowDeckTab.OBJECTIVES) },
                     label = { Text(strings.crisis, style = deckChipLabelStyle, maxLines = 1) },
                     modifier = Modifier.weight(1f).testTag("dow_tab_objectives"),
                 )
                 FilterChip(
-                    selected = trayExpanded && activeTab == DowDeckTab.TABLE,
+                    selected = activeTab == DowDeckTab.TABLE,
                     onClick = { setActiveTab(DowDeckTab.TABLE) },
                     label = { Text(strings.log, style = deckChipLabelStyle, maxLines = 1) },
                     modifier = Modifier.weight(1f).testTag("dow_tab_table"),
                 )
             }
 
-            // 3. COLLAPSIBLE TAB CONTENT
-            AnimatedVisibility(
-                visible = trayExpanded,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-                modifier = if (trayMode == DowTrayMode.FULL) Modifier.weight(1f) else Modifier,
+            // 3. TAB CONTENT — always composed and weight-filled, so it scrolls inside the
+            // sheet at every height and never reflows when the deck settles on a new rest.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // The Survivors roster is taller than the phone tray viewport: let the
-                        // whole tab scroll so the printed ability (now pinned first) and the die
-                        // action row stay reachable instead of being silently clipped.
-                        .then(if (trayMode == DowTrayMode.FULL) Modifier.fillMaxHeight() else Modifier)
-                        .then(
-                            if (activeTab == DowDeckTab.SURVIVORS || trayMode == DowTrayMode.FULL) {
-                                Modifier.verticalScroll(rememberScrollState())
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
             when (activeTab) {
                 DowDeckTab.SURVIVORS -> {
                     val living = viewer?.livingSurvivors().orEmpty()
-                    if (living.isNotEmpty()) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(vertical = 2.dp),
-                        ) {
-                            items(living, key = { it.instanceId }) { surv ->
-                                val def = state.survivorCard(surv.cardId) ?: return@items
-                                DowPhysicalSurvivorCard(
-                                    survivor = surv,
-                                    def = def,
-                                    playerColorIndex = viewer?.colorIndex ?: 0,
-                                    selected = surv.instanceId == selectedSurvivor?.instanceId,
-                                    selectedDieValue = selectedDieVal,
-                                    strings = strings,
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onSelectSurvivor(surv.instanceId)
-                                    },
+                    // Vertical roster: full-width physical cards stacked in the scrolling tray,
+                    // so name, role, ability text and stat badges never need a horizontal swipe.
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dow_survivor_roster_list"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        // The hidden half of the full-height viewport is padded out only at rest,
+                        // so the final card can still be scrolled to the visible bottom edge.
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 2.dp + hiddenBottom),
+                    ) {
+                        if (living.isEmpty()) {
+                            item(key = "dow_survivor_roster_empty") {
+                                Text(
+                                    text = strings.t(
+                                        "No living survivors — all of your standees are gone.",
+                                        "بازمانده زنده‌ای ندارید — همه مهره‌های شما از دست رفته‌اند.",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 12.dp),
                                 )
                             }
                         }
+                        items(living, key = { it.instanceId }) { surv ->
+                            val def = state.survivorCard(surv.cardId) ?: return@items
+                            DowPhysicalSurvivorCard(
+                                survivor = surv,
+                                def = def,
+                                playerColorIndex = viewer?.colorIndex ?: 0,
+                                selected = surv.instanceId == selectedSurvivor?.instanceId,
+                                selectedDieValue = selectedDieVal,
+                                strings = strings,
+                                onClick = {
+                                    haptics.cardTap()
+                                    onSelectSurvivor(surv.instanceId)
+                                },
+                                fullWidth = true,
+                            )
+                        }
 
-                        // Direct Die-Driven Action Bar for the Selected Survivor
+                        // Direct Die-Driven Action Bar for the Selected Survivor, as the last
+                        // roster row so it scrolls with the cards instead of being clipped.
                         if (selectedSurvivor != null && selectedDef != null && isMyTurn) {
+                            item(key = "dow_survivor_action_bar") {
                             val hasDie = selectedDieVal != null
                             val canAttack = hasDie && selectedDieVal >= selectedDef.attack
                             val canSearch = hasDie && selectedDieVal >= selectedDef.search && selectedSurvivor.locationId != DowBoard.COLONY_ID
@@ -774,6 +874,7 @@ fun DowCommandDeckPanel(
                                     }
                                 }
                             }
+                            }
                         }
                     }
                 }
@@ -781,19 +882,26 @@ fun DowCommandDeckPanel(
                 DowDeckTab.HAND -> {
                     val hand = viewer?.hand.orEmpty()
                     val crisisSymbols = state.currentCrisis()?.preventSymbols.orEmpty()
-                    if (hand.isEmpty()) {
-                        Text(
-                            text = strings.t("Your hand is empty — search outer locations to find supplies.", "دست شما خالی است — مکان‌های بیرونی را جست‌وجو کنید."),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        )
-                    } else {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(vertical = 2.dp),
-                        ) {
-                            itemsIndexed(hand) { idx, itemId ->
+                    // Vertical hand: each full-width card prints its whole effect, so no card
+                    // text is hidden behind a horizontal scroll.
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dow_hand_card_list"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 2.dp + hiddenBottom),
+                    ) {
+                        if (hand.isEmpty()) {
+                            item(key = "dow_hand_empty") {
+                                Text(
+                                    text = strings.t("Your hand is empty — search outer locations to find supplies.", "دست شما خالی است — مکان‌های بیرونی را جست‌وجو کنید."),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            }
+                        } else {
+                            itemsIndexed(hand) { _, itemId ->
                                 val item = DowContent.itemById(itemId) ?: return@itemsIndexed
                                 val matches = item.symbols.any { it in crisisSymbols }
                                 DowPhysicalItemCard(
@@ -807,27 +915,39 @@ fun DowCommandDeckPanel(
                                         // reachable through the sheet's own selection row.
                                         itemActionSheetId = itemId
                                     },
+                                    fullWidth = true,
                                 )
                             }
-                        }
-                        if (isMyTurn && selectedCardIds.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                            if (isMyTurn && selectedCardIds.isNotEmpty()) {
+                                item(key = "dow_hand_action_bar") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
                                 Button(
-                                    onClick = { onPlayItem(selectedCardIds.first(), selectedSurvivor?.instanceId) },
+                                    onClick = {
+                                        val selectedCardId = selectedCardIds.first()
+                                        // Fuel only pays for a concrete move: route it through the
+                                        // card sheet's destination picker, never a bare playItem.
+                                        if (DowContent.itemById(selectedCardId)?.playEffect == DowPlayEffect.FUEL_MOVE) {
+                                            itemActionSheetId = selectedCardId
+                                        } else {
+                                            onPlayItem(selectedCardId, selectedSurvivor?.instanceId)
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("dow_play_item_btn"),
                                     colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
                                 ) {
                                     Text(strings.playItem, maxLines = 1)
                                 }
-                                Button(
-                                    onClick = onAddSelectedToCrisis,
-                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("dow_add_crisis_btn"),
-                                    colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.CrisisHeaderCrimson),
-                                ) {
-                                    Text("${strings.addToCrisis} (${strings.digit(selectedCardIds.size)})", maxLines = 1)
+                                        Button(
+                                            onClick = onAddSelectedToCrisis,
+                                            modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("dow_add_crisis_btn"),
+                                            colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.CrisisHeaderCrimson),
+                                        ) {
+                                            Text("${strings.addToCrisis} (${strings.digit(selectedCardIds.size)})", maxLines = 1)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1002,7 +1122,9 @@ fun DowCommandDeckPanel(
     if (sheetItem != null && viewer != null) {
         DowItemActionSheet(
             item = sheetItem,
+            state = state,
             viewer = viewer,
+            actingSurvivor = selectedSurvivor,
             crisis = state.currentCrisis(),
             isMyTurn = isMyTurn,
             selectedForCrisis = sheetItem.id in selectedCardIds,
@@ -1011,6 +1133,17 @@ fun DowCommandDeckPanel(
             onPlay = { targetSurvivorId ->
                 itemActionSheetId = null
                 onPlayItem(sheetItem.id, targetSurvivorId)
+            },
+            onMoveWithFuel = { itemId, destinationId ->
+                itemActionSheetId = null
+                if (onMoveWithFuel != null) {
+                    onMoveWithFuel(itemId, destinationId)
+                } else {
+                    // DowMatchWorkspaceScreen owns the only action dispatcher and cannot be
+                    // edited here, so reuse the existing onPlayItem slot: the view model sees a
+                    // fuel card plus a destination id and dispatches a MOVE with that fuel.
+                    onPlayItem(itemId, destinationId)
+                }
             },
             onEquip = { targetSurvivorId ->
                 itemActionSheetId = null

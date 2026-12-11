@@ -8,7 +8,9 @@ import kotlin.math.max
  *
  * The standard four-player game is played with a 52-card deck and fixed
  * partnerships. This module also contains the table's custom three-player
- * and five-player variants, optional jokers, and the five-player Barcode.
+ * and five-player variants. Jokers are optional on three- and four-player
+ * tables; the five-player table always plays the 55-card deck with both
+ * jokers and the Barcode.
  *
  * Card points are A = 10, 10 = 10, 5 = 5; every trick is worth 5 points.
  * The declarer's buried widow cards count as one extra trick. With two
@@ -273,9 +275,16 @@ data class ShelemRules(
 
     fun isFrozen(score: Int): Boolean = freezeRuleEnabled && score >= freezeThreshold
 
+    /**
+     * Jokers are optional on three- and four-player tables. A five-player
+     * table always needs them: its 55-card deck is the only way to deal ten
+     * cards each and still leave the required five-card widow.
+     */
     val usesJokers: Boolean
-        get() = deckVariant == ShelemDeckVariant.JOKERS
+        get() = deckVariant == ShelemDeckVariant.JOKERS ||
+            playerCount == ShelemPlayerCount.FIVE
 
+    /** The Barcode belongs to the five-player 55-card deck only. */
     val usesBarcode: Boolean
         get() = playerCount == ShelemPlayerCount.FIVE
 
@@ -287,8 +296,8 @@ data class ShelemRules(
     /**
      * Three-player custom deal: 54 cards -> 16 each + 6 on the table.
      * Classic 3-player cannot keep a six-card widow without removing cards,
-     * so it deals 15 each + 7. Four-player uses 12 + 4/6, five-player
-     * uses 10 + 3/5.
+     * so it deals 15 each + 7. Four-player uses 12 + 4/6. Five-player always
+     * uses the 55-card joker + Barcode deck: 10 each + 5 on the table.
      */
     val cardsPerPlayer: Int
         get() = when (playerCount) {
@@ -361,8 +370,7 @@ data class ShelemRules(
      *  - 4P Jokers  (200) -> 105+
      *  - 3P Classic (175) -> 90+
      *  - 3P Jokers  (215) -> 110+
-     *  - 5P Classic (180) -> 95+  (Partner mode only; 5P Solo exempt)
-     *  - 5P Jokers  (215) -> 110+ (Partner mode only; 5P Solo exempt)
+     *  - 5P (215)         -> 110+ (Partner mode only; 5P Solo exempt)
      */
     val doubleNegativeDefendingThreshold: Int
         get() = ((totalPoints / 2) / 5) * 5 + 5
@@ -381,6 +389,7 @@ data class ShelemRules(
      * Short / standard / long match targets, scaled to the live points on this table:
      * 2x, 4x and 6x [totalPoints]. A four-player joker table carries 200 points, so its
      * long match lands on 1200; a classic 165-point table lands on 330 / 660 / 990.
+     * Every five-player table carries 215 points and lands on 430 / 860 / 1290.
      */
     val recommendedTargetScores: List<Int>
         get() = TARGET_TIER_MULTIPLIERS.map { tier -> totalPoints * tier }
@@ -927,6 +936,10 @@ object ShelemRulesText {
     /**
      * True when the hand must follow the led suit. A special-led trick has no
      * led suit at all, so anything may be played.
+     *
+     * Jokers and the Barcode are trumps. When the trick is led in the trump
+     * suit they are cards of that suit: holding only a special still forces a
+     * trump follow. Against any other lead they never satisfy the led suit.
      */
     fun mustFollowSuit(
         hand: List<ShelemCard>,
@@ -935,6 +948,9 @@ object ShelemRulesText {
         trumpSuit: ShelemSuit? = null,
     ): Boolean {
         if (specialLead || leadSuit == null) return false
+        if (specialFollowsLead(leadSuit, trumpSuit)) {
+            return hand.any { it.isSpecial || it.suit == leadSuit }
+        }
         return hand.any { !it.isSpecial && it.suit == leadSuit }
     }
 

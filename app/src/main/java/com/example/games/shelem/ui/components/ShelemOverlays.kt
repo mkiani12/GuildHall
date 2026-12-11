@@ -1536,11 +1536,11 @@ fun ShelemRulesCodexDialog(
                 body = if (strings.isPersian) {
                     "• ۳ نفره (حاکم چرخشی ۱ در برابر ۲): با جوکر ۱۶ کارت + ۶ زمین = ۲۱۵ امتیاز (زمین دست اضافه حساب نمی‌شود). کلاسیک ۱۵ + ۷ = ۱۷۵ امتیاز.\n" +
                         "• ۴ نفره (تیم‌های روبه‌رو): ۱۲ کارت + ۴ زمین کلاسیک (۱۶۵ امتیاز) یا ۶ زمین با جوکر (۲۰۰ امتیاز).\n" +
-                        "• ۵ نفره (شریک انتخابی یا تنها): همیشه شامل بارکد (۲۵ امتیاز). ۱۰ کارت + ۳ زمین (۱۸۰) یا ۵ زمین با جوکر (۲۱۵). حاکم می‌تواند شریک دعوت کند یا تنها (معاف از منفی دوبرابر) بازی کند."
+                        "• ۵ نفره (شریک انتخابی یا تنها): همیشه با دسته کامل ۵۵ کارتی — هر دو جوکر و بارکد ۲۵ امتیازی — ۱۰ کارت برای هر نفر + ۵ کارت زمین (۲۱۵ امتیاز). حاکم می‌تواند شریک دعوت کند یا تنها (معاف از منفی دوبرابر) بازی کند."
                 } else {
                     "• 3-Player (Rotating 1-vs-2): Jokers deal 16 each + 6 widow = 215 pts (buried widow has no phantom trick). Classic deals 15 + 7 = 175 pts.\n" +
                         "• 4-Player (Fixed Cross-Table Teams): 12 each + 4 Classic widow (165 pts) or 6 Joker widow (200 pts). Buried widow counts as 1 trick.\n" +
-                        "• 5-Player (Partner Call or Solo): Always includes the 25-pt Barcode. 10 each + 3 Classic widow (180 pts) or 5 Joker widow (215 pts). Declarer may invite a partner or go Solo (exempt from double-negative)."
+                        "• 5-Player (Partner Call or Solo): Always uses the full 55-card deck — both jokers and the 25-pt Barcode — so 10 each + a 5-card widow (215 pts). Declarer may invite a partner or go Solo (exempt from double-negative)."
                 },
             )
             ShelemRuleSection(

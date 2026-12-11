@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
@@ -95,9 +94,9 @@ import com.example.games.deadofwinter.ui.components.DowHelpTip
 import com.example.games.deadofwinter.ui.components.DowLocationInspectorDialog
 import com.example.games.deadofwinter.ui.components.DowPanicOverlay
 import com.example.games.deadofwinter.ui.components.DowPrivacyCurtainDialog
+import com.example.games.deadofwinter.ui.components.DowMotionEaseOut
 import com.example.games.deadofwinter.ui.components.DowRivalsLauncherButton
 import com.example.games.deadofwinter.ui.components.DowRivalsSheet
-import com.example.games.deadofwinter.ui.components.DowTrayMode
 import com.example.games.deadofwinter.ui.components.DowScavengerDrawModal
 import com.example.games.deadofwinter.ui.components.DowSearchDialog
 import com.example.games.deadofwinter.ui.components.DowStarvationPenaltyOverlay
@@ -105,6 +104,7 @@ import com.example.games.deadofwinter.ui.components.DowTabletopBoardAtlas
 import com.example.games.deadofwinter.ui.components.DowTopTelemetryHud
 import com.example.games.deadofwinter.ui.components.DowVictoryOverlay
 import com.example.games.deadofwinter.viewmodel.DowActionFocus
+import com.example.games.deadofwinter.viewmodel.DowBotPacing
 import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.deadofwinter.viewmodel.DowUiState
 import com.example.hub.RoomChatModalSheet
@@ -152,8 +152,6 @@ fun DowMatchWorkspaceScreen(
     var manualPanicOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var boardViewMode by rememberSaveable { mutableStateOf(DowBoardViewMode.COLONY_HUB) }
     var commandDeckTab by rememberSaveable { mutableStateOf(DowDeckTab.SURVIVORS) }
-    var commandDeckExpanded by rememberSaveable { mutableStateOf(true) }
-    var commandDeckMode by remember { mutableStateOf(DowTrayMode.HALF) }
     var inspectedLocationId by rememberSaveable { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = !showLeaveConfirm) {
@@ -511,7 +509,6 @@ fun DowMatchWorkspaceScreen(
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
                             externalTab = commandDeckTab,
                             onTabSelected = { commandDeckTab = it },
-                            externalTrayExpanded = true,
                             onOpenCrisisOverlay = { manualCrisisOverlayOpen = true },
                             onOpenBetrayerPanel = { if (canAccessBetrayer) showBetrayerPanel = true },
                             modifier = Modifier
@@ -520,8 +517,9 @@ fun DowMatchWorkspaceScreen(
                         )
                     }
                 } else {
-                    // One deck instance, sized by the current tray mode: half height under the
-                    // board, or the full screen when the player expands it.
+                    // The board and the free-resize deck share one Box. The board is always
+                    // composed at full size underneath, so dragging the deck never squeezes or
+                    // reflows it; the deck simply slides over it from the thin header bar to full.
                     val compactDeck: @Composable (Modifier) -> Unit = { deckModifier ->
                         DowCommandDeckPanel(
                             state = state,
@@ -557,35 +555,15 @@ fun DowMatchWorkspaceScreen(
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
                             externalTab = commandDeckTab,
                             onTabSelected = { commandDeckTab = it },
-                            externalTrayExpanded = commandDeckExpanded,
-                            onTrayExpandedChange = { commandDeckExpanded = it },
-                            onTrayModeChange = { commandDeckMode = it },
+                            swipeResizable = true,
                             onOpenCrisisOverlay = { manualCrisisOverlayOpen = true },
                             onOpenBetrayerPanel = { if (canAccessBetrayer) showBetrayerPanel = true },
                             modifier = deckModifier,
                         )
                     }
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (commandDeckMode != DowTrayMode.FULL) {
-                            primaryBoardContent(
-                                if (commandDeckExpanded) {
-                                    Modifier
-                                        .weight(1.25f)
-                                        .fillMaxWidth()
-                                } else {
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                },
-                            )
-                        }
-                        compactDeck(
-                            when {
-                                commandDeckMode == DowTrayMode.FULL -> Modifier.weight(1f).fillMaxWidth()
-                                commandDeckExpanded -> Modifier.weight(0.75f).fillMaxWidth()
-                                else -> Modifier.fillMaxWidth().wrapContentHeight()
-                            },
-                        )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        primaryBoardContent(Modifier.fillMaxSize())
+                        compactDeck(Modifier.fillMaxSize())
                     }
                 }
             }
@@ -600,8 +578,8 @@ fun DowMatchWorkspaceScreen(
         AnimatedVisibility(
             visible = focus != null && state.settings.actionFocusEnabled && !state.isOver() &&
                 uiState.privacyCurtainForPlayerId == null,
-            enter = fadeIn(tween(durationMillis = 140)),
-            exit = fadeOut(tween(durationMillis = 110)),
+            enter = fadeIn(tween(durationMillis = 160, easing = DowMotionEaseOut)),
+            exit = fadeOut(tween(durationMillis = 120, easing = DowMotionEaseOut)),
         ) {
             // Keep the last focus composed while the exit fade runs.
             val shown = focus ?: lastFocus
@@ -640,6 +618,10 @@ fun DowMatchWorkspaceScreen(
                     notice = botNotice,
                     queuedCount = (uiState.botActionNotices.size - 1).coerceAtLeast(0),
                     strings = strings,
+                    // Auto-advance only after the pacing beat for this action, so the ticker
+                    // never outruns the board and the focus pulse.
+                    autoAdvanceMs = uiState.botActionNoticeBeatsMs.firstOrNull()
+                        ?: DowBotPacing.BASE_BEAT_MS,
                     onDismiss = viewModel::dismissBotActionNotice,
                 )
             }

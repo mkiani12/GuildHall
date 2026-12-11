@@ -98,6 +98,8 @@ fun DowPhysicalSurvivorCard(
     strings: DowStrings,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Full-width layout for the vertical footer roster; the default keeps the standalone card size. */
+    fullWidth: Boolean = false,
 ) {
     val canAttackWithDie = selectedDieValue != null && selectedDieValue >= def.attack
     val canSearchWithDie = selectedDieValue != null && selectedDieValue >= def.search
@@ -107,7 +109,7 @@ fun DowPhysicalSurvivorCard(
 
     Surface(
         modifier = modifier
-            .width(214.dp)
+            .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier.width(214.dp))
             .shadow(if (selected) 8.dp else 3.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
@@ -166,8 +168,8 @@ fun DowPhysicalSurvivorCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 // Printed Special Ability Box — pinned directly under the header so the footer
-                // Survivors tab always shows it, even when the LazyRow clips the rest of the card.
-                // Always bilingual EN + FA from the printed DowSurvivors definition.
+                // Survivors tab always shows it first, above the stats and location stamp.
+                // Always the active language from the printed DowSurvivors definition.
                 if (def.abilityText.isNotBlank() || def.abilityTextFa.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -366,6 +368,8 @@ fun DowPhysicalItemCard(
     strings: DowStrings,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Full-width layout for the vertical footer hand; the default keeps the standalone card size. */
+    fullWidth: Boolean = false,
 ) {
     val primarySymbol = item.symbols.firstOrNull()
     val accent = primarySymbol?.let(::dowSymbolColor) ?: DeadOfWinterPalette.SymbolJunk
@@ -374,7 +378,7 @@ fun DowPhysicalItemCard(
 
     Surface(
         modifier = modifier
-            .width(156.dp)
+            .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier.width(156.dp))
             .shadow(if (selected) 6.dp else 2.dp, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
@@ -455,7 +459,7 @@ fun DowPhysicalItemCard(
                     text = title,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = DeadOfWinterPalette.WeatheredInk,
-                    maxLines = 2,
+                    maxLines = if (fullWidth) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (body.isNotBlank()) {
@@ -463,7 +467,9 @@ fun DowPhysicalItemCard(
                         text = body,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
                         color = DeadOfWinterPalette.WeatheredInkMuted,
-                        maxLines = 3,
+                        // The full-width hand card can afford the whole printed effect; the
+                        // narrow standalone card keeps its three-line summary.
+                        maxLines = if (fullWidth) 8 else 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

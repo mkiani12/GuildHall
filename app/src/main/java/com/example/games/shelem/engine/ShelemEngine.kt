@@ -750,16 +750,22 @@ object ShelemEngine {
             participantSeats = participantSeats(state, seat),
         )
         val isSpecialLead = baseTrick.plays.isEmpty() && card.isSpecial
+        // Jokers and the Barcode ARE trumps. Once trump exists, leading one is a trump
+        // lead: followers must play trump when they hold it, instead of being free to
+        // discard anything. Only a special led before trump exists leaves a suitless trick.
+        val specialCountsAsTrumpLead = isSpecialLead && trumpSuit != null
         val leadSuit = when {
             !baseTrick.plays.isEmpty() -> baseTrick.leadSuit
+            specialCountsAsTrumpLead -> trumpSuit
             card.isSpecial -> null
             else -> card.suit
         }
+        val leadIsSuitlessSpecial = isSpecialLead && !specialCountsAsTrumpLead
         val play = ShelemPlay(seat = seat, card = card)
         val withPlay = baseTrick.copy(
             plays = baseTrick.plays + play,
             leadSuit = leadSuit,
-            specialLead = baseTrick.specialLead || isSpecialLead,
+            specialLead = baseTrick.specialLead || leadIsSuitlessSpecial,
         )
 
         if (firstLead && firstLeadPending) {

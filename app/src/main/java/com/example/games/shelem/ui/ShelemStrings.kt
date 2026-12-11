@@ -122,8 +122,8 @@ class ShelemStringBundle(val isPersian: Boolean) {
         "سه‌نفره کلاسیک ۱۵ کارت برای هر نفر و ۷ کارت زمین می‌دهد (۱۷۵ امتیاز). برای میز سفارشی ۱۶ + ۶ و ۲۱۵ امتیازی، جوکر را انتخاب کنید.",
     )
     val fivePlayerClassicNote: String get() = t(
-        "The five-player table still uses the Barcode. Without jokers the hand is 180 points; with jokers it is 215.",
-        "میز پنج‌نفره همچنان بارکد دارد. بدون جوکر دست ۱۸۰ امتیاز و با جوکر ۲۱۵ امتیاز است.",
+        "The five-player table always uses the full 55-card deck: both jokers and the 25-point Barcode. That deals 10 cards each and leaves a 5-card widow, for 215 points.",
+        "میز پنج‌نفره همیشه با دسته ۵۵ کارتی کامل بازی می‌شود: هر دو جوکر و بارکد ۲۵ امتیازی. ۱۰ کارت برای هر نفر و ۵ کارت زمین، در مجموع ۲۱۵ امتیاز.",
     )
     val barcodeHelp: String get() = t(
         "Worth 25 points. It beats the red joker and appears only in the five-player table.",

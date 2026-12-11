@@ -490,6 +490,50 @@ object DowEngine {
     }
 
     // -----------------------------------------------------------------------
+    // Travel helpers
+    // -----------------------------------------------------------------------
+
+    /** Survivor spaces available at [destinationId]; the Colony seats eight, outskirts four. */
+    fun survivorCapacityAt(destinationId: String): Int =
+        if (destinationId == DowBoard.COLONY_ID) COLONY_SURVIVOR_CAPACITY else
+            DowBoard.locationById(destinationId)?.survivorCapacity ?: 4
+
+    /** True when [destinationId] already holds its full survivor capacity. */
+    fun destinationIsFull(state: DowGameState, destinationId: String): Boolean =
+        state.occupiedSurvivorSpaces(destinationId) >= survivorCapacityAt(destinationId)
+
+    /** Player-facing reason a destination is full, e.g. "That location is full (4/4 survivors)." */
+    fun destinationFullMessage(state: DowGameState, destinationId: String): String {
+        val occupied = state.occupiedSurvivorSpaces(destinationId)
+        val capacity = survivorCapacityAt(destinationId)
+        return "That location is full ($occupied/$capacity survivors)."
+    }
+
+    /**
+     * Every destination [survivor] could legally travel to right now: it must not be their current
+     * location, must exist on this board, must admit Lone Wolves only to the den, and must have a
+     * free survivor space. Shared by the engine, the view model and the HUD destination pickers so
+     * all three agree on what "legal travel" means.
+     */
+    fun legalMoveDestinations(
+        state: DowGameState,
+        player: DowPlayerState,
+        survivor: DowSurvivorState,
+    ): List<String> {
+        if (survivor.isDead || survivor.movedThisTurn) return emptyList()
+        val candidates = buildList {
+            add(DowBoard.COLONY_ID)
+            addAll(state.locations.keys)
+        }.distinct()
+        return candidates.filter { destination ->
+            destination != survivor.locationId &&
+                (destination != DowBoard.LONE_WOLF_DEN || player.isLoneWolf) &&
+                (destination == DowBoard.COLONY_ID || state.locations[destination] != null) &&
+                !destinationIsFull(state, destination)
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Player turn handlers
     // -----------------------------------------------------------------------
 
@@ -498,19 +542,27 @@ object DowEngine {
             ?: return reject(state, "Choose one of your survivors.")
         if (survivor.movedThisTurn) return reject(state, "This survivor has already moved this turn.")
         val destination = action.destinationId ?: return reject(state, "Choose a destination.")
+        if (destination == survivor.locationId) return reject(state, "That survivor is already at that location.")
         if (destination == DowBoard.LONE_WOLF_DEN && !active.isLoneWolf) return reject(state, "Only the Lone Wolf may enter the den.")
         if (survivor.locationId == DowBoard.LONE_WOLF_DEN && !active.isLoneWolf) return reject(state, "That survivor is not yours to move.")
         if (destination != DowBoard.COLONY_ID && state.locations[destination] == null) return reject(state, "Unknown destination.")
-        val capacity = if (destination == DowBoard.COLONY_ID) COLONY_SURVIVOR_CAPACITY else
-            DowBoard.locationById(destination)?.survivorCapacity ?: 4
-        if (state.occupiedSurvivorSpaces(destination) >= capacity) return reject(state, "There is no room at that location.")
+        // Capacity is checked before fuel, dice or free moves are touched. A full destination must
+        // never consume a card: the old "no room" rejection happened after the player had already
+        // committed a fuel card in the hand-play path.
+        if (destinationIsFull(state, destination)) return reject(state, destinationFullMessage(state, destination))
 
         var s = state
         var player = active
         var noExposure = false
         var usedFuel = false
         val fuelId = action.itemId
-        if (fuelId != null && fuelId in player.hand && DowContent.itemById(fuelId)?.playEffect == DowPlayEffect.FUEL_MOVE) {
+        if (fuelId != null) {
+            val fuelCard = DowContent.itemById(fuelId)
+            if (fuelId !in player.hand || fuelCard?.playEffect != DowPlayEffect.FUEL_MOVE) {
+                return reject(state, "That fuel card is no longer in your hand.")
+            }
+        }
+        if (fuelId != null) {
             player = player.copy(hand = player.hand - fuelId)
             s = replacePlayer(s, player)
             s = addToWaste(s, fuelId, player.isExiled)
@@ -999,6 +1051,34 @@ object DowEngine {
         var s = state
         var player = s.playerById(active.id)!!
 
+        // A fuel card is only ever spent by the move it pays for. With no destination it must not
+        // bank a silent free move (the old bug: the card vanished and nothing else happened).
+        if (item.playEffect == DowPlayEffect.FUEL_MOVE) {
+            val destination = action.destinationId
+            if (destination != null) {
+                val mover = player.survivorById(action.survivorId)?.takeIf { !it.isDead }
+                    ?: player.livingSurvivors().firstOrNull()
+                    ?: return reject(state, "Choose one of your survivors.")
+                return handleMove(
+                    state,
+                    active,
+                    action.copy(actionType = DowActionTypes.MOVE, survivorId = mover.instanceId),
+                    random,
+                )
+            }
+            val acting = player.survivorById(action.survivorId)?.takeIf { !it.isDead }
+                ?: player.livingSurvivors().firstOrNull()
+            val hasLegalDestination = acting != null && legalMoveDestinations(state, player, acting).isNotEmpty()
+            return reject(
+                state,
+                if (hasLegalDestination) {
+                    "Fuel is spent by moving: choose a destination for the fuel move. The card was not used."
+                } else {
+                    "Nowhere to travel: every location is full or this survivor already moved, so the fuel card was not spent."
+                },
+            )
+        }
+
         if (item.equippable && action.targetSurvivorId != null) {
             val target = player.survivorById(action.targetSurvivorId)?.takeIf { !it.isDead }
                 ?: return reject(state, "Choose one of your survivors to equip.")
@@ -1094,11 +1174,9 @@ object DowEngine {
                 if (drawLocation != null) s = drawItemIntoHand(s, player.id, drawLocation)
             }
             DowPlayEffect.GAIN_ACTION_DIE -> s = addActionDie(s, player.id, random)
-            DowPlayEffect.FUEL_MOVE -> s = replacePlayer(
-                s,
-                s.playerById(player.id)!!.let { p -> p.copy(freeMoves = p.freeMoves + 1) },
-            )
-            DowPlayEffect.ATTACK_BONUS, DowPlayEffect.NONE -> Unit
+            // Fuel never banks a free move: handlePlayItem routes it straight into a MOVE with the
+            // chosen destination, and rejects the card when no legal destination exists.
+            DowPlayEffect.FUEL_MOVE, DowPlayEffect.ATTACK_BONUS, DowPlayEffect.NONE -> Unit
         }
         return s
     }

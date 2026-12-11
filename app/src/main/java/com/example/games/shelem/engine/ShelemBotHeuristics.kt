@@ -1,14 +1,129 @@
 package com.example.games.shelem.engine
 
+import com.example.games.shelem.model.ShelemBiddingState
 import com.example.games.shelem.model.ShelemCard
+import com.example.games.shelem.model.ShelemDifficulty
 import com.example.games.shelem.model.ShelemMatchState
 import com.example.games.shelem.model.ShelemPlay
 import com.example.games.shelem.model.ShelemPlayer
+import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.model.ShelemRulesText
 import com.example.games.shelem.model.ShelemSuit
 import kotlin.math.roundToInt
 
 internal object ShelemBotHeuristics {
+
+    /** How close to the freeze threshold counts as "near" for bidding pressure. */
+    private const val FREEZE_PROXIMITY = 100
+
+    /**
+     * Public-information bidding temperament. Every value is a tendency, not
+     * a hard rule: the caller mixes it with a seeded draw so the same hand
+     * can open, hesitate, sandbag or bluff differently on another seed.
+     */
+    data class BidProfile(
+        val noiseRange: IntRange,
+        val comfortBias: Int,
+        val underbidChance: Float,
+        val maxUnderbidSteps: Int,
+        val hesitationChance: Float,
+        val bluffBaseChance: Float,
+        val bluffPressureBonus: Float,
+        val maxBluffChance: Float,
+        val withdrawBaseSteps: Int,
+        val openingReachSteps: Int,
+        val freezeBoost: Int,
+    )
+
+    fun bidProfile(difficulty: ShelemDifficulty): BidProfile = when (difficulty) {
+        ShelemDifficulty.EASY -> BidProfile(
+            noiseRange = -22..8,
+            comfortBias = -10,
+            underbidChance = 0.32f,
+            maxUnderbidSteps = 3,
+            hesitationChance = 0.14f,
+            bluffBaseChance = 0.22f,
+            bluffPressureBonus = 0.12f,
+            maxBluffChance = 0.62f,
+            withdrawBaseSteps = 0,
+            openingReachSteps = 4,
+            freezeBoost = 10,
+        )
+        ShelemDifficulty.MEDIUM -> BidProfile(
+            noiseRange = -8..8,
+            comfortBias = -3,
+            underbidChance = 0.18f,
+            maxUnderbidSteps = 2,
+            hesitationChance = 0.08f,
+            bluffBaseChance = 0.11f,
+            bluffPressureBonus = 0.08f,
+            maxBluffChance = 0.42f,
+            withdrawBaseSteps = 1,
+            openingReachSteps = 2,
+            freezeBoost = 8,
+        )
+        ShelemDifficulty.HARD -> BidProfile(
+            noiseRange = -3..3,
+            comfortBias = 2,
+            underbidChance = 0.07f,
+            maxUnderbidSteps = 1,
+            hesitationChance = 0.03f,
+            bluffBaseChance = 0.04f,
+            bluffPressureBonus = 0.04f,
+            maxBluffChance = 0.18f,
+            withdrawBaseSteps = 1,
+            openingReachSteps = 1,
+            freezeBoost = 6,
+        )
+    }
+
+    /** Largest multiple of [step] at or below [value]. */
+    fun alignBidDown(value: Int, step: Int): Int =
+        if (step <= 0) value else (value.coerceAtLeast(0) / step) * step
+
+    /** Smallest multiple of [step] at or above [value]. */
+    fun alignBidUp(value: Int, step: Int): Int =
+        if (step <= 0) value else ((value.coerceAtLeast(0) + step - 1) / step) * step
+
+    /** Smallest legal multiple of [step] strictly above [current]. */
+    fun nextBidAbove(current: Int, step: Int): Int =
+        if (step <= 0) current + 1 else alignBidDown(current, step) + step
+
+    /**
+     * Opponents who can still act. Partnership only exists at four players
+     * during the auction; three- and five-player bidders do not know a partner
+     * yet, so every other live seat is treated as an opponent.
+     */
+    fun activeOpponentCount(state: ShelemMatchState, seat: Int): Int {
+        val passed = state.bidding?.passedSeats.orEmpty()
+        val partners = when (state.rules.playerCount) {
+            ShelemPlayerCount.FOUR -> partnerSeats(state, seat).toSet()
+            ShelemPlayerCount.FIVE -> setOfNotNull(state.partnerSeat?.takeIf { it != seat })
+            ShelemPlayerCount.THREE -> emptySet()
+        }
+        return state.players.count { player ->
+            player.seat != seat &&
+                player.seat !in passed &&
+                player.seat !in partners
+        }
+    }
+
+    /** Consecutive pass entries at the tail of the auction, i.e. a cold table. */
+    fun trailingPassCount(bidding: ShelemBiddingState): Int =
+        bidding.bids.takeLastWhile { it.passed }.size
+
+    /** Public freeze pressure: already frozen or within reach of the threshold. */
+    fun nearFreezeThreshold(state: ShelemMatchState, seat: Int): Boolean {
+        val rules = state.rules
+        if (!rules.freezeRuleEnabled) return false
+        if (state.isSeatFrozen(seat)) return true
+        val score = if (state.usesIndividualScores()) {
+            state.seatScore(seat)
+        } else {
+            state.teamScore(state.teamOf(seat))
+        }
+        return score >= rules.freezeThreshold - FREEZE_PROXIMITY
+    }
 
     fun highCardPoints(cards: List<ShelemCard>): Int = cards.sumOf { card ->
         when (card.rank) {

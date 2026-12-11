@@ -48,8 +48,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -675,7 +679,7 @@ private fun DowOuterLocationCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    DowLocationScarcityBadge(
+                    DowScarcityHintBadge(
                         locationId = def.id,
                         strings = strings,
                     )
@@ -784,11 +788,55 @@ private fun DowOuterLocationCard(
 }
 
 /**
+ * Shared small numeral chip for the printed search scarcity (1..6) of an outskirt.
+ *
+ * The value comes from [DowOutskirtScarcity], never from live state, so the same site always
+ * prints the same number. Renders nothing for locations without a printed scarcity (Colony,
+ * Raxxon, expansion sites), which keeps callers free of `if` checks. Every instance carries
+ * `dow_scarcity_badge_<locationId>` so all board surfaces can be verified uniformly.
+ */
+@Composable
+fun DowScarcityBadge(
+    locationId: String,
+    strings: DowStrings,
+    modifier: Modifier = Modifier,
+    diameter: Dp = 18.dp,
+    fontSize: TextUnit = 9.sp,
+) {
+    val scarcity = dowOutskirtScarcity(locationId) ?: return
+    Surface(
+        // mergeDescendants makes the badge its own semantics boundary, so the tag stays findable
+        // in the merged tree even though the card around it is clickable (and merges children).
+        modifier = modifier.semantics(mergeDescendants = true) {
+            this[SemanticsProperties.TestTag] = "dow_scarcity_badge_$locationId"
+        },
+        shape = CircleShape,
+        color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.9f),
+        border = BorderStroke(1.1.dp, BurnishedGoldBright),
+    ) {
+        Box(
+            modifier = Modifier.size(diameter),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = strings.digit(scarcity),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Black,
+                ),
+                color = BurnishedGoldBright,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
  * Gold-ringed numeral chip on a location header showing the printed search scarcity (1..6).
  * Lower is richer/easier to search; higher is more picked over. Tapping explains the value.
  */
 @Composable
-private fun DowLocationScarcityBadge(
+fun DowScarcityHintBadge(
     locationId: String,
     strings: DowStrings,
     modifier: Modifier = Modifier,
@@ -804,24 +852,11 @@ private fun DowLocationScarcityBadge(
         modifier = modifier,
         popoverTestTag = "dow_status_hint_popover_scarcity_$locationId",
     ) {
-        Surface(
-            shape = CircleShape,
-            color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.88f),
-            border = BorderStroke(1.2.dp, BurnishedGoldBright),
-        ) {
-            Box(
-                modifier = Modifier.size(20.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = strings.digit(scarcity),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                    ),
-                    color = BurnishedGoldBright,
-                )
-            }
-        }
+        DowScarcityBadge(
+            locationId = locationId,
+            strings = strings,
+            diameter = 20.dp,
+            fontSize = 10.sp,
+        )
     }
 }

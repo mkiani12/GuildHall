@@ -61,8 +61,11 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.ui.guildNavBarSafePadding
+import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowCrisisDef
+import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowItemDef
 import com.example.games.deadofwinter.model.DowPlayEffect
 import com.example.games.deadofwinter.model.DowPlayerState
@@ -86,13 +89,16 @@ private enum class DowItemSheetPicker { USE, EQUIP }
 @Composable
 fun DowItemActionSheet(
     item: DowItemDef,
+    state: DowGameState,
     viewer: DowPlayerState,
+    actingSurvivor: DowSurvivorState?,
     crisis: DowCrisisDef?,
     isMyTurn: Boolean,
     selectedForCrisis: Boolean,
     strings: DowStrings,
     onDismiss: () -> Unit,
     onPlay: (targetSurvivorId: String?) -> Unit,
+    onMoveWithFuel: (itemId: String, destinationId: String) -> Unit,
     onEquip: (targetSurvivorId: String) -> Unit,
     onContributeToCrisis: () -> Unit,
     onToggleSelection: () -> Unit,
@@ -100,6 +106,7 @@ fun DowItemActionSheet(
     val haptics = rememberBoardHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var picker by remember(item.id) { mutableStateOf<DowItemSheetPicker?>(null) }
+    var fuelDestinationPickerOpen by remember(item.id) { mutableStateOf(false) }
 
     val living = viewer.livingSurvivors()
     val itemName = if (strings.isPersian) item.nameFa else item.name
@@ -113,6 +120,37 @@ fun DowItemActionSheet(
 
     val notYourTurn = strings.t("Not your turn.", "نوبت شما نیست.")
     val noLivingSurvivor = strings.t("No living survivor.", "بازمانده زنده‌ای ندارید.")
+
+    val fuelMove = item.playEffect == DowPlayEffect.FUEL_MOVE
+    val fuelActor = actingSurvivor?.takeIf { !it.isDead } ?: living.firstOrNull()
+    val fuelActorMovedReason = strings.t(
+        "This survivor already moved this turn.",
+        "این بازمانده در این نوبت حرکت کرده است.",
+    )
+    val fuelDestinations = if (fuelMove) {
+        val actor = fuelActor
+        if (actor == null) {
+            emptyList()
+        } else {
+            buildList {
+                add(DowBoard.COLONY_ID)
+                addAll(state.locations.keys)
+            }.distinct().filter { destinationId ->
+                destinationId != actor.locationId &&
+                    (destinationId != DowBoard.LONE_WOLF_DEN || viewer.isLoneWolf) &&
+                    (destinationId == DowBoard.COLONY_ID || state.locations[destinationId] != null)
+            }
+        }
+    } else {
+        emptyList()
+    }
+    val fuelDestinationsWithRoom = fuelDestinations.count { !DowEngine.destinationIsFull(state, it) }
+    val fuelBlockedReason = when {
+        !isMyTurn -> notYourTurn
+        fuelActor == null -> noLivingSurvivor
+        fuelActor.movedThisTurn -> fuelActorMovedReason
+        else -> null
+    }
 
     fun pick(target: String) {
         when (picker) {
@@ -207,27 +245,66 @@ fun DowItemActionSheet(
 
             // 2. Use / play its printed effect — only when the card has one.
             if (useCopy != null) {
-                val disabledReason = when {
-                    !isMyTurn -> notYourTurn
-                    useCopy.needsSurvivor && living.isEmpty() -> noLivingSurvivor
-                    else -> null
-                }
-                DowItemActionRow(
-                    icon = useCopy.icon,
-                    title = useCopy.title,
-                    explanation = disabledReason ?: useCopy.explanation,
-                    enabled = disabledReason == null,
-                    accent = DeadOfWinterPalette.MoraleSafeJade,
-                    testTag = "dow_item_action_use",
-                    onClick = {
-                        haptics.cardTap()
-                        if (useCopy.needsSurvivor) {
-                            picker = if (picker == DowItemSheetPicker.USE) null else DowItemSheetPicker.USE
+                if (fuelMove) {
+                    // Fuel is not "played" from the hand: it pays for one concrete MOVE, so the
+                    // sheet asks for a destination first and never banks a free move.
+                    DowItemActionRow(
+                        icon = useCopy.icon,
+                        title = strings.t("Move with fuel — choose a destination", "حرکت با سوخت — مقصد را انتخاب کنید"),
+                        explanation = fuelBlockedReason ?: if (fuelDestinationsWithRoom == 0) {
+                            strings.t(
+                                "No location has a free survivor space right now. This card will not be spent.",
+                                "اکنون هیچ مکانی جای خالی برای بازمانده ندارد. این کارت مصرف نمی‌شود.",
+                            )
                         } else {
-                            onPlay(null)
-                        }
-                    },
-                )
+                            strings.t(
+                                "Choose a destination: that survivor moves there without an Exposure roll, then the card goes to the waste pile.",
+                                "یک مقصد انتخاب کنید: آن بازمانده بدون پرتاب تاس خطرات به آنجا می‌رود، سپس کارت به زباله می‌رود.",
+                            )
+                        },
+                        enabled = fuelBlockedReason == null,
+                        accent = DeadOfWinterPalette.SymbolFuel,
+                        testTag = "dow_item_action_use",
+                        onClick = {
+                            haptics.cardTap()
+                            picker = null
+                            fuelDestinationPickerOpen = !fuelDestinationPickerOpen
+                        },
+                    )
+                    if (fuelDestinationPickerOpen && fuelBlockedReason == null) {
+                        DowFuelDestinationPicker(
+                            destinations = fuelDestinations,
+                            state = state,
+                            strings = strings,
+                            onPick = { destinationId ->
+                                haptics.milestoneConfirm()
+                                onMoveWithFuel(item.id, destinationId)
+                            },
+                        )
+                    }
+                } else {
+                    val disabledReason = when {
+                        !isMyTurn -> notYourTurn
+                        useCopy.needsSurvivor && living.isEmpty() -> noLivingSurvivor
+                        else -> null
+                    }
+                    DowItemActionRow(
+                        icon = useCopy.icon,
+                        title = useCopy.title,
+                        explanation = disabledReason ?: useCopy.explanation,
+                        enabled = disabledReason == null,
+                        accent = DeadOfWinterPalette.MoraleSafeJade,
+                        testTag = "dow_item_action_use",
+                        onClick = {
+                            haptics.cardTap()
+                            if (useCopy.needsSurvivor) {
+                                picker = if (picker == DowItemSheetPicker.USE) null else DowItemSheetPicker.USE
+                            } else {
+                                onPlay(null)
+                            }
+                        },
+                    )
+                }
             }
 
             // 3. Equip to one of your living survivors — only when the card is equippable.
@@ -470,6 +547,90 @@ private fun dowItemUseCopy(item: DowItemDef, strings: DowStrings): DowItemUseCop
                 "$n به حمله این نوبت اضافه کنید، سپس کارت را دور بیندازید.",
             ),
         )
+    }
+}
+
+@Composable
+private fun DowFuelDestinationPicker(
+    destinations: List<String>,
+    state: DowGameState,
+    strings: DowStrings,
+    onPick: (String) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.42f),
+        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dow_fuel_destination_picker"),
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = strings.t("Choose a destination", "مقصد را انتخاب کنید"),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                color = DeadOfWinterPalette.WeatheredInkMuted,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            if (destinations.isEmpty()) {
+                Text(
+                    text = strings.t(
+                        "No legal destination: every location is full or this survivor has already moved.",
+                        "هیچ مقصد مجازی نیست: همه مکان‌ها پر هستند یا این بازمانده قبلاً حرکت کرده است.",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DeadOfWinterPalette.BiohazardCrimson,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                )
+            } else {
+                destinations.forEach { destinationId ->
+                    val occupants = state.occupiedSurvivorSpaces(destinationId)
+                    val capacity = DowEngine.survivorCapacityAt(destinationId)
+                    val full = occupants >= capacity
+                    val occupancy = "${strings.digit(occupants)}/${strings.digit(capacity)}"
+                    val name = DowBoard.nameFor(destinationId, strings.isPersian)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable(enabled = !full) { onPick(destinationId) }
+                            .testTag("dow_fuel_dest_$destinationId")
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (full) Icons.Default.Warning else Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = if (full) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.MoraleSafeJade,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (full) DeadOfWinterPalette.WeatheredInkMuted else DeadOfWinterPalette.WeatheredInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (full) {
+                                    strings.t("$occupancy survivors · Full", "$occupancy بازمانده · پر")
+                                } else {
+                                    strings.t("$occupancy survivors", "$occupancy بازمانده")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (full) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WeatheredInkMuted,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

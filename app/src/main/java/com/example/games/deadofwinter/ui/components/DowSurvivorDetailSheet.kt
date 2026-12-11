@@ -391,19 +391,12 @@ fun DowSurvivorDetailSheet(
                                 ),
                                 color = DeadOfWinterPalette.WeatheredInkMuted,
                             )
-                            if (strings.isPersian) {
-                                AbilityTextBlock(
-                                    languageTag = "FA",
-                                    text = abilityFa,
-                                    accent = DeadOfWinterPalette.CrossroadsHeaderAmber,
-                                )
-                            } else {
-                                AbilityTextBlock(
-                                    languageTag = "EN",
-                                    text = abilityEn,
-                                    accent = DeadOfWinterPalette.GlacierIceDeep,
-                                )
-                            }
+                            // Only the active-language reading is printed: a per-language "EN"/"FA"
+                            // badge above the text was visual noise on an already single-language UI.
+                            AbilityTextBlock(
+                                text = if (strings.isPersian) abilityFa else abilityEn,
+                                isRtl = strings.isPersian,
+                            )
                         }
 
                         // Equipped gear resolved through DowContent.itemById.
@@ -533,40 +526,18 @@ private fun DetailStatTile(
 
 @Composable
 private fun AbilityTextBlock(
-    languageTag: String,
     text: String,
-    accent: Color,
+    isRtl: Boolean,
 ) {
-    Row(
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall.copy(
+            lineHeight = 17.sp,
+            textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr,
+        ),
+        color = DeadOfWinterPalette.WeatheredInk,
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = accent.copy(alpha = 0.16f),
-            border = BorderStroke(0.8.dp, accent.copy(alpha = 0.6f)),
-        ) {
-            Text(
-                text = languageTag,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Black,
-                ),
-                color = accent,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-            )
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall.copy(
-                lineHeight = 17.sp,
-                textDirection = if (languageTag == "FA") TextDirection.Rtl else TextDirection.Ltr,
-            ),
-            color = DeadOfWinterPalette.WeatheredInk,
-            modifier = Modifier.weight(1f),
-        )
-    }
+    )
 }
 
 /**

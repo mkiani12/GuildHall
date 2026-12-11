@@ -39,14 +39,16 @@ import com.example.core.theme.ImperialJade
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.games.deadofwinter.model.DowBotActionNotice
 import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.viewmodel.DowBotPacing
 import kotlinx.coroutines.delay
 
 /**
  * Tick-by-tick narration of bot actions for a lone human in pass-and-play.
  *
  * The bots resolve quickly, so each accepted bot action leaves a small parchment
- * note behind ("✓ Arash · Search — Grocery Store") that auto-clears after a short
- * beat or on tap, with a counter for anything still queued behind it.
+ * note behind ("✓ Arash · Search — Grocery Store") that auto-clears after the
+ * pacing beat for that action, or on tap, with a counter for anything still
+ * queued behind it. One notice is queued per accepted bot action.
  */
 @Composable
 fun DowBotActionTicker(
@@ -55,20 +57,24 @@ fun DowBotActionTicker(
     strings: DowStrings,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Time the notice stays up before advancing. The host passes the pacing beat
+     * recorded for this exact bot action; the default keeps standalone previews readable.
+     */
+    autoAdvanceMs: Long = DowBotPacing.BASE_BEAT_MS,
 ) {
     var appeared by remember(notice.id) { mutableStateOf(false) }
     LaunchedEffect(notice.id) {
         appeared = true
-        // Long enough to read one line, short enough that a busy bot turn does not pile up.
-        delay(2_600L)
+        delay(autoAdvanceMs)
         onDismiss()
     }
 
     AnimatedVisibility(
         visible = appeared,
-        enter = fadeIn(tween(durationMillis = 160)) +
-            scaleIn(initialScale = 0.96f, animationSpec = tween(durationMillis = 160)),
-        exit = fadeOut(tween(durationMillis = 120)),
+        enter = fadeIn(tween(durationMillis = 160, easing = DowMotionEaseOut)) +
+            scaleIn(initialScale = 0.96f, animationSpec = tween(durationMillis = 160, easing = DowMotionEaseOut)),
+        exit = fadeOut(tween(durationMillis = 120, easing = DowMotionEaseOut)),
         modifier = modifier,
     ) {
         Surface(

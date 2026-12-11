@@ -1,27 +1,83 @@
 package com.example.games.shelem
 
+import com.example.games.shelem.engine.ShelemEngine
+import com.example.games.shelem.model.ShelemBiddingState
 import com.example.games.shelem.model.ShelemCard
 import com.example.games.shelem.model.ShelemCardKind
 import com.example.games.shelem.model.ShelemDeck
 import com.example.games.shelem.model.ShelemDeckVariant
+import com.example.games.shelem.model.ShelemLobbyConfig
+import com.example.games.shelem.model.ShelemMatchState
+import com.example.games.shelem.model.ShelemPhase
+import com.example.games.shelem.model.ShelemPlayer
 import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.model.ShelemPlay
+import com.example.games.shelem.model.ShelemPlayMode
 import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemRules
 import com.example.games.shelem.model.ShelemRulesText
+import com.example.games.shelem.model.ShelemSeatDraft
 import com.example.games.shelem.model.ShelemSuit
+import com.example.games.shelem.model.ShelemTrick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class ShelemRulesTest {
+
+    /** A live spade-trump trick led by seat 0, with seat 1 holding [seatOneHand]. */
+    private fun trumpLedTrickState(seatOneHand: List<ShelemCard>): ShelemMatchState {
+        val leaderCard = ShelemCard.standard(ShelemSuit.SPADES, ShelemRank.ACE)
+        val players = (0 until 4).map { seat ->
+            ShelemPlayer(
+                seat = seat,
+                id = "p$seat",
+                name = "P$seat",
+                isBot = true,
+                teamId = seat % 2,
+                hand = when (seat) {
+                    0 -> listOf(leaderCard)
+                    1 -> seatOneHand
+                    2 -> listOf(ShelemCard.standard(ShelemSuit.HEARTS, ShelemRank.TWO))
+                    else -> listOf(ShelemCard.standard(ShelemSuit.DIAMONDS, ShelemRank.THREE))
+                },
+            )
+        }
+        val trick = ShelemTrick(
+            index = 0,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(ShelemPlay(0, leaderCard)),
+            leadSuit = ShelemSuit.SPADES,
+            specialLead = false,
+        )
+        return ShelemMatchState(
+            sessionId = "trump-follow-test",
+            rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS),
+            mode = ShelemPlayMode.PASS_AND_PLAY,
+            phase = ShelemPhase.PLAYING,
+            players = players,
+            bidding = ShelemBiddingState(
+                currentSeat = 1,
+                highestBid = 120,
+                highestBidderSeat = 0,
+            ),
+            declarerSeat = 0,
+            currentSeat = 1,
+            currentTrick = trick,
+            trumpSuit = ShelemSuit.SPADES,
+            trumpEstablished = true,
+        )
+    }
 
     @Test
     fun targetScoresScaleWithTheTablePointPool() {
         // 2x / 4x / 6x the live points: a joker table carries 35 more points than classic,
-        // so its long match is 1200 on four players instead of 990.
+        // so its long match is 1200 on four players instead of 990. Five-player tables
+        // always carry the 215-point joker + Barcode deck.
         assertEquals(
             listOf(330, 660, 990),
             ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC).recommendedTargetScores,
@@ -39,7 +95,7 @@ class ShelemRulesTest {
             ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS).recommendedTargetScores,
         )
         assertEquals(
-            listOf(360, 720, 1080),
+            listOf(430, 860, 1290),
             ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.CLASSIC).recommendedTargetScores,
         )
         assertEquals(
@@ -105,13 +161,19 @@ class ShelemRulesTest {
             playerCount = ShelemPlayerCount.FOUR,
             deckVariant = ShelemDeckVariant.JOKERS,
         )
+        val fiveClassic = ShelemRules(
+            playerCount = ShelemPlayerCount.FIVE,
+            deckVariant = ShelemDeckVariant.CLASSIC,
+        )
         val fiveJoker = ShelemRules(
             playerCount = ShelemPlayerCount.FIVE,
             deckVariant = ShelemDeckVariant.JOKERS,
         )
         assertFalse(ShelemDeck.cardsFor(fourJoker).any { it.id == ShelemCard.BARCODE.id })
+        assertTrue(ShelemDeck.cardsFor(fiveClassic).any { it.id == ShelemCard.BARCODE.id })
         assertTrue(ShelemDeck.cardsFor(fiveJoker).any { it.id == ShelemCard.BARCODE.id })
         assertEquals(200, fourJoker.totalPoints)
+        assertEquals(215, fiveClassic.totalPoints)
         assertEquals(215, fiveJoker.totalPoints)
     }
 
@@ -120,6 +182,7 @@ class ShelemRulesTest {
         val fourClassic = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC)
         val fourJoker = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
         val threeJoker = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS)
+        val fiveClassic = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.CLASSIC)
         val fiveJoker = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS)
 
         assertEquals(165, fourClassic.totalPoints)
@@ -139,13 +202,89 @@ class ShelemRulesTest {
         assertEquals(16, threeJoker.totalTrickCount)
         assertEquals(110, threeJoker.doubleNegativeOpponentThreshold)
 
-        // Custom 5-player: 55 cards, 10 + 5 widow, Barcode, phantom discard trick.
-        assertEquals(215, fiveJoker.totalPoints)
-        assertEquals(55, fiveJoker.deckSize)
-        assertEquals(10, fiveJoker.cardsPerPlayer)
-        assertEquals(5, fiveJoker.widowSize)
-        assertEquals(11, fiveJoker.totalTrickCount)
+        // Custom 5-player: always the 55-card joker + Barcode deck, 10 + 5
+        // widow, 11 scoring tricks (10 played + the phantom discard trick).
+        listOf(fiveClassic, fiveJoker).forEach { fivePlayer ->
+            assertTrue(fivePlayer.usesJokers)
+            assertTrue(fivePlayer.usesBarcode)
+            assertEquals(215, fivePlayer.totalPoints)
+            assertEquals(55, fivePlayer.deckSize)
+            assertEquals(10, fivePlayer.cardsPerPlayer)
+            assertEquals(5, fivePlayer.widowSize)
+            assertEquals(11, fivePlayer.totalTrickCount)
+            assertEquals(110, fivePlayer.doubleNegativeDefendingThreshold)
+        }
+        assertEquals(fiveClassic.totalPoints, fiveJoker.totalPoints)
         assertNotNull(fiveJoker.totalPoints)
+    }
+
+    @Test
+    fun fivePlayerClassicAlwaysDealsThe55CardJokerBarcodeDeck() {
+        val classic = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.CLASSIC)
+        val jokers = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS)
+
+        listOf(classic, jokers).forEach { rules ->
+            assertTrue(rules.usesJokers)
+            assertTrue(rules.usesBarcode)
+            assertEquals(55, rules.deckSize)
+            assertEquals(10, rules.cardsPerPlayer)
+            assertEquals(5, rules.widowSize)
+            assertEquals(215, rules.totalPoints)
+            assertEquals(160, rules.totalCardPoints)
+            assertEquals(listOf(430, 860, 1290), rules.recommendedTargetScores)
+            val deck = ShelemDeck.cardsFor(rules)
+            assertEquals(55, deck.size)
+            assertTrue(deck.any { it.id == ShelemCard.JOKER_BLACK.id })
+            assertTrue(deck.any { it.id == ShelemCard.JOKER_RED.id })
+            assertTrue(deck.any { it.id == ShelemCard.BARCODE.id })
+        }
+
+        // A real 5P classic deal must match the rules: 10 each, 5-card widow.
+        val lobby = ShelemLobbyConfig(
+            rules = classic,
+            seats = List(5) { index ->
+                ShelemSeatDraft(id = "p$index", name = "P$index", isBot = true)
+            },
+            mode = ShelemPlayMode.PASS_AND_PLAY,
+        )
+        val state = ShelemEngine.createMatch(lobby, "five-classic-deal", random = Random(123))
+        state.players.forEach { player -> assertEquals(10, player.hand.size) }
+        assertEquals(5, state.widow.size)
+        assertEquals(55, state.players.sumOf { it.hand.size } + state.widow.size)
+        assertEquals(215, state.rules.totalPoints)
+    }
+
+    @Test
+    fun threeAndFourPlayerClassicDealsKeepTheirCurrentCardCounts() {
+        val threeClassic = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.CLASSIC)
+        assertFalse(threeClassic.usesJokers)
+        assertFalse(threeClassic.usesBarcode)
+        assertEquals(52, threeClassic.deckSize)
+        assertEquals(15, threeClassic.cardsPerPlayer)
+        assertEquals(7, threeClassic.widowSize)
+        assertEquals(175, threeClassic.totalPoints)
+
+        val fourClassic = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC)
+        assertFalse(fourClassic.usesJokers)
+        assertFalse(fourClassic.usesBarcode)
+        assertEquals(52, fourClassic.deckSize)
+        assertEquals(12, fourClassic.cardsPerPlayer)
+        assertEquals(4, fourClassic.widowSize)
+        assertEquals(165, fourClassic.totalPoints)
+
+        val threeJokers = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS)
+        assertTrue(threeJokers.usesJokers)
+        assertEquals(54, threeJokers.deckSize)
+        assertEquals(16, threeJokers.cardsPerPlayer)
+        assertEquals(6, threeJokers.widowSize)
+        assertEquals(215, threeJokers.totalPoints)
+
+        val fourJokers = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
+        assertTrue(fourJokers.usesJokers)
+        assertEquals(54, fourJokers.deckSize)
+        assertEquals(12, fourJokers.cardsPerPlayer)
+        assertEquals(6, fourJokers.widowSize)
+        assertEquals(200, fourJokers.totalPoints)
     }
 
     @Test
@@ -262,6 +401,209 @@ class ShelemRulesTest {
                 specialLead = false,
                 trumpSuit = ShelemSuit.SPADES,
             ),
+        )
+    }
+
+    @Test
+    fun trumpLedHandWithOnlyAJokerMustPlayTheJoker() {
+        val joker = ShelemCard.JOKER_BLACK
+        val offSuit = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val hand = listOf(joker, offSuit)
+
+        assertTrue(
+            ShelemRulesText.mustFollowSuit(
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertEquals(
+            listOf(joker.id),
+            ShelemRulesText.legalFollowCards(
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ).map { it.id },
+        )
+        assertTrue(
+            ShelemRulesText.canPlayOnLedTrick(
+                joker,
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(
+                offSuit,
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+    }
+
+    @Test
+    fun trumpLedHandWithOnlyTheBarcodeMustPlayTheBarcode() {
+        val barcode = ShelemCard.BARCODE
+        val offSuit = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val hand = listOf(barcode, offSuit)
+
+        assertTrue(
+            ShelemRulesText.mustFollowSuit(
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertEquals(
+            listOf(barcode.id),
+            ShelemRulesText.legalFollowCards(
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ).map { it.id },
+        )
+        assertTrue(
+            ShelemRulesText.canPlayOnLedTrick(
+                barcode,
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(
+                offSuit,
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+    }
+
+    @Test
+    fun trumpLedHandWithAJokerAndAStandardTrumpMayPlayEither() {
+        val joker = ShelemCard.JOKER_RED
+        val spadeKing = ShelemCard.standard(ShelemSuit.SPADES, ShelemRank.KING)
+        val offSuit = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val hand = listOf(joker, spadeKing, offSuit)
+
+        assertTrue(
+            ShelemRulesText.mustFollowSuit(
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertEquals(
+            setOf(joker.id, spadeKing.id),
+            ShelemRulesText.legalFollowCards(
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ).map { it.id }.toSet(),
+        )
+        assertTrue(
+            ShelemRulesText.canPlayOnLedTrick(
+                joker,
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertTrue(
+            ShelemRulesText.canPlayOnLedTrick(
+                spadeKing,
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(
+                offSuit,
+                hand,
+                ShelemSuit.SPADES,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+    }
+
+    @Test
+    fun nonTrumpLedHandWithAJokerAndLedSuitMustPlayTheLedSuit() {
+        val joker = ShelemCard.JOKER_RED
+        val heartAce = ShelemCard.standard(ShelemSuit.HEARTS, ShelemRank.ACE)
+        val offSuit = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val hand = listOf(joker, heartAce, offSuit)
+
+        assertTrue(
+            ShelemRulesText.mustFollowSuit(
+                hand,
+                ShelemSuit.HEARTS,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertEquals(
+            listOf(heartAce.id),
+            ShelemRulesText.legalFollowCards(
+                hand,
+                ShelemSuit.HEARTS,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ).map { it.id },
+        )
+        assertFalse(
+            ShelemRulesText.canPlayOnLedTrick(
+                joker,
+                hand,
+                ShelemSuit.HEARTS,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+        assertTrue(
+            ShelemRulesText.canPlayOnLedTrick(
+                heartAce,
+                hand,
+                ShelemSuit.HEARTS,
+                specialLead = false,
+                trumpSuit = ShelemSuit.SPADES,
+            ),
+        )
+    }
+
+    @Test
+    fun engineForcesTheJokerWhenTrumpIsLedAndOnlyASpecialTrumpIsHeld() {
+        val joker = ShelemCard.JOKER_BLACK
+        val offSuit = ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val state = trumpLedTrickState(listOf(joker, offSuit))
+        assertEquals(
+            listOf(joker.id),
+            ShelemEngine.legalCards(state, 1).map { it.id },
+        )
+
+        val jokerPlay = ShelemEngine.playCard(state, 1, joker.id)
+        assertTrue("A joker is a legal trump follow: ${jokerPlay.errorEn}", jokerPlay.accepted)
+
+        val offSuitPlay = ShelemEngine.playCard(state, 1, offSuit.id)
+        assertFalse(
+            "Discarding off-suit while holding a trump special must be rejected",
+            offSuitPlay.accepted,
         )
     }
 

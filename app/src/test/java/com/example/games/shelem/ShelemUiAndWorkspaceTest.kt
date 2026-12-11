@@ -1,11 +1,14 @@
 package com.example.games.shelem
 
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.DpRect
 import com.example.core.theme.GuildHallTheme
 import com.example.games.shelem.engine.ShelemAction
 import com.example.games.shelem.engine.ShelemEngine
@@ -21,6 +24,7 @@ import com.example.games.shelem.ui.screens.ShelemPassAndPlayLobbyScreen
 import com.example.games.shelem.viewmodel.ShelemUiState
 import com.example.core.multiplayer.model.RoomChatUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -327,6 +331,19 @@ class ShelemUiAndWorkspaceTest {
         }
 
         composeTestRule.onNodeWithTag("shelem_live_hand_scores", useUnmergedTree = true).assertIsDisplayed()
+
+        // Zero-centred tug-of-war: the exact zero marker sits on the bar and both
+        // independent halves start empty before any trick of this hand is won.
+        composeTestRule.onNodeWithTag("shelem_live_tug_bar", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_live_tug_zero_marker", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_live_tug_viewer_fill", useUnmergedTree = true)
+            .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..1f))
+        composeTestRule.onNodeWithTag("shelem_live_tug_opponent_fill", useUnmergedTree = true)
+            .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..1f))
+        composeTestRule.onNodeWithTag("shelem_threshold_bid", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_threshold_break", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_threshold_double", useUnmergedTree = true).assertExists()
+
         composeTestRule.onNodeWithTag("shelem_dramatic_cue_banner", useUnmergedTree = true).assertIsDisplayed().performClick()
         assertTrue(cleared)
     }
@@ -761,4 +778,92 @@ class ShelemUiAndWorkspaceTest {
         assertEquals(biddingBounds, playing0Bounds)
         composeTestRule.onNodeWithTag("shelem_hand_empty", useUnmergedTree = true).assertIsDisplayed()
     }
+
+    @Test
+    fun fivePlayerOpeningPromptNeverCoversAnySeatPlaque() {
+        val base = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS),
+                seats = (0 until 5).map { index ->
+                    ShelemSeatDraft("p$index", "P$index", isBot = index != 0)
+                },
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_opening_prompt_5p",
+            random = Random(96L),
+        )
+        val viewer = 0
+        // A five-player partner table renders four opponent plaques around the
+        // viewer. Hokm is still unset after the bury, so the "First card
+        // declares Hokm" prompt is shown on the felt.
+        val openingState = base.copy(
+            phase = com.example.games.shelem.model.ShelemPhase.PLAYING,
+            declarerSeat = viewer,
+            partnerSeat = 1,
+            solo = false,
+            currentSeat = viewer,
+            trumpSuit = null,
+            firstLeadPending = true,
+            currentTrick = null,
+            lastTrick = null,
+            players = base.players.map { player ->
+                when (player.seat) {
+                    viewer -> player.copy(teamId = 0, isDeclarer = true, isPartner = false)
+                    1 -> player.copy(teamId = 0, isDeclarer = false, isPartner = true)
+                    else -> player.copy(teamId = 1, isDeclarer = false, isPartner = false)
+                }
+            },
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemMatchWorkspaceScreen(
+                    uiState = ShelemUiState(
+                        localPlayerId = "p0",
+                        matchState = openingState,
+                        viewingSeat = viewer,
+                    ),
+                    soundEnabled = true,
+                    isCurrentUserHost = true,
+                    roomChatState = RoomChatUiState(),
+                    currentUid = "",
+                    onToggleSound = {},
+                    onDispatchAction = {},
+                    onDismissPrivacyCurtain = {},
+                    onSelectTableTheme = {},
+                    onSelectDeckSkin = {},
+                    onClearError = {},
+                    onClearBanner = {},
+                    onClearDramaticCue = {},
+                    onSendRoomChat = {},
+                    onClearRoomChatError = {},
+                    onMarkRoomChatRead = {},
+                    onRestartLocalMatch = {},
+                    onLeaveTable = {},
+                    onTerminateHostMatch = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_round_table_stage", useUnmergedTree = true).assertIsDisplayed()
+        val promptBounds = composeTestRule
+            .onNodeWithTag("shelem_opening_prompt", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+
+        for (offset in 1 until 5) {
+            val seat = (viewer + offset) % 5
+            val seatBounds = composeTestRule
+                .onNodeWithTag("shelem_seat_card_$seat", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            assertFalse(
+                "Opening prompt $promptBounds overlaps seat card $seat at $seatBounds",
+                promptBounds.intersects(seatBounds),
+            )
+        }
+    }
 }
+
+private fun DpRect.intersects(other: DpRect): Boolean =
+    left < other.right && other.left < right && top < other.bottom && other.top < bottom

@@ -23,6 +23,16 @@ import kotlin.random.Random
  */
 object ShelemBotEngine {
 
+    /**
+     * Human-paced auction decision.
+     *
+     * Bots only use their own hand, the public bid/pass history, the number of
+     * live seats, and the public freeze state. A bot does not jump straight to
+     * its maximum: low auctions move in one or two steps, and only a high
+     * auction or an exceptional hand unlocks a larger jump. The same seed can
+     * produce a normal raise, a sandbagged opener or a one-step bluff because
+     * every tendency below is a probability, never a fixed rule.
+     */
     fun chooseBid(
         state: ShelemMatchState,
         seat: Int,
@@ -31,50 +41,121 @@ object ShelemBotEngine {
         val player = state.playerAt(seat) ?: return null
         val bidding = state.bidding ?: return null
         if (state.phase != ShelemPhase.BIDDING || bidding.currentSeat != seat) return null
-        val difficulty = player.difficulty
-        val estimate = ShelemBotHeuristics.estimatedContractValue(player.hand, state.rules, difficulty)
+        // A seat that has passed is out of this auction: never bid again.
+        if (bidding.hasPassed(seat)) return null
+
+        val rules = state.rules
+        val step = rules.bidStep
+        if (step <= 0) return null
+        val lowestLegal = ShelemBotHeuristics.alignBidUp(rules.minimumBid, step)
+        val highestLegal = ShelemBotHeuristics.alignBidDown(rules.maxBid, step)
+        if (lowestLegal > highestLegal) return null
+
         val current = bidding.highestBid
+        if (current >= highestLegal) return null
+
+        val difficulty = player.difficulty
+        val profile = ShelemBotHeuristics.bidProfile(difficulty)
+        val estimate = ShelemBotHeuristics.estimatedContractValue(player.hand, rules, difficulty)
+        // "Table feel": easy bots are erratic and shade low, hard bots are
+        // stable and slightly optimistic. The draw comes from the caller's
+        // seeded Random, so replaying a seed replays the same auction.
+        val noise = random.nextInt(profile.noiseRange.first, profile.noiseRange.last + 1)
+        val comfort = (estimate + noise + profile.comfortBias).coerceIn(0, highestLegal)
+        val freezeBoost = when {
+            state.isSeatFrozen(seat) -> profile.freezeBoost
+            ShelemBotHeuristics.nearFreezeThreshold(state, seat) -> profile.freezeBoost / 2
+            else -> 0
+        }
+        val adjusted = (comfort + freezeBoost).coerceIn(0, highestLegal)
+
         // Partnerships only exist during a four-player auction, or after a
         // five-player declarer has recruited a partner. Three-player and
         // five-player bidding before the partner call are individual.
-        val partnerCurrentlyHighest = when (state.rules.playerCount) {
-            com.example.games.shelem.model.ShelemPlayerCount.FOUR ->
+        val partnerCurrentlyHighest = when (rules.playerCount) {
+            ShelemPlayerCount.FOUR ->
                 bidding.highestBidderSeat?.let {
                     it != seat && ShelemBotHeuristics.isPartner(state, seat, it)
                 } == true
-            com.example.games.shelem.model.ShelemPlayerCount.FIVE ->
+            ShelemPlayerCount.FIVE ->
                 state.partnerSeat?.let { partner ->
                     partner != seat && bidding.highestBidderSeat == partner
                 } == true
             else -> false
         }
-        val noise = when (difficulty) {
-            ShelemDifficulty.EASY -> random.nextInt(-18, 19)
-            ShelemDifficulty.MEDIUM -> random.nextInt(-7, 8)
-            ShelemDifficulty.HARD -> 0
-        }
-        val freezeBoost = if (state.isSeatFrozen(seat)) 10 else 0
-        val adjusted = (estimate + noise + freezeBoost).coerceIn(0, state.rules.maxBid)
-        if (partnerCurrentlyHighest && adjusted < current + 25) return null
+        if (partnerCurrentlyHighest && adjusted < current + step * 5) return null
 
-        if (current == 0) {
-            if (adjusted < state.rules.minimumBid) return null
-            val bid = (adjusted / state.rules.bidStep) * state.rules.bidStep
-            return bid.coerceIn(state.rules.minimumBid, state.rules.maxBid)
+        val activeOpponents = ShelemBotHeuristics.activeOpponentCount(state, seat)
+        val trailingPasses = ShelemBotHeuristics.trailingPassCount(bidding)
+        // A bluff is most attractive with nobody left to punish it, near the
+        // freeze line, or after opponents have gone quiet.
+        val pressure = (if (activeOpponents <= 1) 1 else 0) +
+            (if (ShelemBotHeuristics.nearFreezeThreshold(state, seat)) 1 else 0) +
+            (if (trailingPasses >= 2) 1 else 0)
+        val bluffChance = (profile.bluffBaseChance + pressure * profile.bluffPressureBonus)
+            .coerceAtMost(profile.maxBluffChance)
+        val bluffing = random.nextFloat() < bluffChance
+
+        if (current <= 0) {
+            // Weak hands usually stay out, but easy bots will reach a little
+            // further and occasionally open anyway.
+            if (adjusted + step * profile.openingReachSteps < lowestLegal) return null
+            // Deliberate hesitation: a real player sometimes lets the table
+            // open instead of starting with every playable hand.
+            if (random.nextFloat() < profile.hesitationChance) return null
+
+            val underbidSteps = if (random.nextFloat() < profile.underbidChance) {
+                random.nextInt(1, profile.maxUnderbidSteps + 1)
+            } else {
+                0
+            }
+            var target = ShelemBotHeuristics.alignBidDown(
+                (adjusted - underbidSteps * step).coerceAtLeast(0),
+                step,
+            ).coerceAtLeast(lowestLegal)
+            if (bluffing) target = (target + step).coerceAtMost(highestLegal)
+            return target.coerceIn(lowestLegal, highestLegal)
         }
-        if (current >= state.rules.maxBid) return null
-        val needed = current + state.rules.bidStep
-        val baseRisk = when (difficulty) {
-            ShelemDifficulty.EASY -> 18
-            ShelemDifficulty.MEDIUM -> 9
-            ShelemDifficulty.HARD -> 2
+
+        val needed = maxOf(ShelemBotHeuristics.nextBidAbove(current, step), lowestLegal)
+        if (needed > highestLegal) return null
+
+        // Withdraw as soon as the auction is clearly past this hand. The
+        // margin grows with every opponent still bidding, so a crowded table
+        // tolerates a little more competition than a heads-up endgame.
+        val withdrawMargin = step * (profile.withdrawBaseSteps + activeOpponents)
+        val overNeeded = needed - adjusted
+        if (overNeeded >= withdrawMargin + step) return null
+        if (overNeeded >= withdrawMargin && !bluffing) return null
+
+        // Low auctions move one or two steps at a time. A high auction earns
+        // a three-step move; only a hand near the table maximum may leap.
+        val auctionHigh = current >= lowestLegal + step * 6
+        val exceptional = adjusted >= highestLegal - step * 4 ||
+            adjusted - current >= step * 6
+        val maxJumpSteps = when {
+            exceptional -> 4
+            auctionHigh -> 3
+            else -> 2
         }
-        val risk = if (state.isSeatFrozen(seat)) (baseRisk - 4).coerceAtLeast(0) else baseRisk
-        if (adjusted < needed + risk) return null
-        val bid = ((adjusted / state.rules.bidStep) * state.rules.bidStep)
+        val desired = ShelemBotHeuristics.alignBidDown(adjusted, step)
             .coerceAtLeast(needed)
-            .coerceAtMost(state.rules.maxBid)
-        return bid.takeIf { it > current }
+        val wantedSteps = ((desired - needed) / step + 1).coerceIn(1, maxJumpSteps)
+        val jumpSteps = if (wantedSteps <= 1) {
+            1
+        } else {
+            random.nextInt(1, wantedSteps + 1)
+        }
+        var bid = (needed + (jumpSteps - 1) * step).coerceAtMost(highestLegal)
+        // A bluff is one step more aggressive than the pacing suggests.
+        if (bluffing) bid = (bid + step).coerceAtMost(highestLegal)
+        // Sandbagging while raising makes the same hand produce a different
+        // final contract on another seed without ever bidding below the
+        // current auction.
+        if (!bluffing && bid > needed && random.nextFloat() < profile.underbidChance) {
+            bid -= step
+        }
+        return bid.takeIf { it > current && it >= lowestLegal && it % step == 0 }
     }
 
     fun choosePartnerCandidate(state: ShelemMatchState, seat: Int): Int? {
@@ -235,10 +316,13 @@ object ShelemBotEngine {
         }
 
         // Void in the led suit: a low trump is usually the cheapest ruff.
-        // Specials never count as following, so only standard cards are
-        // checked here.
+        // When the led suit is trump, a joker/Barcode follows it, so the hand
+        // is not void just because it holds no standard trump.
         val lead = trick.leadSuit
-        if (!trick.specialLead && lead != null &&
+        val specialFollowsTrump = lead != null &&
+            state.trumpSuit == lead &&
+            player.hand.any { it.isSpecial }
+        if (!trick.specialLead && lead != null && !specialFollowsTrump &&
             player.hand.none { !it.isSpecial && it.suit == lead }
         ) {
             val trumps = winners.filter { it.suit == state.trumpSuit }

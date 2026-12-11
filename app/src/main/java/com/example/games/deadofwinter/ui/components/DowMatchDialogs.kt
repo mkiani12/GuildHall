@@ -79,6 +79,7 @@ import com.example.core.ui.BrassOrnamentDivider
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowBiteChoice
+import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowColonyReport
 import com.example.games.deadofwinter.model.DowCrossroadsDef
 import com.example.games.deadofwinter.model.DowDiceRoll
@@ -155,24 +156,37 @@ fun DowLocationInspectorDialog(
         locDef?.let { if (strings.isPersian) it.descriptionFa else it.descriptionEn } ?: ""
     }
 
-    val survivorHere = selectedSurvivor != null && selectedSurvivor.locationId == locationId && !selectedSurvivor.isDead
-    val canMoveHere = isMyTurn && selectedSurvivor != null && !selectedSurvivor.isDead && selectedSurvivor.locationId != locationId
+    val selectedSurvivorHere = selectedSurvivor != null && !selectedSurvivor.isDead && selectedSurvivor.locationId == locationId
+    // When nothing is selected the inspector still offers travel: the first living survivor acts,
+    // and the button subtitle names them so the player knows who would walk.
+    val actingSurvivor = selectedSurvivor?.takeIf { !it.isDead } ?: viewer?.livingSurvivors()?.firstOrNull()
+    val actingSurvivorHere = actingSurvivor != null && actingSurvivor.locationId == locationId
+    val occupantsHere = state.occupiedSurvivorSpaces(locationId)
+    val locationCapacity = DowEngine.survivorCapacityAt(locationId)
+    val destinationFull = occupantsHere >= locationCapacity
     // The inspector must never hide the move action silently: when it cannot run, it says why.
-    val canMoveNow = canMoveHere && selectedSurvivor?.movedThisTurn == false
+    val canMoveHere = isMyTurn && actingSurvivor != null && !actingSurvivorHere
+    val canMoveNow = canMoveHere && !destinationFull && actingSurvivor?.movedThisTurn == false
     val moveBlockedReason = when {
         !isMyTurn -> strings.t("Not your turn.", "نوبت شما نیست.")
-        selectedSurvivor == null -> strings.t(
-            "Select one of your survivors on the board first.",
-            "ابتدا یکی از بازمانده‌های خود را روی تخته انتخاب کنید.",
+        actingSurvivor == null -> strings.t(
+            "No living survivor is available to travel.",
+            "هیچ بازمانده زنده‌ای برای حرکت نیست.",
         )
-        selectedSurvivor.isDead -> strings.t("That survivor is dead.", "این بازمانده مرده است.")
-        survivorHere -> strings.t("This survivor is already here.", "این بازمانده همین‌جاست.")
-        selectedSurvivor.movedThisTurn -> strings.t(
+        actingSurvivorHere -> strings.t("This survivor is already here.", "این بازمانده همین‌جاست.")
+        destinationFull -> strings.t(
+            "That location is full ($occupantsHere/$locationCapacity survivors).",
+            "این مکان پر است ($occupantsHere/$locationCapacity بازمانده).",
+        )
+        actingSurvivor.movedThisTurn -> strings.t(
             "This survivor already moved this turn.",
             "این بازمانده در این نوبت حرکت کرده است.",
         )
         else -> null
     }
+    val actingSurvivorName = actingSurvivor?.let { survivor ->
+        state.survivorCard(survivor.cardId)?.let { if (strings.isPersian) it.nameFa else it.name } ?: survivor.cardId
+    }.orEmpty()
     val selectedSurvivorDef = selectedSurvivor?.let { DowContent.survivorById(it.cardId) }
     val hasSelectedDie = selectedDieValue != null
     val zombiesHere = if (isColony) state.colony.entranceZombies.sum() else (locState?.zombies ?: 0)
@@ -236,11 +250,21 @@ fun DowLocationInspectorDialog(
                             .align(Alignment.BottomStart)
                             .padding(14.dp),
                     ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                            color = IvoryCardSurface,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                color = IvoryCardSurface,
+                            )
+                            DowScarcityBadge(
+                                locationId = locationId,
+                                strings = strings,
+                                diameter = 18.dp,
+                            )
+                        }
                         if (subtitle.isNotBlank()) {
                             Text(
                                 text = subtitle,
@@ -424,7 +448,9 @@ fun DowLocationInspectorDialog(
                     BrassOrnamentDivider()
 
                     // Contextual Tactical Actions
-                    if (isMyTurn && selectedSurvivor != null && !survivorHere) {
+                    // Travel stays visible whenever the acting survivor is elsewhere, even with no
+                    // explicit selection; a disabled CTA always carries the blocking reason below.
+                    if (isMyTurn && !actingSurvivorHere) {
                         BeveledLacquerCtaButton(
                             onClick = {
                                 haptics.milestoneConfirm()
@@ -439,11 +465,21 @@ fun DowLocationInspectorDialog(
                         ) {
                             Icon(Icons.Default.DirectionsWalk, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = strings.travelHere,
-                                color = IvoryCardSurface,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Column {
+                                Text(
+                                    text = strings.travelHere,
+                                    color = IvoryCardSurface,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (actingSurvivorName.isNotBlank()) {
+                                    Text(
+                                        text = strings.t("Acting survivor: ", "بازمانده فعال: ") + actingSurvivorName,
+                                        color = IvoryCardSurface.copy(alpha = 0.82f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.testTag("dow_inspector_move_actor"),
+                                    )
+                                }
+                            }
                         }
                         if (fuelCardId != null) {
                             Button(
@@ -491,7 +527,7 @@ fun DowLocationInspectorDialog(
                             color = DeadOfWinterPalette.BiohazardCrimson,
                             modifier = Modifier.testTag("dow_inspector_no_survivor_hint"),
                         )
-                    } else if (isMyTurn && survivorHere && selectedSurvivor != null) {
+                    } else if (isMyTurn && selectedSurvivorHere && selectedSurvivor != null) {
                         // Search with Noise Boost selector (outer locations only)
                         if (!isColony && locState != null && locState.itemDeck.isNotEmpty()) {
                             Surface(

@@ -104,11 +104,77 @@ data class DowUiState(
     val actionFocus: DowActionFocus? = null,
     /** Bot actions queued for the lone human in pass-and-play. */
     val botActionNotices: List<DowBotActionNotice> = emptyList(),
+    /** Pacing beat (ms) aligned 1:1 with [botActionNotices]; drives the ticker auto-advance. */
+    val botActionNoticeBeatsMs: List<Long> = emptyList(),
     val savedLocalMatch: SavedLocalMatchSummary? = null,
     val preparationStageEnabled: Boolean = false,
     val activePreparation: GamePreparationState? = null,
     val isStartingOnlineMatch: Boolean = false,
 )
+
+/**
+ * Readable pacing for bot actions in Dead of Winter.
+ *
+ * Bots used to resolve on a flat 650ms delay, which read as a blur: the board, the focus pulse
+ * and the ticker all changed before a human could register what happened. One beat lives here so
+ * the ViewModel (between bot actions) and the ticker (auto-advance) speak the same timing.
+ *
+ * | Action                                         | Beat   |
+ * |------------------------------------------------|--------|
+ * | Plain action, focus camera on                  | 1500ms |
+ * | Each changed category (zombies/morale/wounds)  | +400ms |
+ * | A Crossroads card fired                        | +300ms |
+ * | Hard cap                                       | 2600ms |
+ * | Focus camera disabled (fast table)             | 1200ms base |
+ *
+ * The 1200ms fast base is deliberate rather than a literal divisor: 750ms was still too quick to
+ * read the board, while 1200ms keeps the game brisk for a player who turned the camera off.
+ */
+object DowBotPacing {
+    const val BASE_BEAT_MS = 1_500L
+    const val FAST_BEAT_MS = 1_200L
+    const val BOARD_CHANGE_BONUS_MS = 400L
+    const val CROSSROADS_BONUS_MS = 300L
+    const val MAX_BEAT_MS = 2_600L
+
+    /** Pure helper: [beatMs] for one accepted action, with each board change counted separately. */
+    fun beatMs(
+        zombiesChanged: Boolean = false,
+        moraleChanged: Boolean = false,
+        woundsChanged: Boolean = false,
+        crossroadsFired: Boolean = false,
+        actionFocusEnabled: Boolean = true,
+    ): Long {
+        var beat = if (actionFocusEnabled) BASE_BEAT_MS else FAST_BEAT_MS
+        if (zombiesChanged) beat += BOARD_CHANGE_BONUS_MS
+        if (moraleChanged) beat += BOARD_CHANGE_BONUS_MS
+        if (woundsChanged) beat += BOARD_CHANGE_BONUS_MS
+        if (crossroadsFired) beat += CROSSROADS_BONUS_MS
+        return beat.coerceAtMost(MAX_BEAT_MS)
+    }
+
+    /** Derives the changed-category flags from the states around one committed action. */
+    fun beatMs(
+        previous: DowGameState?,
+        next: DowGameState,
+        crossroadsFired: Boolean = false,
+    ): Long {
+        val zombiesChanged = previous != null &&
+            DowActionFeedback.totalZombies(previous) != DowActionFeedback.totalZombies(next)
+        val moraleChanged = previous != null && previous.colony.morale != next.colony.morale
+        val woundsChanged = previous != null && totalWounds(previous) != totalWounds(next)
+        return beatMs(
+            zombiesChanged = zombiesChanged,
+            moraleChanged = moraleChanged,
+            woundsChanged = woundsChanged,
+            crossroadsFired = crossroadsFired,
+            actionFocusEnabled = next.settings.actionFocusEnabled,
+        )
+    }
+
+    private fun totalWounds(state: DowGameState): Int =
+        state.players.sumOf { player -> player.survivors.sumOf { it.wounds } }
+}
 
 class DowSessionViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -140,6 +206,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     val matchCompletions: SharedFlow<DowMatchCompletionSummary> = _matchCompletions.asSharedFlow()
 
     private var botTurnJob: Job? = null
+    /**
+     * Beat before the next bot action: the pacing of the action that just resolved.
+     * Null means no action has resolved yet, so the base (or focus-off fast) beat applies.
+     */
+    private var nextBotActionDelayMs: Long? = null
     private var nearbyWatchdogJob: Job? = null
     private var onlineActionsJob: Job? = null
     private var onlineHeartbeatJob: Job? = null
@@ -445,9 +516,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 lastExileVerdict = null,
                 searchReveal = emptyList(),
                 actionFocus = null,
+                botActionNotices = emptyList(),
+                botActionNoticeBeatsMs = emptyList(),
                 isBotThinking = false,
             )
         }
+        nextBotActionDelayMs = null
         syncLocalPersistence(initial, viewer)
         playSfx(BoardSfx.DRAW_TILES)
         if (initial.activeCrossroads != null) playSfx(BoardSfx.DOW_CROSSROADS)
@@ -496,7 +570,10 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Advance the solo-vs-bots action ticker to the next queued bot action. */
     fun dismissBotActionNotice() = _uiState.update {
-        it.copy(botActionNotices = it.botActionNotices.drop(1))
+        it.copy(
+            botActionNotices = it.botActionNotices.drop(1),
+            botActionNoticeBeatsMs = it.botActionNoticeBeatsMs.drop(1),
+        )
     }
 
     fun dismissActionFocus(sequence: Long) = _uiState.update { state ->
@@ -541,22 +618,80 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             ?: match.activePlayer()?.livingSurvivors()?.firstOrNull()
     }
 
+    /**
+     * The survivor a travel tap acts for: the explicit selection, else the viewer's first living
+     * survivor. This mirrors the inspector, which shows that acting survivor by name.
+     */
+    private fun actingSurvivorFor(match: DowGameState, viewer: DowPlayerState): DowSurvivorState? =
+        viewer.survivorById(_uiState.value.selectedSurvivorId)?.takeIf { !it.isDead }
+            ?: viewer.livingSurvivors().firstOrNull()
+            ?: match.activePlayer()?.livingSurvivors()?.firstOrNull()
+
+    /**
+     * Why this travel tap cannot be sent, or null when it is legal. Capacity is checked here, before
+     * the action leaves the device, so the player gets a banner instead of an inspector that
+     * appears to do nothing (and never loses a fuel card to a full destination).
+     */
+    private fun moveBlockedReason(
+        match: DowGameState,
+        viewer: DowPlayerState,
+        survivor: DowSurvivorState,
+        destinationId: String,
+        fuelItemId: String?,
+    ): String? {
+        if (destinationId == survivor.locationId) return "That survivor is already at that location."
+        if (destinationId == DowBoard.LONE_WOLF_DEN && !viewer.isLoneWolf) {
+            return "Only the Lone Wolf may enter the den."
+        }
+        if (destinationId != DowBoard.COLONY_ID && match.locations[destinationId] == null) {
+            return "Unknown destination."
+        }
+        if (DowEngine.destinationIsFull(match, destinationId)) {
+            return DowEngine.destinationFullMessage(match, destinationId)
+        }
+        if (survivor.movedThisTurn) return "This survivor has already moved this turn."
+        if (fuelItemId != null) {
+            val fuelCard = DowContent.itemById(fuelItemId)
+            if (fuelItemId !in viewer.hand || fuelCard?.playEffect != DowPlayEffect.FUEL_MOVE) {
+                return "That fuel card is no longer in your hand."
+            }
+        }
+        return null
+    }
+
     fun moveSelected(destinationId: String, fuelItemId: String? = null) {
         // Tapping a location without a previously selected survivor used to send a null id,
         // which the engine rejected behind the open inspector: it looked like nothing happened.
-        val survivorId = _uiState.value.selectedSurvivorId
-            ?: selectedSurvivor()?.instanceId
+        val context = viewerForDieChoice() ?: run {
+            showBanner("No match is active.")
+            return
+        }
+        val (match, viewer) = context
+        val survivor = actingSurvivorFor(match, viewer) ?: run {
+            showBanner("No living survivor is available to travel.")
+            return
+        }
+        val blockReason = moveBlockedReason(match, viewer, survivor, destinationId, fuelItemId)
+        if (blockReason != null) {
+            showBanner(blockReason)
+            return
+        }
+        // Adopt the acting survivor so the board/inspector reflect who actually travelled.
+        _uiState.update { it.copy(selectedSurvivorId = survivor.instanceId) }
         sendLocalAction(
             DowAction(
                 senderId = localActorId(),
                 actionType = DowActionTypes.MOVE,
-                survivorId = survivorId,
+                survivorId = survivor.instanceId,
                 destinationId = destinationId,
                 itemId = fuelItemId,
                 autoPick = false,
             ),
         )
     }
+
+    /** Preferred fuel entry point: spend [itemId] on a MOVE to [destinationId], never on a bank. */
+    fun moveWithFuel(itemId: String, destinationId: String) = moveSelected(destinationId, fuelItemId = itemId)
 
     fun attackZombie() {
         val (_, viewer) = viewerForDieChoice() ?: return
@@ -738,16 +873,42 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    fun playItem(itemId: String, targetSurvivorId: String? = null, locationId: String? = null) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.PLAY_ITEM,
-            itemId = itemId,
-            targetSurvivorId = targetSurvivorId,
-            locationId = locationId,
-            autoPick = false,
-        ),
-    )
+    fun playItem(itemId: String, targetSurvivorId: String? = null, locationId: String? = null) {
+        val item = DowContent.itemById(itemId)
+        if (item?.playEffect == DowPlayEffect.FUEL_MOVE) {
+            // The HUD item sheet sends the chosen destination through the existing onPlayItem
+            // second slot (String?), so a fuel play becomes a real MOVE with this card attached.
+            val destinationId = targetSurvivorId?.takeIf { candidate ->
+                candidate == DowBoard.COLONY_ID || DowBoard.locationById(candidate) != null
+            }
+            if (destinationId != null) {
+                moveWithFuel(itemId, destinationId)
+                return
+            }
+            val context = viewerForDieChoice()
+            val survivor = context?.let { (match, viewer) -> actingSurvivorFor(match, viewer) }
+            val hasLegalDestination = context != null && survivor != null &&
+                DowEngine.legalMoveDestinations(context.first, context.second, survivor).isNotEmpty()
+            showBanner(
+                if (hasLegalDestination) {
+                    "Fuel is spent by moving: choose a destination for the fuel move. The card was not used."
+                } else {
+                    "Nowhere to travel: every location is full or this survivor already moved, so the fuel card was not spent."
+                },
+            )
+            return
+        }
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.PLAY_ITEM,
+                itemId = itemId,
+                targetSurvivorId = targetSurvivorId,
+                locationId = locationId,
+                autoPick = false,
+            ),
+        )
+    }
 
     fun addSelectedCardsToCrisis() = addCardsToCrisis(_uiState.value.selectedCardIds)
 
@@ -1041,6 +1202,19 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             null
         }
+        // A fired Crossroads card is a second thing to read, so it earns extra pacing time.
+        val crossroadsFired = autoCrossroads.triggered ||
+            outcome.triggeredCrossroadsId != null ||
+            (next.activeCrossroads?.cardId != previous?.activeCrossroads?.cardId &&
+                next.activeCrossroads != null)
+        val botBeatMs = DowBotPacing.beatMs(previous, next, crossroadsFired)
+        // The beat before the next bot action is the beat of the action that just resolved.
+        // Any human action resets the table to the base beat for the next bot turn.
+        nextBotActionDelayMs = if (botActor != null) {
+            botBeatMs
+        } else {
+            DowBotPacing.beatMs(actionFocusEnabled = next.settings.actionFocusEnabled)
+        }
         // Skip the focus camera for the viewer's own moves: the board change is already the
         // feedback, and a blocking overlay would eat their next tap. When a Crossroads auto-
         // opens, the modal is the single lead for that moment, so suppress the pulse too.
@@ -1060,12 +1234,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 gameState = next,
                 viewingPlayerId = viewer,
                 privacyCurtainForPlayerId = curtain,
-                bannerMessage = when {
-                    sourceAction?.actionType == DowActionTypes.PLAY_ITEM &&
-                        (next.activePlayer()?.freeMoves ?: 0) > 0 ->
-                        "Fuel spent — a free quiet move is ready. Open a location and tap Travel."
-                    else -> null
-                },
+                // Fuel is never banked as a free move anymore; it is spent inside the MOVE action,
+                // so no post-play "free move ready" banner is needed.
+                bannerMessage = null,
                 selectedDieIndex = -1,
                 selectedCardIds = emptyList(),
                 lastRolls = outcome.rolls,
@@ -1075,6 +1246,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     (it.botActionNotices + botNotice).takeLast(6)
                 } else {
                     it.botActionNotices
+                },
+                botActionNoticeBeatsMs = if (botNotice != null) {
+                    (it.botActionNoticeBeatsMs + botBeatMs).takeLast(6)
+                } else {
+                    it.botActionNoticeBeatsMs
                 },
                 colonyReport = outcome.colonyReport,
                 starvationPenaltyReport = when {
@@ -1269,7 +1445,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         if (!shouldRun) return
         botTurnJob = viewModelScope.launch {
             _uiState.update { it.copy(isBotThinking = true) }
-            delay(650L)
+            // Human reading beat: the delay belongs to the bot action that just resolved
+            // (plain / board-changing / Crossroads), not a fixed blur. Before the first bot
+            // action of a match, start from the base or focus-off fast beat.
+            delay(
+                nextBotActionDelayMs
+                    ?: DowBotPacing.beatMs(actionFocusEnabled = state.settings.actionFocusEnabled),
+            )
             val latest = _uiState.value.gameState ?: return@launch
             val action = DowBotAi.chooseNextAction(latest) ?: return@launch
             val outcome = DowEngine.applyAction(latest, action)
@@ -1894,8 +2076,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 savedLocalMatch = record.summary,
                 selectedSurvivorId = null,
                 selectedLocationId = null,
+                actionFocus = null,
+                botActionNotices = emptyList(),
+                botActionNoticeBeatsMs = emptyList(),
             )
         }
+        nextBotActionDelayMs = null
         val resumed = maybeAdvanceCrossroadsAuto(decoded, null).state
         if (resumed != decoded) _uiState.update { it.copy(gameState = resumed) }
         maybeScheduleBotTurn()
@@ -1953,9 +2139,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 lastExileVerdict = null,
                 searchReveal = emptyList(),
                 actionFocus = null,
+                botActionNotices = emptyList(),
+                botActionNoticeBeatsMs = emptyList(),
                 isBotThinking = false,
             )
         }
+        nextBotActionDelayMs = null
         nearbyManager.stopAll()
     }
 
