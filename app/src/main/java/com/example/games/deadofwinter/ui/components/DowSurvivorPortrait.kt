@@ -1,6 +1,14 @@
 package com.example.games.deadofwinter.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -52,6 +60,22 @@ object DowSurvivorPortrait {
  * Wraps [PixelAvatarMedallion] and adds the existing initials heraldry plus an optional influence
  * badge, all in [DeadOfWinterPalette] pigments.
  */
+/**
+ * Optional real portrait for a survivor.
+ *
+ * If a drawable named `img_dow_survivor_<cardId>` is present (for example a scan of your own
+ * physical card), it is used verbatim; otherwise the generated heraldic medallion is shown.
+ * Nothing is bundled by default, so the app never ships third-party artwork.
+ */
+@Composable
+private fun survivorPortraitPainter(cardId: String): Painter? {
+    val context = LocalContext.current
+    val resId = androidx.compose.runtime.remember(cardId) {
+        context.resources.getIdentifier("img_dow_survivor_$cardId", "drawable", context.packageName)
+    }
+    return if (resId != 0) painterResource(resId) else null
+}
+
 @Composable
 fun DowSurvivorPortraitMedallion(
     cardId: String,
@@ -72,12 +96,26 @@ fun DowSurvivorPortraitMedallion(
             .testTag("dow_survivor_portrait_$cardId"),
         contentAlignment = Alignment.Center,
     ) {
-        PixelAvatarMedallion(
-            avatarId = avatarId,
-            ringColor = standeeColor,
-            size = size,
-            isActive = selected,
-        )
+        val portrait = survivorPortraitPainter(cardId)
+        if (portrait != null) {
+            Image(
+                painter = portrait,
+                contentDescription = displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .border(2.dp, standeeColor, CircleShape)
+                    .testTag("dow_survivor_photo_$cardId"),
+            )
+        } else {
+            PixelAvatarMedallion(
+                avatarId = avatarId,
+                ringColor = standeeColor,
+                size = size,
+                isActive = selected,
+            )
+        }
 
         // Heraldic initials plate keeps the existing name-initials system readable at any size.
         Surface(
@@ -148,12 +186,26 @@ fun DowSurvivorPortraitDisc(
             .testTag("dow_survivor_portrait_disc_$cardId"),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        PixelAvatarMedallion(
-            avatarId = DowSurvivorPortrait.avatarIdFor(cardId),
-            ringColor = standeeColor,
-            size = size,
-            isActive = selected,
-        )
+        val portrait = survivorPortraitPainter(cardId)
+        if (portrait != null) {
+            Image(
+                painter = portrait,
+                contentDescription = displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .border(1.4.dp, standeeColor, CircleShape)
+                    .testTag("dow_survivor_photo_disc_$cardId"),
+            )
+        } else {
+            PixelAvatarMedallion(
+                avatarId = DowSurvivorPortrait.avatarIdFor(cardId),
+                ringColor = standeeColor,
+                size = size,
+                isActive = selected,
+            )
+        }
         Surface(
             shape = CircleShape,
             color = standeeColor,
