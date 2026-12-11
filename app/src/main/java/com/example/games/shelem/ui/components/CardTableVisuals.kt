@@ -63,14 +63,14 @@ fun edgeSideForSeat(angleRad: Double, isSideSeat: Boolean): OpponentEdgeSide {
 }
 
 /**
- * Natural human wrist-flick throw easing: quick release from the hand, smooth deceleration onto felt.
+ * Natural human wrist-flick throw easing: snappy release from the hand, velvety deceleration onto felt.
  */
-val HumanCardThrowEasing: Easing = CubicBezierEasing(0.18f, 0.88f, 0.24f, 1.0f)
+val HumanCardThrowEasing: Easing = CubicBezierEasing(0.16f, 0.90f, 0.22f, 1.0f)
 
 /**
  * Smooth gather-and-glide easing as won trick cards sweep cleanly into the winner's edge hand.
  */
-val HumanCardSweepEasing: Easing = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
+val HumanCardSweepEasing: Easing = CubicBezierEasing(0.28f, 0.0f, 0.18f, 1.0f)
 
 /**
  * Evaluated position, scale, wrist-spin angle, and opacity along a human-like card trajectory.
@@ -85,8 +85,8 @@ data class CardFlightPose(
 
 /**
  * Evaluates a curved quadratic Bézier human-like card toss with:
- * - Natural lateral arc bend (~18% of throw distance)
- * - Parabolic mid-flight altitude scale lift (`0.74x -> ~1.05x -> 1.00x`)
+ * - Natural lateral arc bend (~15% of throw distance)
+ * - Parabolic mid-flight altitude scale lift (`0.82x -> ~1.06x -> 1.00x`)
  * - Subtle wrist-spin rotation easing smoothly into [finalAngleDeg]
  */
 fun computeCurvedTossPose(
@@ -108,8 +108,8 @@ fun computeCurvedTossPose(
     // Lateral perpendicular curve + gentle upward hand-lift arc
     val perpX = (-dy / dist) * spinSign
     val perpY = (dx / dist) * spinSign
-    val bend = (dist * 0.17f).coerceIn(8f, 52f)
-    val liftY = -(dist * 0.06f).coerceIn(4f, 20f)
+    val bend = (dist * 0.15f).coerceIn(6f, 44f)
+    val liftY = -(dist * 0.055f).coerceIn(4f, 18f)
 
     val ctrlX = (startX + landX) * 0.5f + perpX * bend
     val ctrlY = (startY + landY) * 0.5f + perpY * bend + liftY
@@ -118,13 +118,13 @@ fun computeCurvedTossPose(
     val y = inv * inv * startY + 2f * inv * t * ctrlY + t * t * landY
 
     val arcLift = sin(PI * t.toDouble()).toFloat()
-    val settleScale = if (isWinnerHighlight) 1.06f else 1.0f
-    val scale = (0.74f + (settleScale - 0.74f) * t) + 0.10f * arcLift
+    val settleScale = if (isWinnerHighlight) 1.05f else 1.0f
+    val scale = (0.82f + (settleScale - 0.82f) * t) + 0.08f * arcLift
 
-    val wristSpin = spinSign * 26f * inv.toDouble().pow(1.65).toFloat()
+    val wristSpin = spinSign * 22f * inv.toDouble().pow(1.7).toFloat()
     val rot = finalAngleDeg + wristSpin
 
-    val alpha = (0.45f + 0.55f * (t * 2.6f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+    val alpha = (0.72f + 0.28f * (t * 4.5f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
     return CardFlightPose(x = x, y = y, scale = scale, rotationDeg = rot, alpha = alpha)
 }
 

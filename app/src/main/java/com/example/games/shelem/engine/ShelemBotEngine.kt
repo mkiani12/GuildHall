@@ -326,6 +326,13 @@ object ShelemBotEngine {
                 } else if (points >= 5) {
                     val nonSpecial = winners.firstOrNull { !it.isSpecial }
                     if (nonSpecial != null) return nonSpecial
+                    // If Hokm is led with 10+ points on the table (e.g. declarer leads Ace of Hokm on Trick 1!),
+                    // take it with a boss Joker/Barcode when defending or when no higher special remains unseen.
+                    val specialWin = winners.firstOrNull { it.isSpecial }
+                    if (specialWin != null && leadSuit == state.trumpSuit && points >= 10) {
+                        val isTopUnseen = ShelemBotHeuristics.isBossInSuit(specialWin, knowledge.unseenCards, state.trumpSuit)
+                        if (isTopUnseen || points >= 15) return specialWin
+                    }
                 }
             }
         }

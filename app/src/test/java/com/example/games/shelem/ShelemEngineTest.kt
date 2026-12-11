@@ -661,17 +661,32 @@ class ShelemEngineTest {
             )
         }
 
-        // 3P, 4P, and 5P Partner MUST block Joker & Barcode on first move
+        // 3P, 4P, and 5P Partner MUST block declarer's Joker & Barcode on opening move,
+        // while OTHER players CAN play Joker/Barcode right on Trick 1 onto declarer's Ace of Hokm!
         listOf(
             buildOpeningState(ShelemPlayerCount.THREE, solo = true),
             buildOpeningState(ShelemPlayerCount.FOUR, solo = false),
             buildOpeningState(ShelemPlayerCount.FIVE, solo = false),
-        ).forEach { state ->
+        ).forEach { baseState ->
+            val spadeSeven = ShelemCard("S_7", ShelemCardKind.STANDARD, ShelemSuit.SPADES, ShelemRank.SEVEN)
+            val blackJoker = ShelemCard("JOKER_BLACK", ShelemCardKind.JOKER_BLACK)
+            val state = baseState.copy(
+                players = baseState.players.map { p ->
+                    if (p.seat == 1) p.copy(hand = listOf(spadeSeven, blackJoker, heartKing)) else p
+                },
+            )
             val legalIds = ShelemEngine.legalCards(state, 0).map { it.id }.toSet()
             assertEquals(setOf("S_A"), legalIds)
             assertFalse(ShelemEngine.playCard(state, 0, redJoker.id).accepted)
             assertFalse(ShelemEngine.playCard(state, 0, barcode.id).accepted)
-            assertTrue(ShelemEngine.playCard(state, 0, spadeAce.id).accepted)
+            val afterDeclarerAce = ShelemEngine.playCard(state, 0, spadeAce.id)
+            assertTrue(afterDeclarerAce.accepted)
+
+            // Now Seat 1 (NOT the declarer) responds on Trick 1 to declarer's A♠ -> MUST be allowed to play Black Joker!
+            val seat1Legal = ShelemEngine.legalCards(afterDeclarerAce.state, 1).map { it.id }.toSet()
+            assertEquals(setOf("S_7", "JOKER_BLACK"), seat1Legal)
+            val jokerResponse = ShelemEngine.playCard(afterDeclarerAce.state, 1, blackJoker.id)
+            assertTrue("Other players must be able to play Joker on Trick 1 onto declarer's Ace of Hokm", jokerResponse.accepted)
         }
 
         // 5P Solo declarer MAY open Trick 1 with Joker or Barcode (counting as Hokm = Spades)

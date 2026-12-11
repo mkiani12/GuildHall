@@ -986,7 +986,7 @@ private fun ThrownTrickCard(
         throwProgress.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = 380,
+                durationMillis = 290,
                 easing = HumanCardThrowEasing,
             ),
         )
@@ -994,52 +994,51 @@ private fun ThrownTrickCard(
 
     LaunchedEffect(sweepActive) {
         if (sweepActive) {
-            delay(playOrder * 35L)
+            delay(playOrder * 28L)
             sweepProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 380, easing = HumanCardSweepEasing),
+                animationSpec = tween(durationMillis = 300, easing = HumanCardSweepEasing),
             )
         }
     }
 
     val spinSign = if (cos(seatPoint.angleRad) >= 0.0) -1f else 1f
-    val tossPose = computeCurvedTossPose(
-        startX = seatPoint.seatCenterX,
-        startY = seatPoint.seatCenterY,
-        landX = seatPoint.cardLandingX,
-        landY = seatPoint.cardLandingY,
-        progress = throwProgress.value,
-        finalAngleDeg = seatPoint.cardAngleDeg,
-        spinSign = spinSign,
-        isWinnerHighlight = isWinner && !sweepActive,
-    )
-
-    val pose = if (sweepProgress.value > 0.001f) {
-        computeCurvedSweepPose(
-            fromX = tossPose.x,
-            fromY = tossPose.y,
-            targetX = winnerPoint?.seatCenterX ?: seatPoint.cardLandingX,
-            targetY = winnerPoint?.seatCenterY ?: seatPoint.cardLandingY,
-            centerX = centerX,
-            centerY = centerY,
-            sweepProgress = sweepProgress.value,
-            baseAngleDeg = tossPose.rotationDeg,
-            baseScale = tossPose.scale,
-        )
-    } else {
-        tossPose
-    }
+    val halfW = cardWPx / 2f
+    val halfH = cardHPx / 2f
+    val winnerHighlight = isWinner && !sweepActive
 
     Box(
         modifier = Modifier
-            .offset {
-                IntOffset(
-                    (pose.x - cardWPx / 2f).roundToInt(),
-                    (pose.y - cardHPx / 2f).roundToInt(),
-                )
-            }
             .zIndex(zOrder)
             .graphicsLayer {
+                val tossPose = computeCurvedTossPose(
+                    startX = seatPoint.seatCenterX,
+                    startY = seatPoint.seatCenterY,
+                    landX = seatPoint.cardLandingX,
+                    landY = seatPoint.cardLandingY,
+                    progress = throwProgress.value,
+                    finalAngleDeg = seatPoint.cardAngleDeg,
+                    spinSign = spinSign,
+                    isWinnerHighlight = winnerHighlight,
+                )
+                val sp = sweepProgress.value
+                val pose = if (sp > 0.001f) {
+                    computeCurvedSweepPose(
+                        fromX = tossPose.x,
+                        fromY = tossPose.y,
+                        targetX = winnerPoint?.seatCenterX ?: seatPoint.cardLandingX,
+                        targetY = winnerPoint?.seatCenterY ?: seatPoint.cardLandingY,
+                        centerX = centerX,
+                        centerY = centerY,
+                        sweepProgress = sp,
+                        baseAngleDeg = tossPose.rotationDeg,
+                        baseScale = tossPose.scale,
+                    )
+                } else {
+                    tossPose
+                }
+                translationX = pose.x - halfW
+                translationY = pose.y - halfH
                 scaleX = pose.scale
                 scaleY = pose.scale
                 rotationZ = pose.rotationDeg

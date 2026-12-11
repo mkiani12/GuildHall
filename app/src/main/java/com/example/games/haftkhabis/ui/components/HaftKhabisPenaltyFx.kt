@@ -386,52 +386,52 @@ private fun HaftKhabisPenaltyFxBurst(
                 val flyCardWPx = with(density) { flyCardW.toPx() }
                 val flyCardHPx = with(density) { flyCardH.toPx() }
 
+                val halfFlyW = flyCardWPx / 2f
+                val halfFlyH = flyCardHPx / 2f
                 for (idx in 0 until flyingCardCount) {
                     key("${cue.id}_fly_$idx") {
                         val flyProgress = remember { Animatable(0f) }
                         LaunchedEffect(Unit) {
-                            delay(idx * 75L)
+                            delay(idx * 65L)
                             flyProgress.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 460, easing = HumanCardThrowEasing),
+                                animationSpec = tween(durationMillis = 380, easing = HumanCardThrowEasing),
                             )
                         }
-                        val fp = flyProgress.value
-                        if (fp > 0.005f && fp < 0.995f) {
-                            val spinSign = if (idx % 2 == 0) 1f else -1f
-                            val pose = computeCurvedTossPose(
-                                startX = stockCenter.x,
-                                startY = stockCenter.y,
-                                landX = flyingTarget.x,
-                                landY = flyingTarget.y,
-                                progress = fp,
-                                finalAngleDeg = spinSign * 14f,
-                                spinSign = spinSign,
-                            )
-                            val arrivalFade = (1f - ((fp - 0.72f) / 0.28f).coerceIn(0f, 1f))
-                            Box(
-                                modifier = Modifier
-                                    .offset {
-                                        IntOffset(
-                                            (pose.x - flyCardWPx / 2f).roundToInt(),
-                                            (pose.y - flyCardHPx / 2f).roundToInt(),
+                        val spinSign = if (idx % 2 == 0) 1f else -1f
+                        Box(
+                            modifier = Modifier
+                                .zIndex(34f + idx)
+                                .graphicsLayer {
+                                    val fp = flyProgress.value
+                                    if (fp <= 0.005f || fp >= 0.995f) {
+                                        alpha = 0f
+                                    } else {
+                                        val pose = computeCurvedTossPose(
+                                            startX = stockCenter.x,
+                                            startY = stockCenter.y,
+                                            landX = flyingTarget.x,
+                                            landY = flyingTarget.y,
+                                            progress = fp,
+                                            finalAngleDeg = spinSign * 14f,
+                                            spinSign = spinSign,
                                         )
-                                    }
-                                    .zIndex(34f + idx)
-                                    .graphicsLayer {
+                                        val arrivalFade = (1f - ((fp - 0.72f) / 0.28f).coerceIn(0f, 1f))
+                                        translationX = pose.x - halfFlyW
+                                        translationY = pose.y - halfFlyH
                                         scaleX = pose.scale
                                         scaleY = pose.scale
                                         rotationZ = pose.rotationDeg
                                         alpha = (pose.alpha * arrivalFade).coerceIn(0f, 1f)
                                     }
-                                    .testTag("haft_khabis_penalty_flying_card_$idx"),
-                            ) {
-                                ShelemCardBack(
-                                    deckSkin = deckSkin,
-                                    width = flyCardW,
-                                    height = flyCardH,
-                                )
-                            }
+                                }
+                                .testTag("haft_khabis_penalty_flying_card_$idx"),
+                        ) {
+                            ShelemCardBack(
+                                deckSkin = deckSkin,
+                                width = flyCardW,
+                                height = flyCardH,
+                            )
                         }
                     }
                 }

@@ -108,13 +108,8 @@ fun ShelemPlayingCard(
         isSelectedForBury -> ShelemPalette.SelectedLiftCyan
         isHighlighted -> ShelemPalette.LegalGlowGold
         isPlayableReady -> ShelemPalette.LegalGlowGold
-        card.isSpecial -> when (card.kind) {
-            ShelemCardKind.BARCODE -> ShelemPalette.BarcodeAccent
-            ShelemCardKind.JOKER_RED -> ShelemPalette.JokerRedAccent
-            ShelemCardKind.JOKER_BLACK -> ShelemPalette.JokerBlackAccent
-            ShelemCardKind.STANDARD -> deckSkin.faceBorder
-        }
         isDimmed -> ShelemPalette.UnplayableCardMutedBorder
+        card.isSpecial -> ShelemPalette.FiligreeGold
         isTrump -> ShelemPalette.FiligreeGold
         else -> deckSkin.faceBorder
     }
@@ -122,7 +117,7 @@ fun ShelemPlayingCard(
         isHighlighted -> 2.6.dp
         isPlayableReady -> 2.3.dp
         isSelectedForBury -> 2.2.dp
-        card.isSpecial -> 1.8.dp
+        card.isSpecial -> 1.5.dp
         isDimmed -> 0.9.dp
         else -> 1.1.dp
     }
@@ -137,8 +132,8 @@ fun ShelemPlayingCard(
 
     val a11yLabel = if (isPersian) card.accessibilityLabelFa else card.accessibilityLabelEn
 
-    // Cards ALWAYS stay 100% opaque (alpha = 1f). Legal playable cards stand out via bold
-    // gilded border, golden top sheen, and elevated shadow instead of fading other cards.
+    // Cards ALWAYS stay 100% opaque (alpha = 1f). All standard AND special cards share the exact
+    // same luxury ivory/deck stock so Jokers and Barcode feel native to the deck.
     Box(
         modifier = modifier
             .size(width = width, height = height)
@@ -149,14 +144,8 @@ fun ShelemPlayingCard(
                 spotColor = shadowTint,
             )
             .clip(shape)
-            .then(
-                if (card.isSpecial) {
-                    Modifier.background(specialCardBrush(card.kind))
-                } else {
-                    Modifier.background(
-                        Brush.verticalGradient(listOf(deckSkin.faceTop, deckSkin.faceBottom)),
-                    )
-                },
+            .background(
+                Brush.verticalGradient(listOf(deckSkin.faceTop, deckSkin.faceBottom)),
             )
             .border(borderWidth, borderColor, shape)
             .semantics { contentDescription = a11yLabel },
@@ -164,6 +153,7 @@ fun ShelemPlayingCard(
         if (card.isSpecial) {
             SpecialShelemCardContent(
                 card = card,
+                deckSkin = deckSkin,
                 isPersian = isPersian,
                 compact = compact,
             )
@@ -177,20 +167,27 @@ fun ShelemPlayingCard(
             )
         }
 
-        // Opaque darker shade overlay on unplayable cards (card itself remains 100% opaque — zero transparency)
-        val unplayableScrimAlpha by animateFloatAsState(
-            targetValue = if (isDimmed && !isSelectedForBury && !isBoldPlayable) 0.36f else 0f,
-            animationSpec = tween(durationMillis = 165),
+        // Opaque darker shade overlay on unplayable cards — animated strictly in GPU graphicsLayer
+        // so turn changes never force 13 simultaneous per-frame card recompositions.
+        val isDarkOverlayTarget = isDimmed && !isSelectedForBury && !isBoldPlayable
+        val unplayableScrimAlphaState = animateFloatAsState(
+            targetValue = if (isDarkOverlayTarget) 0.36f else 0f,
+            animationSpec = tween(durationMillis = 140),
             label = "card_unplayable_scrim_${card.id}",
         )
-        if (unplayableScrimAlpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ShelemPalette.UnplayableCardScrim.copy(alpha = unplayableScrimAlpha))
-                    .testTag("card_dark_overlay_${card.id}"),
-            )
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = unplayableScrimAlphaState.value }
+                .background(ShelemPalette.UnplayableCardScrim)
+                .then(
+                    if (isDarkOverlayTarget) {
+                        Modifier.testTag("card_dark_overlay_${card.id}")
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
 
         // Bold luminous gold top glint bar on legal playable cards
         if (isBoldPlayable && !isSelectedForBury) {
@@ -231,21 +228,6 @@ fun ShelemPlayingCard(
             }
         }
     }
-}
-
-private fun specialCardBrush(kind: ShelemCardKind): Brush = when (kind) {
-    ShelemCardKind.BARCODE -> Brush.verticalGradient(
-        listOf(ShelemPalette.BarcodeBg, ShelemPalette.EmeraldFeltShadow),
-    )
-    ShelemCardKind.JOKER_RED -> Brush.verticalGradient(
-        listOf(ShelemPalette.JokerRedBg, ShelemPalette.PersianRubyDeep),
-    )
-    ShelemCardKind.JOKER_BLACK -> Brush.verticalGradient(
-        listOf(ShelemPalette.JokerBlackBg, ShelemPalette.ObsidianParlorDeep),
-    )
-    ShelemCardKind.STANDARD -> Brush.verticalGradient(
-        listOf(ShelemPalette.CardIvoryTop, ShelemPalette.CardIvoryBottom),
-    )
 }
 
 @Composable
@@ -414,103 +396,112 @@ private fun BoxScope.StandardShelemCardContent(
 @Composable
 private fun BoxScope.SpecialShelemCardContent(
     card: ShelemCard,
+    deckSkin: ShelemDeckSkin,
     isPersian: Boolean,
     compact: Boolean,
 ) {
-    val accent = when (card.kind) {
-        ShelemCardKind.BARCODE -> ShelemPalette.BarcodeAccent
-        ShelemCardKind.JOKER_RED -> ShelemPalette.JokerRedAccent
-        ShelemCardKind.JOKER_BLACK -> ShelemPalette.JokerBlackAccent
-        ShelemCardKind.STANDARD -> ShelemPalette.FiligreeGold
+    val artRes = when (card.kind) {
+        ShelemCardKind.BARCODE -> R.drawable.img_shelem_barcode
+        ShelemCardKind.JOKER_RED -> R.drawable.img_shelem_joker_red
+        ShelemCardKind.JOKER_BLACK -> R.drawable.img_shelem_joker_black
+        ShelemCardKind.STANDARD -> R.drawable.img_shelem_joker_black
+    }
+    val ink = when (card.kind) {
+        ShelemCardKind.JOKER_RED -> deckSkin.redSuitInk
+        ShelemCardKind.BARCODE -> ShelemPalette.BarcodeBg
+        ShelemCardKind.JOKER_BLACK -> deckSkin.blackSuitInk
+        ShelemCardKind.STANDARD -> deckSkin.blackSuitInk
+    }
+    val cornerCode = when (card.kind) {
+        ShelemCardKind.BARCODE -> "BC"
+        ShelemCardKind.JOKER_RED -> "JK"
+        ShelemCardKind.JOKER_BLACK -> "JK"
+        ShelemCardKind.STANDARD -> ""
+    }
+    val cornerSymbol = when (card.kind) {
+        ShelemCardKind.BARCODE -> "❖"
+        ShelemCardKind.JOKER_RED -> "★"
+        ShelemCardKind.JOKER_BLACK -> "★"
+        ShelemCardKind.STANDARD -> ""
     }
     val ptsLabel = if (isPersian) {
         "+${ShelemStringBundle(true).digits(card.points)}"
     } else {
         "+${card.points}"
     }
-    val titleLabel = when (card.kind) {
-        ShelemCardKind.BARCODE -> if (isPersian) "بارکد" else "BARCODE"
-        ShelemCardKind.JOKER_RED -> if (isPersian) "جوکر سرخ" else "RED JKR"
-        ShelemCardKind.JOKER_BLACK -> if (isPersian) "جوکر سیاه" else "BLK JKR"
-        ShelemCardKind.STANDARD -> ""
-    }
 
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val inset = 4.dp.toPx()
-        drawRoundRect(
-            color = accent.copy(alpha = 0.52f),
-            topLeft = Offset(inset, inset),
-            size = Size(size.width - inset * 2, size.height - inset * 2),
-            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-            style = Stroke(width = 1.dp.toPx()),
-        )
-
-        if (card.kind == ShelemCardKind.BARCODE) {
-            // Crisp luxury barcode stripes in center
-            val stripeWidths = floatArrayOf(2.5f, 1.2f, 3.2f, 1.4f, 2.0f, 3.6f, 1.3f, 2.4f, 1.5f)
-            val totalW = size.width * 0.64f
-            val startX = (size.width - totalW) / 2f
-            val topY = size.height * 0.34f
-            val barH = size.height * 0.30f
-            val step = totalW / stripeWidths.size
-            stripeWidths.forEachIndexed { idx, w ->
-                drawRect(
-                    color = if (idx % 2 == 0) ShelemPalette.BarcodeStripe else accent,
-                    topLeft = Offset(startX + idx * step, topY),
-                    size = Size(w.dp.toPx().coerceAtMost(step * 0.72f), barH),
-                )
-            }
-        } else {
-            // Ornate diamond star emblem for Jokers
-            val cx = size.width / 2f
-            val cy = size.height * 0.48f
-            val r = size.minDimension * 0.22f
-            val star = Path().apply {
-                moveTo(cx, cy - r)
-                lineTo(cx + r * 0.42f, cy - r * 0.35f)
-                lineTo(cx + r, cy)
-                lineTo(cx + r * 0.42f, cy + r * 0.35f)
-                lineTo(cx, cy + r)
-                lineTo(cx - r * 0.42f, cy + r * 0.35f)
-                lineTo(cx - r, cy)
-                lineTo(cx - r * 0.42f, cy - r * 0.35f)
-                close()
-            }
-            drawPath(star, color = accent.copy(alpha = 0.92f))
-        }
-    }
-
-    Text(
-        text = titleLabel,
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = if (compact) 7.5.sp else 9.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = if (isPersian) 0.sp else 0.5.sp,
-        ),
-        color = accent,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
+    // Exact same framed Persian miniature artwork inset as King / Queen / Jack court cards
+    val frameInset = if (compact) 4.dp else 5.dp
+    val frameShape = RoundedCornerShape(if (compact) 5.dp else 7.dp)
+    Box(
         modifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = if (compact) 5.dp else 7.dp, start = 4.dp, end = 4.dp),
-    )
+            .fillMaxSize()
+            .padding(frameInset)
+            .clip(frameShape)
+            .border(
+                width = 1.1.dp,
+                color = ShelemPalette.FiligreeGoldBright,
+                shape = frameShape,
+            ),
+    ) {
+        Image(
+            painter = painterResource(id = artRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
 
+    // Matching top-left translucent ivory corner index pill (identifies card cleanly even in a tight fan)
+    Column(
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(start = if (compact) 3.dp else 5.dp, top = if (compact) 3.dp else 4.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(deckSkin.faceTop.copy(alpha = 0.93f))
+            .border(0.6.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.78f), RoundedCornerShape(5.dp))
+            .padding(horizontal = if (compact) 2.dp else 3.dp, vertical = 1.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = cornerCode,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = if (compact) 9.5.sp else 11.sp,
+                lineHeight = if (compact) 10.sp else 11.5.sp,
+                fontWeight = FontWeight.Black,
+            ),
+            color = ink,
+            maxLines = 1,
+        )
+        Text(
+            text = cornerSymbol,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = if (compact) 9.5.sp else 11.sp,
+                lineHeight = if (compact) 10.sp else 11.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = ink,
+            maxLines = 1,
+        )
+    }
+
+    // Matching bottom-right scoring point pill (+15 / +20 / +25) on warm ivory crest
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = accent.copy(alpha = 0.22f),
-        border = BorderStroke(0.9.dp, accent),
+        color = deckSkin.faceTop.copy(alpha = 0.94f),
+        border = BorderStroke(0.8.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.85f)),
         modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(bottom = if (compact) 5.dp else 7.dp),
+            .align(Alignment.BottomEnd)
+            .padding(end = if (compact) 3.dp else 5.dp, bottom = if (compact) 3.dp else 4.dp),
     ) {
         Text(
             text = ptsLabel,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = if (compact) 8.5.sp else 10.sp,
+                fontSize = if (compact) 7.5.sp else 8.5.sp,
                 fontWeight = FontWeight.Black,
             ),
-            color = accent,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+            color = ink,
+            modifier = Modifier.padding(horizontal = if (compact) 3.5.dp else 4.5.dp, vertical = 1.dp),
         )
     }
 }
@@ -690,7 +681,7 @@ fun ShelemFannedHand(
                             (centerFrac * centerFrac * 9.5f).dp
                         }
 
-                        var dragOffsetY by remember(card.id) { mutableFloatStateOf(0f) }
+                        val dragOffsetYState = remember(card.id) { mutableFloatStateOf(0f) }
 
                         val targetLift = when {
                             isSelectedBury -> (-14).dp
@@ -699,34 +690,41 @@ fun ShelemFannedHand(
                             else -> 0.dp
                         }
 
-                        // Smooth spring-driven X, Y, and Rotation transitions for automatic suit/rank sorting
-                        val animX by animateDpAsState(
+                        // Deferred State reads (read strictly inside offset lambda & graphicsLayer) so
+                        // fanning, raising, dragging, and sorting NEVER recompose ShelemPlayingCard per frame!
+                        val animXState = animateDpAsState(
                             targetValue = targetX,
                             animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
                             ),
                             label = "shelem_card_x_${card.id}",
                         )
-                        val animY by animateDpAsState(
+                        val animYState = animateDpAsState(
                             targetValue = rowBaseOffsetY + targetLift + fanArchDp,
                             animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMedium,
                             ),
                             label = "shelem_card_y_${card.id}",
                         )
-                        val animRot by animateFloatAsState(
+                        val animRotState = animateFloatAsState(
                             targetValue = if (isRaised) 0f else fanRotation,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
                             label = "shelem_card_rot_${card.id}",
                         )
                         // Only single-card trick preview inflates/promotes; multi-select Widow Burial
                         // keeps exact deck z-order, normal scale, and fan angle so adjacent cards
                         // never slip underneath and remain 100% visible & tappable.
-                        val scale by animateFloatAsState(
+                        val scaleState = animateFloatAsState(
                             targetValue = if (isRaised) 1.07f else 1f,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
                             label = "shelem_card_scale_${card.id}",
                         )
 
@@ -734,18 +732,19 @@ fun ShelemFannedHand(
                             Modifier.pointerInput(card.id, isLegal, canInteract) {
                                 detectVerticalDragGestures(
                                     onDragEnd = {
-                                        if (dragOffsetY < -64f) {
+                                        val finalDrag = dragOffsetYState.floatValue
+                                        if (finalDrag < -64f) {
                                             haptics.cardTap()
                                             onPlayCard(card.id)
                                             onRaiseCard(null)
-                                        } else if (dragOffsetY < -18f) {
+                                        } else if (finalDrag < -18f) {
                                             onRaiseCard(card.id)
                                         }
-                                        dragOffsetY = 0f
+                                        dragOffsetYState.floatValue = 0f
                                     },
-                                    onDragCancel = { dragOffsetY = 0f },
+                                    onDragCancel = { dragOffsetYState.floatValue = 0f },
                                     onVerticalDrag = { _, dragAmount ->
-                                        dragOffsetY = (dragOffsetY + dragAmount).coerceIn(-120f, 18f)
+                                        dragOffsetYState.floatValue = (dragOffsetYState.floatValue + dragAmount).coerceIn(-120f, 18f)
                                     },
                                 )
                             }
@@ -763,13 +762,18 @@ fun ShelemFannedHand(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .offset(x = animX, y = animY)
-                                .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+                                .offset {
+                                    IntOffset(
+                                        x = animXState.value.roundToPx(),
+                                        y = animYState.value.roundToPx() + dragOffsetYState.floatValue.roundToInt(),
+                                    )
+                                }
                                 .zIndex(cardZOrder)
                                 .graphicsLayer {
-                                    rotationZ = animRot
-                                    scaleX = scale
-                                    scaleY = scale
+                                    val s = scaleState.value
+                                    rotationZ = animRotState.value
+                                    scaleX = s
+                                    scaleY = s
                                 }
                                 .then(swipeModifier)
                                 .clickable(

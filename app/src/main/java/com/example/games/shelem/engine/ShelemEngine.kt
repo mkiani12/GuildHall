@@ -702,8 +702,8 @@ object ShelemEngine {
             if (!allowSpecialFirstMove && card.isSpecial && player.hand.any { !it.isSpecial }) {
                 return reject(
                     state,
-                    "Jokers and Barcode cannot be played on the first move.",
-                    "جوکر و بارکد را نمی‌توان به‌عنوان حرکت اول بازی کرد.",
+                    "The declarer cannot lead a Joker or Barcode on the first turn.",
+                    "حاکم نمی‌تواند در نوبت اول جوکر یا بارکد شروع کند.",
                 )
             }
             if (declaredTrump != null) {
@@ -973,13 +973,14 @@ object ShelemEngine {
     }
 
     /**
-     * Jokers and Barcode are never playable on the first move of the hand,
-     * EXCEPT by the declarer in 5-player Solo mode.
+     * Only the declarer is blocked from opening the first turn with a Joker or Barcode
+     * (except in 5-player Solo mode, where the declarer may lead a Joker or Barcode).
+     * All other players may freely play a Joker or Barcode on the first trick (for
+     * example, beating the declarer's Ace of declared Hokm with a Joker).
      */
     fun canPlaySpecialOnFirstMove(state: ShelemMatchState, seat: Int): Boolean =
-        state.rules.playerCount == ShelemPlayerCount.FIVE &&
-            state.solo &&
-            seat == state.declarerSeat
+        seat != state.declarerSeat ||
+            (state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo)
 
     fun legalCards(state: ShelemMatchState, seat: Int): List<ShelemCard> {
         if (state.phase != ShelemPhase.PLAYING || state.currentSeat != seat) return emptyList()

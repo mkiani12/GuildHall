@@ -557,29 +557,27 @@ fun HaftKhabisRoundTableStage(
                 LaunchedEffect(topCard.id, state.discardPile.size) {
                     anim.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 380, easing = HumanCardThrowEasing),
+                        animationSpec = tween(durationMillis = 290, easing = HumanCardThrowEasing),
                     )
                 }
-                val pose = computeCurvedTossPose(
-                    startX = throwStart.x,
-                    startY = throwStart.y,
-                    landX = discardCenter.x,
-                    landY = discardCenter.y,
-                    progress = anim.value,
-                    finalAngleDeg = finalTilt,
-                    spinSign = spinSign,
-                    isWinnerHighlight = false,
-                )
+                val halfW = cardWPx / 2f
+                val halfH = cardHPx / 2f
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (pose.x - cardWPx / 2f).roundToInt(),
-                                (pose.y - cardHPx / 2f).roundToInt(),
-                            )
-                        }
                         .zIndex(21f)
                         .graphicsLayer {
+                            val pose = computeCurvedTossPose(
+                                startX = throwStart.x,
+                                startY = throwStart.y,
+                                landX = discardCenter.x,
+                                landY = discardCenter.y,
+                                progress = anim.value,
+                                finalAngleDeg = finalTilt,
+                                spinSign = spinSign,
+                                isWinnerHighlight = false,
+                            )
+                            translationX = pose.x - halfW
+                            translationY = pose.y - halfH
                             scaleX = pose.scale
                             scaleY = pose.scale
                             rotationZ = pose.rotationDeg

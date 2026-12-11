@@ -168,13 +168,13 @@ fun ShelemTutorialScreen(
                     "Black Joker (15 pts): Beats Ace of Trumps.",
                     "Red Joker (20 pts): Beats the Black Joker.",
                     "Barcode (25 pts, 5-Player): The supreme card on the table — beats even the Red Joker!",
-                    "You can play a Joker/Barcode at any time, even when holding the led suit.",
+                    "Jokers and Barcode count as Hokm (declared trump). Only the declarer cannot lead them on the first turn (except 5P Solo), while other players can play them on Trick 1 when Hokm is led.",
                 ),
                 bulletsFa = listOf(
                     "جوکر سیاه (۱۵ امتیاز): آس حکم را می‌زند.",
                     "جوکر قرمز (۲۰ امتیاز): جوکر سیاه را می‌زند.",
                     "بارکد (۲۵ امتیاز در ۵نفره): قدرتمندترین کارت میز — حتی جوکر قرمز را می‌زند!",
-                    "جوکر و بارکد را در هر لحظه می‌توانید بازی کنید، حتی اگر خال زمینه را داشته باشید.",
+                    "جوکر و بارکد حکم محسوب می‌شوند. فقط حاکم در نوبت اول نمی‌تواند آن‌ها را شروع کند (به‌جز تکی ۵نفره)، اما بقیه بازیکنان می‌توانند روی حکم حاکم جوکر بازی کنند.",
                 ),
                 icon = Icons.Default.Star,
                 showcaseCards = listOf(
