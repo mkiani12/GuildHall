@@ -738,6 +738,18 @@ class ShelemUiAndWorkspaceTest {
         assertTrue("North must sit above the viewer", northCard.top < viewerCard.top)
         (0..3).forEach { index ->
             composeTestRule.onNodeWithTag("shelem_last_trick_order_$index", useUnmergedTree = true).assertExists()
+            // The play-order number sits in the name row, never over the card's corner rank.
+            val badge = composeTestRule.onNodeWithTag(
+                "shelem_last_trick_order_$index",
+                useUnmergedTree = true,
+            ).getUnclippedBoundsInRoot()
+            val card = cardBounds(index)
+            if (index == 0) {
+                // Viewer's label is below its south card.
+                assertTrue("order badge must clear the card face", badge.top >= card.bottom)
+            } else {
+                assertTrue("order badge must clear the card face", badge.bottom <= card.top)
+            }
         }
     }
 

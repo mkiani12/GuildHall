@@ -1819,53 +1819,31 @@ private fun ShelemLastTrickSpatialTable(
                 if (!nameBelow) {
                     ShelemLastTrickName(
                         name = player.name,
+                        order = playIndex + 1,
+                        orderTag = "${tagPrefix}_order_$playIndex",
                         isWinner = isWinner,
+                        strings = strings,
                         modifier = Modifier.testTag("${tagPrefix}_name_$playIndex"),
                     )
                 }
-                Box {
-                    ShelemPlayingCard(
-                        card = play.card,
-                        deckSkin = deckSkin,
-                        isPersian = strings.isPersian,
-                        width = cardWidth,
-                        height = cardHeight,
-                        isTrump = play.card.suit != null && play.card.suit == state.trumpSuit,
-                        isHighlighted = isWinner,
-                        compact = true,
-                        modifier = Modifier.testTag("${tagPrefix}_card_$playIndex"),
-                    )
-                    // Play-order badge: position 1 is the lead, 5 the last answer.
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isWinner) ShelemPalette.FiligreeGoldBright else ShelemPalette.EmeraldFeltDeep,
-                        border = BorderStroke(1.dp, ShelemPalette.FiligreeGold),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .offset(x = (-4).dp, y = (-4).dp)
-                            .size(16.dp)
-                            .testTag("${tagPrefix}_order_$playIndex"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = strings.digits(playIndex + 1),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 7.sp,
-                                    fontWeight = FontWeight.Black,
-                                ),
-                                color = if (isWinner) {
-                                    ShelemPalette.EmeraldFeltDeep
-                                } else {
-                                    ShelemPalette.FiligreeGoldBright
-                                },
-                            )
-                        }
-                    }
-                }
+                ShelemPlayingCard(
+                    card = play.card,
+                    deckSkin = deckSkin,
+                    isPersian = strings.isPersian,
+                    width = cardWidth,
+                    height = cardHeight,
+                    isTrump = play.card.suit != null && play.card.suit == state.trumpSuit,
+                    isHighlighted = isWinner,
+                    compact = true,
+                    modifier = Modifier.testTag("${tagPrefix}_card_$playIndex"),
+                )
                 if (nameBelow) {
                     ShelemLastTrickName(
                         name = player.name,
+                        order = playIndex + 1,
+                        orderTag = "${tagPrefix}_order_$playIndex",
                         isWinner = isWinner,
+                        strings = strings,
                         modifier = Modifier.testTag("${tagPrefix}_name_$playIndex"),
                     )
                 }
@@ -1877,20 +1855,53 @@ private fun ShelemLastTrickSpatialTable(
 @Composable
 private fun ShelemLastTrickName(
     name: String,
+    order: Int,
+    orderTag: String,
     isWinner: Boolean,
+    strings: ShelemStringBundle,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = name.substringBefore(" "),
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 9.sp,
-            fontWeight = if (isWinner) FontWeight.Black else FontWeight.Medium,
-        ),
-        color = if (isWinner) ShelemPalette.FiligreeGoldBright else IvoryCardSurface.copy(alpha = 0.9f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    Row(
         modifier = modifier,
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        // The play-order number lives beside the name, never on the card face: the top-left
+        // corner rank is the player's first read and must stay fully visible.
+        Surface(
+            shape = CircleShape,
+            color = if (isWinner) ShelemPalette.FiligreeGoldBright else ShelemPalette.EmeraldFeltDeep,
+            border = BorderStroke(0.8.dp, ShelemPalette.FiligreeGold),
+            modifier = Modifier
+                .size(12.dp)
+                .testTag(orderTag),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = strings.digits(order),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 6.5.sp,
+                        fontWeight = FontWeight.Black,
+                    ),
+                    color = if (isWinner) {
+                        ShelemPalette.EmeraldFeltDeep
+                    } else {
+                        ShelemPalette.FiligreeGoldBright
+                    },
+                )
+            }
+        }
+        Text(
+            text = name.substringBefore(" "),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.sp,
+                fontWeight = if (isWinner) FontWeight.Black else FontWeight.Medium,
+            ),
+            color = if (isWinner) ShelemPalette.FiligreeGoldBright else IvoryCardSurface.copy(alpha = 0.9f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**
