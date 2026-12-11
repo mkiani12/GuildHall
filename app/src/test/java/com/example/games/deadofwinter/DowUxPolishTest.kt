@@ -15,6 +15,9 @@ import com.example.core.profile.PixelAvatarCatalog
 import com.example.core.theme.GuildHallTheme
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.ui.components.DowScarcityBadge
+import com.example.games.deadofwinter.model.DowSymbol
+import com.example.games.deadofwinter.data.DowItems
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowAction
 import com.example.games.deadofwinter.model.DowActionOutcome
@@ -415,6 +418,43 @@ class DowUxPolishTest {
             "Each edition contributes its own survivor, item and location cards.",
             substring = true,
         ).assertIsDisplayed()
+    }
+
+    @Test
+    fun locationDecksExposeTheirRealTypeScarcityOrder() {
+        fun top(locationId: String) = DowItems.deckDistribution(locationId).first()
+        assertEquals(
+            "Police Station is weapon-heavy",
+            DowSymbol.WEAPON to 12,
+            top(DowBoard.POLICE),
+        )
+        val police = DowItems.deckDistribution(DowBoard.POLICE)
+        assertTrue("bullets are the second most common there", police.any { it.first == DowSymbol.BULLET && it.second == 11 })
+        assertEquals(DowSymbol.FOOD to 10, top(DowBoard.GROCERY))
+        assertEquals(DowSymbol.FUEL to 9, top(DowBoard.GAS))
+        assertEquals(DowSymbol.MEDICINE to 11, top(DowBoard.HOSPITAL))
+        assertEquals(DowSymbol.TOOL, top(DowBoard.LIBRARY).first)
+        // Strictly descending order.
+        police.zipWithNext().forEach { (a, b) ->
+            assertTrue("deck order must be descending: $a then $b", a.second >= b.second)
+        }
+    }
+
+    @Test
+    fun scarcityStripRendersTheOrderedTypeCounts() {
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowScarcityBadge(
+                    locationId = DowBoard.POLICE,
+                    strings = DowStrings(isPersian = false),
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("dow_scarcity_badge_${DowBoard.POLICE}", useUnmergedTree = true)
+            .assertExists()
+        // Top three: Weapons 12, Bullets 11, Tools 4.
+        composeTestRule.onNodeWithText("12", substring = true).assertExists()
+        composeTestRule.onNodeWithText("11", substring = true).assertExists()
     }
 
     @Test

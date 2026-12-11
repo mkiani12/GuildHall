@@ -62,28 +62,13 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.data.DowItems
+import com.example.games.deadofwinter.model.DowSymbol
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowLocationDef
 import com.example.games.deadofwinter.model.DowLocationState
 import com.example.games.deadofwinter.ui.DowStrings
 
-/**
- * Printed search scarcity for the six base-board outskirts, mirroring the printed board:
- * 1 is the richest, most reliably searched site (Grocery Store) and 6 is the most picked-over
- * site (Library). This is static board data, not a live resource counter, and is deliberately
- * kept outside [DowGameState] so every render and every save sees the same printed values.
- */
-val DowOutskirtScarcity: Map<String, Int> = mapOf(
-    DowBoard.GROCERY to 1,
-    DowBoard.SCHOOL to 2,
-    DowBoard.GAS to 3,
-    DowBoard.POLICE to 4,
-    DowBoard.HOSPITAL to 5,
-    DowBoard.LIBRARY to 6,
-)
-
-/** Null for sites without a printed scarcity value (Colony, Raxxon, expansion sites). */
-fun dowOutskirtScarcity(locationId: String): Int? = DowOutskirtScarcity[locationId]
 
 /**
  * Interactive physical Dead of Winter tabletop surface:
@@ -791,12 +776,13 @@ private fun DowOuterLocationCard(
 }
 
 /**
- * Shared small numeral chip for the printed search scarcity (1..6) of an outskirt.
+ * The real search-deck composition of a location, in scarcity order.
  *
- * The value comes from [DowOutskirtScarcity], never from live state, so the same site always
- * prints the same number. Renders nothing for locations without a printed scarcity (Colony,
- * Raxxon, expansion sites), which keeps callers free of `if` checks. Every instance carries
- * `dow_scarcity_badge_<locationId>` so all board surfaces can be verified uniformly.
+ * Dead of Winter decks are not "scarcity 1..6": each site is rich in some item types and
+ * poor in others (the Police Station is full of weapons and bullets, the Gas Station of
+ * fuel, the Hospital of medicine). This strip shows the most common types with their card
+ * counts, taken from [DowItems.deckDistribution] — the same templates that build the live
+ * deck, so the display can never drift from the game. Tap for the full ordered list.
  */
 @Composable
 fun DowScarcityBadge(
@@ -805,29 +791,48 @@ fun DowScarcityBadge(
     modifier: Modifier = Modifier,
     diameter: Dp = 18.dp,
     fontSize: TextUnit = 9.sp,
+    maxEntries: Int = 3,
 ) {
-    val scarcity = dowOutskirtScarcity(locationId) ?: return
-    Surface(
-        // mergeDescendants makes the badge its own semantics boundary, so the tag stays findable
-        // in the merged tree even though the card around it is clickable (and merges children).
+    val distribution = remember(locationId) { DowItems.deckDistribution(locationId) }
+    if (distribution.isEmpty()) return
+    val shown = distribution.take(maxEntries)
+    val hidden = distribution.size - shown.size
+    Row(
+        // mergeDescendants makes the strip its own semantics boundary, so the tag stays
+        // findable inside the clickable location card.
         modifier = modifier.semantics(mergeDescendants = true) {
             this[SemanticsProperties.TestTag] = "dow_scarcity_badge_$locationId"
         },
-        shape = CircleShape,
-        color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.9f),
-        border = BorderStroke(1.1.dp, BurnishedGoldBright),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(
-            modifier = Modifier.size(diameter),
-            contentAlignment = Alignment.Center,
-        ) {
+        shown.forEach { (symbol, count) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Icon(
+                    imageVector = dowSymbolIcon(symbol),
+                    contentDescription = dowSymbolLabel(symbol, strings),
+                    tint = dowSymbolColor(symbol),
+                    modifier = Modifier.size(diameter * 0.7f),
+                )
+                Text(
+                    text = strings.digit(count),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = fontSize,
+                        fontWeight = FontWeight.Black,
+                    ),
+                    color = BurnishedGoldBright,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (hidden > 0) {
             Text(
-                text = strings.digit(scarcity),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = fontSize,
-                    fontWeight = FontWeight.Black,
-                ),
-                color = BurnishedGoldBright,
+                text = "+${strings.digit(hidden)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSize),
+                color = DeadOfWinterPalette.WeatheredInkMuted,
                 maxLines = 1,
             )
         }
@@ -835,8 +840,7 @@ fun DowScarcityBadge(
 }
 
 /**
- * Gold-ringed numeral chip on a location header showing the printed search scarcity (1..6).
- * Lower is richer/easier to search; higher is more picked over. Tapping explains the value.
+ * Scarcity strip with a tap explanation listing the full deck composition in order.
  */
 @Composable
 fun DowScarcityHintBadge(
@@ -844,12 +848,30 @@ fun DowScarcityHintBadge(
     strings: DowStrings,
     modifier: Modifier = Modifier,
 ) {
-    val scarcity = dowOutskirtScarcity(locationId) ?: return
+    val distribution = remember(locationId) { DowItems.deckDistribution(locationId) }
+    if (distribution.isEmpty()) return
+    val orderEn = distribution.joinToString(" · ") { (symbol, count) ->
+        "${dowSymbolLabel(symbol, strings)} $count"
+    }
+    // Labels are localized independently, so build the Persian line from Persian labels.
+    val orderFa = distribution.joinToString(" · ") { (symbol, count) ->
+        val fa = when (symbol) {
+            DowSymbol.FOOD -> "غذا"
+            DowSymbol.FUEL -> "سوخت"
+            DowSymbol.MEDICINE -> "دارو"
+            DowSymbol.TOOL -> "ابزار"
+            DowSymbol.WEAPON -> "سلاح"
+            DowSymbol.SURVIVOR -> "بازمانده"
+            DowSymbol.BULLET -> "گلوله"
+            DowSymbol.JUNK -> "آهن‌پاره"
+        }
+        "$fa ${strings.digit(count)}"
+    }
     DowStatusHint(
-        titleEn = "Search scarcity",
-        titleFa = "کمبود جست‌وجو",
-        bodyEn = "Printed board scarcity $scarcity of 6. Lower values are richer, more reliably searched sites; higher values are picked over and yield less. This site is level $scarcity.",
-        bodyFa = "کمبود چاپ‌شده تابلو ${strings.digit(scarcity)} از ۶. عدد کمتر یعنی مکان غنی‌تر و قابل‌جست‌وجوی مطمئن‌تر؛ عدد بیشتر یعنی تقریباً خالی و کم‌بازده. سطح این مکان ${strings.digit(scarcity)} است.",
+        titleEn = "Search deck scarcity order",
+        titleFa = "ترتیب فراوانی دسته جست‌وجو",
+        bodyEn = "This site's deck, most to least common: $orderEn. Rarer types show up less often when searching here.",
+        bodyFa = "دسته این مکان از فراوان به کم‌یاب: $orderFa. انواع کم‌یاب‌تر هنگام جست‌وجو کمتر پیدا می‌شوند.",
         strings = strings,
         testTag = "dow_status_hint_scarcity_$locationId",
         modifier = modifier,
@@ -860,6 +882,7 @@ fun DowScarcityHintBadge(
             strings = strings,
             diameter = 20.dp,
             fontSize = 10.sp,
+            maxEntries = 3,
         )
     }
 }

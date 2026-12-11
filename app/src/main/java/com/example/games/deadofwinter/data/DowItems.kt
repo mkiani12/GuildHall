@@ -398,4 +398,34 @@ object DowItems {
         DowItemKind.EXPERIMENT -> 3
         DowItemKind.JUNK -> 0
     }
+
+    /**
+     * The real composition of one location's search deck, ordered from most to least
+     * common: the printed scarcity order for that site. Counts come from the same
+     * templates that build the live deck, so the UI can never drift from the game.
+     */
+    fun deckDistribution(deckId: String): List<Pair<DowSymbol, Int>> {
+        // Template counts use compact deck keys ("POLICE"); board locations use full ids
+        // ("police_station"). Accept either so the UI cannot silently show an empty strip.
+        val deckKey = when (deckId) {
+            DowBoard.GROCERY -> "GROCERY"
+            DowBoard.SCHOOL -> "SCHOOL"
+            DowBoard.GAS -> "GAS"
+            DowBoard.POLICE -> "POLICE"
+            DowBoard.HOSPITAL -> "HOSPITAL"
+            DowBoard.LIBRARY -> "LIBRARY"
+            else -> deckId
+        }
+        val totals = mutableMapOf<DowSymbol, Int>()
+        templates.forEach { template ->
+            val copies = template.counts[deckKey] ?: 0
+            if (copies <= 0) return@forEach
+            template.symbols.distinct().forEach { symbol ->
+                totals[symbol] = (totals[symbol] ?: 0) + copies
+            }
+        }
+        return totals.entries
+            .sortedWith(compareByDescending<Map.Entry<DowSymbol, Int>> { it.value }.thenBy { it.key.ordinal })
+            .map { it.key to it.value }
+    }
 }
