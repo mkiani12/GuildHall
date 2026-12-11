@@ -814,7 +814,9 @@ fun ShelemScoreboardDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 400.dp)
-                .verticalScroll(rememberScrollState()),
+                // A fresh scroll position per tab: switching from a scrolled Standings list
+                // must never leave the Last-hand recap scrolled out of view.
+                .verticalScroll(remember(activeTab) { androidx.compose.foundation.ScrollState(0) }),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (activeTab == ShelemScoreboardTab.PAST_ROUNDS) {
@@ -1729,19 +1731,43 @@ private fun ShelemLastHandContent(
     modifier: Modifier = Modifier,
 ) {
     if (summary == null) {
-        Text(
-            text = if (strings.isPersian) {
-                "هنوز دستی تمام نشده است. پس از پایان اولین دست، خلاصه آن اینجا نمایش داده می‌شود."
-            } else {
-                "No hand has finished yet. The first completed hand will be recapped here."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
             modifier = modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp)
                 .testTag("shelem_last_hand_empty"),
-        )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.History,
+                    contentDescription = null,
+                    tint = BurnishedGold,
+                    modifier = Modifier.size(22.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (strings.isPersian) "هنوز دستی تمام نشده" else "No completed hand yet",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (strings.isPersian) {
+                            "پس از پایان اولین دست، خلاصه کامل آن اینجا نمایش داده می‌شود."
+                        } else {
+                            "The first finished hand is recapped here: outcome, bid, points and widows."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         return
     }
 
