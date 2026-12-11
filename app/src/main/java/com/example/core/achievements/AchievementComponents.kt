@@ -147,6 +147,21 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.SHELEM_TRIPLE_THREAT -> Icons.Default.MilitaryTech
     AchievementId.SHELEM_BARCODE_BARON -> Icons.Default.AutoAwesome
     AchievementId.SHELEM_SHARK_DEFENDER -> Icons.Default.WorkspacePremium
+    AchievementId.HOKM_FIRST_VICTORY -> Icons.Default.Style
+    AchievementId.HOKM_KOT_MASTER -> Icons.Default.MilitaryTech
+    AchievementId.HOKM_HAKEM_KOTI_LEGEND -> Icons.Default.WorkspacePremium
+    AchievementId.HOKM_BAAM_GRAND_SLAM -> Icons.Default.EmojiEvents
+    AchievementId.HOKM_NO_TRUMP_TACTICIAN -> Icons.Default.AutoAwesome
+    AchievementId.HEARTS_FIRST_VICTORY -> Icons.Default.Style
+    AchievementId.HEARTS_CLEAN_SLATE -> Icons.Default.CheckCircle
+    AchievementId.HEARTS_QUEEN_DODGER -> Icons.Default.MilitaryTech
+    AchievementId.HEARTS_SHOOT_THE_MOON -> Icons.Default.EmojiEvents
+    AchievementId.HEARTS_DIAMOND_OMNIBUS -> Icons.Default.AutoAwesome
+    AchievementId.HAFT_KHABIS_FIRST_VICTORY -> Icons.Default.Style
+    AchievementId.HAFT_KHABIS_EVIL_SEVEN_CHAIN -> Icons.Default.Bolt
+    AchievementId.HAFT_KHABIS_TAK_KART_HUNTER -> Icons.Default.Flag
+    AchievementId.HAFT_KHABIS_SURVIVOR -> Icons.Default.WorkspacePremium
+    AchievementId.HAFT_KHABIS_ROYAL_FINISHER -> Icons.Default.EmojiEvents
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {

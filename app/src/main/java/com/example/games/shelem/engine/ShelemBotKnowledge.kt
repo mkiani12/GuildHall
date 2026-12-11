@@ -72,7 +72,11 @@ data class ShelemBotKnowledge(
                 val hand = shuffled.subList(cursor, cursor + size).toMutableList()
                 cursor += size
                 val seatVoids = voids[seat].orEmpty()
-                if (hand.any { card -> card.suit != null && card.suit in seatVoids }) {
+                if (hand.any { card ->
+                        val effSuit = card.effectiveSuit(state.trumpSuit)
+                        effSuit != null && effSuit in seatVoids
+                    }
+                ) {
                     valid = false
                     break
                 }
@@ -214,10 +218,9 @@ data class ShelemBotKnowledge(
 
             val voids = mutableMapOf<Int, MutableSet<ShelemSuit>>()
             fun markTrick(trick: com.example.games.shelem.model.ShelemTrick) {
-                if (trick.specialLead || trick.leadSuit == null) return
-                val lead = trick.leadSuit
+                val lead = trick.leadSuit ?: return
                 trick.plays.drop(1).forEach { play ->
-                    if (play.card.suit != lead) {
+                    if (play.card.effectiveSuit(state.trumpSuit) != lead) {
                         voids.getOrPut(play.seat) { mutableSetOf() }.add(lead)
                     }
                 }
@@ -251,14 +254,20 @@ data class ShelemBotKnowledge(
 internal fun ShelemBotKnowledge.knownVoidSeatsFor(suit: ShelemSuit): Set<Int> =
     voids.filterValues { suit in it }.keys
 
-internal fun ShelemBotKnowledge.cardsOfSuitRemaining(suit: ShelemSuit): Int =
-    unseenCards.count { it.suit == suit }
+internal fun ShelemBotKnowledge.cardsOfSuitRemaining(
+    suit: ShelemSuit,
+    trumpSuit: ShelemSuit? = null,
+): Int = unseenCards.count { it.effectiveSuit(trumpSuit) == suit }
 
 internal fun ShelemBotKnowledge.remainingSpecialCount(): Int =
     unseenCards.count { it.isSpecial }
 
-internal fun ShelemPlay.isSameLeadSuit(lead: ShelemSuit?): Boolean =
-    lead != null && card.suit == lead
+internal fun ShelemPlay.isSameLeadSuit(
+    lead: ShelemSuit?,
+    trumpSuit: ShelemSuit? = null,
+): Boolean = lead != null && card.effectiveSuit(trumpSuit) == lead
 
-internal fun ShelemPlayer.hasCardsIn(suit: ShelemSuit): Boolean =
-    hand.any { it.suit == suit }
+internal fun ShelemPlayer.hasCardsIn(
+    suit: ShelemSuit,
+    trumpSuit: ShelemSuit? = null,
+): Boolean = hand.any { it.effectiveSuit(trumpSuit) == suit }

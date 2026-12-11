@@ -4,6 +4,8 @@ import com.example.games.shelem.engine.ShelemAction
 import com.example.games.shelem.engine.ShelemBotEngine
 import com.example.games.shelem.engine.ShelemEngine
 import com.example.games.shelem.engine.ShelemStateCodec
+import com.example.games.shelem.model.ShelemCard
+import com.example.games.shelem.model.ShelemCardKind
 import com.example.games.shelem.model.ShelemDeck
 import com.example.games.shelem.model.ShelemDeckVariant
 import com.example.games.shelem.model.ShelemDifficulty
@@ -12,8 +14,10 @@ import com.example.games.shelem.model.ShelemMatchState
 import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.model.ShelemPlayMode
+import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemRules
 import com.example.games.shelem.model.ShelemSeatDraft
+import com.example.games.shelem.model.ShelemSuit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -179,16 +183,25 @@ class ShelemEngineTest {
         assertEquals(trump, state.trumpSuit)
         assertTrue(state.trumpEstablished)
         assertTrue(state.firstLeadPending)
-        // Opening lead must be a card of the declared Hokm suit (Jokers/off-suit rejected on trick 1).
-        val special = state.playerAt(declarer)!!.hand.firstOrNull { it.isSpecial }
-        if (special != null) {
-            val rejected = ShelemEngine.playCard(state, declarer, special.id)
+        // In 5-player Solo, declarer MAY open Trick 1 with declared Hokm OR a Joker/Barcode (counting as Hokm).
+        val offSuit = state.playerAt(declarer)!!.hand.firstOrNull { !it.isSpecial && it.suit != trump }
+        if (offSuit != null) {
+            val rejected = ShelemEngine.playCard(state, declarer, offSuit.id)
             assertFalse(rejected.accepted)
         }
-        val hokmCard = state.playerAt(declarer)!!.hand.first { it.suit == trump && !it.isSpecial }
-        val played = ShelemEngine.playCard(state, declarer, hokmCard.id)
-        assertTrue(played.accepted)
-        assertFalse(played.state.firstLeadPending)
+        val special = state.playerAt(declarer)!!.hand.firstOrNull { it.isSpecial }
+        if (special != null) {
+            val specialLeadRes = ShelemEngine.playCard(state, declarer, special.id)
+            assertTrue(specialLeadRes.accepted)
+            assertFalse(specialLeadRes.state.firstLeadPending)
+            assertEquals(trump, specialLeadRes.state.currentTrick?.leadSuit)
+            assertTrue(specialLeadRes.state.currentTrick?.specialLead == true)
+        } else {
+            val hokmCard = state.playerAt(declarer)!!.hand.first { it.suit == trump && !it.isSpecial }
+            val played = ShelemEngine.playCard(state, declarer, hokmCard.id)
+            assertTrue(played.accepted)
+            assertFalse(played.state.firstLeadPending)
+        }
     }
 
     @Test
@@ -611,5 +624,194 @@ class ShelemEngineTest {
 
         val decoded = ShelemStateCodec.decodeBoardMap(ShelemStateCodec.encodeBoardMap(updated))
         assertEquals("ROYAL_CRIMSON", decoded?.rules?.tableFeltId)
+    }
+
+    @Test
+    fun jokersAndBarcodeBlockedOnFirstMoveExceptFivePlayerSoloDeclarer() {
+        val spadeAce = ShelemCard("S_A", ShelemCardKind.STANDARD, ShelemSuit.SPADES, ShelemRank.ACE)
+        val heartKing = ShelemCard("H_K", ShelemCardKind.STANDARD, ShelemSuit.HEARTS, ShelemRank.KING)
+        val redJoker = ShelemCard("JOKER_RED", ShelemCardKind.JOKER_RED)
+        val barcode = ShelemCard("BARCODE", ShelemCardKind.BARCODE)
+
+        fun buildOpeningState(count: ShelemPlayerCount, solo: Boolean): ShelemMatchState {
+            val rules = ShelemRules(playerCount = count, deckVariant = ShelemDeckVariant.JOKERS)
+            val players = (0 until count.seats).map { seat ->
+                com.example.games.shelem.model.ShelemPlayer(
+                    seat = seat,
+                    id = "p$seat",
+                    name = "P$seat",
+                    teamId = if (seat == 0 || (!solo && seat == 2)) 0 else 1,
+                    isDeclarer = seat == 0,
+                    hand = if (seat == 0) listOf(spadeAce, heartKing, redJoker, barcode) else listOf(heartKing),
+                )
+            }
+            return ShelemMatchState(
+                sessionId = "first-move-${count.seats}-$solo",
+                rules = rules,
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+                phase = ShelemPhase.PLAYING,
+                players = players,
+                declarerSeat = 0,
+                partnerSeat = if (!solo && count == ShelemPlayerCount.FIVE) 2 else null,
+                solo = solo,
+                trumpSuit = ShelemSuit.SPADES,
+                trumpEstablished = true,
+                firstLeadPending = true,
+                currentSeat = 0,
+            )
+        }
+
+        // 3P, 4P, and 5P Partner MUST block Joker & Barcode on first move
+        listOf(
+            buildOpeningState(ShelemPlayerCount.THREE, solo = true),
+            buildOpeningState(ShelemPlayerCount.FOUR, solo = false),
+            buildOpeningState(ShelemPlayerCount.FIVE, solo = false),
+        ).forEach { state ->
+            val legalIds = ShelemEngine.legalCards(state, 0).map { it.id }.toSet()
+            assertEquals(setOf("S_A"), legalIds)
+            assertFalse(ShelemEngine.playCard(state, 0, redJoker.id).accepted)
+            assertFalse(ShelemEngine.playCard(state, 0, barcode.id).accepted)
+            assertTrue(ShelemEngine.playCard(state, 0, spadeAce.id).accepted)
+        }
+
+        // 5P Solo declarer MAY open Trick 1 with Joker or Barcode (counting as Hokm = Spades)
+        val solo5 = buildOpeningState(ShelemPlayerCount.FIVE, solo = true)
+        val soloLegalIds = ShelemEngine.legalCards(solo5, 0).map { it.id }.toSet()
+        assertEquals(setOf("S_A", "JOKER_RED", "BARCODE"), soloLegalIds)
+        assertFalse(ShelemEngine.playCard(solo5, 0, heartKing.id).accepted)
+
+        val barcodeOpen = ShelemEngine.playCard(solo5, 0, barcode.id)
+        assertTrue(barcodeOpen.accepted)
+        assertEquals(ShelemSuit.SPADES, barcodeOpen.state.currentTrick?.leadSuit)
+        assertTrue(barcodeOpen.state.currentTrick?.specialLead == true)
+        assertFalse(barcodeOpen.state.firstLeadPending)
+
+        val jokerOpen = ShelemEngine.playCard(solo5, 0, redJoker.id)
+        assertTrue(jokerOpen.accepted)
+        assertEquals(ShelemSuit.SPADES, jokerOpen.state.currentTrick?.leadSuit)
+    }
+
+    @Test
+    fun jokersAndBarcodeCountAsHokmForFollowSuitRules() {
+        val spadeTen = ShelemCard("S_10", ShelemCardKind.STANDARD, ShelemSuit.SPADES, ShelemRank.TEN)
+        val spadeSeven = ShelemCard("S_7", ShelemCardKind.STANDARD, ShelemSuit.SPADES, ShelemRank.SEVEN)
+        val clubAce = ShelemCard("C_A", ShelemCardKind.STANDARD, ShelemSuit.CLUBS, ShelemRank.ACE)
+        val clubFive = ShelemCard("C_5", ShelemCardKind.STANDARD, ShelemSuit.CLUBS, ShelemRank.FIVE)
+        val heartNine = ShelemCard("H_9", ShelemCardKind.STANDARD, ShelemSuit.HEARTS, ShelemRank.NINE)
+        val blackJoker = ShelemCard("JOKER_BLACK", ShelemCardKind.JOKER_BLACK)
+        val redJoker = ShelemCard("JOKER_RED", ShelemCardKind.JOKER_RED)
+        val barcode = ShelemCard("BARCODE", ShelemCardKind.BARCODE)
+
+        fun trickState(
+            leadCard: ShelemCard,
+            followerHand: List<ShelemCard>,
+        ): ShelemMatchState {
+            val rules = ShelemRules(playerCount = ShelemPlayerCount.FIVE, deckVariant = ShelemDeckVariant.JOKERS)
+            val players = listOf(
+                com.example.games.shelem.model.ShelemPlayer(0, "p0", "P0", teamId = 0, isDeclarer = true, hand = listOf(leadCard, heartNine)),
+                com.example.games.shelem.model.ShelemPlayer(1, "p1", "P1", teamId = 1, hand = followerHand),
+                com.example.games.shelem.model.ShelemPlayer(2, "p2", "P2", teamId = 0, hand = listOf(heartNine)),
+                com.example.games.shelem.model.ShelemPlayer(3, "p3", "P3", teamId = 1, hand = listOf(heartNine)),
+                com.example.games.shelem.model.ShelemPlayer(4, "p4", "P4", teamId = 1, hand = listOf(heartNine)),
+            )
+            val base = ShelemMatchState(
+                sessionId = "follow-hokm",
+                rules = rules,
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+                phase = ShelemPhase.PLAYING,
+                players = players,
+                declarerSeat = 0,
+                trumpSuit = ShelemSuit.SPADES,
+                trumpEstablished = true,
+                firstLeadPending = false,
+                currentSeat = 0,
+            )
+            return ShelemEngine.playCard(base, 0, leadCard.id).state
+        }
+
+        // 1. Non-trump led (Clubs) while follower holds Clubs + Red Joker -> MUST follow Clubs, Joker rejected!
+        val clubLed = trickState(clubAce, listOf(clubFive, redJoker, spadeSeven))
+        assertEquals(setOf("C_5"), ShelemEngine.legalCards(clubLed, 1).map { it.id }.toSet())
+        assertFalse(ShelemEngine.playCard(clubLed, 1, redJoker.id).accepted)
+        assertTrue(ShelemEngine.playCard(clubLed, 1, clubFive.id).accepted)
+
+        // 2. Non-trump led (Clubs) while follower is VOID in Clubs -> may ruff with Joker/Spades or discard Hearts
+        val clubLedVoid = trickState(clubAce, listOf(redJoker, heartNine))
+        assertEquals(setOf("JOKER_RED", "H_9"), ShelemEngine.legalCards(clubLedVoid, 1).map { it.id }.toSet())
+        assertTrue(ShelemEngine.playCard(clubLedVoid, 1, redJoker.id).accepted)
+
+        // 3. Regular Hokm led (Spades) while follower holds regular Spade + Red Joker + Hearts -> Spade & Joker legal, Heart rejected!
+        val hokmLed = trickState(spadeTen, listOf(spadeSeven, redJoker, heartNine))
+        assertEquals(setOf("S_7", "JOKER_RED"), ShelemEngine.legalCards(hokmLed, 1).map { it.id }.toSet())
+        assertFalse(ShelemEngine.playCard(hokmLed, 1, heartNine.id).accepted)
+        assertTrue(ShelemEngine.playCard(hokmLed, 1, redJoker.id).accepted)
+
+        // 4. Hokm led while follower holds ONLY Barcode + Hearts -> MUST follow Hokm with Barcode!
+        val onlySpecialHokm = trickState(spadeTen, listOf(barcode, heartNine))
+        assertEquals(setOf("BARCODE"), ShelemEngine.legalCards(onlySpecialHokm, 1).map { it.id }.toSet())
+        assertFalse(ShelemEngine.playCard(onlySpecialHokm, 1, heartNine.id).accepted)
+        assertTrue(ShelemEngine.playCard(onlySpecialHokm, 1, barcode.id).accepted)
+
+        // 5. Joker led on Trick 2+ sets leadSuit = Hokm (Spades) -> follower MUST follow Hokm (Spades or Barcode)!
+        val jokerLed = trickState(blackJoker, listOf(spadeSeven, barcode, heartNine))
+        assertEquals(ShelemSuit.SPADES, jokerLed.currentTrick?.leadSuit)
+        assertEquals(setOf("S_7", "BARCODE"), ShelemEngine.legalCards(jokerLed, 1).map { it.id }.toSet())
+        assertFalse(ShelemEngine.playCard(jokerLed, 1, heartNine.id).accepted)
+        assertTrue(ShelemEngine.playCard(jokerLed, 1, spadeSeven.id).accepted)
+    }
+
+    @Test
+    fun cardGameTitlesHaveNoRoyalAndShelemBotsAlwaysRespectActiveSuit() {
+        val forbidden = listOf("royal", "سلطنتی", "رویال")
+        com.example.core.registry.GameCatalog.gamesInCategory(com.example.core.registry.GameCategory.CARDS).forEach { desc ->
+            forbidden.forEach { word ->
+                assertFalse("Title EN should not contain $word: ${desc.titleEn}", desc.titleEn.lowercase().contains(word))
+                assertFalse("Title FA should not contain $word: ${desc.titleFa}", desc.titleFa.lowercase().contains(word))
+            }
+        }
+        listOf(
+            com.example.games.hokm.ui.HokmStringBundle(false).title,
+            com.example.games.hokm.ui.HokmStringBundle(true).title,
+            com.example.games.hearts.ui.HeartsStringBundle(false).title,
+            com.example.games.hearts.ui.HeartsStringBundle(true).title,
+            com.example.games.haftkhabis.ui.HaftKhabisStringBundle(false).title,
+            com.example.games.haftkhabis.ui.HaftKhabisStringBundle(true).title,
+        ).forEach { title ->
+            forbidden.forEach { word ->
+                assertFalse("String bundle title should not contain $word: $title", title.lowercase().contains(word))
+            }
+        }
+
+        // Verify bots across 3P, 4P Jokers, and 5P never violate follow-suit or first-move special rules.
+        listOf(config(3, true), config(4, true), config(5, true)).forEach { cfg ->
+            val rng = Random(700 + cfg.rules.seats)
+            var state = ShelemEngine.createMatch(cfg, "strict-suit-${cfg.rules.seats}", random = rng)
+            var guard = 0
+            while (state.phase != ShelemPhase.HAND_SCORING && state.phase != ShelemPhase.MATCH_OVER && guard++ < 400) {
+                val seat = state.currentSeat ?: break
+                val action = ShelemBotEngine.bidForBotIfNeeded(state, seat, rng) ?: break
+                if (action is ShelemAction.PlayCard) {
+                    val hand = state.playerAt(seat)!!.hand
+                    val played = hand.first { it.id == action.cardId }
+                    val trick = state.currentTrick
+                    if (trick != null && trick.plays.isNotEmpty() && trick.leadSuit != null) {
+                        val hasLead = hand.any { it.effectiveSuit(state.trumpSuit) == trick.leadSuit }
+                        if (hasLead) {
+                            assertEquals(
+                                "Bot at seat $seat violated follow-suit on ${trick.leadSuit}",
+                                trick.leadSuit,
+                                played.effectiveSuit(state.trumpSuit),
+                            )
+                        }
+                    } else if (state.firstLeadPending && !ShelemEngine.canPlaySpecialOnFirstMove(state, seat)) {
+                        assertFalse("Non-5P-Solo bot played special card on first move", played.isSpecial)
+                    }
+                }
+                val res = ShelemEngine.reduce(state, action, random = rng)
+                assertTrue("Bot action rejected: ${res.errorEn}", res.accepted)
+                state = res.state
+            }
+            assertTrue(state.phase == ShelemPhase.HAND_SCORING || state.phase == ShelemPhase.MATCH_OVER)
+        }
     }
 }

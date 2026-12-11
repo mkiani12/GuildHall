@@ -89,8 +89,8 @@ enum class ShelemCardKind {
 }
 
 /**
- * A single card. Jokers and the five-player Barcode have no suit and are
- * always "special" trumps: they can be played when void, and they outrank
+ * A single card. Jokers and the five-player Barcode count as Hokm (the
+ * declared trump suit of the hand) once trump is set, and they outrank
  * every normal card. Barcode > red joker > black joker > normal trumps.
  */
 @Immutable
@@ -105,6 +105,14 @@ data class ShelemCard(
 
     val isSpecial: Boolean
         get() = !isStandard
+
+    /**
+     * Effective suit of this card during trick play: Jokers and Barcode
+     * count as the declared Hokm ([trumpSuit]), while standard cards keep
+     * their printed suit.
+     */
+    fun effectiveSuit(trumpSuit: ShelemSuit?): ShelemSuit? =
+        if (isSpecial) trumpSuit else suit
 
     val points: Int
         get() = when (kind) {
@@ -886,7 +894,6 @@ object ShelemRulesText {
         trumpSuit: ShelemSuit?,
     ): Int {
         if (card.isSpecial) return 1_000 + card.specialStrength
-        if (specialLead) return 0
         if (trumpSuit != null && card.suit == trumpSuit) {
             return 500 + card.normalStrength
         }

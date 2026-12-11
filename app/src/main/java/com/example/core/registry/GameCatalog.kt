@@ -112,6 +112,9 @@ object GameCatalog {
     const val MARS_ID = "terraforming_mars"
     const val DEAD_OF_WINTER_ID = "dead_of_winter"
     const val SHELEM_ID = "shelem_classic"
+    const val HOKM_ID = "hokm_classic"
+    const val HEARTS_ID = "hearts_classic"
+    const val HAFT_KHABIS_ID = "haft_khabis"
 
     val allGames: List<GameDescriptor> = listOf(
         GameDescriptor(
@@ -216,6 +219,72 @@ object GameCatalog {
             minPlayers = 3,
             maxPlayers = 5,
             estimatedMinutes = 25,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = HOKM_ID,
+            category = GameCategory.CARDS,
+            titleEn = "Hokm",
+            titleFa = "حُکم",
+            subtitleEn = "Classic 4-player Persian trump with 5+8 deal, Kot, Hakem Koti, 13–0 Baam, and optional Saras & Naras.",
+            subtitleFa = "بازی کارتی اصیل چهارنفره ایرانی با پخش ۵+۸، کُت، حاکم کُتی، بام ۱۳–۰ و حالت اختیاری سرس و نرس.",
+            badgeEn = "4P · KOT & BAAM",
+            badgeFa = "۴ نفره · کُت و بام",
+            iconRes = R.drawable.img_hokm_icon_royal,
+            bannerRes = R.drawable.img_hokm_banner_royal,
+            minPlayers = 4,
+            maxPlayers = 4,
+            estimatedMinutes = 20,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = HEARTS_ID,
+            category = GameCategory.CARDS,
+            titleEn = "Hearts",
+            titleFa = "دل (هارتس)",
+            subtitleEn = "2–5 player trick-avoidance with 2P Draw Stock, Hearts Broken shatter, Shoot the Moon, and optional J♦ (-10).",
+            subtitleFa = "بازی کارتی ۲ تا ۵ نفره با دسته کشیدنی ۲ نفره، افکت شکستن دل، تسخیر ماه و قانون اختیاری سرباز خشت (۱۰−).",
+            badgeEn = "2–5P · SHOOT THE MOON",
+            badgeFa = "۲ تا ۵ نفر · تسخیر ماه",
+            iconRes = R.drawable.img_hearts_icon_royal,
+            bannerRes = R.drawable.img_hearts_banner_royal,
+            minPlayers = 2,
+            maxPlayers = 5,
+            estimatedMinutes = 20,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = HAFT_KHABIS_ID,
+            category = GameCategory.CARDS,
+            titleEn = "Haft Khabis",
+            titleFa = "هفت خبیث",
+            subtitleEn = "Classic Iranian 2–5 player shedding game with stackable Evil 7 (+2), targeted 2, 8 bonus, 10 reverse, Ace skip, wild Jack, and Tak-Kart!",
+            subtitleFa = "بازی کارتی محبوب ایرانی ۲ تا ۵ نفره با هفت خبیث انباشتی (+۲)، کارت ۲ هدف‌دار، جایزه ۸، ۱۰ برعکس، آس، سرباز حکم و تک‌کارت!",
+            badgeEn = "2–5P · EVIL 7 & TAK-KART",
+            badgeFa = "۲ تا ۵ نفر · ۷ انباشتی و تک‌کارت",
+            iconRes = R.drawable.img_haft_khabis_icon_royal,
+            bannerRes = R.drawable.img_haft_khabis_banner_royal,
+            minPlayers = 2,
+            maxPlayers = 5,
+            estimatedMinutes = 15,
             supportedModes = listOf(
                 GuildPlayMode.NEARBY_LOCAL,
                 GuildPlayMode.PASS_AND_PLAY,

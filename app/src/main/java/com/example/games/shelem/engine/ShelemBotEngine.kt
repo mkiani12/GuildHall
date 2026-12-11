@@ -236,10 +236,10 @@ object ShelemBotEngine {
 
         // Void in the led suit: a low trump is usually the cheapest ruff.
         val lead = trick.leadSuit
-        if (!trick.specialLead && lead != null && player.hand.none { it.suit == lead }) {
-            val trumps = winners.filter { it.suit == state.trumpSuit }
+        if (lead != null && player.hand.none { it.effectiveSuit(state.trumpSuit) == lead }) {
+            val trumps = winners.filter { it.effectiveSuit(state.trumpSuit) == state.trumpSuit }
             if (trumps.isNotEmpty() && points > 0) {
-                return trumps.maxByOrNull { it.normalStrength } ?: trumps.first()
+                return trumps.minByOrNull { ShelemBotHeuristics.cardStrength(state, it) } ?: trumps.first()
             }
         }
         val nonPoint = legal.filter { it.points == 0 }
@@ -253,18 +253,33 @@ object ShelemBotEngine {
         knowledge: ShelemBotKnowledge,
     ): ShelemCard {
         if (state.firstLeadPending) {
+            val declaredTrump = state.trumpSuit
+            if (declaredTrump != null) {
+                val regularHokm = legal.filter { !it.isSpecial && it.suit == declaredTrump }
+                if (ShelemEngine.canPlaySpecialOnFirstMove(state, player.seat)) {
+                    val specials = legal.filter { it.isSpecial }
+                    val topSpecial = specials.maxByOrNull { it.specialStrength }
+                    val higherSpecialOut = topSpecial != null && knowledge.unseenCards.any {
+                        it.isSpecial && it.specialStrength > topSpecial.specialStrength
+                    }
+                    if (topSpecial != null && !higherSpecialOut) {
+                        return topSpecial
+                    }
+                }
+                return ShelemBotHeuristics.highest(regularHokm.ifEmpty { legal }) ?: legal.first()
+            }
             val trump = ShelemBotHeuristics.bestTrumpSuit(player.hand)
-            return ShelemBotHeuristics.highest(legal.filter { it.suit == trump })
+            return ShelemBotHeuristics.highest(legal.filter { !it.isSpecial && it.suit == trump })
                 ?: legal.filter { !it.isSpecial }.maxByOrNull { it.normalStrength }
                 ?: legal.first()
         }
-        val trumpsInPlay = knowledge.unseenCards.count { it.suit == state.trumpSuit }
-        val ownTrumps = legal.filter { it.suit == state.trumpSuit && !it.isSpecial }
+        val trumpsInPlay = knowledge.unseenCards.count { it.effectiveSuit(state.trumpSuit) == state.trumpSuit }
+        val ownTrumps = legal.filter { it.effectiveSuit(state.trumpSuit) == state.trumpSuit && !it.isSpecial }
         val declaring = player.teamId == state.declaringTeam
         if (declaring && trumpsInPlay > 0 && ownTrumps.isNotEmpty()) {
             return ShelemBotHeuristics.highest(ownTrumps) ?: ownTrumps.first()
         }
-        val safeAces = legal.filter { it.rank?.id == "A" || it.rank?.id == "10" }
+        val safeAces = legal.filter { !it.isSpecial && (it.rank?.id == "A" || it.rank?.id == "10") }
         if (safeAces.isNotEmpty()) {
             return safeAces.minByOrNull { it.normalStrength } ?: safeAces.first()
         }
@@ -272,7 +287,10 @@ object ShelemBotEngine {
             .filterKeys { it != player.seat }
             .flatMap { it.value }
             .toSet()
-        val candidates = legal.filter { !it.isSpecial && it.suit !in avoidSuits }
+        val candidates = legal.filter {
+            val effSuit = it.effectiveSuit(state.trumpSuit)
+            !it.isSpecial && effSuit != null && effSuit !in avoidSuits
+        }
         return ShelemBotHeuristics.lowest(candidates.ifEmpty { legal }) ?: legal.first()
     }
 
@@ -357,8 +375,10 @@ object ShelemBotEngine {
         val trick = state.currentTrick
         if (trick == null || trick.plays.isEmpty()) {
             var score = card.points * 2 + card.normalStrength
-            if (card.suit == state.trumpSuit) score += 20
-            if (state.firstLeadPending && card.isSpecial) score -= 100
+            if (card.effectiveSuit(state.trumpSuit) == state.trumpSuit) score += 20
+            if (state.firstLeadPending && card.isSpecial && !ShelemEngine.canPlaySpecialOnFirstMove(state, player.seat)) {
+                score -= 100
+            }
             return score
         }
         val winner = ShelemBotHeuristics.trickWinnerPlay(state, trick.plays)

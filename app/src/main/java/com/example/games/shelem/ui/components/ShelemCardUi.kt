@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -173,6 +174,21 @@ fun ShelemPlayingCard(
                 isTrump = isTrump,
                 isPersian = isPersian,
                 compact = compact,
+            )
+        }
+
+        // Opaque darker shade overlay on unplayable cards (card itself remains 100% opaque — zero transparency)
+        val unplayableScrimAlpha by animateFloatAsState(
+            targetValue = if (isDimmed && !isSelectedForBury && !isBoldPlayable) 0.36f else 0f,
+            animationSpec = tween(durationMillis = 165),
+            label = "card_unplayable_scrim_${card.id}",
+        )
+        if (unplayableScrimAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ShelemPalette.UnplayableCardScrim.copy(alpha = unplayableScrimAlpha))
+                    .testTag("card_dark_overlay_${card.id}"),
             )
         }
 

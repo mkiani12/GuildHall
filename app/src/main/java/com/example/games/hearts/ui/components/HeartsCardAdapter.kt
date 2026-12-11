@@ -1,0 +1,44 @@
+package com.example.games.hearts.ui.components
+
+import com.example.games.hearts.model.HeartsCard
+import com.example.games.hearts.model.HeartsRank
+import com.example.games.hearts.model.HeartsSuit
+import com.example.games.shelem.model.ShelemCard
+import com.example.games.shelem.model.ShelemCardKind
+import com.example.games.shelem.model.ShelemRank
+import com.example.games.shelem.model.ShelemSuit
+
+/**
+ * Maps standard 52-card Hearts objects to GuildHall's luxury Persian Royal Court
+ * playing card renderer (100% opaque faces, bold gilded legal highlight, smooth
+ * spring-animated two-row / single-row hand layout).
+ */
+fun HeartsSuit.toShelemSuit(): ShelemSuit = when (this) {
+    HeartsSuit.CLUBS -> ShelemSuit.CLUBS
+    HeartsSuit.DIAMONDS -> ShelemSuit.DIAMONDS
+    HeartsSuit.HEARTS -> ShelemSuit.HEARTS
+    HeartsSuit.SPADES -> ShelemSuit.SPADES
+}
+
+fun HeartsRank.toShelemRank(): ShelemRank = when (this) {
+    HeartsRank.TWO -> ShelemRank.TWO
+    HeartsRank.THREE -> ShelemRank.THREE
+    HeartsRank.FOUR -> ShelemRank.FOUR
+    HeartsRank.FIVE -> ShelemRank.FIVE
+    HeartsRank.SIX -> ShelemRank.SIX
+    HeartsRank.SEVEN -> ShelemRank.SEVEN
+    HeartsRank.EIGHT -> ShelemRank.EIGHT
+    HeartsRank.NINE -> ShelemRank.NINE
+    HeartsRank.TEN -> ShelemRank.TEN
+    HeartsRank.JACK -> ShelemRank.JACK
+    HeartsRank.QUEEN -> ShelemRank.QUEEN
+    HeartsRank.KING -> ShelemRank.KING
+    HeartsRank.ACE -> ShelemRank.ACE
+}
+
+fun HeartsCard.toRenderCard(): ShelemCard = ShelemCard(
+    id = id,
+    kind = ShelemCardKind.STANDARD,
+    suit = suit.toShelemSuit(),
+    rank = rank.toShelemRank(),
+)

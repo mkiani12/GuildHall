@@ -616,10 +616,19 @@ fun ShelemMatchWorkspaceScreen(
                                 }
                                 state.phase == ShelemPhase.PLAYING && isViewerTurn && state.firstLeadPending && state.trumpSuit != null -> {
                                     val t = state.trumpSuit
+                                    val allowSpecial = ShelemEngine.canPlaySpecialOnFirstMove(state, viewerSeat)
                                     if (strings.isPersian) {
-                                        "کارت اول باید حکم (${t.symbol} ${t.nameFa}) باشد"
+                                        if (allowSpecial) {
+                                            "کارت اول: حکم (${t.symbol} ${t.nameFa})، جوکر یا بارکد"
+                                        } else {
+                                            "کارت اول باید حکم (${t.symbol} ${t.nameFa}) باشد"
+                                        }
                                     } else {
-                                        "Lead Hokm (${t.symbol} ${t.nameEn}) first"
+                                        if (allowSpecial) {
+                                            "Lead Hokm (${t.symbol} ${t.nameEn}), Joker, or Barcode"
+                                        } else {
+                                            "Lead Hokm (${t.symbol} ${t.nameEn}) first"
+                                        }
                                     }
                                 }
                                 state.phase == ShelemPhase.PLAYING && isViewerTurn ->

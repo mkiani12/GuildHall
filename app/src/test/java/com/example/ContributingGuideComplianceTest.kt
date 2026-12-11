@@ -49,7 +49,7 @@ import kotlin.random.Random
 class ContributingGuideComplianceTest {
 
     @Test
-    fun `GameCatalog registers all five games with EN and FA metadata and 3 modes`() {
+    fun `GameCatalog registers all eight games with EN and FA metadata and 3 modes`() {
         val ids = GameCatalog.allGames.map { it.gameId }.toSet()
         assertEquals(
             setOf(
@@ -58,6 +58,9 @@ class ContributingGuideComplianceTest {
                 GameCatalog.MARS_ID,
                 GameCatalog.DEAD_OF_WINTER_ID,
                 GameCatalog.SHELEM_ID,
+                GameCatalog.HOKM_ID,
+                GameCatalog.HEARTS_ID,
+                GameCatalog.HAFT_KHABIS_ID,
             ),
             ids,
         )
@@ -536,6 +539,8 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/mars/ui/screens/MarsLobbiesAndTutorialScreens.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/screens/DowLobbyScreens.kt",
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemLobbyScreens.kt",
+            "app/src/main/java/com/example/games/hearts/ui/screens/HeartsLobbyScreens.kt",
+            "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisLobbyScreens.kt",
         )
         lobbyFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -550,6 +555,8 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/mars/ui/screens/MarsMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/screens/DowMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
         )
         workspaceFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -562,13 +569,15 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/mars/ui/components/MarsTelemetryHud.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/components/DowHudAndCommandDeck.kt",
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
         )
         hudFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
             assertTrue("$relPath must mount GuildTopHudMenuButton", src.contains("GuildTopHudMenuButton"))
         }
 
-        // Enforce zero hardcoded hex colors in shared menu kit, Dead of Winter HUD/Scavenger, and ALL Shelem UI files
+        // Enforce zero hardcoded hex colors in shared menu kit, Dead of Winter HUD/Scavenger, Shelem, Hearts, and ALL Haft Khabis UI files
         val hexColorRegex = Regex("""Color\s*\(\s*0x[0-9A-Fa-f]+""")
         listOf(
             "app/src/main/java/com/example/core/ui/GuildMenuComponents.kt",
@@ -581,6 +590,14 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemLobbyScreens.kt",
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemTutorialScreen.kt",
+            "app/src/main/java/com/example/games/hearts/ui/components/HeartsTableUi.kt",
+            "app/src/main/java/com/example/games/hearts/ui/components/HeartsOverlays.kt",
+            "app/src/main/java/com/example/games/hearts/ui/screens/HeartsLobbyScreens.kt",
+            "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/haftkhabis/ui/components/HaftKhabisTableUi.kt",
+            "app/src/main/java/com/example/games/haftkhabis/ui/components/HaftKhabisOverlays.kt",
+            "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisLobbyScreens.kt",
+            "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
         ).forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
             assertFalse(

@@ -170,6 +170,9 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         GameCatalog.MARS_ID -> File(storageDir, "mars_local.json")
         GameCatalog.DEAD_OF_WINTER_ID -> File(storageDir, "dead_of_winter_local.json")
         GameCatalog.SHELEM_ID -> File(storageDir, "shelem_local.json")
+        GameCatalog.HOKM_ID -> File(storageDir, "hokm_local.json")
+        GameCatalog.HEARTS_ID -> File(storageDir, "hearts_local.json")
+        GameCatalog.HAFT_KHABIS_ID -> File(storageDir, "haft_khabis_local.json")
         else -> null
     }
 
@@ -202,6 +205,9 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
             GameCatalog.RISK_ID,
             GameCatalog.DEAD_OF_WINTER_ID,
             GameCatalog.SHELEM_ID,
+            GameCatalog.HOKM_ID,
+            GameCatalog.HEARTS_ID,
+            GameCatalog.HAFT_KHABIS_ID,
             GameCatalog.CHINATOWN_ID,
         )
 

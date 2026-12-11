@@ -113,11 +113,25 @@ internal object ShelemBotSimulator {
     ): ShelemCard {
         val declarerTeam = state.declaringTeam ?: 0
         val botIsDeclaring = player.teamId == declarerTeam
-        val trumpsRemaining = state.players.sumOf { it.hand.count { card -> card.suit == state.trumpSuit } }
-        val ownTrumps = player.hand.filter { it.suit == state.trumpSuit && !it.isSpecial }
+        val trumpsRemaining = state.players.sumOf { p ->
+            p.hand.count { card -> card.effectiveSuit(state.trumpSuit) == state.trumpSuit }
+        }
+        val ownTrumps = legal.filter { it.effectiveSuit(state.trumpSuit) == state.trumpSuit && !it.isSpecial }
         val specials = legal.filter { it.isSpecial }
 
         if (state.firstLeadPending) {
+            if (state.trumpSuit != null) {
+                if (ShelemEngine.canPlaySpecialOnFirstMove(state, player.seat) && specials.isNotEmpty()) {
+                    val higherSpecialStillOut = state.players
+                        .filter { it.seat != player.seat }
+                        .flatMap { it.hand }
+                        .any { it.isSpecial && it.specialStrength > specials.maxOf { s -> s.specialStrength } }
+                    if (!higherSpecialStillOut) {
+                        return specials.maxByOrNull { it.specialStrength } ?: specials.first()
+                    }
+                }
+                return ShelemBotHeuristics.highest(ownTrumps.ifEmpty { legal }) ?: legal.first()
+            }
             val trump = ShelemBotHeuristics.bestTrumpSuit(player.hand)
             val candidates = legal.filter { it.suit == trump && !it.isSpecial }
             return ShelemBotHeuristics.highest(candidates.ifEmpty { legal.filter { !it.isSpecial } })
@@ -125,7 +139,7 @@ internal object ShelemBotSimulator {
         }
 
         if (specials.isNotEmpty() && (botIsDeclaring || legal.size == 1)) {
-            // A special lead is unanswerable except by a higher special.
+            // Leading a special card demands Hokm and beats every normal trump.
             val higherSpecialStillOut = state.players
                 .filter { it.seat != player.seat }
                 .flatMap { it.hand }
@@ -147,7 +161,10 @@ internal object ShelemBotSimulator {
             state.players.none { opponent ->
                 opponent.seat != player.seat &&
                     opponent.teamId != player.teamId &&
-                    opponent.hand.any { it.suit == suit && it.normalStrength > card.normalStrength }
+                    opponent.hand.any { oppCard ->
+                        oppCard.effectiveSuit(state.trumpSuit) == suit &&
+                            (oppCard.isSpecial || oppCard.normalStrength > card.normalStrength)
+                    }
             }
         }?.let { return it }
 

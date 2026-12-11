@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CardGiftcard
@@ -105,14 +106,17 @@ import com.example.core.profile.PixelAvatarImage
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.registry.GameCatalog
 import com.example.core.storage.room.LocalMatchHistoryEntity
+import com.example.R
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.HokmPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.viewmodel.SessionUiState
+import com.example.games.hokm.stats.HokmCareerStats
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -137,6 +141,7 @@ fun PlayerProfileScreen(
     onCallFriend: (targetUid: String, displayName: String, avatarId: Int) -> Unit = { _, _, _ -> },
     onToggleCallBanFriend: (targetUid: String, displayName: String, avatarId: Int) -> Unit = { _, _, _ -> },
     onOpenCallPrivacy: () -> Unit = {},
+    onOpenHokmStats: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -207,9 +212,11 @@ fun PlayerProfileScreen(
                     OwnProfileGuestGate(
                         displayName = uiState.localDisplayName,
                         avatarId = uiState.localAvatarId,
+                        hokmStats = uiState.hokmCareerStats,
                         isLoading = isAuthLoading,
                         authError = authError,
                         onPickAvatar = { showAvatarSheet = true },
+                        onOpenHokmStats = onOpenHokmStats,
                         onSignInClick = {
                             haptics.cardTap()
                             isAuthLoading = true
@@ -248,6 +255,7 @@ fun PlayerProfileScreen(
                         nextDailyCoinReward = uiState.dailyCoinStatus.nextClaimReward,
                         isClaimingDailyCoin = uiState.isClaimingDailyCoin,
                         leaderboardEntry = entry,
+                        hokmStats = uiState.hokmCareerStats,
                         cloudMatches = cloudHistory,
                         localMatches = uiState.localMatchHistory,
                         blockedUsers = uiState.blockedUsers,
@@ -262,6 +270,7 @@ fun PlayerProfileScreen(
                         },
                         onClaimDailyFreeCoins = onClaimDailyFreeCoins,
                         onOpenCallPrivacy = onOpenCallPrivacy,
+                        onOpenHokmStats = onOpenHokmStats,
                         onUnblockPlayer = onUnblockPlayer,
                     )
                 }
@@ -384,9 +393,11 @@ fun PlayerProfileScreen(
 private fun OwnProfileGuestGate(
     displayName: String,
     avatarId: Int,
+    hokmStats: HokmCareerStats,
     isLoading: Boolean,
     authError: String?,
     onPickAvatar: () -> Unit,
+    onOpenHokmStats: () -> Unit,
     onSignInClick: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -485,6 +496,12 @@ private fun OwnProfileGuestGate(
                 }
             }
         }
+
+        HokmProfileStatsTeaserCard(
+            hokmStats = hokmStats,
+            onClick = onOpenHokmStats,
+            modifier = Modifier.testTag("profile_guest_hokm_stats_card"),
+        )
     }
 }
 
@@ -499,6 +516,7 @@ private fun OwnAuthenticatedProfileContent(
     nextDailyCoinReward: Int,
     isClaimingDailyCoin: Boolean,
     leaderboardEntry: LeaderboardEntry?,
+    hokmStats: HokmCareerStats,
     cloudMatches: List<MatchRecord>,
     localMatches: List<LocalMatchHistoryEntity>,
     blockedUsers: List<BlockedUserRecord>,
@@ -506,6 +524,7 @@ private fun OwnAuthenticatedProfileContent(
     onEditAvatarAndName: () -> Unit,
     onClaimDailyFreeCoins: () -> Unit,
     onOpenCallPrivacy: () -> Unit,
+    onOpenHokmStats: () -> Unit,
     onUnblockPlayer: (String) -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -525,18 +544,20 @@ private fun OwnAuthenticatedProfileContent(
         val accent: Color,
     )
 
-    val perGameStats = remember(leaderboardEntry, cloudMatches, strings.isPersian) {
+    val perGameStats = remember(leaderboardEntry, cloudMatches, hokmStats, strings.isPersian) {
         GameCatalog.allGames.mapIndexed { idx, descriptor ->
             val lbMatches = when (descriptor.gameId) {
                 GameCatalog.RISK_ID -> leaderboardEntry?.riskMatches ?: 0
                 GameCatalog.CHINATOWN_ID -> leaderboardEntry?.chinatownMatches ?: 0
                 GameCatalog.MARS_ID -> leaderboardEntry?.marsMatches ?: 0
+                GameCatalog.HOKM_ID -> hokmStats.matchesPlayed
                 else -> 0
             }
             val lbWins = when (descriptor.gameId) {
                 GameCatalog.RISK_ID -> leaderboardEntry?.riskWins ?: 0
                 GameCatalog.CHINATOWN_ID -> leaderboardEntry?.chinatownWins ?: 0
                 GameCatalog.MARS_ID -> leaderboardEntry?.marsWins ?: 0
+                GameCatalog.HOKM_ID -> hokmStats.matchesWon
                 else -> 0
             }
             val matches = maxOf(lbMatches, cloudMatches.count { it.gameId == descriptor.gameId })
@@ -818,12 +839,24 @@ private fun OwnAuthenticatedProfileContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 pair.forEach { stat ->
+                    val isHokm = stat.gameId == GameCatalog.HOKM_ID
                     ProfileStatTile(
                         title = stat.title,
                         value = "${strings.digits(stat.winRate)}%",
                         subtitle = "${strings.digits(stat.wins)}W / ${strings.digits(stat.matches)}G",
                         accent = stat.accent,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (isHokm) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable(onClick = onOpenHokmStats)
+                                        .testTag("profile_hokm_stat_tile")
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     )
                 }
                 if (pair.size == 1) {
@@ -831,6 +864,13 @@ private fun OwnAuthenticatedProfileContent(
                 }
             }
         }
+
+        // 3b. Dedicated Persian Hokm Stats & Match History Entry Card
+        HokmProfileStatsTeaserCard(
+            hokmStats = hokmStats,
+            onClick = onOpenHokmStats,
+            modifier = Modifier.testTag("profile_open_hokm_stats_card"),
+        )
 
         // 4. Match History
         Row(
@@ -1394,6 +1434,151 @@ private fun ProfileStatTile(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HokmProfileStatsTeaserCard(
+    hokmStats: HokmCareerStats,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    val isFa = strings.isPersian
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        border = BorderStroke(1.5.dp, BurnishedGoldBright),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            HokmPalette.SapphireCarpetBase,
+                            HokmPalette.SeatCardActive,
+                            HokmPalette.SapphireCarpetBase,
+                        ),
+                    ),
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.img_hokm_icon_royal),
+                    contentDescription = if (isFa) "آمار حُکم" else "Persian Hokm Stats",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.3.dp, BurnishedGoldBright, RoundedCornerShape(12.dp)),
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (isFa) "آمار و تاریخچه حُکم" else "Persian Hokm Stats & History",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (isFa) {
+                            "${hokmStats.rankTitleFa} · ${strings.digits(hokmStats.matchesPlayed)} مسابقه ثبت‌شده"
+                        } else {
+                            "${hokmStats.rankTitleEn} · ${hokmStats.matchesPlayed} Matches Recorded"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = HokmPalette.HakemCrownGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = if (isFa) "مشاهده آمار حکم" else "Open Hokm Stats",
+                    tint = BurnishedGoldBright,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HokmTeaserStatPill(
+                    label = if (isFa) "برد" else "Win %",
+                    value = "${strings.digits(hokmStats.matchWinRatePercent)}%",
+                    accent = HokmPalette.PartnerTeal,
+                    modifier = Modifier.weight(1f),
+                )
+                HokmTeaserStatPill(
+                    label = if (isFa) "کُت" else "Kot",
+                    value = strings.digits(hokmStats.kotCount),
+                    accent = HokmPalette.KotAmberAccent,
+                    modifier = Modifier.weight(1f),
+                )
+                HokmTeaserStatPill(
+                    label = if (isFa) "حاکم کُتی" else "H. Koti",
+                    value = strings.digits(hokmStats.hakemKotiCount),
+                    accent = HokmPalette.HakemKotiCrimsonAccent,
+                    modifier = Modifier.weight(1f),
+                )
+                HokmTeaserStatPill(
+                    label = if (isFa) "بام" else "Baam",
+                    value = strings.digits(hokmStats.baamCount),
+                    accent = HokmPalette.BaamRoyalAccent,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HokmTeaserStatPill(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = HokmPalette.HudPillDark,
+        border = BorderStroke(0.9.dp, accent.copy(alpha = 0.5f)),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = IvoryCardSurface.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Black,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = accent,
             )
         }
     }

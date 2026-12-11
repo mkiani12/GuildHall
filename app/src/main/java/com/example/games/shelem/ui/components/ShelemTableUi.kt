@@ -88,6 +88,7 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.ShelemPalette
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -486,13 +487,16 @@ private fun computeOvalTableGeometry(
     cardWPx: Float,
     cardHPx: Float,
     southPadPx: Float,
+    edgeHandPeekPx: Float,
     clearancePx: Float,
 ): OvalTableGeometry {
-    // Reserve dedicated outer left/right gutters for side seat plaques and top gutter for North seats
-    // so player names NEVER overlap cards thrown onto the inner oval felt.
+    // Reserve dedicated outer left/right gutters for side seat plaques + visible fanned edge hands
+    // and top gutter for North seats so player names NEVER overlap cards thrown onto the inner carpet.
     val edgeMargin = 4f
-    val sideGutter = (sideSeatWPx + edgeMargin).coerceAtMost(stageW * 0.25f)
-    val topGutter = (topSeatHPx + edgeMargin).coerceAtMost(stageH * 0.26f)
+    val sideEdgeOffset = edgeHandPeekPx + edgeMargin
+    val topEdgeOffset = edgeHandPeekPx + edgeMargin
+    val sideGutter = (sideSeatWPx + sideEdgeOffset).coerceAtMost(stageW * 0.27f)
+    val topGutter = (topSeatHPx + topEdgeOffset).coerceAtMost(stageH * 0.28f)
     val bottomGutter = southPadPx.coerceAtLeast(22f).coerceAtMost(stageH * 0.16f)
 
     val cx = stageW * 0.5f
@@ -524,14 +528,14 @@ private fun computeOvalTableGeometry(
 
         val seatCenterX = when {
             offset == 0 -> cx
-            isSide && cosA > 0f -> (stageW - pW * 0.5f - edgeMargin).coerceAtLeast(cx + feltRx * 0.78f)
-            isSide && cosA < 0f -> (pW * 0.5f + edgeMargin).coerceAtMost(cx - feltRx * 0.78f)
-            else -> (cx + cosA * (feltRx * 0.94f)).coerceIn(pW * 0.5f + edgeMargin, stageW - pW * 0.5f - edgeMargin)
+            isSide && cosA > 0f -> (stageW - pW * 0.5f - sideEdgeOffset).coerceAtLeast(cx + feltRx * 0.74f)
+            isSide && cosA < 0f -> (pW * 0.5f + sideEdgeOffset).coerceAtMost(cx - feltRx * 0.74f)
+            else -> (cx + cosA * (feltRx * 0.92f)).coerceIn(pW * 0.5f + edgeMargin, stageW - pW * 0.5f - edgeMargin)
         }
         val seatCenterY = when {
             offset == 0 -> (stageH - 10f).coerceIn(cy + feltRy * 0.72f, stageH)
-            isSide -> (cy + sinA * (feltRy * 0.88f)).coerceIn(pH * 0.5f + edgeMargin, stageH - bottomGutter - pH * 0.35f)
-            else -> (pH * 0.5f + edgeMargin).coerceAtMost(cy - feltRy * 0.84f)
+            isSide -> (cy + sinA * (feltRy * 0.86f)).coerceIn(topEdgeOffset + pH * 0.5f, stageH - bottomGutter - pH * 0.35f)
+            else -> (pH * 0.5f + topEdgeOffset).coerceAtMost(cy - feltRy * 0.80f)
         }
 
         val landingX = cx + cosA * cardRx
@@ -616,6 +620,7 @@ fun ShelemRoundTableStage(
         val cardWPx = with(density) { trickCardW.toPx() }
         val cardHPx = with(density) { trickCardH.toPx() }
         val southPadPx = with(density) { (if (compactTable) 22.dp else 28.dp).toPx() }
+        val edgeHandPeekPx = with(density) { (if (compactTable) 14.dp else 16.dp).toPx() }
         val clearancePx = with(density) { 8.dp.toPx() }
 
         val geometry = remember(
@@ -629,6 +634,7 @@ fun ShelemRoundTableStage(
             cardWPx,
             cardHPx,
             southPadPx,
+            edgeHandPeekPx,
             clearancePx,
         ) {
             computeOvalTableGeometry(
@@ -642,6 +648,7 @@ fun ShelemRoundTableStage(
                 cardWPx = cardWPx,
                 cardHPx = cardHPx,
                 southPadPx = southPadPx,
+                edgeHandPeekPx = edgeHandPeekPx,
                 clearancePx = clearancePx,
             )
         }
@@ -744,8 +751,11 @@ fun ShelemRoundTableStage(
                     key(playKey) {
                         ThrownTrickCard(
                             play = play,
+                            playOrder = playIndex,
                             seatPoint = seatPoint,
                             winnerPoint = winnerPoint,
+                            centerX = geometry.cx,
+                            centerY = geometry.cy,
                             sweepActive = trickSweepActive && heldCompletedTrick != null,
                             cardW = trickCardW,
                             cardH = trickCardH,
@@ -798,7 +808,11 @@ fun ShelemRoundTableStage(
                         } else {
                             buildString {
                                 if (displayedTrick?.specialLead == true) {
-                                    append("★ ")
+                                    append("★")
+                                    if (leadSuit != null) {
+                                        append(leadSuit.symbol)
+                                    }
+                                    append(" ")
                                 } else if (leadSuit != null) {
                                     append(leadSuit.symbol)
                                     append(" ")
@@ -868,16 +882,30 @@ fun ShelemRoundTableStage(
             }
         }
 
-        // 3. Perimeter Seats positioned cleanly in outer gutters — never covering thrown cards
+        // 3. Perimeter Seats + Visible Edge-Hugging Opponent Fanned Hands
         for (offset in 1 until seatCount) {
             val seat = (viewerSeat + offset) % seatCount
             val player = state.playerAt(seat) ?: continue
             val pt = geometry.seats.getOrElse(offset) { continue }
+            val edgeSide = edgeSideForSeat(pt.angleRad, pt.isSideSeat)
             val plaqueW = if (pt.isSideSeat) sideSeatW else topSeatW
             val xPx = (pt.seatCenterX - pt.plaqueWidthPx / 2f)
                 .coerceIn(2f, (stageW - pt.plaqueWidthPx - 2f).coerceAtLeast(2f))
             val yPx = (pt.seatCenterY - pt.plaqueHeightPx / 2f)
                 .coerceIn(2f, (stageH - pt.plaqueHeightPx - 2f).coerceAtLeast(2f))
+
+            PlacedOpponentEdgeFan(
+                cardCount = player.handSize,
+                edgeSide = edgeSide,
+                seatCenterX = pt.seatCenterX,
+                seatCenterY = pt.seatCenterY,
+                stageW = stageW,
+                stageH = stageH,
+                deckSkin = deckSkin,
+                seatIndex = seat,
+                compact = compactTable,
+                zOrder = 14f,
+            )
 
             Box(
                 modifier = Modifier
@@ -934,8 +962,11 @@ fun ShelemRoundTableStage(
 @Composable
 private fun ThrownTrickCard(
     play: com.example.games.shelem.model.ShelemPlay,
+    playOrder: Int,
     seatPoint: OvalSeatPoint,
     winnerPoint: OvalSeatPoint?,
+    centerX: Float,
+    centerY: Float,
     sweepActive: Boolean,
     cardW: androidx.compose.ui.unit.Dp,
     cardH: androidx.compose.ui.unit.Dp,
@@ -954,54 +985,65 @@ private fun ThrownTrickCard(
     LaunchedEffect(Unit) {
         throwProgress.animateTo(
             targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow,
+            animationSpec = tween(
+                durationMillis = 380,
+                easing = HumanCardThrowEasing,
             ),
         )
     }
 
     LaunchedEffect(sweepActive) {
         if (sweepActive) {
+            delay(playOrder * 35L)
             sweepProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 380, easing = HumanCardSweepEasing),
             )
         }
     }
 
-    val t = throwProgress.value
-    val s = sweepProgress.value
-    val startX = seatPoint.seatCenterX - cardWPx / 2f
-    val startY = seatPoint.seatCenterY - cardHPx / 2f
-    val landX = seatPoint.cardLandingX - cardWPx / 2f
-    val landY = seatPoint.cardLandingY - cardHPx / 2f
+    val spinSign = if (cos(seatPoint.angleRad) >= 0.0) -1f else 1f
+    val tossPose = computeCurvedTossPose(
+        startX = seatPoint.seatCenterX,
+        startY = seatPoint.seatCenterY,
+        landX = seatPoint.cardLandingX,
+        landY = seatPoint.cardLandingY,
+        progress = throwProgress.value,
+        finalAngleDeg = seatPoint.cardAngleDeg,
+        spinSign = spinSign,
+        isWinnerHighlight = isWinner && !sweepActive,
+    )
 
-    val throwX = startX + (landX - startX) * t
-    val throwY = startY + (landY - startY) * t
-
-    val targetWinnerX = (winnerPoint?.seatCenterX ?: seatPoint.cardLandingX) - cardWPx / 2f
-    val targetWinnerY = (winnerPoint?.seatCenterY ?: seatPoint.cardLandingY) - cardHPx / 2f
-
-    val curX = throwX + (targetWinnerX - throwX) * s
-    val curY = throwY + (targetWinnerY - throwY) * s
-    val baseScale = (0.72f + 0.28f * t) * (if (isWinner && !sweepActive) 1.07f else 1f)
-    val curScale = baseScale * (1f - 0.62f * s)
-    val baseRot = seatPoint.cardAngleDeg + (1f - t) * (if (seatPoint.cardAngleDeg >= 0f) 18f else -18f)
-    val curRot = baseRot * (1f - s)
-    val throwAlpha = (0.35f + 0.65f * t).coerceIn(0f, 1f)
-    val sweepAlpha = (1f - ((s - 0.55f) / 0.45f).coerceIn(0f, 1f))
-    val finalAlpha = (throwAlpha * sweepAlpha).coerceIn(0f, 1f)
+    val pose = if (sweepProgress.value > 0.001f) {
+        computeCurvedSweepPose(
+            fromX = tossPose.x,
+            fromY = tossPose.y,
+            targetX = winnerPoint?.seatCenterX ?: seatPoint.cardLandingX,
+            targetY = winnerPoint?.seatCenterY ?: seatPoint.cardLandingY,
+            centerX = centerX,
+            centerY = centerY,
+            sweepProgress = sweepProgress.value,
+            baseAngleDeg = tossPose.rotationDeg,
+            baseScale = tossPose.scale,
+        )
+    } else {
+        tossPose
+    }
 
     Box(
         modifier = Modifier
-            .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
+            .offset {
+                IntOffset(
+                    (pose.x - cardWPx / 2f).roundToInt(),
+                    (pose.y - cardHPx / 2f).roundToInt(),
+                )
+            }
             .zIndex(zOrder)
             .graphicsLayer {
-                scaleX = curScale
-                scaleY = curScale
-                rotationZ = curRot
-                alpha = finalAlpha
+                scaleX = pose.scale
+                scaleY = pose.scale
+                rotationZ = pose.rotationDeg
+                alpha = pose.alpha
             }
             .testTag("shelem_trick_card_seat_${play.seat}"),
     ) {

@@ -712,6 +712,18 @@ fun GameLauncherScreen(
                 strings = remember(strings.isPersian) { ShelemStringBundle(strings.isPersian) },
                 onDismiss = { showRulesSheet = false },
             )
+            GameCatalog.HOKM_ID -> com.example.games.hokm.ui.components.HokmRulesCodexDialog(
+                strings = remember(strings.isPersian) { com.example.games.hokm.ui.HokmStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.HEARTS_ID -> com.example.games.hearts.ui.components.HeartsRulesCodexDialog(
+                strings = remember(strings.isPersian) { com.example.games.hearts.ui.HeartsStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.HAFT_KHABIS_ID -> com.example.games.haftkhabis.ui.components.HaftKhabisRulesCodexDialog(
+                strings = remember(strings.isPersian) { com.example.games.haftkhabis.ui.HaftKhabisStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
         }
     }
 

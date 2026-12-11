@@ -607,8 +607,14 @@ object ShelemEngine {
         }
         val declarer = state.playerAt(declarerSeat)
             ?: return reject(state, "The declarer is missing.", "حاکم مشخص نیست.")
+        val isFivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
         val hasStandardCards = declarer.hand.any { !it.isSpecial }
-        if (hasStandardCards && declarer.hand.none { it.suit == suit }) {
+        val canLeadDeclaredSuit = if (isFivePlayerSolo) {
+            declarer.hand.any { it.effectiveSuit(suit) == suit }
+        } else {
+            !hasStandardCards || declarer.hand.any { !it.isSpecial && it.suit == suit }
+        }
+        if (!canLeadDeclaredSuit) {
             return reject(
                 state,
                 "Choose a Hokm suit that you hold in your hand so you can lead it.",
@@ -616,15 +622,16 @@ object ShelemEngine {
             )
         }
 
-        val isFivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
         val declarerTeam = declarer.teamId
         val forced = mutableListOf<ShelemForcedPlay>()
         val updatedPlayers = if (isFivePlayerSolo) {
             state.players.map { player ->
                 if (player.teamId == declarerTeam) return@map player
-                val matching = player.hand.filter { it.suit == suit }
-                if (matching.size != 1) return@map player
-                val single = matching.first()
+                // Jokers & Barcode count as Hokm, so an opponent with a regular trump + Joker/Barcode
+                // is NOT a singleton trump holder, and a lone Joker/Barcode is never force-surrendered.
+                val matchingHokm = player.hand.filter { it.effectiveSuit(suit) == suit }
+                if (matchingHokm.size != 1 || matchingHokm.first().isSpecial) return@map player
+                val single = matchingHokm.first()
                 forced += ShelemForcedPlay(seat = player.seat, card = single)
                 player.copy(
                     hand = player.hand.filterNot { it.id == single.id },
@@ -691,14 +698,33 @@ object ShelemEngine {
         val firstLead = state.currentTrick == null
         if (firstLead && state.firstLeadPending) {
             val declaredTrump = state.trumpSuit
+            val allowSpecialFirstMove = canPlaySpecialOnFirstMove(state, seat)
+            if (!allowSpecialFirstMove && card.isSpecial && player.hand.any { !it.isSpecial }) {
+                return reject(
+                    state,
+                    "Jokers and Barcode cannot be played on the first move.",
+                    "جوکر و بارکد را نمی‌توان به‌عنوان حرکت اول بازی کرد.",
+                )
+            }
             if (declaredTrump != null) {
-                val hasDeclaredTrump = player.hand.any { it.suit == declaredTrump }
-                if (hasDeclaredTrump && (card.isSpecial || card.suit != declaredTrump)) {
-                    return reject(
-                        state,
-                        "Your opening lead must be the declared Hokm (${declaredTrump.nameEn}).",
-                        "کارت شروع باید از خال حکم اعلام‌شده (${declaredTrump.nameFa}) باشد.",
-                    )
+                if (allowSpecialFirstMove) {
+                    val hasDeclaredHokm = player.hand.any { it.effectiveSuit(declaredTrump) == declaredTrump }
+                    if (hasDeclaredHokm && card.effectiveSuit(declaredTrump) != declaredTrump) {
+                        return reject(
+                            state,
+                            "Your opening lead must be the declared Hokm (${declaredTrump.nameEn}), Joker, or Barcode.",
+                            "کارت شروع باید از خال حکم اعلام‌شده (${declaredTrump.nameFa})، جوکر یا بارکد باشد.",
+                        )
+                    }
+                } else {
+                    val hasRegularDeclaredTrump = player.hand.any { !it.isSpecial && it.suit == declaredTrump }
+                    if (hasRegularDeclaredTrump && (card.isSpecial || card.suit != declaredTrump)) {
+                        return reject(
+                            state,
+                            "Your opening lead must be a regular card of the declared Hokm (${declaredTrump.nameEn}).",
+                            "کارت شروع باید از کارت‌های معمولی خال حکم اعلام‌شده (${declaredTrump.nameFa}) باشد.",
+                        )
+                    }
                 }
             } else if (card.isSpecial) {
                 return reject(
@@ -711,14 +737,22 @@ object ShelemEngine {
         val trick = state.currentTrick
         if (trick != null && trick.plays.isNotEmpty()) {
             val leadId = trick.leadSuit
-            if (!trick.specialLead && leadId != null) {
-                val hasLead = player.hand.any { it.suit == leadId }
-                if (hasLead && card.suit != leadId) {
-                    return reject(
-                        state,
-                        "You must follow ${leadId.nameEn}.",
-                        "باید ${leadId.nameFa} بازی کنید.",
-                    )
+            if (leadId != null) {
+                val hasLead = player.hand.any { it.effectiveSuit(state.trumpSuit) == leadId }
+                if (hasLead && card.effectiveSuit(state.trumpSuit) != leadId) {
+                    return if (leadId == state.trumpSuit) {
+                        reject(
+                            state,
+                            "You must follow Hokm (${leadId.nameEn}).",
+                            "باید حکم (${leadId.nameFa}) بازی کنید.",
+                        )
+                    } else {
+                        reject(
+                            state,
+                            "You must follow ${leadId.nameEn}.",
+                            "باید ${leadId.nameFa} بازی کنید.",
+                        )
+                    }
                 }
             }
         }
@@ -740,9 +774,8 @@ object ShelemEngine {
         )
         val isSpecialLead = baseTrick.plays.isEmpty() && card.isSpecial
         val leadSuit = when {
-            !baseTrick.plays.isEmpty() -> baseTrick.leadSuit
-            card.isSpecial -> null
-            else -> card.suit
+            baseTrick.plays.isNotEmpty() -> baseTrick.leadSuit
+            else -> card.effectiveSuit(trumpSuit)
         }
         val play = ShelemPlay(seat = seat, card = card)
         val withPlay = baseTrick.copy(
@@ -939,6 +972,15 @@ object ShelemEngine {
         )
     }
 
+    /**
+     * Jokers and Barcode are never playable on the first move of the hand,
+     * EXCEPT by the declarer in 5-player Solo mode.
+     */
+    fun canPlaySpecialOnFirstMove(state: ShelemMatchState, seat: Int): Boolean =
+        state.rules.playerCount == ShelemPlayerCount.FIVE &&
+            state.solo &&
+            seat == state.declarerSeat
+
     fun legalCards(state: ShelemMatchState, seat: Int): List<ShelemCard> {
         if (state.phase != ShelemPhase.PLAYING || state.currentSeat != seat) return emptyList()
         val player = state.playerAt(seat) ?: return emptyList()
@@ -947,15 +989,23 @@ object ShelemEngine {
         if (trick == null || trick.plays.isEmpty()) {
             if (!state.firstLeadPending) return player.hand
             val declaredTrump = state.trumpSuit
+            val allowSpecialFirstMove = canPlaySpecialOnFirstMove(state, seat)
             if (declaredTrump != null) {
-                val hokmCards = player.hand.filter { !it.isSpecial && it.suit == declaredTrump }
+                val hokmCards = if (allowSpecialFirstMove) {
+                    player.hand.filter { it.effectiveSuit(declaredTrump) == declaredTrump }
+                } else {
+                    player.hand.filter { !it.isSpecial && it.suit == declaredTrump }
+                }
                 if (hokmCards.isNotEmpty()) return hokmCards
             }
-            return player.hand.filter { !it.isSpecial }.ifEmpty { player.hand }
+            return if (allowSpecialFirstMove) {
+                player.hand
+            } else {
+                player.hand.filter { !it.isSpecial }.ifEmpty { player.hand }
+            }
         }
-        if (trick.specialLead || trick.leadSuit == null) return player.hand
-        val lead = trick.leadSuit
-        val following = player.hand.filter { it.suit == lead }
+        val lead = trick.leadSuit ?: return player.hand
+        val following = player.hand.filter { it.effectiveSuit(state.trumpSuit) == lead }
         return following.ifEmpty { player.hand }
     }
 

@@ -7,7 +7,7 @@
       "properties": {
         "gameId": {
           "type": "string",
-          "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic"],
+          "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis"],
           "description": "Registered GuildHall GameCatalog identifier for the game played in this room."
         },
         "roomCode": {
@@ -54,7 +54,10 @@
             "MARS_ACTION", "MARS_PRODUCTION", "MARS_FINAL_GREENERY", "MARS_GAME_OVER",
             "PLAYER_TURNS", "COLONY_PHASE",
             "BIDDING", "PARTNER_SELECTION", "PARTNER_RESPONSE", "WIDOW_DISCARD",
-            "SOLO_TRUMP", "PLAYING", "HAND_SCORING", "MATCH_OVER"
+            "SOLO_TRUMP", "PLAYING", "HAND_SCORING", "MATCH_OVER",
+            "HAKEM_SELECTION", "TRUMP_SELECTION", "BAAM_DECISION", "HAND_SUMMARY",
+            "PASSING", "MOON_DECISION",
+            "CHOOSE_SUIT", "CHOOSE_TARGET", "ROUND_SUMMARY"
           ],
           "description": "Current turn phase of the active game."
         },
@@ -147,7 +150,7 @@
       "description": "Completed GuildHall match summary archived in a user's personal career ledger.",
       "type": "object",
       "properties": {
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis"] },
         "mode": { "type": "string", "enum": ["PASS_AND_PLAY", "NEARBY_LOCAL", "ONLINE"] },
         "playerName": { "type": "string" },
         "winnerName": { "type": "string" },
@@ -258,7 +261,7 @@
         "recipientUid": { "type": "string" },
         "participantUids": { "type": "array" },
         "roomCode": { "type": "string" },
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis"] },
         "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -344,7 +347,7 @@
       "properties": {
         "userId": { "type": "string" },
         "roomId": { "type": "string" },
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis"] },
         "won": { "type": "boolean" },
         "pointsAwarded": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -416,6 +419,33 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["callId", "senderUid", "packetType", "isPrivate", "targetUid", "seq", "payload", "createdAt"]
+    },
+    "HokmMatchDetail": {
+      "title": "HokmMatchDetail",
+      "description": "Detailed Persian Hokm match record with Kot, Hakem Koti, Baam, trump breakdown, and round-by-round ledger archived per user.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["PASS_AND_PLAY", "NEARBY_LOCAL", "ONLINE"] },
+        "wonMatch": { "type": "boolean" },
+        "localTeamScore": { "type": "integer" },
+        "opponentTeamScore": { "type": "integer" },
+        "targetScore": { "type": "integer" },
+        "handsPlayed": { "type": "integer" },
+        "handsWon": { "type": "integer" },
+        "tricksWon": { "type": "integer" },
+        "tricksLost": { "type": "integer" },
+        "kotWins": { "type": "integer" },
+        "hakemKotiWins": { "type": "integer" },
+        "baamWins": { "type": "integer" },
+        "recordJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "matchId", "mode", "wonMatch", "localTeamScore", "opponentTeamScore",
+        "targetScore", "handsPlayed", "handsWon", "tricksWon", "tricksLost",
+        "kotWins", "hakemKotiWins", "baamWins", "recordJson", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -438,6 +468,10 @@
     "/users/{userId}/matchHistory/{matchId}": {
       "schema": { "$ref": "#/entities/MatchRecord" },
       "description": "Per-user private archive of completed GuildHall matches."
+    },
+    "/users/{userId}/hokmMatches/{matchId}": {
+      "schema": { "$ref": "#/entities/HokmMatchDetail" },
+      "description": "Per-user private archive of detailed Persian Hokm matches, round-by-round ledgers, and career statistics."
     },
     "/users/{userId}/blockedUsers/{blockedUid}": {
       "schema": { "$ref": "#/entities/BlockedUser" },

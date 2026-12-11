@@ -45,6 +45,21 @@ enum class AchievementId {
     SHELEM_TRIPLE_THREAT,
     SHELEM_BARCODE_BARON,
     SHELEM_SHARK_DEFENDER,
+    HOKM_FIRST_VICTORY,
+    HOKM_KOT_MASTER,
+    HOKM_HAKEM_KOTI_LEGEND,
+    HOKM_BAAM_GRAND_SLAM,
+    HOKM_NO_TRUMP_TACTICIAN,
+    HEARTS_FIRST_VICTORY,
+    HEARTS_CLEAN_SLATE,
+    HEARTS_QUEEN_DODGER,
+    HEARTS_SHOOT_THE_MOON,
+    HEARTS_DIAMOND_OMNIBUS,
+    HAFT_KHABIS_FIRST_VICTORY,
+    HAFT_KHABIS_EVIL_SEVEN_CHAIN,
+    HAFT_KHABIS_TAK_KART_HUNTER,
+    HAFT_KHABIS_SURVIVOR,
+    HAFT_KHABIS_ROYAL_FINISHER,
 }
 
 data class AchievementSpec(
@@ -347,6 +362,141 @@ object AchievementCatalog {
             descEn = "Force an opponent declarer into a double-negative penalty.",
             descFa = "حاکم حریف را در یک دست گرفتار جریمه منفی دوبرابر کنید.",
             gameId = GameCatalog.SHELEM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HOKM_FIRST_VICTORY,
+            tier = AchievementTier.BRONZE,
+            titleEn = "Court of the Hakem",
+            titleFa = "پیروزی نخست حُکم",
+            descEn = "Win your first 4-player partnership match of Hokm.",
+            descFa = "نخستین مسابقه چهارنفره حُکم خود را با پیروزی به پایان برسانید.",
+            gameId = GameCatalog.HOKM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HOKM_KOT_MASTER,
+            tier = AchievementTier.SILVER,
+            titleEn = "Seven-Nil Sweep (Kot)",
+            titleFa = "استاد کُت",
+            descEn = "Shut out opponents 7–0 to score a Kot (+2 points) in Hokm.",
+            descFa = "حریفان را ۷–۰ شکست دهید و امتیاز کُت (+۲) بگیرید.",
+            gameId = GameCatalog.HOKM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HOKM_HAKEM_KOTI_LEGEND,
+            tier = AchievementTier.GOLD,
+            titleEn = "Hakem Koti",
+            titleFa = "حاکم کُتی",
+            descEn = "Shut out the Hakem's team 7–0 as defenders for +3 points.",
+            descFa = "به‌عنوان مدافع تیم حاکم را ۷–۰ شکست دهید و حاکم کُتی (+۳) بزنید.",
+            gameId = GameCatalog.HOKM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HOKM_BAAM_GRAND_SLAM,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Baam 13–0 Sovereign",
+            titleFa = "سلطان بام ۱۳–۰",
+            descEn = "Push past 7–0 and sweep all 13 tricks (Baam / Par-Baam) for an instant match victory.",
+            descFa = "پس از ۷–۰ برای بام ادامه دهید و با بردن هر ۱۳ دست فوراً برنده کل مسابقه شوید.",
+            gameId = GameCatalog.HOKM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HOKM_NO_TRUMP_TACTICIAN,
+            tier = AchievementTier.GOLD,
+            titleEn = "Saras & Naras Tactician",
+            titleFa = "استاد سرس و نرس",
+            descEn = "Win a No-Trump hand (Saras or Naras) during a Hokm match.",
+            descFa = "در یک مسابقه حُکم، یک دست بدون حکم (سرس یا نرس) را پیروز شوید.",
+            gameId = GameCatalog.HOKM_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HEARTS_FIRST_VICTORY,
+            tier = AchievementTier.BRONZE,
+            titleEn = "Ruby Salon Victor",
+            titleFa = "پیروزی نخست هارتس",
+            descEn = "Win your first match of Hearts with the lowest score.",
+            descFa = "نخستین مسابقه هارتس را با کمترین امتیاز ببرید.",
+            gameId = GameCatalog.HEARTS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HEARTS_CLEAN_SLATE,
+            tier = AchievementTier.SILVER,
+            titleEn = "Clean Slate",
+            titleFa = "دست پاک صفر امتیازی",
+            descEn = "Finish a full Hearts hand with 0 or fewer penalty points.",
+            descFa = "یک دست کامل هارتس را با صفر امتیاز جریمه یا کمتر تمام کنید.",
+            gameId = GameCatalog.HEARTS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HEARTS_QUEEN_DODGER,
+            tier = AchievementTier.GOLD,
+            titleEn = "Queen Dodger",
+            titleFa = "فرار از بی‌بی پیک",
+            descEn = "Complete an entire Hearts match without ever capturing the Queen of Spades.",
+            descFa = "یک مسابقه کامل هارتس را بدون اینکه حتی یک بار بی‌بی پیک بگیرید به پایان برسانید.",
+            gameId = GameCatalog.HEARTS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HEARTS_SHOOT_THE_MOON,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Lunar Sovereign",
+            titleFa = "فاتح ماه",
+            descEn = "Shoot the Moon by sweeping all 13 Hearts and the Queen of Spades in one hand.",
+            descFa = "با گرفتن همه ۱۳ کارت دل و بی‌بی پیک در یک دست، ماه را تسخیر کنید.",
+            gameId = GameCatalog.HEARTS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HEARTS_DIAMOND_OMNIBUS,
+            tier = AchievementTier.SILVER,
+            titleEn = "Diamond Omnibus",
+            titleFa = "شکارچی سرباز خشت",
+            descEn = "Capture the -10 Jack of Diamonds bonus with the Omnibus variant active.",
+            descFa = "با فعال بودن قانون سرباز خشت، پاداش ۱۰− امتیازی سرباز خشت را بگیرید.",
+            gameId = GameCatalog.HEARTS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HAFT_KHABIS_FIRST_VICTORY,
+            tier = AchievementTier.BRONZE,
+            titleEn = "Emerald Salon Victor",
+            titleFa = "پیروزی نخست هفت خبیث",
+            descEn = "Win your first match of Haft Khabis.",
+            descFa = "نخستین مسابقه هفت خبیث را پیروز شوید.",
+            gameId = GameCatalog.HAFT_KHABIS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HAFT_KHABIS_EVIL_SEVEN_CHAIN,
+            tier = AchievementTier.GOLD,
+            titleEn = "Chain of Sevens",
+            titleFa = "زنجیره هفت‌های خبیث",
+            descEn = "Stack an Evil 7 onto an active +2 penalty to build a +4 or bigger chain.",
+            descFa = "با انداختن ۷ خبیث روی جریمه فعال، زنجیره ۴+ یا بیشتر بسازید.",
+            gameId = GameCatalog.HAFT_KHABIS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HAFT_KHABIS_TAK_KART_HUNTER,
+            tier = AchievementTier.SILVER,
+            titleEn = "Tak-Kart Catcher",
+            titleFa = "شکارچی مچ‌گیری",
+            descEn = "Catch an opponent who forgot to declare Tak-Kart on their final card.",
+            descFa = "مچ حریفی را بگیرید که فراموش کرده تک‌کارت اعلام کند.",
+            gameId = GameCatalog.HAFT_KHABIS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HAFT_KHABIS_SURVIVOR,
+            tier = AchievementTier.GOLD,
+            titleEn = "Unscathed Tactician",
+            titleFa = "نجات‌یافته بی‌گزند",
+            descEn = "Win a Haft Khabis match without ever drawing a stacked +2 Evil 7 penalty.",
+            descFa = "مسابقه هفت خبیث را بدون برداشتن جریمه ۷ خبیث به پیروزی برسانید.",
+            gameId = GameCatalog.HAFT_KHABIS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.HAFT_KHABIS_ROYAL_FINISHER,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Royal Finisher",
+            titleFa = "پایان سلطنتی",
+            descEn = "Empty your hand cleanly using a special power card (7, 2, 8, 10, A, or J) to win.",
+            descFa = "دست خود را با یک کارت ویژه (۷، ۲، ۸، ۱۰، آس یا سرباز) تمام کنید و ببرید.",
+            gameId = GameCatalog.HAFT_KHABIS_ID,
         ),
     )
 
@@ -692,6 +842,174 @@ object AchievementEvaluator {
         val matchMilestones = mutableListOf<UnlockedBadgeAward>()
 
         for (spec in AchievementCatalog.byGame(GameCatalog.SHELEM_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Hokm Royal achievements for the local seat summary.
+     */
+    fun evaluateHokmMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        wonWithKot: Boolean,
+        wonWithHakemKoti: Boolean,
+        wonWithBaam: Boolean,
+        wonNoTrumpHand: Boolean,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        if (won) earned.add(AchievementId.HOKM_FIRST_VICTORY)
+        if (wonWithKot) earned.add(AchievementId.HOKM_KOT_MASTER)
+        if (wonWithHakemKoti) earned.add(AchievementId.HOKM_HAKEM_KOTI_LEGEND)
+        if (wonWithBaam) earned.add(AchievementId.HOKM_BAAM_GRAND_SLAM)
+        if (wonNoTrumpHand) earned.add(AchievementId.HOKM_NO_TRUMP_TACTICIAN)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.HOKM_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Hearts Royal achievements for the local seat summary.
+     */
+    fun evaluateHeartsMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        cleanZeroHand: Boolean,
+        dodgedQueenEntireMatch: Boolean,
+        shotTheMoon: Boolean,
+        capturedJackOfDiamonds: Boolean,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        if (won) earned.add(AchievementId.HEARTS_FIRST_VICTORY)
+        if (cleanZeroHand) earned.add(AchievementId.HEARTS_CLEAN_SLATE)
+        if (dodgedQueenEntireMatch) earned.add(AchievementId.HEARTS_QUEEN_DODGER)
+        if (shotTheMoon) earned.add(AchievementId.HEARTS_SHOOT_THE_MOON)
+        if (capturedJackOfDiamonds) earned.add(AchievementId.HEARTS_DIAMOND_OMNIBUS)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.HEARTS_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Haft Khabis Royal achievements for the local seat summary.
+     */
+    fun evaluateHaftKhabisMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        chainedEvilSeven: Boolean,
+        caughtTakKartOpponent: Boolean,
+        neverDrewSevenPenalty: Boolean,
+        wonWithSpecialCard: Boolean,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        if (won) earned.add(AchievementId.HAFT_KHABIS_FIRST_VICTORY)
+        if (chainedEvilSeven) earned.add(AchievementId.HAFT_KHABIS_EVIL_SEVEN_CHAIN)
+        if (caughtTakKartOpponent) earned.add(AchievementId.HAFT_KHABIS_TAK_KART_HUNTER)
+        if (won && neverDrewSevenPenalty) earned.add(AchievementId.HAFT_KHABIS_SURVIVOR)
+        if (won && wonWithSpecialCard) earned.add(AchievementId.HAFT_KHABIS_ROYAL_FINISHER)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.HAFT_KHABIS_ID)) {
             if (spec.id !in earned) continue
             val isFirst = spec.id.name !in existingState.unlockedIds
             val award = UnlockedBadgeAward(

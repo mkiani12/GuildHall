@@ -262,8 +262,8 @@ class ShelemStringBundle(val isPersian: Boolean) {
 
     val soloTrump: String get() = t("Declare Hokm", "اعلام حکم")
     val soloTrumpHint: String get() = t(
-        "Declare the trump suit (Hokm) before trick 1, then lead a card of that Hokm suit. In 5-player Solo, opponents holding a singleton trump also reveal it.",
-        "پیش از دست اول خال حکم را اعلام کنید و کارت اول را از همین خال بازی کنید. در تک‌نفره ۵نفره، حریفانی که دقیقاً یک حکم دارند آن را نمایان می‌کنند.",
+        "Declare the trump suit (Hokm) before trick 1, then lead Hokm. Jokers and Barcode count as Hokm and can only be played on move 1 by the declarer in 5-player Solo.",
+        "پیش از دست اول خال حکم را اعلام کنید و دست را با حکم شروع کنید. جوکر و بارکد حکم محسوب می‌شوند و فقط در تک‌نفره ۵نفره توسط حاکم در حرکت اول قابل بازی هستند.",
     )
     val singletonReveal: String get() = t("Singleton trump revealed", "حکم تک‌کارت رو شد")
     val forcedCards: String get() = t("Forced singleton trumps", "حکم‌های تک‌کارت اجباری")
@@ -438,12 +438,12 @@ class ShelemStringBundle(val isPersian: Boolean) {
             "بازیکن سمت چپ پخش‌کننده شروع می‌کند. تعهدها مضربی از ۵ از ۱۰۰ تا تمام امتیازهای میز هستند. هر کس پاس بدهد خارج می‌شود. بالاترین پیشنهاد حاکم می‌شود، زمین را برمی‌دارد و به همان تعداد کارت دفن می‌کند.",
         ),
         t("Trump", "حکم") to t(
-            "At a normal table the declarer's first card must be a suit card; its suit becomes trump. Jokers and Barcode cannot make that opening lead. In a five-player solo the declarer announces trump before playing, and may open with a joker or Barcode.",
-            "در میز عادی، کارت اول حاکم باید از یک خال باشد؛ همان خال حکم می‌شود. جوکر و بارکد نمی‌توانند شروع کنند. در تک‌نفره پنج‌نفره، حاکم پیش از بازی حکم را اعلام می‌کند و می‌تواند با جوکر یا بارکد شروع کند.",
+            "After burying the widow, the declarer declares Hokm and leads it on Trick 1. Jokers and Barcode count as Hokm and are NOT playable on the first move — except by the declarer in 5-player Solo.",
+            "پس از دفن زمین، حاکم خال حکم را اعلام می‌کند و دست اول را با آن شروع می‌کند. جوکر و بارکد حکم محسوب می‌شوند و در حرکت اول مجاز نیستند — به‌جز برای حاکم در تک‌نفره پنج‌نفره.",
         ),
         t("Following suit", "دنبال کردن خال") to t(
-            "Follow the led suit if you can. If you are void you may play any card, including trump or a special card. The highest trump wins a trick; if no trump is played, the highest card of the led suit wins. Barcode beats red joker beats black joker.",
-            "اگر می‌توانید خالِ بازی‌شده را دنبال کنید. اگر خالی هستید هر کارتی می‌توانید بازی کنید، از جمله حکم یا کارت ویژه. بالاترین حکم دست را می‌برد؛ اگر حکمی بازی نشود، بالاترین کارت خالِ شروع. بارکد از جوکر قرمز و جوکر قرمز از جوکر سیاه بالاتر است.",
+            "Follow the led suit if you can. Jokers and Barcode count as Hokm, so leading one demands Hokm and holding one requires following when Hokm is led. If void in the led suit, you may play any card. Barcode > Red Joker > Black Joker > normal trumps.",
+            "اگر می‌توانید خالِ بازی‌شده را دنبال کنید. جوکر و بارکد حکم محسوب می‌شوند؛ بنابراین شروع با آن‌ها حکم می‌خواهد و هنگام بازی حکم باید آن‌ها را نیز در نظر گرفت. اگر خالی هستید هر کارتی می‌توانید بازی کنید. بارکد > جوکر قرمز > جوکر سیاه > حکم معمولی.",
         ),
         t("Scoring", "امتیازدهی") to t(
             "A made contract scores the points the declaring team actually took; a failed contract loses the bid. The defenders always score their own points. If the declarer takes less than the double-negative threshold, the loss doubles. The five-player solo table has no double negative.",

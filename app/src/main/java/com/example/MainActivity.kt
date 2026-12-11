@@ -92,6 +92,27 @@ import com.example.games.shelem.ui.screens.ShelemNearbyLobbyScreen
 import com.example.games.shelem.ui.screens.ShelemPassAndPlayLobbyScreen
 import com.example.games.shelem.ui.screens.ShelemTutorialScreen
 import com.example.games.shelem.viewmodel.ShelemSessionViewModel
+import com.example.games.hokm.model.HokmPhase
+import com.example.games.hokm.model.HokmPlayMode
+import com.example.games.hokm.ui.screens.HokmMatchWorkspaceScreen
+import com.example.games.hokm.ui.screens.HokmNearbyLobbyScreen
+import com.example.games.hokm.ui.screens.HokmPassAndPlayLobbyScreen
+import com.example.games.hokm.ui.screens.HokmTutorialScreen
+import com.example.games.hokm.viewmodel.HokmSessionViewModel
+import com.example.games.hearts.model.HeartsPhase
+import com.example.games.hearts.model.HeartsPlayMode
+import com.example.games.hearts.ui.screens.HeartsMatchWorkspaceScreen
+import com.example.games.hearts.ui.screens.HeartsNearbyLobbyScreen
+import com.example.games.hearts.ui.screens.HeartsPassAndPlayLobbyScreen
+import com.example.games.hearts.ui.screens.HeartsTutorialScreen
+import com.example.games.hearts.viewmodel.HeartsSessionViewModel
+import com.example.games.haftkhabis.model.HaftKhabisPhase
+import com.example.games.haftkhabis.model.HaftKhabisPlayMode
+import com.example.games.haftkhabis.ui.screens.HaftKhabisMatchWorkspaceScreen
+import com.example.games.haftkhabis.ui.screens.HaftKhabisNearbyLobbyScreen
+import com.example.games.haftkhabis.ui.screens.HaftKhabisPassAndPlayLobbyScreen
+import com.example.games.haftkhabis.ui.screens.HaftKhabisTutorialScreen
+import com.example.games.haftkhabis.viewmodel.HaftKhabisSessionViewModel
 import com.example.hub.GameLauncherScreen
 import com.example.hub.GuildHallHomeScreen
 import com.example.hub.OnlineLoungeScreen
@@ -130,6 +151,19 @@ object GuildHallRoutes {
     const val SHELEM_PASS_AND_PLAY = "shelem_pass_and_play"
     const val SHELEM_NEARBY = "shelem_nearby"
     const val SHELEM_MATCH = "shelem_match"
+    const val HOKM_TUTORIAL = "hokm_tutorial"
+    const val HOKM_PASS_AND_PLAY = "hokm_pass_and_play"
+    const val HOKM_NEARBY = "hokm_nearby"
+    const val HOKM_MATCH = "hokm_match"
+    const val HOKM_STATS = "hokm_stats"
+    const val HEARTS_TUTORIAL = "hearts_tutorial"
+    const val HEARTS_PASS_AND_PLAY = "hearts_pass_and_play"
+    const val HEARTS_NEARBY = "hearts_nearby"
+    const val HEARTS_MATCH = "hearts_match"
+    const val HAFT_KHABIS_TUTORIAL = "haft_khabis_tutorial"
+    const val HAFT_KHABIS_PASS_AND_PLAY = "haft_khabis_pass_and_play"
+    const val HAFT_KHABIS_NEARBY = "haft_khabis_nearby"
+    const val HAFT_KHABIS_MATCH = "haft_khabis_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
     fun playerProfile(uid: String? = null): String =
@@ -164,6 +198,9 @@ fun GuildHallApp(
     marsViewModel: MarsSessionViewModel = viewModel(),
     dowViewModel: DowSessionViewModel = viewModel(),
     shelemViewModel: ShelemSessionViewModel = viewModel(),
+    hokmViewModel: HokmSessionViewModel = viewModel(),
+    heartsViewModel: HeartsSessionViewModel = viewModel(),
+    haftKhabisViewModel: HaftKhabisSessionViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -176,6 +213,12 @@ fun GuildHallApp(
     val dowNearbyState by dowViewModel.nearbyState.collectAsStateWithLifecycle()
     val shelemUiState by shelemViewModel.uiState.collectAsStateWithLifecycle()
     val shelemNearbyState by shelemViewModel.nearbyState.collectAsStateWithLifecycle()
+    val hokmUiState by hokmViewModel.uiState.collectAsStateWithLifecycle()
+    val hokmNearbyState by hokmViewModel.nearbyState.collectAsStateWithLifecycle()
+    val heartsUiState by heartsViewModel.uiState.collectAsStateWithLifecycle()
+    val heartsNearbyState by heartsViewModel.nearbyState.collectAsStateWithLifecycle()
+    val haftKhabisUiState by haftKhabisViewModel.uiState.collectAsStateWithLifecycle()
+    val haftKhabisNearbyState by haftKhabisViewModel.nearbyState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -289,6 +332,69 @@ fun GuildHallApp(
         }
     }
 
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match statistics with HokmSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        hokmViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        hokmViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        hokmViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(hokmViewModel) {
+        hokmViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(hokmViewModel) {
+        hokmViewModel.matchCompletions.collect { summary ->
+            viewModel.recordHokmMatchCompletion(summary)
+        }
+    }
+
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match statistics with HeartsSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        heartsViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        heartsViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        heartsViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(heartsViewModel) {
+        heartsViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(heartsViewModel) {
+        heartsViewModel.matchCompletions.collect { summary ->
+            viewModel.recordHeartsMatchCompletion(summary)
+        }
+    }
+
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match statistics with HaftKhabisSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        haftKhabisViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        haftKhabisViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        haftKhabisViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(haftKhabisViewModel) {
+        haftKhabisViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(haftKhabisViewModel) {
+        haftKhabisViewModel.matchCompletions.collect { summary ->
+            viewModel.recordHaftKhabisMatchCompletion(summary)
+        }
+    }
+
     // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts a game
     LaunchedEffect(uiState.gameState?.sessionId) {
         if (uiState.gameState != null &&
@@ -331,6 +437,33 @@ fun GuildHallApp(
             navController.currentDestination?.route != GuildHallRoutes.SHELEM_MATCH
         ) {
             navController.navigate(GuildHallRoutes.SHELEM_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
+    LaunchedEffect(hokmUiState.matchState?.sessionId) {
+        if (hokmUiState.matchState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.HOKM_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.HOKM_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
+    LaunchedEffect(heartsUiState.matchState?.sessionId) {
+        if (heartsUiState.matchState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.HEARTS_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.HEARTS_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
+    LaunchedEffect(haftKhabisUiState.matchState?.sessionId) {
+        if (haftKhabisUiState.matchState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.HAFT_KHABIS_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.HAFT_KHABIS_MATCH) {
                 launchSingleTop = true
             }
         }
@@ -397,6 +530,9 @@ fun GuildHallApp(
             GuildHallRoutes.MARS_MATCH -> GameCatalog.MARS_ID
             GuildHallRoutes.DOW_MATCH -> GameCatalog.DEAD_OF_WINTER_ID
             GuildHallRoutes.SHELEM_MATCH -> GameCatalog.SHELEM_ID
+            GuildHallRoutes.HOKM_MATCH -> GameCatalog.HOKM_ID
+            GuildHallRoutes.HEARTS_MATCH -> GameCatalog.HEARTS_ID
+            GuildHallRoutes.HAFT_KHABIS_MATCH -> GameCatalog.HAFT_KHABIS_ID
             else -> ""
         }
         viewModel.setActiveMatchPresence(activeGame)
@@ -411,6 +547,9 @@ fun GuildHallApp(
         marsUiState.matchState == null,
         dowUiState.gameState == null,
         shelemUiState.matchState == null,
+        hokmUiState.matchState == null,
+        heartsUiState.matchState == null,
+        haftKhabisUiState.matchState == null,
         uiState.activeOnlineRoom == null,
     ) {
         if (signedInUid == null || uiState.activeOnlineRoom != null) return@LaunchedEffect
@@ -420,6 +559,9 @@ fun GuildHallApp(
             currentRoute == GuildHallRoutes.MARS_MATCH && marsUiState.matchState == null -> GameCatalog.MARS_ID
             currentRoute == GuildHallRoutes.DOW_MATCH && dowUiState.gameState == null -> GameCatalog.DEAD_OF_WINTER_ID
             currentRoute == GuildHallRoutes.SHELEM_MATCH && shelemUiState.matchState == null -> GameCatalog.SHELEM_ID
+            currentRoute == GuildHallRoutes.HOKM_MATCH && hokmUiState.matchState == null -> GameCatalog.HOKM_ID
+            currentRoute == GuildHallRoutes.HEARTS_MATCH && heartsUiState.matchState == null -> GameCatalog.HEARTS_ID
+            currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState == null -> GameCatalog.HAFT_KHABIS_ID
             else -> null
         }
         if (recoveryGameId != null) {
@@ -439,6 +581,9 @@ fun GuildHallApp(
         riskUiState.savedLocalMatch,
         dowUiState.savedLocalMatch,
         shelemUiState.savedLocalMatch,
+        hokmUiState.savedLocalMatch,
+        heartsUiState.savedLocalMatch,
+        haftKhabisUiState.savedLocalMatch,
         uiState.savedLocalMatch,
     ) {
         listOfNotNull(
@@ -446,6 +591,9 @@ fun GuildHallApp(
             riskUiState.savedLocalMatch,
             dowUiState.savedLocalMatch,
             shelemUiState.savedLocalMatch,
+            hokmUiState.savedLocalMatch,
+            heartsUiState.savedLocalMatch,
+            haftKhabisUiState.savedLocalMatch,
             uiState.savedLocalMatch,
         ).sortedByDescending { it.savedAtEpochMs }
     }
@@ -480,6 +628,27 @@ fun GuildHallApp(
                     navController.navigate(GuildHallRoutes.SHELEM_PASS_AND_PLAY) { launchSingleTop = true }
                 }
             }
+            GameCatalog.HOKM_ID -> {
+                if (hokmViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.HOKM_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.HOKM_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
+            GameCatalog.HEARTS_ID -> {
+                if (heartsViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.HEARTS_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.HEARTS_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
+            GameCatalog.HAFT_KHABIS_ID -> {
+                if (haftKhabisViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.HAFT_KHABIS_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.HAFT_KHABIS_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
             else -> {
                 if (viewModel.resumeSavedLocalMatch()) {
                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -507,6 +676,18 @@ fun GuildHallApp(
             GameCatalog.SHELEM_ID -> {
                 shelemViewModel.discardSavedLocalMatch()
                 navController.navigate(GuildHallRoutes.SHELEM_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.HOKM_ID -> {
+                hokmViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.HOKM_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.HEARTS_ID -> {
+                heartsViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.HEARTS_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.HAFT_KHABIS_ID -> {
+                haftKhabisViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.HAFT_KHABIS_PASS_AND_PLAY) { launchSingleTop = true }
             }
             else -> {
                 viewModel.discardSavedLocalMatch()
@@ -572,7 +753,10 @@ fun GuildHallApp(
             (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.MARS_MATCH && marsUiState.matchState?.mode == MarsPlayMode.ONLINE) ||
-            (currentRoute == GuildHallRoutes.SHELEM_MATCH && shelemUiState.matchState?.mode == ShelemPlayMode.ONLINE)
+            (currentRoute == GuildHallRoutes.SHELEM_MATCH && shelemUiState.matchState?.mode == ShelemPlayMode.ONLINE) ||
+            (currentRoute == GuildHallRoutes.HOKM_MATCH && hokmUiState.matchState?.mode == HokmPlayMode.ONLINE) ||
+            (currentRoute == GuildHallRoutes.HEARTS_MATCH && heartsUiState.matchState?.mode == HeartsPlayMode.ONLINE) ||
+            (currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState?.mode == HaftKhabisPlayMode.ONLINE)
 
         val chinatownLocalConnected = nearbyState.connectedEndpoints.isNotEmpty() &&
             nearbyState.activeGameId == GameCatalog.CHINATOWN_ID
@@ -912,6 +1096,9 @@ fun GuildHallApp(
                     marsViewModel.persistActiveMatchOnBackground()
                     dowViewModel.persistActiveMatchOnBackground()
                     shelemViewModel.persistActiveMatchOnBackground()
+                    hokmViewModel.persistActiveMatchOnBackground()
+                    heartsViewModel.persistActiveMatchOnBackground()
+                    haftKhabisViewModel.persistActiveMatchOnBackground()
                     viewModel.soundManager.pauseMusic()
                     walkieController.pauseForLifecycleBackground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = false)
@@ -1098,10 +1285,30 @@ fun GuildHallApp(
                         onCallFriend = callFriendPreferringLocalNearby,
                         onToggleCallBanFriend = viewModel::toggleCallBanFriend,
                         onOpenCallPrivacy = { showCallPrivacySheet = true },
+                        onOpenHokmStats = {
+                            navController.navigate(GuildHallRoutes.HOKM_STATS) {
+                                launchSingleTop = true
+                            }
+                        },
                         onBack = {
                             viewModel.clearInspectedProfile()
                             navController.popBackStack()
                         },
+                    )
+                }
+
+                composable(GuildHallRoutes.HOKM_STATS) {
+                    com.example.games.hokm.ui.screens.HokmStatsScreen(
+                        displayName = uiState.localDisplayName,
+                        stats = uiState.hokmCareerStats,
+                        records = uiState.hokmMatchRecords,
+                        onPlayHokm = {
+                            navController.navigate(GuildHallRoutes.gameLauncher(GameCatalog.HOKM_ID)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onClearLocalHistory = viewModel::clearLocalHokmHistory,
+                        onBack = { navController.popBackStack() },
                     )
                 }
 
@@ -1143,6 +1350,9 @@ fun GuildHallApp(
                         GameCatalog.RISK_ID -> riskUiState.savedLocalMatch
                         GameCatalog.DEAD_OF_WINTER_ID -> dowUiState.savedLocalMatch
                         GameCatalog.SHELEM_ID -> shelemUiState.savedLocalMatch
+                        GameCatalog.HOKM_ID -> hokmUiState.savedLocalMatch
+                        GameCatalog.HEARTS_ID -> heartsUiState.savedLocalMatch
+                        GameCatalog.HAFT_KHABIS_ID -> haftKhabisUiState.savedLocalMatch
                         else -> uiState.savedLocalMatch
                     }
                     GameLauncherScreen(
@@ -1181,6 +1391,21 @@ fun GuildHallApp(
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.SHELEM_PASS_AND_PLAY)
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
+                                GameCatalog.HOKM_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.HOKM_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.HOKM_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
+                                GameCatalog.HEARTS_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.HEARTS_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.HEARTS_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
+                                GameCatalog.HAFT_KHABIS_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.HAFT_KHABIS_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.HAFT_KHABIS_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
                         },
@@ -1199,6 +1424,15 @@ fun GuildHallApp(
                                     launchSingleTop = true
                                 }
                                 GameCatalog.SHELEM_ID -> navController.navigate(GuildHallRoutes.SHELEM_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.HOKM_ID -> navController.navigate(GuildHallRoutes.HOKM_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.HEARTS_ID -> navController.navigate(GuildHallRoutes.HEARTS_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.HAFT_KHABIS_ID -> navController.navigate(GuildHallRoutes.HAFT_KHABIS_TUTORIAL) {
                                     launchSingleTop = true
                                 }
                             }
@@ -1255,6 +1489,9 @@ fun GuildHallApp(
                                     GameCatalog.MARS_ID -> marsViewModel.startOnlineMatchAsHost(activeRoom)
                                     GameCatalog.DEAD_OF_WINTER_ID -> dowViewModel.startOnlineDowMatchAsHost(activeRoom)
                                     GameCatalog.SHELEM_ID -> shelemViewModel.startOnlineMatchAsHost(activeRoom)
+                                    GameCatalog.HOKM_ID -> hokmViewModel.startOnlineMatchAsHost(activeRoom)
+                                    GameCatalog.HEARTS_ID -> heartsViewModel.startOnlineMatchAsHost(activeRoom)
+                                    GameCatalog.HAFT_KHABIS_ID -> haftKhabisViewModel.startOnlineMatchAsHost(activeRoom)
                                     else -> viewModel.startOnlineMatchAsHost()
                                 }
                             }
@@ -1272,6 +1509,15 @@ fun GuildHallApp(
                                 }
                                 GameCatalog.SHELEM_ID -> if (shelemUiState.matchState != null) {
                                     navController.navigate(GuildHallRoutes.SHELEM_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.HOKM_ID -> if (hokmUiState.matchState != null) {
+                                    navController.navigate(GuildHallRoutes.HOKM_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.HEARTS_ID -> if (heartsUiState.matchState != null) {
+                                    navController.navigate(GuildHallRoutes.HEARTS_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.HAFT_KHABIS_ID -> if (haftKhabisUiState.matchState != null) {
+                                    navController.navigate(GuildHallRoutes.HAFT_KHABIS_MATCH) { launchSingleTop = true }
                                 }
                                 else -> if (uiState.gameState != null) {
                                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -1304,6 +1550,18 @@ fun GuildHallApp(
                                         overrideSeats = finalSeats,
                                     )
                                     GameCatalog.SHELEM_ID -> shelemViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.HOKM_ID -> hokmViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.HEARTS_ID -> heartsViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.HAFT_KHABIS_ID -> haftKhabisViewModel.startOnlineMatchAsHost(
                                         room = activeRoom,
                                         overrideSeats = finalSeats,
                                     )
@@ -1345,6 +1603,18 @@ fun GuildHallApp(
                         onSetShelemScoreSpreadWin = shelemViewModel::setScoreSpreadWinEnabled,
                         shelemTableTheme = shelemUiState.tableTheme,
                         onSelectShelemTableTheme = shelemViewModel::setTableTheme,
+                        hokmTargetScore = hokmUiState.targetScore,
+                        onSelectHokmTargetScore = hokmViewModel::setTargetScore,
+                        hokmAllowBaamPush = hokmUiState.allowBaamPush,
+                        onSetHokmAllowBaamPush = hokmViewModel::setAllowBaamPush,
+                        hokmAllowNoTrumpModes = hokmUiState.allowNoTrumpModes,
+                        onSetHokmAllowNoTrumpModes = hokmViewModel::setAllowNoTrumpModes,
+                        heartsTargetScore = heartsUiState.targetScore,
+                        onSelectHeartsTargetScore = heartsViewModel::setTargetScore,
+                        heartsJackOfDiamondsBonus = heartsUiState.jackOfDiamondsBonus,
+                        onSetHeartsJackOfDiamondsBonus = heartsViewModel::setJackOfDiamondsBonus,
+                        haftKhabisMatchMode = haftKhabisUiState.matchMode,
+                        onSelectHaftKhabisMatchMode = haftKhabisViewModel::setMatchMode,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -2024,6 +2294,382 @@ fun GuildHallApp(
                         },
                     )
                     if (shelemUiState.matchState?.phase == ShelemPhase.MATCH_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+                        EndGameAchievementPopupDialog(
+                            awards = uiState.pendingEndGameAwards,
+                            onDismiss = viewModel::dismissEndGameAwards,
+                        )
+                    }
+                }
+
+                composable(GuildHallRoutes.HOKM_TUTORIAL) {
+                    HokmTutorialScreen(
+                        onStartPractice = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.HOKM_ID))
+                            hokmViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.HOKM_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.HOKM_PASS_AND_PLAY) {
+                    HokmPassAndPlayLobbyScreen(
+                        uiState = hokmUiState,
+                        onSelectTargetScore = hokmViewModel::setTargetScore,
+                        onSetAllowNoTrumpModes = hokmViewModel::setAllowNoTrumpModes,
+                        onSetAllowBaamPush = hokmViewModel::setAllowBaamPush,
+                        onSelectBotDifficulty = hokmViewModel::setBotDifficulty,
+                        onSelectDeckSkin = hokmViewModel::setDeckSkin,
+                        onUpdateSeatName = { idx, name -> hokmViewModel.updatePassSeat(index = idx, name = name) },
+                        onToggleSeatBot = { idx ->
+                            val currentIsBot = hokmUiState.passAndPlaySeats.getOrNull(idx)?.isBot ?: true
+                            hokmViewModel.updatePassSeat(index = idx, isBot = !currentIsBot)
+                        },
+                        onSelectSeatDifficulty = { idx, diff -> hokmViewModel.updatePassSeat(index = idx, difficulty = diff) },
+                        onResumeSavedMatch = {
+                            if (hokmViewModel.resumeSavedLocalMatch()) {
+                                navController.navigate(GuildHallRoutes.HOKM_MATCH) { launchSingleTop = true }
+                            }
+                        },
+                        onDiscardSavedMatch = hokmViewModel::discardSavedLocalMatch,
+                        onStartMatch = {
+                            hokmViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.HOKM_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.HOKM_NEARBY) {
+                    HokmNearbyLobbyScreen(
+                        uiState = hokmUiState,
+                        nearbyState = hokmNearbyState,
+                        onHostTable = hokmViewModel::hostNearbyTable,
+                        onScanTables = hokmViewModel::scanNearbyTables,
+                        onConnectToTable = hokmViewModel::connectToNearbyTable,
+                        onStopNearby = hokmViewModel::stopNearbySession,
+                        onSelectTargetScore = hokmViewModel::setTargetScore,
+                        onSetAllowNoTrumpModes = hokmViewModel::setAllowNoTrumpModes,
+                        onSetAllowBaamPush = hokmViewModel::setAllowBaamPush,
+                        onSelectBotDifficulty = hokmViewModel::setBotDifficulty,
+                        onSelectDeckSkin = hokmViewModel::setDeckSkin,
+                        onToggleNearbyVoice = hokmViewModel::setNearbyVoiceChatEnabled,
+                        onStartMatchAsHost = {
+                            hokmViewModel.startNearbyMatchAsHost()
+                            navController.navigate(GuildHallRoutes.HOKM_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = {
+                            hokmViewModel.stopNearbySession()
+                            navController.popBackStack()
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.HOKM_MATCH) {
+                    val hokmRoom = uiState.activeOnlineRoom?.takeIf { it.gameId == GameCatalog.HOKM_ID }
+                    val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
+                    val isHostOfHokm = when (hokmUiState.matchState?.mode) {
+                        HokmPlayMode.PASS_AND_PLAY -> true
+                        HokmPlayMode.NEARBY -> hokmNearbyState.role == NearbyRole.HOST
+                        HokmPlayMode.ONLINE -> currentUid.isNotBlank() && hokmRoom?.hostUid == currentUid
+                        null -> false
+                    }
+                    HokmMatchWorkspaceScreen(
+                        uiState = hokmUiState,
+                        soundEnabled = uiState.soundEnabled,
+                        isCurrentUserHost = isHostOfHokm,
+                        roomChatState = uiState.roomChatState,
+                        currentUid = currentUid,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        onDispatchAction = hokmViewModel::dispatchAction,
+                        onDismissPrivacyCurtain = hokmViewModel::dismissPrivacyCurtain,
+                        onSelectDeckSkin = hokmViewModel::setDeckSkin,
+                        onClearError = hokmViewModel::clearError,
+                        onClearBanner = hokmViewModel::clearBanner,
+                        onClearDramaticCue = hokmViewModel::clearDramaticCue,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
+                        onMarkRoomChatRead = { viewModel.setRoomChatOpen(true) },
+                        onRestartLocalMatch = hokmViewModel::restartLocalMatch,
+                        onLeaveTable = {
+                            hokmViewModel.exitMatch()
+                            viewModel.clearOnlineRecoveryPointer()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.HOKM_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                }
+                            }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onTerminateHostMatch = {
+                            hokmViewModel.exitMatch()
+                            viewModel.terminateActiveOnlineRoomAsHost()
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onLeaveKeepOpen = if (hokmUiState.matchState?.mode == HokmPlayMode.ONLINE) {
+                            {
+                                hokmViewModel.exitMatch()
+                                viewModel.detachActiveOnlineRoomToBackground()
+                                navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                    if (hokmUiState.matchState?.phase == HokmPhase.MATCH_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+                        EndGameAchievementPopupDialog(
+                            awards = uiState.pendingEndGameAwards,
+                            onDismiss = viewModel::dismissEndGameAwards,
+                        )
+                    }
+                }
+
+                composable(GuildHallRoutes.HEARTS_TUTORIAL) {
+                    HeartsTutorialScreen(
+                        onPlayNow = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.HEARTS_ID))
+                            heartsViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.HEARTS_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.HEARTS_PASS_AND_PLAY) {
+                    HeartsPassAndPlayLobbyScreen(
+                        uiState = heartsUiState,
+                        onSelectPlayerCount = heartsViewModel::setPlayerCount,
+                        onSelectTargetScore = heartsViewModel::setTargetScore,
+                        onSetJackOfDiamondsBonus = heartsViewModel::setJackOfDiamondsBonus,
+                        onSelectBotDifficulty = heartsViewModel::setBotDifficulty,
+                        onSelectDeckSkin = heartsViewModel::setDeckSkin,
+                        onUpdateSeatName = { idx, name -> heartsViewModel.updatePassSeat(index = idx, name = name) },
+                        onToggleSeatBot = { idx ->
+                            val currentIsBot = heartsUiState.passAndPlaySeats.getOrNull(idx)?.isBot ?: true
+                            heartsViewModel.updatePassSeat(index = idx, isBot = !currentIsBot)
+                        },
+                        onSelectSeatDifficulty = { idx, diff -> heartsViewModel.updatePassSeat(index = idx, difficulty = diff) },
+                        onResumeSavedMatch = {
+                            if (heartsViewModel.resumeSavedLocalMatch()) {
+                                navController.navigate(GuildHallRoutes.HEARTS_MATCH) { launchSingleTop = true }
+                            }
+                        },
+                        onDiscardSavedMatch = heartsViewModel::discardSavedLocalMatch,
+                        onStartMatch = {
+                            heartsViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.HEARTS_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.HEARTS_NEARBY) {
+                    HeartsNearbyLobbyScreen(
+                        uiState = heartsUiState,
+                        nearbyState = heartsNearbyState,
+                        onHostTable = heartsViewModel::hostNearbyTable,
+                        onScanTables = heartsViewModel::scanNearbyTables,
+                        onConnectTable = heartsViewModel::connectToNearbyTable,
+                        onStopNearby = heartsViewModel::stopNearbySession,
+                        onSelectPlayerCount = heartsViewModel::setPlayerCount,
+                        onSelectTargetScore = heartsViewModel::setTargetScore,
+                        onSetJackOfDiamondsBonus = heartsViewModel::setJackOfDiamondsBonus,
+                        onSelectBotDifficulty = heartsViewModel::setBotDifficulty,
+                        onSelectDeckSkin = heartsViewModel::setDeckSkin,
+                        onToggleVoiceChat = heartsViewModel::setNearbyVoiceChatEnabled,
+                        onStartNearbyMatch = {
+                            heartsViewModel.startNearbyMatchAsHost()
+                            navController.navigate(GuildHallRoutes.HEARTS_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = {
+                            heartsViewModel.stopNearbySession()
+                            navController.popBackStack()
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.HEARTS_MATCH) {
+                    val heartsRoom = uiState.activeOnlineRoom?.takeIf { it.gameId == GameCatalog.HEARTS_ID }
+                    val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
+                    val isHostOfHearts = when (heartsUiState.matchState?.mode) {
+                        HeartsPlayMode.PASS_AND_PLAY -> true
+                        HeartsPlayMode.NEARBY -> heartsNearbyState.role == NearbyRole.HOST
+                        HeartsPlayMode.ONLINE -> currentUid.isNotBlank() && heartsRoom?.hostUid == currentUid
+                        null -> false
+                    }
+                    HeartsMatchWorkspaceScreen(
+                        uiState = heartsUiState,
+                        soundEnabled = uiState.soundEnabled,
+                        isCurrentUserHost = isHostOfHearts,
+                        roomChatState = uiState.roomChatState,
+                        currentUid = currentUid,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        onTogglePassCard = heartsViewModel::togglePassCard,
+                        onClearPassSelection = heartsViewModel::clearPassSelection,
+                        onConfirmPass = heartsViewModel::confirmPassSelection,
+                        onDispatchAction = heartsViewModel::dispatchAction,
+                        onDismissPrivacyCurtain = heartsViewModel::dismissPrivacyCurtain,
+                        onSelectDeckSkin = heartsViewModel::setDeckSkin,
+                        onClearError = heartsViewModel::clearError,
+                        onClearBanner = heartsViewModel::clearBanner,
+                        onClearDramaticCue = heartsViewModel::clearDramaticCue,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
+                        onMarkRoomChatRead = { viewModel.setRoomChatOpen(true) },
+                        onRestartLocalMatch = heartsViewModel::restartLocalMatch,
+                        onLeaveTable = {
+                            heartsViewModel.exitMatch()
+                            viewModel.clearOnlineRecoveryPointer()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.HEARTS_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                }
+                            }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onTerminateHostMatch = {
+                            heartsViewModel.exitMatch()
+                            viewModel.terminateActiveOnlineRoomAsHost()
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onLeaveKeepOpen = if (heartsUiState.matchState?.mode == HeartsPlayMode.ONLINE) {
+                            {
+                                heartsViewModel.exitMatch()
+                                viewModel.detachActiveOnlineRoomToBackground()
+                                navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                    if (heartsUiState.matchState?.phase == HeartsPhase.MATCH_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+                        EndGameAchievementPopupDialog(
+                            awards = uiState.pendingEndGameAwards,
+                            onDismiss = viewModel::dismissEndGameAwards,
+                        )
+                    }
+                }
+
+                composable(GuildHallRoutes.HAFT_KHABIS_TUTORIAL) {
+                    HaftKhabisTutorialScreen(
+                        onPlayNow = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.HAFT_KHABIS_ID))
+                            haftKhabisViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.HAFT_KHABIS_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.HAFT_KHABIS_PASS_AND_PLAY) {
+                    HaftKhabisPassAndPlayLobbyScreen(
+                        uiState = haftKhabisUiState,
+                        onSelectPlayerCount = haftKhabisViewModel::setPlayerCount,
+                        onSelectMatchMode = haftKhabisViewModel::setMatchMode,
+                        onSelectBotDifficulty = haftKhabisViewModel::setBotDifficulty,
+                        onSelectDeckSkin = haftKhabisViewModel::selectDeckSkin,
+                        onUpdateSeatName = haftKhabisViewModel::updateSeatName,
+                        onToggleSeatBot = haftKhabisViewModel::toggleSeatBot,
+                        onSelectSeatDifficulty = haftKhabisViewModel::setSeatDifficulty,
+                        onResumeSavedMatch = {
+                            if (haftKhabisViewModel.resumeSavedLocalMatch()) {
+                                navController.navigate(GuildHallRoutes.HAFT_KHABIS_MATCH) { launchSingleTop = true }
+                            }
+                        },
+                        onDiscardSavedMatch = haftKhabisViewModel::discardSavedLocalMatch,
+                        onStartMatch = {
+                            haftKhabisViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.HAFT_KHABIS_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.HAFT_KHABIS_NEARBY) {
+                    HaftKhabisNearbyLobbyScreen(
+                        uiState = haftKhabisUiState,
+                        nearbyState = haftKhabisNearbyState,
+                        onHostTable = haftKhabisViewModel::hostNearbyTable,
+                        onScanTables = haftKhabisViewModel::scanNearbyTables,
+                        onConnectTable = haftKhabisViewModel::connectToNearbyTable,
+                        onStopNearby = haftKhabisViewModel::stopNearbySession,
+                        onSelectPlayerCount = haftKhabisViewModel::setPlayerCount,
+                        onSelectMatchMode = haftKhabisViewModel::setMatchMode,
+                        onSelectBotDifficulty = haftKhabisViewModel::setBotDifficulty,
+                        onSelectDeckSkin = haftKhabisViewModel::selectDeckSkin,
+                        onToggleVoiceChat = haftKhabisViewModel::setNearbyVoiceChatEnabled,
+                        onStartNearbyMatch = {
+                            haftKhabisViewModel.startNearbyMatchAsHost()
+                            navController.navigate(GuildHallRoutes.HAFT_KHABIS_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = {
+                            haftKhabisViewModel.stopNearbySession()
+                            navController.popBackStack()
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.HAFT_KHABIS_MATCH) {
+                    val haftKhabisRoom = uiState.activeOnlineRoom?.takeIf { it.gameId == GameCatalog.HAFT_KHABIS_ID }
+                    val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
+                    val isHostOfHaftKhabis = when (haftKhabisUiState.matchState?.mode) {
+                        HaftKhabisPlayMode.PASS_AND_PLAY -> true
+                        HaftKhabisPlayMode.NEARBY -> haftKhabisNearbyState.role == NearbyRole.HOST
+                        HaftKhabisPlayMode.ONLINE -> currentUid.isNotBlank() && haftKhabisRoom?.hostUid == currentUid
+                        null -> false
+                    }
+                    HaftKhabisMatchWorkspaceScreen(
+                        uiState = haftKhabisUiState,
+                        soundEnabled = uiState.soundEnabled,
+                        isCurrentUserHost = isHostOfHaftKhabis,
+                        roomChatState = uiState.roomChatState,
+                        currentUid = currentUid,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        onDispatchAction = haftKhabisViewModel::dispatchAction,
+                        onDismissPrivacyCurtain = haftKhabisViewModel::dismissPrivacyCurtain,
+                        onSelectDeckSkin = haftKhabisViewModel::selectDeckSkin,
+                        onClearError = haftKhabisViewModel::clearError,
+                        onClearBanner = haftKhabisViewModel::clearBanner,
+                        onClearDramaticCue = haftKhabisViewModel::clearDramaticCue,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
+                        onMarkRoomChatRead = { viewModel.setRoomChatOpen(true) },
+                        onRestartLocalMatch = haftKhabisViewModel::restartLocalMatch,
+                        onLeaveTable = {
+                            haftKhabisViewModel.leaveActiveMatch()
+                            viewModel.clearOnlineRecoveryPointer()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.HAFT_KHABIS_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                }
+                            }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onTerminateHostMatch = {
+                            haftKhabisViewModel.leaveActiveMatch()
+                            viewModel.terminateActiveOnlineRoomAsHost()
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onLeaveKeepOpen = if (haftKhabisUiState.matchState?.mode == HaftKhabisPlayMode.ONLINE) {
+                            {
+                                haftKhabisViewModel.leaveActiveMatch()
+                                viewModel.detachActiveOnlineRoomToBackground()
+                                navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                    if (haftKhabisUiState.matchState?.phase == HaftKhabisPhase.MATCH_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
                         EndGameAchievementPopupDialog(
                             awards = uiState.pendingEndGameAwards,
                             onDismiss = viewModel::dismissEndGameAwards,
