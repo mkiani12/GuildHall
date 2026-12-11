@@ -173,5 +173,14 @@ class DowRoundFlowAndExileTest {
         assertTrue(exiledPlayer.isExiled)
         assertNotNull(exiledPlayer.exileObjectiveId)
         assertTrue(exiledPlayer.livingSurvivors().none { it.locationId == DowBoard.COLONY_ID })
+
+        // The log keeps the exile itself and appends the public verdict in the game's own wording.
+        assertTrue(afterP3.state.log.any { it.summary.contains("is exiled into the snow") })
+        val expectedVerdict = if (exiledPlayer.isBetrayer) {
+            "Exile verdict: ${exiledPlayer.name} was the Betrayer."
+        } else {
+            "Exile verdict: ${exiledPlayer.name} was not the Betrayer."
+        }
+        assertTrue(afterP3.state.log.any { it.summary == expectedVerdict })
     }
 }

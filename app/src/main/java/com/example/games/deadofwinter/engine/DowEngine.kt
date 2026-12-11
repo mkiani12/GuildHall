@@ -1472,6 +1472,17 @@ object DowEngine {
         )
         s = s.copy(exiledObjectiveDeck = remainingExiles.toMutableList())
         s = log(s, "${target.name} is exiled into the snow. The colony has lost a pair of hands and gained a suspect.", "VOTE")
+        // The exile verdict is public: once someone is out, the table learns whether they
+        // were the Betrayer (the game's own word for the traitor role).
+        s = log(
+            s,
+            if (target.isBetrayer) {
+                "Exile verdict: ${target.name} was the Betrayer."
+            } else {
+                "Exile verdict: ${target.name} was not the Betrayer."
+            },
+            "VOTE",
+        )
         val exiledNonBetrayers = s.players.count { it.isExiled && !it.isBetrayer }
         val collapsedFromInnocents = exiledNonBetrayers >= 2
         if (collapsedFromInnocents) {

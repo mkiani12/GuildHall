@@ -82,7 +82,7 @@ class DowRivalsSheetTest {
     }
 
     @Test
-    fun `rivals sheet keeps hands secret objectives and betrayer status private`() {
+    fun `rivals sheet keeps hands and secret objectives private before any exile`() {
         val state = createTwoPlayerState(seed = 812L)
         val strings = DowStrings(isPersian = false)
         val rival = state.playerById("p2")!!
@@ -144,8 +144,44 @@ class DowRivalsSheetTest {
         }
 
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("رقبا").assertIsDisplayed()
+        composeTestRule.onNodeWithText("بازیکنان").assertIsDisplayed()
         composeTestRule.onNodeWithText("فقط اطلاعات عمومی", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `exiled players carry an exile badge and the public betrayal verdict`() {
+        val base = createTwoPlayerState(seed = 815L)
+        val state = base.copy(
+            players = base.players.map { player ->
+                when (player.id) {
+                    "p1" -> player.copy(isExiled = true, isBetrayer = true)
+                    else -> player.copy(isExiled = true, isBetrayer = false)
+                }
+            },
+        )
+        val strings = DowStrings(isPersian = false)
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowRivalsSheet(
+                    state = state,
+                    viewingPlayerId = "p1",
+                    strings = strings,
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dow_rival_exile_badge_p1").assertExists()
+        composeTestRule.onNodeWithTag("dow_rival_traitor_badge_p1").assertExists()
+        composeTestRule.onNodeWithText(strings.rivalsBetrayer).assertExists()
+
+        composeTestRule.onNodeWithTag("dow_rivals_list")
+            .performScrollToNode(hasTestTag("dow_rival_card_p2"))
+        composeTestRule.onNodeWithTag("dow_rival_exile_badge_p2").assertExists()
+        composeTestRule.onNodeWithTag("dow_rival_traitor_badge_p2").assertExists()
+        composeTestRule.onNodeWithText(strings.rivalsNotBetrayer).assertExists()
     }
 
     @Test

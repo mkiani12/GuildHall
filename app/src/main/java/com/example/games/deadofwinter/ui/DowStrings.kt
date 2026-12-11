@@ -196,13 +196,13 @@ class DowStrings(val isPersian: Boolean) {
     // Rivals intel sheet — a read-only, public-information dossier of every seat.
     // ---------------------------------------------------------------------
 
-    val rivals: String get() = t("Rivals", "رقبا")
-    val rivalsOpen: String get() = t("Open rivals", "نمایش رقبا")
-    val rivalsDossier: String get() = t("Public dossier of every seat", "پرونده عمومی همه صندلی‌ها")
+    val rivals: String get() = t("Players", "بازیکنان")
+    val rivalsOpen: String get() = t("Open players", "نمایش بازیکنان")
+    val rivalsDossier: String get() = t("Public dossier of every player", "پرونده عمومی همه بازیکنان")
     val rivalsPublicOnly: String
         get() = t(
-            "Public information only. Hands, secret objectives, and loyalties stay hidden.",
-            "فقط اطلاعات عمومی. دست‌ها، اهداف پنهان و وفاداری‌ها پنهان می‌مانند.",
+            "Public information only. Hands and secret objectives stay hidden; an exile reveals only the verdict.",
+            "فقط اطلاعات عمومی. دست‌ها و اهداف پنهان مخفی می‌مانند؛ تبعید تنها حکم را برملا می‌کند.",
         )
     val rivalsYou: String get() = t("You", "شما")
     val rivalsFirst: String get() = t("First", "اول")
@@ -211,6 +211,9 @@ class DowStrings(val isPersian: Boolean) {
     val rivalsUpNext: String get() = t("Up next", "بعدی")
     val rivalsWaiting: String get() = t("Waiting", "در انتظار")
     val rivalsEliminated: String get() = t("Eliminated", "حذف‌شده")
+    val rivalsExiled: String get() = t("Exiled", "تبعیدشده")
+    val rivalsBetrayer: String get() = t("Betrayer", "خیانتکار")
+    val rivalsNotBetrayer: String get() = t("Not the Betrayer", "خیانتکار نبود")
     val rivalsRosterEmpty: String
         get() = t("No survivors remain on this roster.", "هیچ بازمانده‌ای در این فهرست نمانده است.")
     val rivalsActionDice: String get() = t("Unused dice", "تاس‌های باقی")

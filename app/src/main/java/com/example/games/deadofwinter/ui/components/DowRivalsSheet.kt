@@ -127,7 +127,8 @@ fun DowRivalsLauncherButton(
  * Privacy contract:
  * - hands are rendered as a COUNT only; card identities never leave the viewer's own hand UI;
  * - [DowPlayerState.secretObjectiveId] and [DowPlayerState.exileObjectiveId] are never resolved;
- * - [DowPlayerState.isBetrayer] is never read, so betrayer status cannot leak;
+ * - [DowPlayerState.isBetrayer] is read only for an already-exiled seat, because exile publicly
+ *   reveals the verdict ("Betrayer" / "Not the Betrayer"); before exile it is never read;
  * - only the four public ledger counters asked for (survivors lost, zombies killed, items found,
  *   crisis cards contributed) are surfaced — no betrayal/sabotage telemetry.
  */
@@ -587,10 +588,27 @@ private fun DowRivalCard(
                             )
                         }
                         if (player.isExiled) {
-                            DowRivalsTagPill(
-                                text = strings.exile,
-                                accent = DeadOfWinterPalette.ExilePurple,
-                            )
+                            Box(modifier = Modifier.testTag("dow_rival_exile_badge_${player.id}")) {
+                                DowRivalsTagPill(
+                                    text = strings.rivalsExiled,
+                                    accent = DeadOfWinterPalette.ExilePurple,
+                                )
+                            }
+                            // Exile is public: the table learns the verdict, not the objective text.
+                            Box(modifier = Modifier.testTag("dow_rival_traitor_badge_${player.id}")) {
+                                DowRivalsTagPill(
+                                    text = if (player.isBetrayer) {
+                                        strings.rivalsBetrayer
+                                    } else {
+                                        strings.rivalsNotBetrayer
+                                    },
+                                    accent = if (player.isBetrayer) {
+                                        DeadOfWinterPalette.BiohazardCrimson
+                                    } else {
+                                        DeadOfWinterPalette.MoraleSafeJade
+                                    },
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.weight(1f))
                         Text(

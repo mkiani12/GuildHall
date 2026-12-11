@@ -811,6 +811,25 @@ private fun ExileVerdictBody(
                 style = MaterialTheme.typography.bodySmall,
                 color = DeadOfWinterPalette.WeatheredInk,
             )
+            if (verdict.exiled) {
+                val wasBetrayer = state.playerById(verdict.targetPlayerId)?.isBetrayer == true
+                Text(
+                    text = if (wasBetrayer) {
+                        strings.t(
+                            "The exile reveals their secret objective: ${verdict.targetPlayerName} was the Betrayer.",
+                            "تبعید هدف پنهان را برملا کرد: ${verdict.targetPlayerName} خیانتکار بود.",
+                        )
+                    } else {
+                        strings.t(
+                            "The exile reveals their secret objective: ${verdict.targetPlayerName} was not the Betrayer.",
+                            "تبعید هدف پنهان را برملا کرد: ${verdict.targetPlayerName} خیانتکار نبود.",
+                        )
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                    color = if (wasBetrayer) DeadOfWinterPalette.BiohazardCrimson else ImperialJade,
+                    modifier = Modifier.testTag("dow_exile_verdict_betrayer"),
+                )
+            }
             if (verdict.moraleCollapsedFromInnocents) {
                 Text(
                     text = strings.t(
