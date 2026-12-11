@@ -541,16 +541,22 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             ?: match.activePlayer()?.livingSurvivors()?.firstOrNull()
     }
 
-    fun moveSelected(destinationId: String, fuelItemId: String? = null) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.MOVE,
-            survivorId = _uiState.value.selectedSurvivorId,
-            destinationId = destinationId,
-            itemId = fuelItemId,
-            autoPick = false,
-        ),
-    )
+    fun moveSelected(destinationId: String, fuelItemId: String? = null) {
+        // Tapping a location without a previously selected survivor used to send a null id,
+        // which the engine rejected behind the open inspector: it looked like nothing happened.
+        val survivorId = _uiState.value.selectedSurvivorId
+            ?: selectedSurvivor()?.instanceId
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.MOVE,
+                survivorId = survivorId,
+                destinationId = destinationId,
+                itemId = fuelItemId,
+                autoPick = false,
+            ),
+        )
+    }
 
     fun attackZombie() {
         val (_, viewer) = viewerForDieChoice() ?: return
@@ -1054,7 +1060,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 gameState = next,
                 viewingPlayerId = viewer,
                 privacyCurtainForPlayerId = curtain,
-                bannerMessage = null,
+                bannerMessage = when {
+                    sourceAction?.actionType == DowActionTypes.PLAY_ITEM &&
+                        (next.activePlayer()?.freeMoves ?: 0) > 0 ->
+                        "Fuel spent — a free quiet move is ready. Open a location and tap Travel."
+                    else -> null
+                },
                 selectedDieIndex = -1,
                 selectedCardIds = emptyList(),
                 lastRolls = outcome.rolls,

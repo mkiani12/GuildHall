@@ -559,6 +559,27 @@ fun DowCommandDeckPanel(
                 )
             }
 
+            // A banked free move (from a fuel card) must be visible, otherwise the card
+            // simply disappears from hand with no explanation.
+            if ((viewer?.freeMoves ?: 0) > 0) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = DeadOfWinterPalette.FrostTableSlate,
+                    border = BorderStroke(1.dp, DeadOfWinterPalette.SymbolFuel),
+                    modifier = Modifier.testTag("dow_free_move_chip"),
+                ) {
+                    Text(
+                        text = strings.t(
+                            "Free quiet move ready — pick a location",
+                            "یک حرکت بی‌صدای آماده دارید — یک مکان انتخاب کنید",
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = DeadOfWinterPalette.SymbolFuel,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
             // 2. TAB SWITCHER — four equal chips with no help tip sharing the row, so each chip
             // gets ~93dp on a 412dp screen (~77dp after the chip's 8dp side padding).
             val deckChipLabelStyle = MaterialTheme.typography.labelSmall.copy(

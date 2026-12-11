@@ -157,6 +157,22 @@ fun DowLocationInspectorDialog(
 
     val survivorHere = selectedSurvivor != null && selectedSurvivor.locationId == locationId && !selectedSurvivor.isDead
     val canMoveHere = isMyTurn && selectedSurvivor != null && !selectedSurvivor.isDead && selectedSurvivor.locationId != locationId
+    // The inspector must never hide the move action silently: when it cannot run, it says why.
+    val canMoveNow = canMoveHere && selectedSurvivor?.movedThisTurn == false
+    val moveBlockedReason = when {
+        !isMyTurn -> strings.t("Not your turn.", "نوبت شما نیست.")
+        selectedSurvivor == null -> strings.t(
+            "Select one of your survivors on the board first.",
+            "ابتدا یکی از بازمانده‌های خود را روی تخته انتخاب کنید.",
+        )
+        selectedSurvivor.isDead -> strings.t("That survivor is dead.", "این بازمانده مرده است.")
+        survivorHere -> strings.t("This survivor is already here.", "این بازمانده همین‌جاست.")
+        selectedSurvivor.movedThisTurn -> strings.t(
+            "This survivor already moved this turn.",
+            "این بازمانده در این نوبت حرکت کرده است.",
+        )
+        else -> null
+    }
     val selectedSurvivorDef = selectedSurvivor?.let { DowContent.survivorById(it.cardId) }
     val hasSelectedDie = selectedDieValue != null
     val zombiesHere = if (isColony) state.colony.entranceZombies.sum() else (locState?.zombies ?: 0)
@@ -408,13 +424,14 @@ fun DowLocationInspectorDialog(
                     BrassOrnamentDivider()
 
                     // Contextual Tactical Actions
-                    if (canMoveHere) {
+                    if (isMyTurn && selectedSurvivor != null && !survivorHere) {
                         BeveledLacquerCtaButton(
                             onClick = {
                                 haptics.milestoneConfirm()
                                 onMoveHere(locationId, null)
                                 onDismiss()
                             },
+                            enabled = canMoveNow,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
@@ -435,6 +452,7 @@ fun DowLocationInspectorDialog(
                                     onMoveHere(locationId, fuelCardId)
                                     onDismiss()
                                 },
+                                enabled = canMoveNow,
                                 colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.SymbolFuel),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -451,12 +469,27 @@ fun DowLocationInspectorDialog(
                             }
                         }
                         Text(
-                            text = strings.t(
+                            text = moveBlockedReason ?: strings.t(
                                 "Moving rolls the 12-sided Exposure Die unless protected by Fuel or an ability.",
                                 "حرکت باعث پرتاب تاس ۱۲وجهی خطرات می‌شود مگر اینکه سوخت یا توانایی داشته باشید.",
                             ),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (moveBlockedReason != null) {
+                                DeadOfWinterPalette.BiohazardCrimson
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.testTag("dow_inspector_move_reason"),
+                        )
+                    } else if (isMyTurn && selectedSurvivor == null) {
+                        Text(
+                            text = strings.t(
+                                "Select one of your survivors, then open a location to move there.",
+                                "یکی از بازمانده‌های خود را انتخاب کنید، سپس مکانی را برای حرکت باز کنید.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DeadOfWinterPalette.BiohazardCrimson,
+                            modifier = Modifier.testTag("dow_inspector_no_survivor_hint"),
                         )
                     } else if (isMyTurn && survivorHere && selectedSurvivor != null) {
                         // Search with Noise Boost selector (outer locations only)
