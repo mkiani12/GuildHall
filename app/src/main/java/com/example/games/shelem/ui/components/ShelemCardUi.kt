@@ -108,7 +108,9 @@ fun ShelemPlayingCard(
         isSelectedForBury -> ShelemPalette.SelectedLiftCyan
         isHighlighted -> ShelemPalette.LegalGlowGold
         isPlayableReady -> ShelemPalette.LegalGlowGold
-        isWidowPicked -> ShelemPalette.LegalGlowGold.copy(alpha = 0.88f)
+        // Widow cards use a non-gameplay rim: LegalGlowGold already means "legal to play",
+        // so reusing it here would make one colour mean two things on the declarer's turn.
+        isWidowPicked -> ShelemPalette.FiligreeGoldBright
         card.isSpecial -> when (card.kind) {
             ShelemCardKind.BARCODE -> ShelemPalette.BarcodeAccent
             ShelemCardKind.JOKER_RED -> ShelemPalette.JokerRedAccent
@@ -796,7 +798,7 @@ fun ShelemFannedHand(
                                 // Small widow badge: these cards joined the hand from the dealt widow.
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
-                                    color = ShelemPalette.LegalGlowGold,
+                                    color = ShelemPalette.FiligreeGoldBright,
                                     border = BorderStroke(0.7.dp, ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.65f)),
                                     shadowElevation = 2.dp,
                                     modifier = Modifier

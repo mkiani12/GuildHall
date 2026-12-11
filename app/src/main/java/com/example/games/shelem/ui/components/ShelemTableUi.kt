@@ -1,6 +1,11 @@
 package com.example.games.shelem.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -73,6 +78,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -200,11 +206,28 @@ fun ShelemContractRiskRibbon(
     val opponentLivePoints = if (viewerOnDeclaringSide) liveDefending else liveDeclaring
     val liveTotal = viewerLivePoints + opponentLivePoints
     val viewerShareTarget = if (liveTotal <= 0) 0.5f else viewerLivePoints.toFloat() / liveTotal
+    // Tricks land often, so this stays snappy: a strong ease-out under 200ms. The value
+    // retargets from its current position, so a new trick mid-tween reverses cleanly.
     val viewerShare by animateFloatAsState(
         targetValue = viewerShareTarget,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            durationMillis = 180,
+            easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
+        ),
         label = "shelem_live_score_share",
     )
+    // Colour each side by its role, not by the viewer: gold always means declaring,
+    // emerald always means defending, matching the contract pills above.
+    val viewerBarColor = if (viewerOnDeclaringSide) {
+        ShelemPalette.DeclarerCrownGold
+    } else {
+        ShelemPalette.PartnerEmerald
+    }
+    val opponentBarColor = if (viewerOnDeclaringSide) {
+        ShelemPalette.PartnerEmerald
+    } else {
+        ShelemPalette.DeclarerCrownGold
+    }
     val lastSummary = state.lastRoundSummary ?: state.roundHistory.lastOrNull()
     val lastHandDeltas = lastSummary?.let { summary ->
         val declaringTeam = summary.declaringTeam.coerceIn(0, 1)
@@ -470,7 +493,7 @@ fun ShelemContractRiskRibbon(
                     Text(
                         text = "${strings.yourSide} ${strings.digits(viewerLivePoints)}",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Black),
-                        color = ShelemPalette.DeclarerCrownGold,
+                        color = viewerBarColor,
                         maxLines = 1,
                     )
                     Box(
@@ -482,28 +505,46 @@ fun ShelemContractRiskRibbon(
                             .border(0.7.dp, ShelemPalette.HudPillBorder, RoundedCornerShape(999.dp))
                             .testTag("shelem_live_side_progress_bar"),
                     ) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(viewerShare.coerceIn(0.02f, 0.98f))
-                                    .fillMaxHeight()
-                                    .background(ShelemPalette.DeclarerCrownGold),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight((1f - viewerShare).coerceIn(0.02f, 0.98f))
-                                    .fillMaxHeight()
-                                    .background(ShelemPalette.PartnerEmerald.copy(alpha = 0.9f)),
-                            )
-                        }
+                        // Scale on the compositor instead of animating layout weights:
+                        // this bar retargets on every trick and must not re-measure.
+                        val share = viewerShare.coerceIn(0.02f, 0.98f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = share
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
+                                .background(viewerBarColor),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = 1f - share
+                                    transformOrigin = TransformOrigin(1f, 0.5f)
+                                }
+                                .background(opponentBarColor.copy(alpha = 0.9f)),
+                        )
                     }
                     Text(
                         text = "${strings.opponents} ${strings.digits(opponentLivePoints)}",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Black),
-                        color = ShelemPalette.PartnerEmerald,
+                        color = opponentBarColor,
                         maxLines = 1,
                     )
-                    if (lastHandDeltas != null) {
+                }
+
+                // Last-hand chip lives on its own line so its arrival never re-measures the bar.
+                AnimatedVisibility(
+                    visible = lastHandDeltas != null,
+                    enter = fadeIn(tween(durationMillis = 150)) +
+                        scaleIn(initialScale = 0.95f, animationSpec = tween(durationMillis = 150)),
+                    exit = fadeOut(tween(durationMillis = 120)),
+                    modifier = Modifier.padding(top = 3.dp),
+                ) {
+                    val deltas = lastHandDeltas
+                    if (deltas != null) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = ShelemPalette.HudPillDark,
@@ -511,7 +552,7 @@ fun ShelemContractRiskRibbon(
                             modifier = Modifier.testTag("shelem_last_hand_chip"),
                         ) {
                             Text(
-                                text = "${strings.lastHandChip} ${signed(lastHandDeltas.first)}/${signed(lastHandDeltas.second)}",
+                                text = "${strings.lastHandChip} ${signed(deltas.first)}/${signed(deltas.second)}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold),
                                 color = ShelemPalette.FiligreeGoldBright,
                                 maxLines = 1,
