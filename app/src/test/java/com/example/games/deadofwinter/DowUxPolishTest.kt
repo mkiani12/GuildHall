@@ -39,6 +39,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
@@ -331,5 +332,90 @@ class DowUxPolishTest {
         assertFalse(vm.uiState.value.settings.actionFocusEnabled)
         vm.setActionFocusEnabled(true)
         assertTrue(vm.uiState.value.settings.actionFocusEnabled)
+    }
+
+    @Test
+    fun zeroCostRerollAbilityStillRequiresAnExplicitDie() {
+        val base = match()
+        val p1 = base.players.first()
+        val target = p1.survivors.first()
+        val withBernadette = base.copy(
+            players = listOf(
+                p1.copy(
+                    unusedDice = listOf(6, 3),
+                    dice = emptyList(),
+                    survivors = p1.survivors.map { survivor ->
+                        if (survivor.instanceId == target.instanceId) {
+                            survivor.copy(
+                                cardId = "bernadette_wilson",
+                                isDead = false,
+                                abilityUsedThisRound = false,
+                            )
+                        } else {
+                            survivor
+                        }
+                    },
+                ),
+            ) + base.players.drop(1),
+        )
+
+        val noDie = DowEngine.applyAction(
+            withBernadette,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.USE_ABILITY,
+                survivorId = target.instanceId,
+                dieIndex = -1,
+            ),
+            random = Random(3L),
+        )
+        assertFalse("A free reroll must still demand a chosen die", noDie.accepted)
+
+        val withDie = DowEngine.applyAction(
+            withBernadette,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.USE_ABILITY,
+                survivorId = target.instanceId,
+                dieIndex = 0,
+            ),
+            random = Random(3L),
+        )
+        assertTrue("Choosing a die lets the free reroll resolve", withDie.accepted)
+    }
+
+    @Test
+    fun crossroadsLogsStayPrivateToTheActivePlayer() {
+        val state = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = 5L, crossroadsEnabled = true),
+            sessionId = "dow_crossroads_private",
+        )
+        val activeId = state.players.first().id
+        val triggered = DowEngine.drawOrEvaluateCrossroadsWatch(
+            state.copy(activeCrossroads = null, drawnCrossroadsId = null, crossroadsDeck = listOf("christmas", "car_crash")),
+            rng = Random(9L),
+        )
+        assertTrue(triggered.accepted)
+        assertEquals("christmas", triggered.state.activeCrossroads?.cardId)
+        val triggerLog = triggered.state.log.last { it.category == "CROSSROADS" }
+        assertEquals("Trigger text must be private to its owner", activeId, triggerLog.privateToPlayerId)
+
+        val resolved = DowEngine.applyAction(
+            triggered.state,
+            DowAction(
+                senderId = activeId,
+                actionType = DowActionTypes.RESOLVE_CROSSROADS,
+                optionIndex = 0,
+            ),
+            random = Random(11L),
+        )
+        assertTrue(resolved.accepted)
+        val resolveLog = resolved.state.log.last { it.category == "CROSSROADS" }
+        assertEquals("Resolution text must stay private", activeId, resolveLog.privateToPlayerId)
     }
 }

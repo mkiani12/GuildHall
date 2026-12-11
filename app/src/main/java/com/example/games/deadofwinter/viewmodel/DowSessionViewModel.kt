@@ -745,10 +745,15 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 viewer?.survivorById(survivorId)
             }
         val def = survivor?.let { DowContent.survivorById(it.cardId) }
-        val die = if (def != null && def.abilityCost > 0) {
-            requireSelectedDie(def.abilityCost, def.name) ?: return
-        } else {
-            -1
+        // A reroll ability always targets one specific unused die, even when it is free.
+        // Forwarding -1 for a zero-cost reroll leaves the engine with nothing to reroll.
+        val die = when {
+            def == null -> -1
+            def.abilityKind == DowAbilityKind.REROLL_DIE -> {
+                requireSelectedDie(1, def.name) ?: return
+            }
+            def.abilityCost > 0 -> requireSelectedDie(def.abilityCost, def.name) ?: return
+            else -> -1
         }
         sendLocalAction(
             DowAction(

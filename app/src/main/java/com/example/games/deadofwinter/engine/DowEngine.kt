@@ -2749,7 +2749,12 @@ object DowEngine {
                         triggeredByAction = eval.criteria.triggerType.name,
                     ),
                 )
-                s = log(s, "Crossroads triggered: ${armedCard.titleEn}. Choose your path.", "CROSSROADS")
+                s = log(
+                    s,
+                    "Crossroads triggered: ${armedCard.titleEn}. Choose your path.",
+                    "CROSSROADS",
+                    privateToPlayerId = active.id,
+                )
             }
         }
         if (random is DowRng) {
@@ -2770,7 +2775,12 @@ object DowEngine {
         val eval = DowCrossroadsEngine.evaluateActionTrigger(state, card, context)
         if (!eval.matched) return state
         var s = state.copy(activeCrossroads = DowActiveCrossroads(card.id, state.activePlayer()?.id ?: "", context.actionType))
-        s = log(s, "Crossroads: ${card.titleEn}. Choose your path.", "CROSSROADS")
+        s = log(
+            s,
+            "Crossroads: ${card.titleEn}. Choose your path.",
+            "CROSSROADS",
+            privateToPlayerId = s.activePlayer()?.id,
+        )
         return s
     }
 
@@ -2786,7 +2796,12 @@ object DowEngine {
         var s = state.copy(activeCrossroads = null, drawnCrossroadsId = null, crossroadsDiscard = (state.crossroadsDiscard + card.id).takeLast(40))
         val player = s.playerById(active.playerId) ?: return reject(state, "The active player is gone.")
         val survivor = player.survivorById(survivorId) ?: player.livingSurvivors().firstOrNull()
-        s = log(s, "Crossroads resolved: ${option.labelEn}. ${option.resultEn}", "CROSSROADS")
+        s = log(
+            s,
+            "Crossroads resolved: ${option.labelEn}. ${option.resultEn}",
+            "CROSSROADS",
+            privateToPlayerId = active.playerId,
+        )
         option.effects.forEach { effect ->
             s = applyCrossroadsEffect(s, player, survivor, effect, random)
         }
