@@ -696,7 +696,7 @@ private fun ShelemMatchSettingsModal(
         // 3. Target Score
         GuildMenuSectionHeader(title = if (strings.isPersian) "امتیاز هدف مسابقه" else "TARGET SCORE")
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(330, 660, 1165).forEach { score ->
+            uiState.rules.recommendedTargetScores.forEach { score ->
                 FilterChip(
                     selected = uiState.selectedTargetScore == score,
                     onClick = { onSelectTargetScore(score) },

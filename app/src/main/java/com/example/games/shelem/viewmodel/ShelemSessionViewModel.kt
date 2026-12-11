@@ -238,9 +238,17 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
 
     fun setSelectedPlayerCount(count: ShelemPlayerCount) {
         _uiState.update { current ->
-            val rules = rulesFor(count, current.selectedDeckVariant, current.selectedTargetScore)
+            val target = syncedTargetScore(
+                oldCount = current.selectedPlayerCount,
+                oldVariant = current.selectedDeckVariant,
+                currentTarget = current.selectedTargetScore,
+                newCount = count,
+                newVariant = current.selectedDeckVariant,
+            )
+            val rules = rulesFor(count, current.selectedDeckVariant, target)
             current.copy(
                 selectedPlayerCount = count,
+                selectedTargetScore = target,
                 rules = rules,
                 passAndPlaySeats = adjustSeats(
                     current.passAndPlaySeats,
@@ -255,11 +263,39 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
 
     fun setSelectedDeckVariant(variant: ShelemDeckVariant) {
         _uiState.update { current ->
+            val target = syncedTargetScore(
+                oldCount = current.selectedPlayerCount,
+                oldVariant = current.selectedDeckVariant,
+                currentTarget = current.selectedTargetScore,
+                newCount = current.selectedPlayerCount,
+                newVariant = variant,
+            )
             current.copy(
                 selectedDeckVariant = variant,
-                rules = rulesFor(current.selectedPlayerCount, variant, current.selectedTargetScore),
+                selectedTargetScore = target,
+                rules = rulesFor(current.selectedPlayerCount, variant, target),
             )
         }
+    }
+
+    /**
+     * Keeps the chosen match length (short / standard / long) when the table's point pool
+     * changes, e.g. switching a four-player table to jokers moves 330/660/990 to 400/800/1200.
+     */
+    private fun syncedTargetScore(
+        oldCount: ShelemPlayerCount,
+        oldVariant: ShelemDeckVariant,
+        currentTarget: Int,
+        newCount: ShelemPlayerCount,
+        newVariant: ShelemDeckVariant,
+    ): Int {
+        val oldTiers = ShelemRules(playerCount = oldCount, deckVariant = oldVariant)
+            .recommendedTargetScores
+        val tierIndex = oldTiers.indexOf(currentTarget)
+        if (tierIndex < 0) return currentTarget
+        return ShelemRules(playerCount = newCount, deckVariant = newVariant)
+            .recommendedTargetScores
+            .getOrElse(tierIndex) { currentTarget }
     }
 
     fun setSelectedTargetScore(score: Int) {

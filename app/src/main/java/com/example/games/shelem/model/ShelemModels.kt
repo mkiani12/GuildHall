@@ -377,8 +377,13 @@ data class ShelemRules(
     val fivePlayerCouldPartner: Boolean
         get() = playerCount == ShelemPlayerCount.FIVE && fivePlayerPartnerEnabled
 
+    /**
+     * Short / standard / long match targets, scaled to the live points on this table:
+     * 2x, 4x and 6x [totalPoints]. A four-player joker table carries 200 points, so its
+     * long match lands on 1200; a classic 165-point table lands on 330 / 660 / 990.
+     */
     val recommendedTargetScores: List<Int>
-        get() = listOf(330, 660, 1165)
+        get() = TARGET_TIER_MULTIPLIERS.map { tier -> totalPoints * tier }
 
     fun tableSummaryEn(): String = buildString {
         append(playerCount.seats)
@@ -408,7 +413,9 @@ data class ShelemRules(
         const val MINIMUM_BID = 100
         const val FOUR_PLAYER_JOKER_MINIMUM_BID = 120
         const val DEFAULT_BID_STEP = 5
-        const val DEFAULT_TARGET_SCORE = 1165
+        const val DEFAULT_TARGET_SCORE = 990
+        /** Short, standard and long match lengths as multiples of the table's points. */
+        val TARGET_TIER_MULTIPLIERS = listOf(2, 4, 6)
         const val FREEZE_MARGIN = 200
         const val DEFAULT_TABLE_FELT_ID = "PERSIAN_EMERALD"
 

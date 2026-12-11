@@ -19,6 +19,36 @@ import org.junit.Test
 class ShelemRulesTest {
 
     @Test
+    fun targetScoresScaleWithTheTablePointPool() {
+        // 2x / 4x / 6x the live points: a joker table carries 35 more points than classic,
+        // so its long match is 1200 on four players instead of 990.
+        assertEquals(
+            listOf(330, 660, 990),
+            ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC).recommendedTargetScores,
+        )
+        assertEquals(
+            listOf(400, 800, 1200),
+            ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS).recommendedTargetScores,
+        )
+        assertEquals(
+            listOf(350, 700, 1050),
+            ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.CLASSIC).recommendedTargetScores,
+        )
+        assertEquals(
+            listOf(430, 860, 1290),
+            ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS).recommendedTargetScores,
+        )
+        assertEquals(
+            listOf(360, 720, 1080),
+            ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.CLASSIC).recommendedTargetScores,
+        )
+        assertEquals(
+            listOf(430, 860, 1290),
+            ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS).recommendedTargetScores,
+        )
+    }
+
+    @Test
     fun fourPlayerOpeningBidFollowsTheDeckWhileThreeAndFiveStayConfigurable() {
         val fourClassic = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC)
         val fourJokers = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
