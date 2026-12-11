@@ -13,6 +13,10 @@ import androidx.compose.ui.unit.DpRect
 import com.example.core.theme.GuildHallTheme
 import com.example.games.shelem.engine.ShelemAction
 import com.example.games.shelem.engine.ShelemEngine
+import com.example.games.shelem.model.ShelemPhase
+import com.example.games.shelem.model.ShelemBiddingRules
+import com.example.games.shelem.engine.ShelemBotEngine
+import androidx.compose.ui.test.assertTextContains
 import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemCard
@@ -581,6 +585,70 @@ class ShelemUiAndWorkspaceTest {
         composeTestRule.onNodeWithTag("shelem_scoreboard_tab_last").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("shelem_last_hand_content", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithText("Hand 1", substring = true).assertExists()
+    }
+
+    @Test
+    fun partnerPickerShowsEachCandidatesFinalBid() {
+        var state = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS),
+                seats = List(5) { index ->
+                    ShelemSeatDraft("p$index", "P$index", isBot = index != 0)
+                },
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_partner_bids",
+            random = Random(61L),
+        )
+        // Seat A opens 100, seat B raises 105 and wins; everyone else passes.
+        val opener = state.bidding!!.currentSeat
+        state = ShelemEngine.placeBid(state, opener, 100).state
+        val declarer = state.bidding!!.currentSeat
+        state = ShelemEngine.placeBid(state, declarer, 105).state
+        var guard = 0
+        while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
+            val current = state.bidding!!.currentSeat
+            if (current == declarer) break
+            state = ShelemEngine.passBid(state, current).state
+        }
+        // Widow first, then the partner call.
+        state = ShelemEngine.discardWidow(
+            state,
+            declarer,
+            ShelemBotEngine.chooseDiscard(state, declarer),
+        ).state
+        assertEquals(ShelemPhase.PARTNER_SELECTION, state.phase)
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                com.example.games.shelem.ui.components.ShelemFloatingActionDock(
+                    state = state,
+                    viewerSeat = declarer,
+                    canAct = true,
+                    bidDraft = ShelemBiddingRules.open(state.rules, state.bidding?.highestBid ?: 0),
+                    onBidDraftChange = {},
+                    onSubmitBid = {},
+                    onPassBid = {},
+                    onProposePartner = {},
+                    onGoSolo = {},
+                    onRespondPartner = {},
+                    selectedBuryIds = emptySet(),
+                    onConfirmBury = {},
+                    onDeclareSoloTrump = {},
+                    raisedCard = null,
+                    onPlayRaisedCard = {},
+                    strings = com.example.games.shelem.ui.ShelemStringBundle(false),
+                )
+            }
+        }
+
+        // Opener's final bid is visible on their candidate card...
+        composeTestRule.onNodeWithTag("shelem_partner_bid_$opener", useUnmergedTree = true)
+            .assertTextContains("Bid 100")
+        // ...and a seat that only passed is labelled as such.
+        val passer = (0 until 5).first { it != declarer && it != opener }
+        composeTestRule.onNodeWithTag("shelem_partner_bid_$passer", useUnmergedTree = true)
+            .assertTextContains("Passed")
     }
 
     @Test

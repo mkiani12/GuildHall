@@ -2558,11 +2558,38 @@ fun ShelemFloatingActionDock(
                                             ringColor = ShelemPalette.PartnerEmerald,
                                             size = 24.dp,
                                         )
-                                        Text(
-                                            text = candidate.name,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = IvoryCardSurface,
-                                        )
+                                        // Who to partner with depends on how the auction went, so each
+                                        // candidate shows their final bid (or Pass) right here.
+                                        val lastBid = state.bidding?.latestBidForSeat(candidate.seat)
+                                        val passedOnly = lastBid == null &&
+                                            state.bidding?.hasPassed(candidate.seat) == true
+                                        val bidLabel = when {
+                                            lastBid != null -> if (strings.isPersian) {
+                                                "پیشنهاد ${strings.digits(lastBid)}"
+                                            } else {
+                                                "Bid $lastBid"
+                                            }
+                                            passedOnly -> if (strings.isPersian) "پاس" else "Passed"
+                                            else -> "—"
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text(
+                                                text = candidate.name,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = IvoryCardSurface,
+                                            )
+                                            Text(
+                                                text = bidLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                                                color = if (lastBid != null) {
+                                                    ShelemPalette.FiligreeGoldBright
+                                                } else {
+                                                    IvoryCardSurface.copy(alpha = 0.6f)
+                                                },
+                                                maxLines = 1,
+                                                modifier = Modifier.testTag("shelem_partner_bid_${candidate.seat}"),
+                                            )
+                                        }
                                     }
                                 }
                             }
