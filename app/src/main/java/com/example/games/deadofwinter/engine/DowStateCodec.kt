@@ -77,6 +77,9 @@ object DowStateCodec {
             destinationId = payload["destinationId"] as? String,
             dieIndex = (payload["dieIndex"] as? Number)?.toInt() ?: -1,
             secondDieIndex = (payload["secondDieIndex"] as? Number)?.toInt() ?: -1,
+            dieIndices = (payload["dieIndices"] as? List<*>)
+                ?.mapNotNull { (it as? Number)?.toInt() }
+                ?: emptyList(),
             itemId = payload["itemId"] as? String,
             cardIds = (payload["cardIds"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
             noise = (payload["noise"] as? Number)?.toInt() ?: 0,

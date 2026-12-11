@@ -65,6 +65,7 @@ import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.games.deadofwinter.ui.components.DowStoryObjectiveDialog
+import com.example.games.deadofwinter.ui.components.DowAbilityDicePickerDialog
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
@@ -72,7 +73,9 @@ import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.games.chinatown.model.GameMode
 import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowBetrayalEngine
+import com.example.games.deadofwinter.engine.DowDiceSystem
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowPlayerState
@@ -1012,6 +1015,25 @@ fun DowMatchWorkspaceScreen(
             state = state,
             strings = strings,
             onDismiss = { showStoryObjective = false },
+        )
+    }
+
+    // Multi-die ability picker (James Meyers): choose one or more unspent action dice.
+    val pickerSurvivor = uiState.abilityDicePickerSurvivorId?.let { viewer?.survivorById(it) }
+    val pickerDef = pickerSurvivor?.let { DowContent.survivorById(it.cardId) }
+    if (pickerSurvivor != null && pickerDef != null && uiState.privacyCurtainForPlayerId == null) {
+        val pickerDice = viewer?.let { DowDiceSystem.legacyDice(it) }
+            .orEmpty()
+            .filter { !it.spent }
+            .map { it.rank }
+        DowAbilityDicePickerDialog(
+            survivorName = if (strings.isPersian) pickerDef.nameFa else pickerDef.name,
+            dice = pickerDice,
+            selectedIndices = uiState.abilityDicePickerIndices,
+            strings = strings,
+            onToggleDie = viewModel::toggleAbilityDie,
+            onConfirm = viewModel::confirmAbilityDice,
+            onDismiss = viewModel::dismissAbilityDicePicker,
         )
     }
 

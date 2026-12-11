@@ -70,6 +70,7 @@ enum class DowAbilityKind {
     GAIN_FOOD,
     EXTRA_MOVE,
     REROLL_DIE,
+    REROLL_DICE,
     DRAW_ITEM,
     ATTACK_NO_EXPOSURE,
     MOVE_NO_EXPOSURE,
@@ -731,6 +732,8 @@ data class DowAction(
     val destinationId: String? = null,
     val dieIndex: Int = -1,
     val secondDieIndex: Int = -1,
+    /** Indices into the player's unspent dice for abilities that reroll several dice at once. */
+    val dieIndices: List<Int> = emptyList(),
     val itemId: String? = null,
     val cardIds: List<String> = emptyList(),
     val noise: Int = 0,

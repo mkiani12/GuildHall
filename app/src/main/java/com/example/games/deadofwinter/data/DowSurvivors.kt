@@ -312,9 +312,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "james_meyers", name = "James Meyers", role = "Psychiatrist", roleFa = "روان‌پزشک",
         influence = 5, attack = 6, search = 3, set = DowSet.BASE,
-        abilityKind = DowAbilityKind.REROLL_DIE, abilityValue = 1, abilityCost = 0,
+        abilityKind = DowAbilityKind.REROLL_DICE, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = true, passive = false,
-        abilityText = "Once per round you may reroll 1 or more of your unused action dice. You must keep the second result.", abilityTextFa = "یک بار در هر دور می‌تواند یک تاس استفاده‌نشده را دوباره بریزد.", tags = listOf(),
+        abilityText = "Once per round you may reroll 1 or more of your unused action dice. You must keep the second result.", abilityTextFa = "یک بار در هر دور می‌تواند یک یا چند تاس استفاده‌نشده را دوباره بریزد؛ نتیجه دوم را باید نگه دارد.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "jamie_gilmour", name = "Jamie Gilmour", role = "Private Investigator", roleFa = "کارآگاه خصوصی",

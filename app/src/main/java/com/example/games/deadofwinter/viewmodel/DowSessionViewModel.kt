@@ -93,6 +93,9 @@ data class DowUiState(
     val selectedLocationId: String? = null,
     val selectedDieIndex: Int = -1,
     val selectedCardIds: List<String> = emptyList(),
+    /** Survivor whose multi-die ability picker is open (James Meyers), or null. */
+    val abilityDicePickerSurvivorId: String? = null,
+    val abilityDicePickerIndices: List<Int> = emptyList(),
     val isBotThinking: Boolean = false,
     val colonyReport: DowColonyReport? = null,
     val starvationPenaltyReport: DowColonyReport? = null,
@@ -510,6 +513,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedLocationId = null,
                 selectedDieIndex = -1,
                 selectedCardIds = emptyList(),
+                abilityDicePickerSurvivorId = null,
+                abilityDicePickerIndices = emptyList(),
                 colonyReport = null,
                 crisisBoardOverlayRound = if (match.currentCrisisId != null) match.round else null,
                 moraleTargetedExilePrompt = null,
@@ -943,13 +948,15 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun useAbility(survivorId: String) {
-        val survivor = selectedSurvivor()?.takeIf { it.instanceId == survivorId }
-            ?: _uiState.value.gameState?.let { match ->
-                val viewer = match.playerById(_uiState.value.viewingPlayerId) ?: match.activePlayer()
-                viewer?.survivorById(survivorId)
-            }
+        val survivor = abilitySurvivor(survivorId)
         val def = survivor?.let { DowContent.survivorById(it.cardId) }
-        // A reroll ability always targets one specific unused die, even when it is free.
+        // James Meyers rerolls one OR MORE dice: open a multi-select picker instead of
+        // dispatching the ability with whatever single die happened to be armed.
+        if (def?.abilityKind == DowAbilityKind.REROLL_DICE) {
+            openAbilityDicePicker(survivorId, def.name)
+            return
+        }
+        // A single-die reroll ability always targets one specific unused die, even when free.
         // Forwarding -1 for a zero-cost reroll leaves the engine with nothing to reroll.
         val die = when {
             def == null -> -1
@@ -968,6 +975,74 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 autoPick = false,
             ),
         )
+    }
+
+    private fun abilitySurvivor(survivorId: String): DowSurvivorState? =
+        selectedSurvivor()?.takeIf { it.instanceId == survivorId }
+            ?: _uiState.value.gameState?.let { match ->
+                val viewer = match.playerById(_uiState.value.viewingPlayerId) ?: match.activePlayer()
+                viewer?.survivorById(survivorId)
+            }
+
+    private fun openAbilityDicePicker(survivorId: String, abilityName: String) {
+        val viewer = viewerForDieChoice()?.second ?: return
+        if (viewer.unusedDice.isEmpty()) {
+            showBanner("$abilityName: no unused action dice to reroll.")
+            return
+        }
+        val preselected = _uiState.value.selectedDieIndex
+            .takeIf { it in viewer.unusedDice.indices }
+        _uiState.update {
+            it.copy(
+                abilityDicePickerSurvivorId = survivorId,
+                abilityDicePickerIndices = listOfNotNull(preselected),
+            )
+        }
+    }
+
+    /** Toggle one unspent die in the multi-die ability picker (James Meyers). */
+    fun toggleAbilityDie(index: Int) = _uiState.update { state ->
+        if (state.abilityDicePickerSurvivorId == null) {
+            state
+        } else {
+            val viewer = state.gameState?.playerById(state.viewingPlayerId)
+            if (viewer == null || index !in viewer.unusedDice.indices) {
+                state
+            } else {
+                val next = if (index in state.abilityDicePickerIndices) {
+                    state.abilityDicePickerIndices - index
+                } else {
+                    state.abilityDicePickerIndices + index
+                }
+                state.copy(abilityDicePickerIndices = next.sorted())
+            }
+        }
+    }
+
+    fun confirmAbilityDice() {
+        val state = _uiState.value
+        val survivorId = state.abilityDicePickerSurvivorId ?: return
+        val indices = state.abilityDicePickerIndices.distinct().sorted()
+        if (indices.isEmpty()) {
+            showBanner("Choose at least one unused action die to reroll.")
+            return
+        }
+        _uiState.update {
+            it.copy(abilityDicePickerSurvivorId = null, abilityDicePickerIndices = emptyList())
+        }
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.USE_ABILITY,
+                survivorId = survivorId,
+                dieIndices = indices,
+                autoPick = false,
+            ),
+        )
+    }
+
+    fun dismissAbilityDicePicker() = _uiState.update {
+        it.copy(abilityDicePickerSurvivorId = null, abilityDicePickerIndices = emptyList())
     }
 
     fun handOff(fromSurvivorId: String, toSurvivorId: String, itemId: String) = sendLocalAction(
@@ -1244,6 +1319,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 bannerMessage = null,
                 selectedDieIndex = -1,
                 selectedCardIds = emptyList(),
+                abilityDicePickerSurvivorId = null,
+                abilityDicePickerIndices = emptyList(),
                 lastRolls = outcome.rolls,
                 searchReveal = outcome.searchCards,
                 actionFocus = if (sourceAction != null) focus else it.actionFocus,
@@ -2138,6 +2215,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedLocationId = null,
                 selectedDieIndex = -1,
                 selectedCardIds = emptyList(),
+                abilityDicePickerSurvivorId = null,
+                abilityDicePickerIndices = emptyList(),
                 colonyReport = null,
                 crisisBoardOverlayRound = null,
                 moraleTargetedExilePrompt = null,

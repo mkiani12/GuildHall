@@ -1270,6 +1270,15 @@ object DowEngine {
                 return reject(state, "Choose which unused action die to reroll.")
             }
         }
+        if (definition.abilityKind == DowAbilityKind.REROLL_DICE) {
+            val unspent = diceFor(active).filter { !it.spent }
+            if (requestedRerollIndices(action).any { it !in unspent.indices }) {
+                return reject(state, "Those action dice are not all unused.")
+            }
+            if (rerollTargetDieIds(action, unspent).isEmpty()) {
+                return reject(state, "Choose one or more unused action dice to reroll.")
+            }
+        }
         var s = state
         if (definition.abilityCost > 0) {
             val spent = takeDie(s, active.id, action.dieIndex, definition.abilityCost, action.dieId, autoPick = false)
@@ -1326,6 +1335,27 @@ object DowEngine {
                     val rerolled = dice.toMutableList().also {
                         it[idx] = old.copy(faceId = face.id, rank = face.rank)
                     }
+                    replacePlayer(s, withDice(player, rerolled))
+                }
+            }
+            DowAbilityKind.REROLL_DICE -> {
+                val dice = diceFor(player)
+                val unspent = dice.filter { !it.spent }
+                val targets = rerollTargetDieIds(action, unspent)
+                if (targets.isEmpty()) {
+                    s
+                } else {
+                    val rerolled = dice.map { old ->
+                        if (old.id in targets) {
+                            val kind = DowDiceSystem.kind(old.kindId)
+                            val face = kind.faces[random.nextInt(kind.faces.size)]
+                            // The second result is kept: there is no second reroll and no undo.
+                            old.copy(faceId = face.id, rank = face.rank)
+                        } else {
+                            old
+                        }
+                    }
+                    s = log(s, "${player.name} rerolls ${targets.size} action dice.", "ABILITY")
                     replacePlayer(s, withDice(player, rerolled))
                 }
             }
@@ -3341,6 +3371,7 @@ object DowEngine {
             DowAbilityKind.SACRIFICE_MORALE -> true
             DowAbilityKind.EXTRA_MOVE -> survivor.movedThisTurn
             DowAbilityKind.REROLL_DIE -> diceFor(player).any { !it.spent }
+            DowAbilityKind.REROLL_DICE -> diceFor(player).any { !it.spent }
             DowAbilityKind.DRAW_ITEM -> locationId != DowBoard.COLONY_ID && (location?.itemDeck?.isNotEmpty() == true)
             DowAbilityKind.CRISIS_STUDY -> state.crisisDeck.isNotEmpty() || state.currentCrisisId != null
             DowAbilityKind.REMOVE_NOISE -> locationId != DowBoard.COLONY_ID && (location?.noise ?: 0) > 0
@@ -3763,6 +3794,23 @@ object DowEngine {
     }
 
     private fun diceFor(player: DowPlayerState): List<DowDieInstance> = DowDiceSystem.legacyDice(player)
+
+    /** Indices explicitly requested for a multi-die reroll, including the legacy single slot. */
+    private fun requestedRerollIndices(action: DowAction): List<Int> =
+        (action.dieIndices + listOf(action.dieIndex).filter { it >= 0 }).distinct()
+
+    /** Resolve a multi-die reroll request to the concrete unspent dice it names. */
+    private fun rerollTargetDieIds(action: DowAction, unspent: List<DowDieInstance>): Set<String> {
+        val ids = linkedSetOf<String>()
+        action.dieIndices.distinct().forEach { index ->
+            unspent.getOrNull(index)?.let { ids += it.id }
+        }
+        action.dieId?.let { requested ->
+            unspent.firstOrNull { it.id == requested }?.let { ids += it.id }
+        }
+        unspent.getOrNull(action.dieIndex)?.let { ids += it.id }
+        return ids
+    }
 
     private fun withDice(player: DowPlayerState, dice: List<DowDieInstance>): DowPlayerState = player.copy(
         dice = dice,

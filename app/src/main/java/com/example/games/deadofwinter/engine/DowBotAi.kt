@@ -297,6 +297,7 @@ object DowBotAi {
             if (!canPay) return@mapNotNull null
             val zombies = zombiesAt(state, survivor.locationId)
             var chosenDie = -1
+            var chosenDice: List<Int> = emptyList()
             val score = when (def.abilityKind) {
                 DowAbilityKind.FREE_BARRICADE -> if (state.colony.morale <= 3 || zombies >= 1) 55 else 20
                 DowAbilityKind.KILL_ZOMBIES -> if (zombies > 0) 60 + zombies * 3 else 0
@@ -325,6 +326,19 @@ object DowBotAi {
                         0
                     }
                 }
+                DowAbilityKind.REROLL_DICE -> {
+                    // James Meyers may reroll any number: take every die that is below the
+                    // useful threshold and leave the good ones alone.
+                    val threshold = 4
+                    val dice = DowDiceSystem.legacyDice(bot).filter { !it.spent }
+                    val weak = dice.indices.filter { dice[it].rank < threshold }
+                    if (weak.isNotEmpty()) {
+                        chosenDice = weak
+                        (weak.size * 8).coerceAtMost(40)
+                    } else {
+                        0
+                    }
+                }
                 DowAbilityKind.DRAW_ITEM -> if (survivor.locationId != DowBoard.COLONY_ID) 35 else 0
                 DowAbilityKind.CRISIS_STUDY -> if (state.currentCrisisId != null) 15 else 0
                 DowAbilityKind.REMOVE_NOISE -> if (survivor.locationId != DowBoard.COLONY_ID) 15 else 0
@@ -337,6 +351,7 @@ object DowBotAi {
                     senderId = bot.id,
                     actionType = DowActionTypes.USE_ABILITY,
                     survivorId = survivor.instanceId,
+                    dieIndices = chosenDice,
                     dieIndex = when {
                         def.abilityKind == DowAbilityKind.REROLL_DIE && chosenDie >= 0 -> chosenDie
                         def.abilityCost > 0 -> bot.unusedDice.indexOfFirst { it >= def.abilityCost }
