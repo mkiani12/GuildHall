@@ -719,10 +719,10 @@ class ShelemUiAndWorkspaceTest {
         composeTestRule.onNodeWithTag("shelem_last_hand_content", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithText("Hand 2", substring = true).assertExists()
         composeTestRule.onNodeWithText("Contract Set", substring = true).assertExists()
-        // Trick-by-trick cards: 2C, 3C, 4C, AC of clubs in order.
+        // The actual card faces are laid down, in play order, not text.
         composeTestRule.onNodeWithTag("shelem_last_hand_tricks", useUnmergedTree = true).assertExists()
-        composeTestRule.onNodeWithText("2♣", substring = true).assertExists()
-        composeTestRule.onNodeWithText("A♣", substring = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_last_hand_card_0_0", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_last_hand_card_0_3", useUnmergedTree = true).assertExists()
     }
 
     @Test

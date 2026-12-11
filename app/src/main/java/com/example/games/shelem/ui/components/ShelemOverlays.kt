@@ -75,6 +75,7 @@ import com.example.games.shelem.model.ShelemRoundSummary
 import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.model.ShelemTrick
 import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.games.shelem.ui.theme.ShelemCosmetics
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import com.example.games.shelem.ui.theme.ShelemTableTheme
 
@@ -710,6 +711,7 @@ fun ShelemScoreboardDialog(
     strings: ShelemStringBundle,
     onDismiss: () -> Unit,
     initialTab: ShelemScoreboardTab = ShelemScoreboardTab.STANDINGS,
+    deckSkin: ShelemDeckSkin = ShelemCosmetics.defaultDeckSkin,
 ) {
     val guide = ShelemPenaltyGuide.derive(state)
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
@@ -830,6 +832,7 @@ fun ShelemScoreboardDialog(
                     state = state,
                     summary = state.lastRoundSummary ?: rounds.lastOrNull(),
                     strings = strings,
+                    deckSkin = deckSkin,
                 )
             } else {
             if (state.usesIndividualScores()) {
@@ -1728,6 +1731,7 @@ private fun ShelemLastHandContent(
     state: ShelemMatchState,
     summary: ShelemRoundSummary?,
     strings: ShelemStringBundle,
+    deckSkin: ShelemDeckSkin,
     modifier: Modifier = Modifier,
 ) {
     if (summary == null) {
@@ -1895,21 +1899,54 @@ private fun ShelemLastHandContent(
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = ShelemPalette.FiligreeGoldBright,
                         )
-                        val playsLine = trick.plays.joinToString(separator = "   ") { play ->
-                            val name = state.playerAt(play.seat)?.name.orEmpty()
-                            val cardLabel = if (strings.isPersian) {
-                                "${play.card.displayRankFa}${play.card.suit?.symbol.orEmpty()}"
-                            } else {
-                                "${play.card.displayRankEn}${play.card.suit?.symbol.orEmpty()}"
+                        // The cards themselves, laid down in play order — not a text log.
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            trick.plays.forEachIndexed { playIndex, play ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = state.playerAt(play.seat)?.name.orEmpty()
+                                            .substringBefore(" "),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 8.sp,
+                                            fontWeight = if (play.seat == trick.winnerSeat) {
+                                                FontWeight.Black
+                                            } else {
+                                                FontWeight.Medium
+                                            },
+                                        ),
+                                        color = if (play.seat == trick.winnerSeat) {
+                                            ShelemPalette.FiligreeGoldBright
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                    )
+                                    ShelemPlayingCard(
+                                        card = play.card,
+                                        deckSkin = deckSkin,
+                                        isPersian = strings.isPersian,
+                                        width = 40.dp,
+                                        height = 58.dp,
+                                        isTrump = play.card.suit != null &&
+                                            play.card.suit == state.trumpSuit,
+                                        isHighlighted = play.seat == trick.winnerSeat,
+                                        compact = true,
+                                        modifier = Modifier.testTag(
+                                            "shelem_last_hand_card_${trick.index}_$playIndex",
+                                        ),
+                                    )
+                                }
                             }
-                            val marker = if (play.seat == trick.winnerSeat) "★ " else ""
-                            "$marker$name: $cardLabel"
                         }
-                        Text(
-                            text = playsLine,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
                     }
                 }
             }

@@ -866,6 +866,7 @@ fun ShelemMatchWorkspaceScreen(
             strings = strings,
             initialTab = scoreboardInitialTab,
             onDismiss = { showScoreboardDialog = false },
+            deckSkin = uiState.deckSkin,
         )
     }
 
