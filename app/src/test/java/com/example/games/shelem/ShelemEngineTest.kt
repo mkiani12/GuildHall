@@ -255,6 +255,81 @@ class ShelemEngineTest {
         assertFalse(played.state.firstLeadPending)
     }
 
+    private fun fivePlayerSoloState(seed: Long): Pair<ShelemMatchState, Int> {
+        var state = ShelemEngine.createMatch(config(5, true), "solo-${'$'}seed", random = Random(seed))
+        val declarer = state.bidding!!.currentSeat
+        state = ShelemEngine.placeBid(state, declarer, state.rules.minimumBid).state
+        var guard = 0
+        while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
+            val current = state.bidding!!.currentSeat
+            if (current == declarer) break
+            state = ShelemEngine.passBid(state, current).state
+        }
+        state = ShelemEngine.goSolo(state, declarer).state
+        state = ShelemEngine.discardWidow(
+            state,
+            declarer,
+            ShelemBotEngine.chooseDiscard(state, declarer),
+        ).state
+        assertEquals(ShelemPhase.SOLO_TRUMP, state.phase)
+        return state to declarer
+    }
+
+    @Test
+    fun fivePlayerSoloRevealKeepsHandsEqualAndDoesNotTakeTheCard() {
+        val (base, declarer) = fivePlayerSoloState(31L)
+        val opponent = base.players.first { it.seat != declarer }
+        val spade = ShelemCard.standard(ShelemSuit.SPADES, ShelemRank.TWO)
+        val filler = opponent.hand.filter { it.suit != ShelemSuit.SPADES }
+            .take((opponent.hand.size - 1).coerceAtLeast(0))
+        val prepared = base.copy(
+            players = base.players.map {
+                if (it.seat == opponent.seat) it.copy(hand = filler + spade) else it
+            },
+        )
+        val sizesBefore = prepared.players.associate { it.seat to it.hand.size }
+        val capturedBefore = prepared.playerAt(declarer)!!.captured.size
+
+        val after = ShelemEngine.declareSoloTrump(prepared, declarer, ShelemSuit.SPADES).state
+
+        assertEquals(
+            "Revealing a lone trump must not change any hand size",
+            sizesBefore,
+            after.players.associate { it.seat to it.hand.size },
+        )
+        assertEquals(
+            "The revealed card stays with its owner, not the declarer's pile",
+            capturedBefore,
+            after.playerAt(declarer)!!.captured.size,
+        )
+        assertEquals(spade.id, after.playerAt(opponent.seat)!!.revealedSingletonCardId)
+        assertTrue(after.forcedPlays.isEmpty())
+    }
+
+    @Test
+    fun fivePlayerSoloPlaysEveryTrickWithEverySeat() {
+        repeat(3) { index ->
+            val (base, declarer) = fivePlayerSoloState(41L + index)
+            val trump = ShelemBotEngine.chooseSoloTrump(base, declarer)
+            var state = ShelemEngine.declareSoloTrump(base, declarer, trump).state
+
+            var guard = 0
+            while (state.phase == ShelemPhase.PLAYING && guard++ < 120) {
+                val seat = state.currentSeat ?: break
+                val card = ShelemBotEngine.chooseCard(state, seat, Random(700L + guard)) ?: break
+                state = ShelemEngine.playCard(state, seat, card).state
+            }
+
+            assertTrue(state.completedTricks.isNotEmpty())
+            assertTrue(
+                "every 5P trick must seat all five players: " +
+                    state.completedTricks.joinToString { it.participantSeats.size.toString() },
+                state.completedTricks.all { it.participantSeats.size == 5 },
+            )
+            assertTrue(state.players.all { it.hand.isEmpty() })
+        }
+    }
+
     @Test
     fun burialStartsPlayDirectlyExceptInFivePlayerSolo() {
         listOf(config(3, true), config(4, true), config(4, false)).forEach { cfg ->
@@ -681,6 +756,52 @@ class ShelemEngineTest {
             assertTrue(state.winnerSeat != null)
             assertEquals(count, state.seatScores.size)
             assertEquals(count, state.lastRoundSummary!!.cumulativeSeatScores.size)
+        }
+    }
+
+    @Test
+    fun passingRemovesASeatFromTheRestOfTheAuction() {
+        var state = ShelemEngine.createMatch(config(4, true), "pass-lock", random = Random(11))
+        val opener = state.bidding!!.currentSeat
+        state = ShelemEngine.placeBid(state, opener, state.rules.minimumBid).state
+        val passer = state.bidding!!.currentSeat
+        state = ShelemEngine.passBid(state, passer).state
+        assertTrue(state.bidding!!.hasPassed(passer))
+
+        // A passed seat cannot re-enter this auction.
+        val retry = ShelemEngine.placeBid(state, passer, state.rules.minimumBid + 5)
+        assertFalse(retry.accepted)
+
+        // The turn cursor never lands on a passed seat again this round.
+        var guard = 0
+        while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
+            val current = state.bidding!!.currentSeat
+            assertFalse("passed seat ${'$'}current must not be asked to bid", state.bidding!!.hasPassed(current))
+            state = ShelemEngine.passBid(state, current).state
+        }
+    }
+
+    @Test
+    fun individualSeatScoresAlwaysMoveInFives() {
+        listOf(3, 5).forEach { count ->
+            repeat(6) { index ->
+                val cfg = ShelemLobbyConfig(
+                    rules = ShelemRules(
+                        playerCount = ShelemPlayerCount.fromSeats(count),
+                        deckVariant = ShelemDeckVariant.JOKERS,
+                    ),
+                    seats = seats(count),
+                    mode = ShelemPlayMode.PASS_AND_PLAY,
+                )
+                val state = playBotHand(cfg, Random(900 + index + count * 10))
+                val summary = state.lastRoundSummary ?: return@repeat
+                summary.seatScoreDeltas.forEach { delta ->
+                    assertEquals("${count}P seat delta $delta", 0, delta % 5)
+                }
+                summary.cumulativeSeatScores.forEach { total ->
+                    assertEquals("${count}P cumulative $total", 0, total % 5)
+                }
+            }
         }
     }
 

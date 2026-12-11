@@ -598,6 +598,14 @@ data class DowGameState(
     val drawnCrossroadsId: String? = null,
     val activeCrossroads: DowActiveCrossroads? = null,
     val pendingSearch: DowPendingSearch? = null,
+    /**
+     * Per-turn repeat-search ledger. Keys are `"<playerId>|<locationId>"`; the value is the number
+     * of extra (free) draws already taken after the first die-spending search there this turn.
+     * A key is present with `0` as soon as the first search starts, so null means "no search yet".
+     * Cleared at the end/start of the player's turn and at every round transition. DowStateCodec's
+     * reflective Moshi adapter serializes this field automatically.
+     */
+    val repeatSearchDraws: Map<String, Int> = emptyMap(),
     val pendingExile: DowPendingExile? = null,
     val mainObjectiveId: String = "we_need_more_samples",
     val exiledObjectiveDeck: List<String> = emptyList(),
@@ -667,6 +675,9 @@ object DowActionTypes {
     const val ATTACK_SURVIVOR = "DOW_ATTACK_SURVIVOR"
     const val SEARCH = "DOW_SEARCH"
     const val RESOLVE_SEARCH = "DOW_RESOLVE_SEARCH"
+
+    /** Free repeat draw at an outskirt location after the first die-spending search resolved. */
+    const val REPEAT_SEARCH = "DOW_REPEAT_SEARCH"
     const val BARRICADE = "DOW_BARRICADE"
     const val CLEAN_WASTE = "DOW_CLEAN_WASTE"
     const val ATTRACT = "DOW_ATTRACT"
@@ -693,6 +704,18 @@ object DowActionTypes {
     const val TOGGLE_REST = "DOW_TOGGLE_REST"
     const val DRAW_SCAVENGER_GEAR = "DOW_DRAW_SCAVENGER_GEAR"
     const val RESOLVE_SCAVENGER_GEAR = "DOW_RESOLVE_SCAVENGER_GEAR"
+}
+
+/** Contract shared by the engine, view model and search card for repeat location searches. */
+object DowSearchRequests {
+    /** Total draws (first die-spending search + free repeats) allowed per player/location/turn. */
+    const val MAX_DRAWS_PER_LOCATION = 4
+
+    /**
+     * Sentinel passed through the legacy `(survivorId, noise)` search callback to request the free
+     * repeat-draw path. Real noise boosts are 0..2, so a negative value is unambiguous.
+     */
+    const val REPEAT_NOISE_SENTINEL = -1
 }
 
 @Immutable

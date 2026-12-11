@@ -111,6 +111,7 @@ import com.example.games.deadofwinter.ui.components.DowLoneWolfDenCard
 import com.example.games.deadofwinter.ui.components.DowPhysicalTokenKind
 import com.example.games.deadofwinter.ui.components.DowRaxxonContainmentCard
 import com.example.games.deadofwinter.ui.components.DowScavengerCacheCard
+import com.example.games.deadofwinter.ui.components.DowStatusHint
 import com.example.games.deadofwinter.ui.components.DowSurvivorAbilityTooltipCard
 import com.example.games.deadofwinter.ui.components.dowLocationArtworkRes
 import com.example.games.deadofwinter.ui.components.dowSymbolColor
@@ -550,6 +551,7 @@ fun DowColonyHubScreen(
                                 title = strings.careCorner.uppercase(),
                                 value = strings.digit(colony.inCareCount()),
                                 subtitle = "${strings.t("Mouths", "تعداد کل")}: ${strings.digit(mouthsAtColony)}",
+                                strings = strings,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("dow_resource_care_card"),
@@ -962,7 +964,17 @@ fun DowColonyHubScreen(
                                                 )
                                             }
                                         }
-                                        DowEntranceSocketRow(zombies = z, barricades = b, capacity = 3)
+                                        DowStatusHint(
+                                            titleEn = "Zombies & barricades",
+                                            titleFa = "زامبی‌ها و سنگرها",
+                                            bodyEn = "Door ${strings.doorCode(entranceIdx)} holds $z zombie(s) and $b barricade(s) of 3 slots. Each barricade blocks one zombie at the gate; a zombie beyond capacity overflows and kills the lowest-influence survivor.",
+                                            bodyFa = "در ${strings.doorCode(entranceIdx)} اکنون ${strings.digit(z)} زامبی و ${strings.digit(b)} سنگر از ۳ جایگاه دارد. هر سنگر یک زامبی را پشت درگاه نگه می‌دارد؛ زامبی بیش از ظرفیت سرریز می‌کند و کم‌نفوذترین بازمانده را می‌کشد.",
+                                            strings = strings,
+                                            testTag = "dow_status_hint_colony_gate_$entranceIdx",
+                                            popoverTestTag = "dow_status_hint_popover_colony_gate_$entranceIdx",
+                                        ) {
+                                            DowEntranceSocketRow(zombies = z, barricades = b, capacity = 3)
+                                        }
                                     }
                                 }
                             }
@@ -1342,27 +1354,40 @@ fun DowColonyHubScreen(
                                                     ),
                                             )
                                             if (locState.bandits > 0) {
-                                                Surface(
+                                                DowStatusHint(
+                                                    titleEn = "Bandits",
+                                                    titleFa = "راهزنان",
+                                                    bodyEn = "${locState.bandits} bandit(s) at this site. Bandits rob survivors who search or move through this location and are removed by attacks or specific cards.",
+                                                    bodyFa = "${strings.digit(locState.bandits)} راهزن در این مکان است. راهزنان بازمانده‌هایی را که در این مکان جست‌وجو کنند یا از آن عبور کنند غارت می‌کنند و با حمله یا کارت‌های مشخص حذف می‌شوند.",
+                                                    strings = strings,
+                                                    testTag = "dow_status_hint_bandit_${locDef.id}",
+                                                    popoverTestTag = "dow_status_hint_popover_bandit_${locDef.id}",
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)
                                                         .padding(5.dp),
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = DeadOfWinterPalette.NoiseAmber,
                                                 ) {
-                                                    Text(
-                                                        text = "${strings.bandit} ${strings.digit(locState.bandits)}",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
-                                                        color = DeadOfWinterPalette.WeatheredInk,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                                    )
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = DeadOfWinterPalette.NoiseAmber,
+                                                    ) {
+                                                        Text(
+                                                            text = "${strings.bandit} ${strings.digit(locState.bandits)}",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
+                                                            color = DeadOfWinterPalette.WeatheredInk,
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                        )
+                                                    }
                                                 }
                                             }
                                             Text(
                                                 text = locName,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    lineHeight = 15.sp,
+                                                ),
                                                 color = DeadOfWinterPalette.SnowdriftPaper,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Clip,
                                                 modifier = Modifier
                                                     .align(Alignment.BottomStart)
                                                     .padding(horizontal = 8.dp, vertical = 5.dp),
@@ -1384,7 +1409,19 @@ fun DowColonyHubScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
-                                                DowAnimatedNoiseBadge(noise = locState.noise, strings = strings)
+                                                if (locState.noise > 0) {
+                                                    DowStatusHint(
+                                                        titleEn = "Noise",
+                                                        titleFa = "سر و صدا",
+                                                        bodyEn = "Noise attracts zombies during the Colony Phase. At 4 total noise across the outskirts the panic deck triggers. This site has ${locState.noise} noise.",
+                                                        bodyFa = "سر و صدا در مرحله کلنی زامبی جذب می‌کند. با رسیدن مجموع سر و صدای حاشیه‌ها به ۴، دسته وحشت فعال می‌شود. این مکان ${strings.digit(locState.noise)} سر و صدا دارد.",
+                                                        strings = strings,
+                                                        testTag = "dow_status_hint_noise_${locDef.id}",
+                                                        popoverTestTag = "dow_status_hint_popover_noise_${locDef.id}",
+                                                    ) {
+                                                        DowAnimatedNoiseBadge(noise = locState.noise, strings = strings)
+                                                    }
+                                                }
                                                 Text(
                                                     text = strings.ratio(occupants.size, locDef.survivorCapacity),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -1626,6 +1663,7 @@ private fun ColonyCareCard(
     title: String,
     value: String,
     subtitle: String,
+    strings: DowStrings,
     modifier: Modifier = Modifier,
 ) {
     val accent = DeadOfWinterPalette.GlacierIceDeep
@@ -1635,11 +1673,21 @@ private fun ColonyCareCard(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         border = BorderStroke(1.2.dp, accent.copy(alpha = 0.55f)),
     ) {
-        Row(
-            modifier = Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        DowStatusHint(
+            titleEn = "Helpless in care",
+            titleFa = "درمانده‌های تحت مراقبت",
+            bodyEn = "$value helpless survivor(s) are in the care corner. They cannot take actions, each still consumes food during the Colony food phase, and they are lost first when zombies overflow the Colony.",
+            bodyFa = "${value} بازمانده درمانده در گوشه مراقبت هستند. آن‌ها نمی‌توانند عمل کنند، در مرحله غذای کلنی هرکدام یک دهان برای سیر کردن هستند و وقتی زامبی‌ها از کلنی سرریز کنند اول از همه از دست می‌روند.",
+            strings = strings,
+            testTag = "dow_status_hint_care",
+            modifier = Modifier.fillMaxWidth(),
+            popoverTestTag = "dow_status_hint_popover_care",
         ) {
+            Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
@@ -1680,6 +1728,7 @@ private fun ColonyCareCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
         }
     }
 }

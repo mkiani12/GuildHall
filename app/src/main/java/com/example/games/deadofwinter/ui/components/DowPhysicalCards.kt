@@ -1,6 +1,12 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,14 +21,12 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Favorite
@@ -39,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,10 +57,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.example.R
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
@@ -150,6 +164,59 @@ fun DowPhysicalSurvivorCard(
                 modifier = Modifier.padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                // Printed Special Ability Box — pinned directly under the header so the footer
+                // Survivors tab always shows it, even when the LazyRow clips the rest of the card.
+                // Always bilingual EN + FA from the printed DowSurvivors definition.
+                if (def.abilityText.isNotBlank() || def.abilityTextFa.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.62f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = strings.ability.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.5.sp,
+                                ),
+                                color = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                maxLines = 1,
+                            )
+                            if (def.abilityText.isNotBlank()) {
+                                Text(
+                                    text = def.abilityText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = DeadOfWinterPalette.WeatheredInk,
+                                    modifier = Modifier.testTag("dow_survivor_ability_en_${survivor.instanceId}"),
+                                )
+                            }
+                            if (def.abilityTextFa.isNotBlank()) {
+                                Text(
+                                    text = def.abilityTextFa,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        textDirection = TextDirection.Rtl,
+                                    ),
+                                    color = DeadOfWinterPalette.WeatheredInkMuted,
+                                    modifier = Modifier.testTag("dow_survivor_ability_fa_${survivor.instanceId}"),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Attack & Search Threshold Badges (matching real card circles)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -194,63 +261,48 @@ fun DowPhysicalSurvivorCard(
                     )
                 }
 
-                // Wound & Frostbite tracker
-                DowWoundFrostbiteTracker(
-                    survivor = survivor,
+                // Wound & Frostbite tracker — tappable chips with a parchment mechanics popover.
+                DowTrayStatusHint(
+                    titleEn = "Wounds, frostbite & despair",
+                    titleFa = "زخم، سرمازدگی و ناامیدی",
+                    bodyEn = "Wounds and frostbite fill the printed injury slots; despair counts toward the same limit. At the limit the survivor dies. Frostbite adds 1 wound during the colony phase. Right now: " +
+                        "${strings.digit(survivor.wounds)} wound(s), ${strings.digit(survivor.frostbite)} frostbite, " +
+                        "${strings.digit(survivor.despair)} despair — limit ${strings.digit(survivor.woundLimit)}.",
+                    bodyFa = "زخم و سرمازدگی خانه‌های جراحت را پر می‌کنند و ناامیدی هم به همان سقف شمرده می‌شود. با رسیدن به سقف بازمانده می‌میرد. سرمازدگی در مرحله کلنی ۱ زخم اضافه می‌کند. اکنون: " +
+                        "${strings.digit(survivor.wounds)} زخم، ${strings.digit(survivor.frostbite)} سرمازدگی، " +
+                        "${strings.digit(survivor.despair)} ناامیدی — سقف ${strings.digit(survivor.woundLimit)}.",
                     strings = strings,
-                    compact = true,
+                    testTag = "dow_status_hint_injuries_${survivor.instanceId}",
                     modifier = Modifier.fillMaxWidth(),
-                )
-
-                // Printed Special Ability Box — always bilingual EN + FA from DowSurvivors/DowContent
-                if (def.abilityText.isNotBlank() || def.abilityTextFa.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.55f),
-                        border = BorderStroke(0.8.dp, DeadOfWinterPalette.WeatheredInkMuted.copy(alpha = 0.3f)),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .heightIn(max = 150.dp)
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 7.dp, vertical = 5.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (def.abilityText.isNotBlank()) {
-                                Text(
-                                    text = def.abilityText,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                                    color = DeadOfWinterPalette.WeatheredInk,
-                                    modifier = Modifier.testTag("dow_survivor_ability_en_${survivor.instanceId}"),
-                                )
-                            }
-                            if (def.abilityTextFa.isNotBlank()) {
-                                Text(
-                                    text = def.abilityTextFa,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 11.sp,
-                                        lineHeight = 15.sp,
-                                        textDirection = androidx.compose.ui.text.style.TextDirection.Rtl,
-                                    ),
-                                    color = DeadOfWinterPalette.WeatheredInkMuted,
-                                    modifier = Modifier.testTag("dow_survivor_ability_fa_${survivor.instanceId}"),
-                                )
-                            }
-                        }
-                    }
+                ) {
+                    DowWoundFrostbiteTracker(
+                        survivor = survivor,
+                        strings = strings,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 if (survivor.equippedItemIds.isNotEmpty()) {
-                    val gearNames = survivor.equippedItemIds.mapNotNull { id ->
-                        DowContent.itemById(id)?.let { if (strings.isPersian) it.nameFa else it.name }
-                    }.joinToString(" · ")
-                    Text(
-                        text = "${strings.equipped}: $gearNames",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = DeadOfWinterPalette.GlacierIceDeep,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    val gearDefs = survivor.equippedItemIds.mapNotNull { DowContent.itemById(it) }
+                    val gearNames = gearDefs.joinToString(" · ") { if (strings.isPersian) it.nameFa else it.name }
+                    DowTrayStatusHint(
+                        titleEn = "Equipped gear",
+                        titleFa = "تجهیزات همراه",
+                        bodyEn = "Equipped gear stays attached to this survivor and adds its printed Attack, Search and Influence bonuses. It is not in your hand. Right now: ${gearDefs.joinToString(" · ") { it.name }}.",
+                        bodyFa = "تجهیزات به این بازمانده چسبیده می‌مانند و پاداش‌های چاپ‌شده حمله، جست‌وجو و نفوذ را اضافه می‌کنند. در دست شما نیستند. اکنون: ${gearDefs.joinToString(" · ") { it.nameFa }}.",
+                        strings = strings,
+                        testTag = "dow_status_hint_equipped_${survivor.instanceId}",
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "${strings.equipped}: $gearNames",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = DeadOfWinterPalette.GlacierIceDeep,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             }
@@ -623,6 +675,128 @@ fun DowSecretObjectiveCard(
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = headerBg,
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Self-contained tappable status chip for the physical cards and the footer tray.
+ * Keeps the visible chip exactly where it was, guarantees a >=40dp invisible touch box, and opens
+ * a parchment popover that explains the status mechanically and for the current values.
+ *
+ * The popover is a separate [Popup], so opening it never shifts the card, the tray or the board.
+ * It mirrors the [DowHelpTip] pattern: outside-tap dismiss and a 160ms fade + scale on first open.
+ * Tags follow `dow_status_hint_<name>` / `dow_status_hint_popover_<name>`.
+ */
+@Composable
+internal fun DowTrayStatusHint(
+    titleEn: String,
+    titleFa: String,
+    bodyEn: String,
+    bodyFa: String,
+    strings: DowStrings,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val haptics = rememberBoardHaptics()
+    var expanded by remember { mutableStateOf(false) }
+    var hasShownOnce by remember { mutableStateOf(false) }
+    val popoverTag = if (testTag.startsWith("dow_status_hint_")) {
+        "dow_status_hint_popover_" + testTag.removePrefix("dow_status_hint_")
+    } else {
+        "${testTag}_popover"
+    }
+    // Keep the parchment card fully on-screen near any edge or corner of the deck.
+    val positionProvider = remember {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                val x = anchorBounds.left
+                    .coerceAtMost(windowSize.width - popupContentSize.width)
+                    .coerceAtLeast(0)
+                val below = anchorBounds.bottom + 6
+                val y = if (below + popupContentSize.height <= windowSize.height) {
+                    below
+                } else {
+                    (anchorBounds.top - popupContentSize.height - 6).coerceAtLeast(0)
+                }
+                return IntOffset(x, y)
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
+            .clickable {
+                haptics.cardTap()
+                expanded = !expanded
+            }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+
+        if (expanded) {
+            Popup(
+                popupPositionProvider = positionProvider,
+                onDismissRequest = { expanded = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                var appeared by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { appeared = true }
+                val firstOpen = !hasShownOnce
+                LaunchedEffect(Unit) { hasShownOnce = true }
+                AnimatedVisibility(
+                    visible = appeared,
+                    enter = if (firstOpen) {
+                        fadeIn(animationSpec = tween(durationMillis = 160)) +
+                            scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = tween(durationMillis = 160),
+                            )
+                    } else {
+                        EnterTransition.None
+                    },
+                    exit = ExitTransition.None,
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(min = 220.dp, max = 290.dp)
+                            .testTag(popoverTag),
+                        shape = RoundedCornerShape(14.dp),
+                        color = DeadOfWinterPalette.SnowdriftPaper,
+                        border = BorderStroke(1.4.dp, BurnishedGold),
+                        shadowElevation = 10.dp,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                text = strings.t(titleEn, titleFa),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                            )
+                            Text(
+                                text = strings.t(bodyEn, bodyFa),
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                color = DeadOfWinterPalette.WeatheredInk,
+                            )
+                            Text(
+                                text = strings.t("Tap outside to close.", "برای بستن بیرون را لمس کنید."),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = DeadOfWinterPalette.WeatheredInkMuted,
+                            )
+                        }
                     }
                 }
             }

@@ -7,12 +7,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -61,10 +64,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
@@ -77,6 +82,7 @@ import com.example.core.ui.GuildTopHudMenuButton
 import com.example.core.ui.guildNavBarSafePadding
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.engine.DowDiceSystem
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowModule
@@ -108,6 +114,7 @@ fun DowTopTelemetryHud(
 ) {
     val ledgerCount = state.crisisHistory.size + state.moraleHistory.size
     val activePlayer = state.activePlayer()
+    val foodNeeded = DowEngine.requiredFood(state)
     val phaseLabel = when (state.phaseEnum()) {
         DowPhase.PLAYER_TURNS -> activePlayer?.name ?: strings.turn
         DowPhase.COLONY_PHASE -> strings.colonyPhase
@@ -162,21 +169,40 @@ fun DowTopTelemetryHud(
                     )
                 }
 
-                // Compact Food & Waste Pills right on the header row for zero vertical bloat
-                DowTokenPill(
-                    icon = Icons.Default.Restaurant,
-                    labelText = strings.food,
-                    valueText = strings.digit(state.colony.food),
-                    tint = DeadOfWinterPalette.SymbolFood,
-                    contentDescription = strings.food,
-                )
-                DowTokenPill(
-                    icon = Icons.Default.DeleteOutline,
-                    labelText = strings.waste,
-                    valueText = "${strings.digit(state.colony.waste.size)}/10",
-                    tint = if (state.colony.waste.size >= 8) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WasteMoss,
-                    contentDescription = strings.waste,
-                )
+                // Compact Food & Waste Pills right on the header row for zero vertical bloat.
+                // Both are tappable status chips with a parchment explanation popover.
+                DowTrayStatusHint(
+                    titleEn = "Colony food",
+                    titleFa = "غذای کلنی",
+                    bodyEn = "During the colony phase the colony eats 1 food for every 2 survivors at the colony (rounded up). You have ${strings.digit(state.colony.food)} food and need ${strings.digit(foodNeeded)} this round. Shortfalls add a starvation token and cost morale.",
+                    bodyFa = "در مرحله کلنی، کلنی برای هر ۲ بازمانده حاضر ۱ غذا می‌خورد (گرد شده به بالا). اکنون ${strings.digit(state.colony.food)} غذا دارید و این دور ${strings.digit(foodNeeded)} غذا لازم است. کمبود، نشانه گرسنگی می‌سازد و روحیه را پایین می‌آورد.",
+                    strings = strings,
+                    testTag = "dow_status_hint_food",
+                ) {
+                    DowTokenPill(
+                        icon = Icons.Default.Restaurant,
+                        labelText = strings.food,
+                        valueText = strings.digit(state.colony.food),
+                        tint = DeadOfWinterPalette.SymbolFood,
+                        contentDescription = strings.food,
+                    )
+                }
+                DowTrayStatusHint(
+                    titleEn = "Waste pile",
+                    titleFa = "توده زباله",
+                    bodyEn = "Every full 10 waste cards cost 1 morale when the colony phase resolves. You have ${strings.digit(state.colony.waste.size)} of 10; 8 or more is the danger zone.",
+                    bodyFa = "هر ۱۰ کارت زباله هنگام مرحله کلنی ۱ روحیه کم می‌کند. اکنون ${strings.digit(state.colony.waste.size)} از ۱۰ کارت دارید؛ ۸ کارت یا بیشتر منطقه خطر است.",
+                    strings = strings,
+                    testTag = "dow_status_hint_waste",
+                ) {
+                    DowTokenPill(
+                        icon = Icons.Default.DeleteOutline,
+                        labelText = strings.waste,
+                        valueText = "${strings.digit(state.colony.waste.size)}/10",
+                        tint = if (state.colony.waste.size >= 8) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WasteMoss,
+                        contentDescription = strings.waste,
+                    )
+                }
 
                 if (showChatButton) {
                     IconButton(
@@ -268,7 +294,7 @@ fun DowCommandDeckPanel(
     onBarricade: () -> Unit,
     onCleanWaste: () -> Unit,
     onUseAbility: (String) -> Unit,
-    onPlayItem: (String) -> Unit,
+    onPlayItem: (String, String?) -> Unit,
     onAddSelectedToCrisis: () -> Unit,
     onSpendFood: (Int, Int) -> Unit,
     onBuildImprovement: () -> Unit,
@@ -288,6 +314,7 @@ fun DowCommandDeckPanel(
     val haptics = rememberBoardHaptics()
     var internalTab by remember { mutableStateOf(DowDeckTab.SURVIVORS) }
     var internalTrayExpanded by remember { mutableStateOf(true) }
+    var itemActionSheetId by remember { mutableStateOf<String?>(null) }
     val trayExpanded = externalTrayExpanded ?: internalTrayExpanded
     val setTrayExpanded: (Boolean) -> Unit = { expanded ->
         internalTrayExpanded = expanded
@@ -329,7 +356,7 @@ fun DowCommandDeckPanel(
                             onResolveColonyPhase()
                         },
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("dow_resolve_colony_phase_btn"),
                     ) {
@@ -345,9 +372,14 @@ fun DowCommandDeckPanel(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(vertical = 2.dp),
                     ) {
-                        val unused = viewer?.unusedDice.orEmpty()
-                        if (unused.isEmpty()) {
-                            item {
+                        // Full action-die set, unspent first: the selectable indices stay aligned
+                        // with viewer.unusedDice, while spent dice trail the row dimmed so a
+                        // consumed die never simply vanishes from the tray.
+                        val allDice = viewer?.let { DowDiceSystem.legacyDice(it) }.orEmpty()
+                        val unspentDice = allDice.filter { !it.spent }
+                        val spentDice = allDice.filter { it.spent }
+                        if (unspentDice.isEmpty()) {
+                            item(key = "dow_dice_status") {
                                 Text(
                                     text = if (isMyTurn) strings.t("All Action Dice spent", "همه تاس‌های اقدام مصرف شدند")
                                     else strings.t("Waiting for ${state.activePlayer()?.name ?: "turn"}...", "منتظر نوبت ${state.activePlayer()?.name ?: ""}..."),
@@ -356,19 +388,25 @@ fun DowCommandDeckPanel(
                                     modifier = Modifier.padding(vertical = 12.dp),
                                 )
                             }
-                        } else {
-                            itemsIndexed(unused) { idx, dieValue ->
-                                DowPhysicalActionDie(
-                                    value = dieValue,
-                                    selected = idx == selectedDieIndex,
-                                    enabled = isMyTurn,
-                                    testTagName = "dow_action_die_$idx",
-                                    onClick = {
-                                        haptics.diceRoll()
-                                        onSelectDie(if (selectedDieIndex == idx) -1 else idx)
-                                    },
-                                )
-                            }
+                        }
+                        itemsIndexed(unspentDice, key = { _, die -> die.id }) { idx, die ->
+                            DowPhysicalActionDie(
+                                value = die.rank,
+                                selected = idx == selectedDieIndex,
+                                enabled = isMyTurn,
+                                testTagName = "dow_action_die_$idx",
+                                onClick = {
+                                    haptics.diceRoll()
+                                    onSelectDie(if (selectedDieIndex == idx) -1 else idx)
+                                },
+                            )
+                        }
+                        itemsIndexed(spentDice, key = { _, die -> "spent_${die.id}" }) { idx, die ->
+                            DowSpentActionDie(
+                                rank = die.rank,
+                                strings = strings,
+                                modifier = Modifier.testTag("dow_action_die_spent_$idx"),
+                            )
                         }
                     }
 
@@ -413,43 +451,9 @@ fun DowCommandDeckPanel(
                         )
                     }
                 }
-            }
 
-            // 2. TAB SWITCHER
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                FilterChip(
-                    selected = trayExpanded && activeTab == DowDeckTab.SURVIVORS,
-                    onClick = { setActiveTab(DowDeckTab.SURVIVORS) },
-                    label = { Text(strings.survivors, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.weight(1f).testTag("dow_tab_survivors"),
-                )
-                FilterChip(
-                    selected = trayExpanded && activeTab == DowDeckTab.HAND,
-                    onClick = { setActiveTab(DowDeckTab.HAND) },
-                    label = {
-                        Text(
-                            "${strings.hand} (${strings.digit(viewer?.hand?.size ?: 0)})",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    modifier = Modifier.weight(1f).testTag("dow_tab_hand"),
-                )
-                FilterChip(
-                    selected = trayExpanded && activeTab == DowDeckTab.OBJECTIVES,
-                    onClick = { setActiveTab(DowDeckTab.OBJECTIVES) },
-                    label = { Text(strings.crisis, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.weight(1f).testTag("dow_tab_objectives"),
-                )
-                FilterChip(
-                    selected = trayExpanded && activeTab == DowDeckTab.TABLE,
-                    onClick = { setActiveTab(DowDeckTab.TABLE) },
-                    label = { Text(strings.log, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.weight(1f).testTag("dow_tab_table"),
-                )
+                // The manual tip lives in the header row, not the chip row, so the four tab
+                // labels get the full width they need to render without truncation.
                 DowHelpTip(
                     textEn = "Survivors shows your living roster and die actions; Hand holds item cards; Crisis opens the current crisis; Log is the shared table chronicle.",
                     textFa = "بازمانده‌ها فهرست زنده و اقدام‌های تاس را نشان می‌دهد؛ دست کارت‌های کالا را دارد؛ بحران بحران فعلی را باز می‌کند؛ گزارش تاریخچه مشترک میز است.",
@@ -459,13 +463,69 @@ fun DowCommandDeckPanel(
                 )
             }
 
+            // 2. TAB SWITCHER — four equal chips with no help tip sharing the row, so each chip
+            // gets ~93dp on a 412dp screen (~77dp after the chip's 8dp side padding).
+            val deckChipLabelStyle = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilterChip(
+                    selected = trayExpanded && activeTab == DowDeckTab.SURVIVORS,
+                    onClick = { setActiveTab(DowDeckTab.SURVIVORS) },
+                    label = { Text(strings.survivors, style = deckChipLabelStyle, maxLines = 1) },
+                    modifier = Modifier.weight(1f).testTag("dow_tab_survivors"),
+                )
+                FilterChip(
+                    selected = trayExpanded && activeTab == DowDeckTab.HAND,
+                    onClick = { setActiveTab(DowDeckTab.HAND) },
+                    label = {
+                        Text(
+                            "${strings.hand} (${strings.digit(viewer?.hand?.size ?: 0)})",
+                            style = deckChipLabelStyle,
+                            maxLines = 1,
+                        )
+                    },
+                    modifier = Modifier.weight(1f).testTag("dow_tab_hand"),
+                )
+                FilterChip(
+                    selected = trayExpanded && activeTab == DowDeckTab.OBJECTIVES,
+                    onClick = { setActiveTab(DowDeckTab.OBJECTIVES) },
+                    label = { Text(strings.crisis, style = deckChipLabelStyle, maxLines = 1) },
+                    modifier = Modifier.weight(1f).testTag("dow_tab_objectives"),
+                )
+                FilterChip(
+                    selected = trayExpanded && activeTab == DowDeckTab.TABLE,
+                    onClick = { setActiveTab(DowDeckTab.TABLE) },
+                    label = { Text(strings.log, style = deckChipLabelStyle, maxLines = 1) },
+                    modifier = Modifier.weight(1f).testTag("dow_tab_table"),
+                )
+            }
+
             // 3. COLLAPSIBLE TAB CONTENT
             AnimatedVisibility(
                 visible = trayExpanded,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // The Survivors roster is taller than the phone tray viewport: let the
+                        // whole tab scroll so the printed ability (now pinned first) and the die
+                        // action row stay reachable instead of being silently clipped.
+                        .then(
+                            if (activeTab == DowDeckTab.SURVIVORS) {
+                                Modifier.verticalScroll(rememberScrollState())
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
             when (activeTab) {
                 DowDeckTab.SURVIVORS -> {
                     val living = viewer?.livingSurvivors().orEmpty()
@@ -624,7 +684,9 @@ fun DowCommandDeckPanel(
                                     strings = strings,
                                     onClick = {
                                         haptics.cardTap()
-                                        onToggleCard(itemId)
+                                        // Tap opens the per-card action sheet; multi-select stays
+                                        // reachable through the sheet's own selection row.
+                                        itemActionSheetId = itemId
                                     },
                                 )
                             }
@@ -635,7 +697,7 @@ fun DowCommandDeckPanel(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Button(
-                                    onClick = { onPlayItem(selectedCardIds.first()) },
+                                    onClick = { onPlayItem(selectedCardIds.first(), selectedSurvivor?.instanceId) },
                                     modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("dow_play_item_btn"),
                                     colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
                                 ) {
@@ -812,6 +874,79 @@ fun DowCommandDeckPanel(
                 }
             }
                 }
+            }
+        }
+    }
+
+    // Per-card Hand action sheet: every supported action with a plain-language explanation.
+    val sheetItem = itemActionSheetId?.let { DowContent.itemById(it) }
+    if (sheetItem != null && viewer != null) {
+        DowItemActionSheet(
+            item = sheetItem,
+            viewer = viewer,
+            crisis = state.currentCrisis(),
+            isMyTurn = isMyTurn,
+            selectedForCrisis = sheetItem.id in selectedCardIds,
+            strings = strings,
+            onDismiss = { itemActionSheetId = null },
+            onPlay = { targetSurvivorId ->
+                itemActionSheetId = null
+                onPlayItem(sheetItem.id, targetSurvivorId)
+            },
+            onEquip = { targetSurvivorId ->
+                itemActionSheetId = null
+                onPlayItem(sheetItem.id, targetSurvivorId)
+            },
+            onContributeToCrisis = {
+                itemActionSheetId = null
+                // Include this card in the selection, then reuse the existing multi-contribute
+                // action so the old addCardsToCrisis path stays the single source of truth.
+                if (sheetItem.id !in selectedCardIds) onToggleCard(sheetItem.id)
+                onAddSelectedToCrisis()
+            },
+            onToggleSelection = {
+                itemActionSheetId = null
+                onToggleCard(sheetItem.id)
+            },
+        )
+    }
+}
+
+/**
+ * Spent action die: the same physical face, dimmed to ~35% with a crimson X badge, so the tray
+ * keeps the whole roll visible instead of dropping consumed dice. It is never clickable; the
+ * selectable indices only ever address the unspent prefix of [DowDiceSystem.legacyDice].
+ */
+@Composable
+private fun DowSpentActionDie(
+    rank: Int,
+    strings: DowStrings,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.alpha(0.35f)) {
+            DowPhysicalActionDie(
+                value = rank,
+                selected = false,
+                spent = true,
+                enabled = false,
+            )
+        }
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(16.dp),
+            shape = CircleShape,
+            color = DeadOfWinterPalette.BiohazardCrimson,
+            border = BorderStroke(1.dp, DeadOfWinterPalette.SnowdriftPaper),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = strings.t("Spent die", "تاس مصرف‌شده"),
+                    tint = DeadOfWinterPalette.SnowdriftPaper,
+                    modifier = Modifier.size(11.dp),
+                )
             }
         }
     }

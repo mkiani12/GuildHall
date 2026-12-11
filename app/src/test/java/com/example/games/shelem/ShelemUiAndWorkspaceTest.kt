@@ -584,13 +584,15 @@ class ShelemUiAndWorkspaceTest {
 
         composeTestRule.onNodeWithTag("shelem_ribbon_team_mode", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("shelem_hud_team_mode").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertIsDisplayed()
+        // The mode is table-wide information: it belongs to the top ribbon/HUD, not
+        // repeated under every seat avatar.
+        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertDoesNotExist()
 
         composeTestRule.runOnUiThread { activeMatch.value = soloState }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("shelem_ribbon_team_mode", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("shelem_hud_team_mode").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

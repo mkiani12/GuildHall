@@ -1319,14 +1319,9 @@ private fun ShelemTableSeatNode(
     val isTeammate = state.rules.playerCount == com.example.games.shelem.model.ShelemPlayerCount.FOUR &&
         state.playerAt(viewerSeat)?.teamId == player.teamId
     val isFrozen = state.isSeatFrozen(player.seat)
-    val isFivePlayer = state.rules.playerCount == ShelemPlayerCount.FIVE &&
+    val isFivePlayer = state.rules.playerCount == com.example.games.shelem.model.ShelemPlayerCount.FIVE &&
         state.declarerSeat != null &&
         (state.solo || state.partnerSeat != null)
-    val fivePlayerMode = if (isFivePlayer) {
-        if (state.solo) strings.soloTeam else strings.partnerTeam
-    } else {
-        null
-    }
 
     val pulseTransition = rememberInfiniteTransition(label = "shelem_seat_pulse_${player.seat}")
     val pulseAlpha by pulseTransition.animateFloat(
@@ -1356,21 +1351,18 @@ private fun ShelemTableSeatNode(
         isFrozen -> ShelemPalette.FrozenIceAccent
         else -> ShelemPalette.seatAccent(player.seat)
     }
+    // Seat plaques show role and score only. The number of cards a rival holds is
+    // public at the table but it is noise under the avatar, so it is not shown.
     val subline = when {
-        isFivePlayer && state.solo && isDeclarer ->
-            if (strings.isPersian) "★ تنها·${strings.digits(player.handSize)}" else "★ Solo·${player.handSize}"
-        isFivePlayer && isDeclarer ->
-            if (strings.isPersian) "★ حاکم·${strings.digits(player.handSize)}" else "★ Decl·${player.handSize}"
-        isFivePlayer && isPartner ->
-            if (strings.isPersian) "شریک·${strings.digits(player.handSize)}" else "Partner·${player.handSize}"
-        isFivePlayer ->
-            if (strings.isPersian) "مدافع·${strings.digits(player.handSize)}" else "Defender·${player.handSize}"
-        isDeclarer -> if (strings.isPersian) "★ حاکم·${strings.digits(player.handSize)}" else "★ Decl·${player.handSize}"
-        isPartner -> if (strings.isPersian) "شریک·${strings.digits(player.handSize)}" else "Part·${player.handSize}"
-        isTeammate -> if (strings.isPersian) "یار·${strings.digits(player.handSize)}" else "Ally·${player.handSize}"
-        state.usesIndividualScores() ->
-            "${strings.digits(state.seatScore(player.seat))}·${strings.digits(player.handSize)}"
-        else -> if (strings.isPersian) "${strings.digits(player.handSize)} کارت" else "${player.handSize} cards"
+        isFivePlayer && state.solo && isDeclarer -> if (strings.isPersian) "★ تنها" else "★ Solo"
+        isFivePlayer && isDeclarer -> if (strings.isPersian) "★ حاکم" else "★ Decl"
+        isFivePlayer && isPartner -> if (strings.isPersian) "شریک" else "Partner"
+        isFivePlayer -> if (strings.isPersian) "مدافع" else "Defender"
+        isDeclarer -> if (strings.isPersian) "★ حاکم" else "★ Decl"
+        isPartner -> if (strings.isPersian) "شریک" else "Part"
+        isTeammate -> if (strings.isPersian) "یار" else "Ally"
+        state.usesIndividualScores() -> strings.digits(state.seatScore(player.seat))
+        else -> if (strings.isPersian) "مدافع" else "Defender"
     }
     val sublineColor = when {
         isDeclarer -> ShelemPalette.DeclarerCrownGold
@@ -1530,28 +1522,6 @@ private fun ShelemTableSeatNode(
                 hasPassed = hasPassed,
                 strings = strings,
             )
-        } else if (fivePlayerMode != null) {
-            // Five-player partner (3 vs 2) versus solo (1 vs 4) table badge.
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = ShelemPalette.HudPillDark,
-                border = BorderStroke(
-                    1.dp,
-                    if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
-                ),
-                modifier = Modifier.testTag("shelem_seat_mode_badge_${player.seat}"),
-            ) {
-                Text(
-                    text = fivePlayerMode,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 7.5.sp,
-                        fontWeight = FontWeight.Black,
-                    ),
-                    color = if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                )
-            }
         }
     }
 }
@@ -1571,16 +1541,9 @@ private fun ShelemViewerSouthAnchor(
     val isDeclarer = state.declarerSeat == player.seat
     val isPartner = !state.solo && state.partnerSeat == player.seat
     val isFrozen = state.isSeatFrozen(player.seat)
-    val fivePlayerMode = if (state.rules.playerCount == ShelemPlayerCount.FIVE &&
-        state.declarerSeat != null &&
-        (state.solo || state.partnerSeat != null)) {
-        if (state.solo) strings.soloTeam else strings.partnerTeam
-    } else {
-        null
-    }
 
     val hasContent = isBidding && (isHighestBidder || priorBid != null || hasPassed) ||
-        isDeclarer || isPartner || isFrozen || state.usesIndividualScores() || fivePlayerMode != null
+        isDeclarer || isPartner || isFrozen || state.usesIndividualScores()
     if (!hasContent) return
 
     Row(
@@ -1607,30 +1570,15 @@ private fun ShelemViewerSouthAnchor(
                     if (isDeclarer) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
                 ),
             ) {
-                val modeSuffix = fivePlayerMode?.let { " · $it" }.orEmpty()
                 Text(
                     text = if (isDeclarer) {
-                        if (strings.isPersian) "★ شما حاکمید$modeSuffix" else "★ You are Declarer$modeSuffix"
+                        if (strings.isPersian) "★ شما حاکمید" else "★ You are Declarer"
                     } else {
-                        if (strings.isPersian) "شما شریک هستید$modeSuffix" else "You are Partner$modeSuffix"
+                        if (strings.isPersian) "شما شریک هستید" else "You are Partner"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Black),
                     color = if (isDeclarer) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                )
-            }
-        } else if (fivePlayerMode != null) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = ShelemPalette.HudPillDark,
-                border = BorderStroke(1.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.65f)),
-                modifier = Modifier.testTag("shelem_viewer_team_mode"),
-            ) {
-                Text(
-                    text = fivePlayerMode,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                    color = if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }
@@ -1831,16 +1779,26 @@ fun ShelemFloatingActionDock(
             when (state.phase) {
                 ShelemPhase.BIDDING -> {
                     val bidding = state.bidding
-                    val submitEnabled = ShelemBiddingRules.canSubmit(bidDraft, state.rules, bidding, seat, canAct)
-                    val passEnabled = ShelemBiddingRules.passEnabled(bidding, seat, canAct)
-                    if (!canAct) {
+                    // Passing removes you from this auction for the rest of the round:
+                    // even if the turn cursor somehow lands here, no bid controls appear.
+                    val viewerPassed = bidding?.hasPassed(seat) == true
+                    val canBidNow = canAct && !viewerPassed
+                    val submitEnabled = ShelemBiddingRules.canSubmit(bidDraft, state.rules, bidding, seat, canBidNow)
+                    val passEnabled = ShelemBiddingRules.passEnabled(bidding, seat, canBidNow)
+                    if (!canBidNow) {
                         val activeName = state.playerAt(bidding?.currentSeat)?.name.orEmpty()
                         Text(
-                            text = if (strings.isPersian) "در انتظار پیشنهاد $activeName…" else "Waiting for $activeName to bid…",
+                            text = if (viewerPassed) {
+                                if (strings.isPersian) "شما این حراج را پاس کردید" else "You passed this auction"
+                            } else {
+                                if (strings.isPersian) "در انتظار پیشنهاد $activeName…" else "Waiting for $activeName to bid…"
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = ShelemPalette.FiligreeGoldBright,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("shelem_bid_passed_notice"),
                         )
                     } else {
                         Row(

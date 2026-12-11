@@ -629,31 +629,28 @@ object ShelemEngine {
 
         val isFivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
         val declarerTeam = declarer.teamId
-        val forced = mutableListOf<ShelemForcedPlay>()
+        // Solo trump declaration only REVEALS an opponent's lone trump; the card
+        // stays in that hand and is played normally. Taking it would leave seats
+        // with unequal hand sizes, so the last tricks would run with fewer players.
+        val revealed = mutableListOf<ShelemForcedPlay>()
         val updatedPlayers = if (isFivePlayerSolo) {
             state.players.map { player ->
                 if (player.teamId == declarerTeam) return@map player
                 val matching = player.hand.filter { it.suit == suit }
                 if (matching.size != 1) return@map player
                 val single = matching.first()
-                forced += ShelemForcedPlay(seat = player.seat, card = single)
-                player.copy(
-                    hand = player.hand.filterNot { it.id == single.id },
-                    revealedSingletonCardId = single.id,
-                )
+                revealed += ShelemForcedPlay(seat = player.seat, card = single)
+                player.copy(revealedSingletonCardId = single.id)
             }
         } else {
             state.players
         }
-        val declarerCaptured = declarer.captured + forced.map { it.card }
         var nextState = state.copy(
-            players = updatedPlayers.map { player ->
-                if (player.seat == declarerSeat) player.copy(captured = declarerCaptured) else player
-            },
+            players = updatedPlayers,
             trumpSuit = suit,
             trumpEstablished = true,
             firstLeadPending = true,
-            forcedPlays = forced,
+            forcedPlays = emptyList(),
             phase = ShelemPhase.PLAYING,
             currentSeat = declarerSeat,
             currentTrick = null,
@@ -667,7 +664,7 @@ object ShelemEngine {
                 suit = suit,
             ),
         )
-        forced.forEach { forcedPlay ->
+        revealed.forEach { forcedPlay ->
             nextState = nextState.withLog(
                 ShelemLogEntry(
                     id = newLogId(),
@@ -1461,15 +1458,19 @@ object ShelemEngine {
         val defendingSeats = state.players.filter { it.teamId != declaringTeam }.map { it.seat }
         fun allocate(seats: List<Int>, amount: Int) {
             if (seats.isEmpty()) return
-            val base = amount / seats.size
-            val remainder = amount % seats.size
+            // Shelem scores move in fives (card points + 5 per trick), so a side's
+            // points must be split in 5-point units. Dividing the raw amount would
+            // leave seats with 39 or 29 and break that invariant.
+            val units = amount / 5
+            val baseUnits = units / seats.size
+            val remainderUnits = units % seats.size
             seats.forEachIndexed { index, seat ->
                 val extra = when {
-                    index >= kotlin.math.abs(remainder) -> 0
-                    remainder > 0 -> 1
+                    index >= kotlin.math.abs(remainderUnits) -> 0
+                    remainderUnits > 0 -> 1
                     else -> -1
                 }
-                result[seat] = base + extra
+                result[seat] = (baseUnits + extra) * 5
             }
         }
         allocate(declaringSeats, teamDeltas.getOrElse(declaringTeam) { 0 })

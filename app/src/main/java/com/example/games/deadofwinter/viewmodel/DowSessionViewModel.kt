@@ -609,6 +609,10 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun searchWithSurvivor(survivorId: String, noise: Int = 0) {
+        if (noise == DowSearchRequests.REPEAT_NOISE_SENTINEL) {
+            repeatSearch(survivorId)
+            return
+        }
         _uiState.update { it.copy(selectedSurvivorId = survivorId) }
         val (match, viewer) = viewerForDieChoice() ?: return
         val survivor = viewer.survivorById(survivorId) ?: return
@@ -621,6 +625,25 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 survivorId = survivorId,
                 dieIndex = die,
                 noise = noise,
+                autoPick = false,
+            ),
+        )
+    }
+
+    /**
+     * Free repeat draw at the survivor's current outskirt location after a resolved search.
+     * No die is required; the engine enforces the four-draw cap, current-actor and pending-search
+     * checks and adds the repeat noise token on resolution.
+     */
+    fun repeatSearch(survivorId: String? = _uiState.value.selectedSurvivorId) {
+        val survivor = survivorId ?: selectedSurvivor()?.instanceId ?: return
+        _uiState.update { it.copy(selectedSurvivorId = survivor) }
+        if (viewerForDieChoice() == null) return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.REPEAT_SEARCH,
+                survivorId = survivor,
                 autoPick = false,
             ),
         )

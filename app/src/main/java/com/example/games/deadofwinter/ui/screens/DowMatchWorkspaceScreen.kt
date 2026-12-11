@@ -474,10 +474,10 @@ fun DowMatchWorkspaceScreen(
                             onBarricade = { viewModel.barricade() },
                             onCleanWaste = viewModel::cleanWaste,
                             onUseAbility = viewModel::useAbility,
-                            onPlayItem = { itemId ->
+                            onPlayItem = { itemId, targetSurvivorId ->
                                 viewModel.playItem(
                                     itemId = itemId,
-                                    targetSurvivorId = selectedSurvivor?.instanceId,
+                                    targetSurvivorId = targetSurvivorId,
                                     locationId = selectedSurvivor?.locationId,
                                 )
                             },
@@ -529,10 +529,10 @@ fun DowMatchWorkspaceScreen(
                             onBarricade = { viewModel.barricade() },
                             onCleanWaste = viewModel::cleanWaste,
                             onUseAbility = viewModel::useAbility,
-                            onPlayItem = { itemId ->
+                            onPlayItem = { itemId, targetSurvivorId ->
                                 viewModel.playItem(
                                     itemId = itemId,
-                                    targetSurvivorId = selectedSurvivor?.instanceId,
+                                    targetSurvivorId = targetSurvivorId,
                                     locationId = selectedSurvivor?.locationId,
                                 )
                             },

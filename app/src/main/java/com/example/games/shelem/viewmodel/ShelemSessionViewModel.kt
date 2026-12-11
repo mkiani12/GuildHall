@@ -25,6 +25,7 @@ import com.example.games.shelem.model.ShelemDeckVariant
 import com.example.games.shelem.model.ShelemDifficulty
 import com.example.games.shelem.model.ShelemLobbyConfig
 import com.example.games.shelem.model.ShelemLogKind
+import com.example.games.shelem.model.ShelemBotNames
 import com.example.games.shelem.model.ShelemMatchState
 import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlayMode
@@ -1362,7 +1363,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         val botIndex = current.nearbyRoster.count { it.isBot } + 1
         val bot = LobbySeat(
             id = "shelem_bot_${UUID.randomUUID().toString().take(6)}",
-            name = "Bot $botIndex",
+            name = ShelemBotNames.forSlot(botIndex),
             colorIndex = current.nearbyRoster.size % 5,
             ready = true,
             isBot = true,
@@ -1412,7 +1413,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                         add(
                             LobbySeat(
                                 id = "shelem_bot_${UUID.randomUUID().toString().take(6)}",
-                                name = "Bot $size",
+                                name = ShelemBotNames.forSlot(size),
                                 colorIndex = size % 5,
                                 ready = true,
                                 isBot = true,
@@ -2014,7 +2015,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         } else {
             ShelemSeatDraft(
                 id = "shelem_bot_$index",
-                name = "Bot $index",
+                name = ShelemBotNames.forSlot(index),
                 avatarId = 0,
                 isBot = true,
                 difficulty = ShelemDifficulty.MEDIUM,
@@ -2036,7 +2037,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             if (index == 0) {
                 seat.copy(id = localId, name = name, avatarId = avatar, isBot = false)
             } else if (seat.isBot && seat.name.isBlank()) {
-                seat.copy(name = "Bot $index")
+                seat.copy(name = ShelemBotNames.forSlot(index))
             } else {
                 seat
             }
@@ -2068,7 +2069,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             clean.add(
                 LobbySeat(
                     id = "shelem_bot_${UUID.randomUUID().toString().take(6)}",
-                    name = "Bot ${bot++}",
+                    name = ShelemBotNames.forSlot(bot++),
                     colorIndex = clean.size % 5,
                     ready = true,
                     isBot = true,

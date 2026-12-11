@@ -927,6 +927,7 @@ class DowRedesignedUiTest {
 
         val liveState = mutableStateOf(baseMatch)
         val starvationReport = mutableStateOf<com.example.games.deadofwinter.model.DowColonyReport?>(null)
+        val debugOutcome = mutableStateOf("init")
 
         composeTestRule.setContent {
             GuildHallTheme(darkTheme = false) {
@@ -945,6 +946,11 @@ class DowRedesignedUiTest {
                                 actionType = com.example.games.deadofwinter.model.DowActionTypes.RESOLVE_COLONY_PHASE,
                             ),
                         )
+                        debugOutcome.value = if (outcome.accepted) {
+                            if (outcome.colonyReport?.starved == true) "starved" else "accepted-not-starved"
+                        } else {
+                            "rejected:" + outcome.errorMessage
+                        }
                         if (outcome.accepted) {
                             liveState.value = outcome.state
                             if (outcome.colonyReport?.starved == true) {
@@ -966,11 +972,11 @@ class DowRedesignedUiTest {
 
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dow_colony_food_phase_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_hub_food_ration_status").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_hub_run_food_phase_btn").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
 
         // Starvation penalty overlay opens with token stack & morale penalty callout
+        composeTestRule.runOnIdle { assertEquals("starved", debugOutcome.value) }
         composeTestRule.onNodeWithTag("dow_starvation_penalty_overlay").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_starvation_token_stack").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_starvation_morale_penalty").assertIsDisplayed()

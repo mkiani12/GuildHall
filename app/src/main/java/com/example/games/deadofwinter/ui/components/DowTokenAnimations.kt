@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -582,21 +583,46 @@ fun DowHoverableSurvivorChip(
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                         color = if (selected || tooltipExpanded) MaterialTheme.colorScheme.onSurfaceVariant else DeadOfWinterPalette.WeatheredInkMuted,
                     )
-                    if (survivor.wounds > 0) {
-                        Icon(
-                            imageVector = Icons.Default.Favorite,
-                            contentDescription = strings.wounds,
-                            tint = DeadOfWinterPalette.BiohazardCrimson,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
-                    if (survivor.frostbite > 0) {
-                        Icon(
-                            imageVector = Icons.Default.AcUnit,
-                            contentDescription = strings.frostbite,
-                            tint = DeadOfWinterPalette.FrostbiteCyan,
-                            modifier = Modifier.size(11.dp),
-                        )
+                    if (survivor.wounds > 0 || survivor.frostbite > 0 || survivor.despair > 0) {
+                        DowStatusHint(
+                            titleEn = "Survivor condition",
+                            titleFa = "وضعیت بازمانده",
+                            bodyEn = "Wounds and Frostbite both count toward the printed wound limit; Frostbite also spreads +1 Wound at the start of each turn. Despair counts toward the limit and is removed by specific effects. This survivor has ${survivor.wounds} wound(s), ${survivor.frostbite} frostbite, and ${survivor.despair} despair.",
+                            bodyFa = "زخم و سرمازدگی هر دو جزو سقف زخم چاپ‌شده‌اند؛ سرمازدگی در آغاز هر نوبت +۱ زخم هم اضافه می‌کند. ناامیدی هم جزو سقف است و با اثرهای مشخص برداشته می‌شود. این بازمانده ${strings.digit(survivor.wounds)} زخم، ${strings.digit(survivor.frostbite)} سرمازدگی و ${strings.digit(survivor.despair)} ناامیدی دارد.",
+                            strings = strings,
+                            testTag = "dow_status_hint_survivor_conditions_${survivor.instanceId}",
+                            popoverTestTag = "dow_status_hint_popover_survivor_conditions_${survivor.instanceId}",
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                if (survivor.wounds > 0) {
+                                    Icon(
+                                        imageVector = Icons.Default.Favorite,
+                                        contentDescription = strings.wounds,
+                                        tint = DeadOfWinterPalette.BiohazardCrimson,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                }
+                                if (survivor.frostbite > 0) {
+                                    Icon(
+                                        imageVector = Icons.Default.AcUnit,
+                                        contentDescription = strings.frostbite,
+                                        tint = DeadOfWinterPalette.FrostbiteCyan,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                }
+                                if (survivor.despair > 0) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = strings.despair,
+                                        tint = DeadOfWinterPalette.DespairViolet,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

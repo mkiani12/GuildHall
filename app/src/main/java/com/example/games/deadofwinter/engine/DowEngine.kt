@@ -34,6 +34,10 @@ object DowEngine {
     private const val MAX_LOG = 180
     private const val COLONY_SURVIVOR_CAPACITY = 8
     private const val COLONY_HELPLESS_CAPACITY = 8
+    /** Location noise is capped at three tokens; each one lures a zombie during the colony phase. */
+    private const val MAX_LOCATION_NOISE = 3
+    /** Every draw after the first die-spending search adds one extra noise token. */
+    private const val REPEAT_SEARCH_NOISE_TOKENS = 1
 
     // -----------------------------------------------------------------------
     // Setup
@@ -373,6 +377,7 @@ object DowEngine {
             DowActionTypes.ATTACK_ZOMBIE -> handleAttackZombie(state, active, action, random)
             DowActionTypes.ATTACK_SURVIVOR -> handleAttackSurvivor(state, active, action, random)
             DowActionTypes.SEARCH -> handleSearch(state, active, action)
+            DowActionTypes.REPEAT_SEARCH -> handleRepeatSearch(state, active, action)
             DowActionTypes.BARRICADE -> handleBarricade(state, active, action)
             DowActionTypes.CLEAN_WASTE -> handleCleanWaste(state, active, action)
             DowActionTypes.ATTRACT -> handleAttract(state, active, action, random)
@@ -684,38 +689,121 @@ object DowEngine {
         if (DowContent.survivorById(survivor.cardId)?.id == "danica_walker" && location.zombies > 0) {
             return reject(state, "Danica cannot search while she shares a location with zombies.")
         }
+        // A location the player has already searched this turn only supports free repeat draws.
+        // Route a second SEARCH request there instead of silently spending another action die.
+        if (state.repeatSearchDraws.containsKey(searchDrawKey(active.id, locationId))) {
+            return startRepeatSearch(state, active, survivor, location)
+        }
         val required = effectiveSearch(state, active, survivor)
         val spent = takeDie(state, active.id, action.dieIndex, required, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die of $required or higher.")
         var s = spent.first
-        var player = s.playerById(active.id)!!
-        val searchDef = DowContent.survivorById(survivor.cardId)
-        val searchSpecialist = searchDef != null &&
-            searchDef.abilityKind == DowAbilityKind.SEARCH_EXTRA &&
-            hasPassiveAbility(s, player, DowAbilityKind.SEARCH_EXTRA, survivor, requireLocation = true)
-        val extraCards = if (searchSpecialist) searchDef.abilityValue.coerceAtLeast(0) else 0
-        val noiseCapacity = (3 - location.noise).coerceAtLeast(0)
+        val player = s.playerById(active.id)!!
+        val extraCards = searchSpecialistExtraCards(s, player, survivor)
+        val noiseCapacity = (MAX_LOCATION_NOISE - location.noise).coerceAtLeast(0)
         val extra = action.noise.coerceIn(0, noiseCapacity)
         val drawCount = (1 + extra + extraCards).coerceAtMost(location.itemDeck.size)
-        val drawn = location.itemDeck.take(drawCount)
-        val remaining = location.itemDeck.drop(drawCount)
-        s = s.copy(
-            locations = s.locations + (locationId to location.copy(itemDeck = remaining)),
-            pendingSearch = DowPendingSearch(
-                playerId = player.id,
-                survivorId = survivor.instanceId,
-                locationId = locationId,
-                drawnItemIds = drawn,
-                noiseAdded = extra,
-            ),
-        )
+        s = drawSearchCards(s, player, survivor, location, drawCount, extra)
+        s = s.copy(repeatSearchDraws = s.repeatSearchDraws + (searchDrawKey(player.id, locationId) to 0))
         s = log(s, "${player.name} searches ${DowBoard.nameFor(locationId, false)} and draws $drawCount card(s).", "SEARCH")
         return DowActionOutcome(
             state = s,
-            searchCards = drawn,
+            searchCards = drawnSearchCards(s),
             newLogEntries = s.log.takeLast(2),
         )
     }
+
+    private fun handleRepeatSearch(state: DowGameState, active: DowPlayerState, action: DowAction): DowActionOutcome {
+        val survivor = active.survivorById(action.survivorId)?.takeIf { !it.isDead }
+            ?: return reject(state, "Choose one of your survivors.")
+        val locationId = survivor.locationId
+        if (locationId == DowBoard.COLONY_ID) return reject(state, "The colony has no search deck.")
+        val location = state.locations[locationId] ?: return reject(state, "This location cannot be searched.")
+        if (!(DowBoard.locationById(locationId)?.searchable ?: true)) return reject(state, "This location cannot be searched.")
+        return startRepeatSearch(state, active, survivor, location)
+    }
+
+    /**
+     * Free draw after the first die-spending search at this player/location this turn. Each repeat
+     * draws one card (plus any SEARCH_EXTRA specialist bonus) and adds one noise token.
+     */
+    private fun startRepeatSearch(
+        state: DowGameState,
+        active: DowPlayerState,
+        survivor: DowSurvivorState,
+        location: DowLocationState,
+    ): DowActionOutcome {
+        val key = searchDrawKey(active.id, location.id)
+        val extraUsed = state.repeatSearchDraws[key]
+            ?: return reject(state, "Search this location with an action die first.")
+        if (extraUsed >= DowSearchRequests.MAX_DRAWS_PER_LOCATION - 1) {
+            return reject(
+                state,
+                "You have already drawn ${DowSearchRequests.MAX_DRAWS_PER_LOCATION} times at " +
+                    "${DowBoard.nameFor(location.id, false)} this turn.",
+            )
+        }
+        if (location.itemDeck.isEmpty()) return reject(state, "The search deck at this location is empty.")
+        if (DowContent.survivorById(survivor.cardId)?.id == "danica_walker" && location.zombies > 0) {
+            return reject(state, "Danica cannot search while she shares a location with zombies.")
+        }
+        val extraCards = searchSpecialistExtraCards(state, active, survivor)
+        val noiseCapacity = (MAX_LOCATION_NOISE - location.noise).coerceAtLeast(0)
+        val noiseAdded = REPEAT_SEARCH_NOISE_TOKENS.coerceAtMost(noiseCapacity)
+        val drawCount = (1 + extraCards).coerceAtMost(location.itemDeck.size)
+        var s = drawSearchCards(state, active, survivor, location, drawCount, noiseAdded)
+        s = s.copy(repeatSearchDraws = s.repeatSearchDraws + (key to (extraUsed + 1)))
+        s = log(
+            s,
+            "${active.name} draws another card at ${DowBoard.nameFor(location.id, false)} " +
+                "and adds $noiseAdded noise.",
+            "SEARCH",
+        )
+        return DowActionOutcome(
+            state = s,
+            searchCards = drawnSearchCards(s),
+            newLogEntries = s.log.takeLast(2),
+        )
+    }
+
+    private fun searchSpecialistExtraCards(
+        state: DowGameState,
+        player: DowPlayerState,
+        survivor: DowSurvivorState,
+    ): Int {
+        val searchDef = DowContent.survivorById(survivor.cardId) ?: return 0
+        val specialist = searchDef.abilityKind == DowAbilityKind.SEARCH_EXTRA &&
+            hasPassiveAbility(state, player, DowAbilityKind.SEARCH_EXTRA, survivor, requireLocation = true)
+        return if (specialist) searchDef.abilityValue.coerceAtLeast(0) else 0
+    }
+
+    private fun drawSearchCards(
+        state: DowGameState,
+        player: DowPlayerState,
+        survivor: DowSurvivorState,
+        location: DowLocationState,
+        drawCount: Int,
+        noiseAdded: Int,
+    ): DowGameState {
+        val drawn = location.itemDeck.take(drawCount)
+        val remaining = location.itemDeck.drop(drawCount)
+        return state.copy(
+            locations = state.locations + (location.id to location.copy(itemDeck = remaining)),
+            pendingSearch = DowPendingSearch(
+                playerId = player.id,
+                survivorId = survivor.instanceId,
+                locationId = location.id,
+                drawnItemIds = drawn,
+                noiseAdded = noiseAdded,
+            ),
+        )
+    }
+
+    private fun drawnSearchCards(state: DowGameState): List<String> =
+        state.pendingSearch?.drawnItemIds.orEmpty()
+
+    /** Map key for the per-turn repeat ledger: one allowance per player per location. */
+    private fun searchDrawKey(playerId: String, locationId: String): String = "$playerId|$locationId"
 
     private fun handleResolveSearch(state: DowGameState, pending: DowPendingSearch, keepIndex: Int, random: Random): DowActionOutcome {
         if (pending.drawnItemIds.isEmpty()) {
@@ -1395,6 +1483,7 @@ object DowEngine {
         }
         val turnsCompleted = s.turnsCompletedThisRound + 1
         s = s.copy(turnsCompletedThisRound = turnsCompleted)
+        s = resetRepeatSearchDrawsFor(s, active.id)
         val livingCount = s.players.count { !it.isEliminated }
         return if (turnsCompleted >= livingCount) {
             s = s.copy(phase = DowPhase.COLONY_PHASE.name)
@@ -1424,6 +1513,8 @@ object DowEngine {
             val next = nextLivingPlayerIndex(s, s.activePlayerIndex) ?: return s.copy(phase = DowPhase.COLONY_PHASE.name)
             return beginPlayerTurn(s.copy(activePlayerIndex = next), random)
         }
+        // A fresh turn resets the acting player's repeat-search allowance.
+        s = resetRepeatSearchDrawsFor(s, active.id)
         // Reset per-turn rest heal flags and apply automatic 1-wound healing for resting Colony survivors.
         val resetSurvivors = active.survivors.map { it.copy(restedThisTurn = false) }
         s = replacePlayer(s, active.copy(survivors = resetSurvivors))
@@ -1470,6 +1561,13 @@ object DowEngine {
         }
         s = log(s, "${s.playerById(active.id)?.name ?: active.name}'s turn.", "TURN")
         return s
+    }
+
+    /** Drops every repeat-search entry owned by [playerId] so allowances cannot leak across turns. */
+    private fun resetRepeatSearchDrawsFor(state: DowGameState, playerId: String): DowGameState {
+        val prefix = "$playerId|"
+        if (state.repeatSearchDraws.keys.none { it.startsWith(prefix) }) return state
+        return state.copy(repeatSearchDraws = state.repeatSearchDraws.filterKeys { !it.startsWith(prefix) })
     }
 
     // -----------------------------------------------------------------------
@@ -2034,6 +2132,7 @@ object DowEngine {
             crisisContributions = emptyList(),
             firstPlayerIndex = nextFirst,
             activePlayerIndex = nextFirst,
+            repeatSearchDraws = emptyMap(),
         )
         s = rollActionDice(s, random)
         s = revealCrisis(s, random)
@@ -2886,8 +2985,17 @@ object DowEngine {
             DowEffectType.ACTION_DICE -> {
                 val p = s.playerById(player.id) ?: return s
                 s = if (effect.value > 0) addActionDie(s, p.id, random) else {
-                    val dice = p.unusedDice
-                    if (dice.isNotEmpty()) replacePlayer(s, p.copy(unusedDice = dice.drop(1), usedDice = p.usedDice + dice.take(1))) else s
+                    // Spend the first unspent die in the canonical dice list. Updating only the
+                    // legacy unusedDice/usedDice mirrors left `dice` stale, so takeDie() could
+                    // later consume a die the UI had already shown as spent.
+                    val dice = diceFor(p)
+                    val index = dice.indexOfFirst { !it.spent }
+                    if (index >= 0) {
+                        val spent = dice.toMutableList().also { it[index] = it[index].copy(spent = true) }
+                        replacePlayer(s, withDice(p, spent))
+                    } else {
+                        s
+                    }
                 }
             }
             DowEffectType.KILL_SURVIVOR -> {
@@ -3072,6 +3180,14 @@ object DowEngine {
         val bonus = survivor.equippedItemIds.sumOf { DowContent.itemById(it)?.searchBonus ?: 0 }
         return (base - bonus).coerceIn(1, 6)
     }
+
+    /**
+     * Total card draws already made by [playerId] at [locationId] this turn (the first
+     * die-spending search counts as 1), or null when that player has not searched there yet.
+     * The UI uses this to show "Draw another (N of 4)" only after a resolved search.
+     */
+    fun searchDrawsUsedThisTurn(state: DowGameState, playerId: String, locationId: String): Int? =
+        state.repeatSearchDraws[searchDrawKey(playerId, locationId)]?.plus(1)
 
     fun survivorInfluence(state: DowGameState, player: DowPlayerState, survivor: DowSurvivorState): Int {
         val base = DowContent.survivorById(survivor.cardId)?.influence ?: 0
