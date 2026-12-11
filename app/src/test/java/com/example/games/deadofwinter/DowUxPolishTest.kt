@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.audio.BoardSfx
@@ -26,6 +27,7 @@ import com.example.games.deadofwinter.model.DowTriggerType
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDrawer
 import com.example.games.deadofwinter.ui.components.DowHelpTip
+import com.example.games.deadofwinter.ui.screens.DowSettingsSectionHeader
 import com.example.games.deadofwinter.ui.components.DowPhysicalSurvivorCard
 import com.example.games.deadofwinter.ui.components.DowSurvivorPortrait
 import com.example.games.deadofwinter.viewmodel.DowActionFeedback
@@ -332,6 +334,29 @@ class DowUxPolishTest {
         assertFalse(vm.uiState.value.settings.actionFocusEnabled)
         vm.setActionFocusEnabled(true)
         assertTrue(vm.uiState.value.settings.actionFocusEnabled)
+    }
+
+
+    @Test
+    fun settingsSectionHelpTipExplainsTheOptionsInAPopover() {
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowSettingsSectionHeader(
+                    title = "INCLUDED EDITIONS",
+                    helpEn = "Each edition contributes its own survivor, item and location cards.",
+                    helpFa = "هر نسخه کارت‌های بازمانده، کالا و مکان خودش را اضافه می‌کند.",
+                    strings = DowStrings(isPersian = false),
+                    tipTag = "dow_help_editions",
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_help_editions").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dow_help_editions_popover").assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            "Each edition contributes its own survivor, item and location cards.",
+            substring = true,
+        ).assertIsDisplayed()
     }
 
     @Test

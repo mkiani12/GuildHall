@@ -174,8 +174,22 @@ private fun DowMatchSettingsContent(
         DowContent.scenariosFor(uiState.settings)
     }
 
+
+/**
+ * Settings section header with an in-flow help question mark. The tip sits in the
+ * header row itself (never over the chips below) and explains every option in the
+ * section in plain language.
+ */
+
+
     // 1. Editions
-    GuildMenuSectionHeader(title = strings.t("INCLUDED EDITIONS", "نسخه‌های فعال"))
+    DowSettingsSectionHeader(
+        title = strings.t("INCLUDED EDITIONS", "نسخه‌های فعال"),
+        helpEn = "Each edition contributes the survivor, item and location cards it shipped with. Dead of Winter is the base game; The Long Night adds Raxxon, improvements, despair and more survivors; Warring Colonies adds the rival colony and its two-player duel cards; Promos adds standalone bonus survivors and items. Turning an edition off removes its cards from this match.",
+        helpFa = "هر نسخه کارت‌های بازمانده، کالا و مکان خودش را اضافه می‌کند. «زمستان مردگان» بازی پایه است؛ «شب طولانی» راکسون، بهسازی‌ها، ناامیدی و بازمانده‌های بیشتر می‌آورد؛ «مستعمره‌های متخاصم» مستعمره رقیب و کارت‌های دوئل دو نفره را اضافه می‌کند؛ «کارت‌های ویژه» بازمانده‌ها و کالاهای جایزه مستقل را. با خاموش کردن هر نسخه، کارت‌هایش از این مسابقه حذف می‌شود.",
+        strings = strings,
+        tipTag = "dow_help_editions",
+    )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -191,7 +205,13 @@ private fun DowMatchSettingsContent(
     }
 
     // 2. Scenario Picker & Briefing Preview
-    GuildMenuSectionHeader(title = "${strings.scenario.uppercase()} (${strings.digit(scenarios.size)})")
+    DowSettingsSectionHeader(
+        title = "${strings.scenario.uppercase()} (${strings.digit(scenarios.size)})",
+        helpEn = "A story sets the main objective, starting morale and the round limit. Random Story picks one compatible with the enabled editions. The briefing under the chips shows the exact goal text this match will use; the Hardcore Objective variant swaps in the tougher goal for the same story.",
+        helpFa = "داستان، هدف اصلی، روحیه شروع و سقف دورها را تعیین می‌کند. «داستان تصادفی» یکی از داستان‌های سازگار با نسخه‌های فعال را انتخاب می‌کند. خلاصه زیر گزینه‌ها متن دقیق هدف این مسابقه را نشان می‌دهد؛ با فعال بودن «هدف سخت‌گیرانه»، هدف دشوارتر همان داستان اعمال می‌شود.",
+        strings = strings,
+        tipTag = "dow_help_scenario",
+    )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -258,7 +278,13 @@ private fun DowMatchSettingsContent(
     }
 
     // 3. Variants
-    GuildMenuSectionHeader(title = strings.variants.uppercase())
+    DowSettingsSectionHeader(
+        title = strings.variants.uppercase(),
+        helpEn = "Possible Betrayer adds a hidden traitor with a separate objective. Full Co-op removes the traitor entirely. Prisoner's Dilemma is the two-player duel. Player Elimination lets dead players leave the table. Hardcore Objective uses the harder goal. Despair Tokens add despair markers that must be cleared. Lone Wolf gives one player a private solo objective.",
+        helpFa = "«خیانتکار احتمالی» یک خائن پنهان با هدف جداگانه اضافه می‌کند. «همکاری کامل» خائن را کامل حذف می‌کند. «دوراهی زندانی» دوئل دو نفره است. «حذف بازیکن» به بازیکنان مرده اجازه خروج از میز می‌دهد. «هدف سخت‌گیرانه» هدف دشوارتر را اعمال می‌کند. «نشانه‌های ناامیدی» نشانه‌هایی اضافه می‌کند که باید پاک شوند. «گرگ تنها» به یک بازیکن هدف انفرادی خصوصی می‌دهد.",
+        strings = strings,
+        tipTag = "dow_help_variants",
+    )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -276,7 +302,13 @@ private fun DowMatchSettingsContent(
     }
 
     // 4. Expansion Modules
-    GuildMenuSectionHeader(title = strings.modules.uppercase())
+    DowSettingsSectionHeader(
+        title = strings.modules.uppercase(),
+        helpEn = "Raxxon adds the Raxxon search site, experimental items and the exposure deck. Improvements unlock colony upgrades paid for with action dice. Bandits adds roaming raiders that can rob survivors. Random Items widens the item variety found in every search deck.",
+        helpFa = "«راکسون» مکان جست‌وجوی راکسون، کالاهای آزمایشی و دسته مواجهه را اضافه می‌کند. «بهسازی‌ها» ارتقاهای کلنی را که با تاس اقدام پرداخت می‌شوند باز می‌کند. «راهزنان» مهاجمان دوره‌گردی اضافه می‌کند که می‌توانند بازمانده‌ها را غارت کنند. «کالاهای تصادفی» تنوع کالاهای هر دسته جست‌وجو را بیشتر می‌کند.",
+        strings = strings,
+        tipTag = "dow_help_modules",
+    )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -292,7 +324,13 @@ private fun DowMatchSettingsContent(
     }
 
     // 5. Narrative & Betrayal Rules
-    GuildMenuSectionHeader(title = strings.t("TABLE RULES", "قوانین میز"))
+    DowSettingsSectionHeader(
+        title = strings.t("TABLE RULES", "قوانین میز"),
+        helpEn = "These switches change how this table runs. Crossroads draws and triggers a private story card every turn. Guaranteed Betrayer forces one betrayer when the Betrayal variant is on. Mature Crossroads Stories allows darker card text. Action Focus Pulse zooms the affected site and survivor after each action; turn it off for a completely still board.",
+        helpFa = "این کلیدها رفتار همین میز را تغییر می‌دهند. «چهارراه» هر نوبت یک کارت داستانی خصوصی می‌کشد و فعال می‌کند. «خیانتکار قطعی» با فعال بودن حالت خیانت، وجود یک خائن را تضمین می‌کند. «کارت‌های چهارراه بزرگسال» متن‌های تیره‌تر را مجاز می‌کند. «پالس تمرکز اقدام» پس از هر اقدام مکان و بازمانده درگیر را بزرگ‌نمایی می‌کند؛ برای تخته کاملاً ثابت خاموشش کنید.",
+        strings = strings,
+        tipTag = "dow_help_table_rules",
+    )
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -307,12 +345,20 @@ private fun DowMatchSettingsContent(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = strings.t("Crossroads Narrative Deck", "دسته کارت‌های چهارراه"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                DowHelpTip(
+                    textEn = "When on, a private Crossroads watch card is drawn automatically at the start of each turn and triggers when its condition is met. Only the active player reads it.",
+                    textFa = "با فعال بودن، هر نوبت در آغاز یک کارت نگهبان چهارراه به‌صورت خودکار کشیده می‌شود و هنگام تحقق شرطش فعال می‌گردد. فقط بازیکن فعال آن را می‌خواند.",
+                    strings = strings,
+                    compact = true,
+                    testTag = "dow_help_crossroads_rule",
                 )
                 Switch(
                     checked = uiState.settings.crossroadsEnabled,
@@ -324,12 +370,20 @@ private fun DowMatchSettingsContent(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = strings.t("Guaranteed Betrayer", "خیانتکار قطعی"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DowHelpTip(
+                        textEn = "Only available with Possible Betrayer. It guarantees one player is the traitor instead of leaving the role to chance.",
+                        textFa = "فقط همراه «خیانتکار احتمالی» فعال است. تضمین می‌کند یک بازیکن خائن باشد، به‌جای اینکه نقش به شانس سپرده شود.",
+                        strings = strings,
+                        compact = true,
+                        testTag = "dow_help_betrayal_rule",
                     )
                     Switch(
                         checked = uiState.settings.betrayalGuaranteed,
@@ -341,12 +395,20 @@ private fun DowMatchSettingsContent(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = strings.t("Mature Crossroads Stories", "کارت‌های چهارراه بزرگسال"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                DowHelpTip(
+                    textEn = "Allows Crossroads cards with darker or more graphic story text. Turn it off for a milder deck.",
+                    textFa = "اجازه می‌دهد کارت‌های چهارراه با متن تیره‌تر یا خشن‌تر وارد شوند. برای دسته‌ای ملایم‌تر خاموشش کنید.",
+                    strings = strings,
+                    compact = true,
+                    testTag = "dow_help_mature_rule",
                 )
                 Switch(
                     checked = uiState.settings.matureContentEnabled,
@@ -1030,6 +1092,32 @@ fun DowNearbyLobbyScreen(
                 onBack()
             },
             onStay = { showHostLeaveDialog = false },
+        )
+    }
+}
+
+@Composable
+fun DowSettingsSectionHeader(
+    title: String,
+    helpEn: String,
+    helpFa: String,
+    strings: DowStrings,
+    tipTag: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            GuildMenuSectionHeader(title = title)
+        }
+        DowHelpTip(
+            textEn = helpEn,
+            textFa = helpFa,
+            strings = strings,
+            compact = true,
+            testTag = tipTag,
         )
     }
 }
