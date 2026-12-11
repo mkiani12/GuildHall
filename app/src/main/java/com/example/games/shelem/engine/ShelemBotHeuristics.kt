@@ -62,7 +62,7 @@ internal object ShelemBotHeuristics {
             estimate -= 14
         }
         if (rules.playerCount == com.example.games.shelem.model.ShelemPlayerCount.FIVE) {
-            estimate -= 4
+            estimate -= 9
         }
         return estimate.coerceIn(0, rules.maxBid)
     }
