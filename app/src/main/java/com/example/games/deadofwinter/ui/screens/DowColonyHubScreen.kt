@@ -140,6 +140,7 @@ fun DowColonyHubScreen(
     strings: DowStrings,
     onSelectSurvivor: (String) -> Unit,
     onInspectLocation: (String) -> Unit,
+    onOpenStoryObjective: () -> Unit = {},
     onOpenOuterLocations: () -> Unit,
     onOpenCrossroadsDrawer: () -> Unit,
     onOpenCrisisTab: () -> Unit,
@@ -317,9 +318,14 @@ fun DowColonyHubScreen(
                                     )
                                 }
                                 Surface(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onOpenStoryObjective()
+                                    },
                                     shape = RoundedCornerShape(8.dp),
                                     color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.85f),
                                     border = BorderStroke(1.dp, BurnishedGoldBright),
+                                    modifier = Modifier.testTag("dow_colony_main_objective"),
                                 ) {
                                     Text(
                                         text = "${strings.objective} ${strings.ratio(mainEval.progress, mainEval.target)}",

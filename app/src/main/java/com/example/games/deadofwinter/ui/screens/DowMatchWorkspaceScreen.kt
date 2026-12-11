@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
@@ -63,6 +64,7 @@ import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.games.deadofwinter.ui.components.DowStoryObjectiveDialog
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
@@ -147,6 +149,7 @@ fun DowMatchWorkspaceScreen(
     var showCrisisResolutionLog by rememberSaveable { mutableStateOf(false) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
     var showRivalsSheet by rememberSaveable { mutableStateOf(false) }
+    var showStoryObjective by rememberSaveable { mutableStateOf(false) }
     var showCrossroadsDrawer by rememberSaveable { mutableStateOf(false) }
     var showBetrayerPanel by rememberSaveable { mutableStateOf(false) }
     var manualCrisisOverlayOpen by rememberSaveable { mutableStateOf(false) }
@@ -160,6 +163,7 @@ fun DowMatchWorkspaceScreen(
         when {
             showMatchMenu -> showMatchMenu = false
             showRivalsSheet -> showRivalsSheet = false
+            showStoryObjective -> showStoryObjective = false
             showCrisisResolutionLog -> showCrisisResolutionLog = false
             showBetrayerPanel -> showBetrayerPanel = false
             manualPanicOverlayOpen -> manualPanicOverlayOpen = false
@@ -450,6 +454,7 @@ fun DowMatchWorkspaceScreen(
                                 viewModel.selectLocation(locId)
                                 inspectedLocationId = locId
                             },
+                            onOpenStoryObjective = { showStoryObjective = true },
                             onOpenOuterLocations = { boardViewMode = DowBoardViewMode.OUTER_LOCATIONS },
                             onOpenCrossroadsDrawer = { showCrossroadsDrawer = true },
                             onOpenCrisisTab = { manualCrisisOverlayOpen = true },
@@ -891,6 +896,23 @@ fun DowMatchWorkspaceScreen(
         }
         val statusLabel = "${strings.roundsLeft(state.round, state.maxRounds)} · ${strings.morale} ${strings.digit(state.colony.morale)}"
         val dowTools = buildList {
+            add(
+                GuildMenuActionItem(
+                    id = "dow_story_objective",
+                    title = strings.t("Story & Main Objective", "داستان و هدف اصلی"),
+                    subtitle = strings.t(
+                        "Read the scenario and the shared objective",
+                        "خواندن داستان و هدف مشترک میز",
+                    ),
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    accent = BurnishedGold,
+                    testTag = "dow_menu_story_objective_btn",
+                    onClick = {
+                        showMatchMenu = false
+                        showStoryObjective = true
+                    },
+                ),
+            )
             if (state.currentCrisis() != null) {
                 add(
                     GuildMenuActionItem(
@@ -982,6 +1004,14 @@ fun DowMatchWorkspaceScreen(
             state = state,
             strings = strings,
             onDismiss = { showCrisisResolutionLog = false },
+        )
+    }
+
+    if (showStoryObjective) {
+        DowStoryObjectiveDialog(
+            state = state,
+            strings = strings,
+            onDismiss = { showStoryObjective = false },
         )
     }
 

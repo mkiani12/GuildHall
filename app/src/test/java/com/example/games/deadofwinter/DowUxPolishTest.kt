@@ -31,6 +31,7 @@ import com.example.games.deadofwinter.ui.components.DowBotActionTicker
 import com.example.games.deadofwinter.ui.components.DowHelpTip
 import com.example.games.deadofwinter.ui.screens.DowSettingsSectionHeader
 import com.example.games.deadofwinter.ui.components.DowPhysicalSurvivorCard
+import com.example.games.deadofwinter.ui.components.DowStoryObjectiveDialog
 import com.example.games.deadofwinter.ui.components.DowSurvivorPortrait
 import com.example.games.deadofwinter.viewmodel.DowActionFeedback
 import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
@@ -414,6 +415,26 @@ class DowUxPolishTest {
             "Each edition contributes its own survivor, item and location cards.",
             substring = true,
         ).assertIsDisplayed()
+    }
+
+    @Test
+    fun storyObjectiveDialogShowsTheScenarioAndSharedGoal() {
+        val state = match()
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowStoryObjectiveDialog(
+                    state = state,
+                    strings = DowStrings(isPersian = false),
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_story_objective_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_story_goal_text", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("dow_story_progress_track", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("dow_story_rounds", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Story & Main Objective", substring = true).assertExists()
     }
 
     @Test
