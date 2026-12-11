@@ -77,6 +77,7 @@ import com.example.games.shelem.engine.ShelemEngine
 import com.example.games.shelem.model.ShelemBiddingRules
 import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlayMode
+import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.ui.ShelemStringBundle
 import com.example.games.shelem.ui.components.ShelemContractRiskRibbon
 import com.example.games.shelem.ui.components.ShelemFannedHand
@@ -256,6 +257,40 @@ fun ShelemMatchWorkspaceScreen(
     val isBuryMode = state.phase == ShelemPhase.WIDOW_DISCARD && isViewerTurn
     val canInteractWithHand = isBuryMode || (state.phase == ShelemPhase.PLAYING && isViewerTurn)
 
+    // Dealt-widow cards the declarer picked up are glowed + badged in hand.
+    val widowPickedIds = remember(
+        state.roundNumber,
+        state.revision,
+        state.phase,
+        state.declarerSeat,
+        viewerSeat,
+    ) {
+        if (
+            viewerSeat == state.declarerSeat &&
+            (state.phase == ShelemPhase.WIDOW_DISCARD || state.phase == ShelemPhase.PLAYING)
+        ) {
+            state.widowPickedCardIds
+        } else {
+            emptySet()
+        }
+    }
+
+    // Five-player partner (3 vs 2) versus solo (1 vs 4) must be unmistakable.
+    val fivePlayerModeLabel = if (
+        state.rules.playerCount == ShelemPlayerCount.FIVE &&
+        state.declarerSeat != null &&
+        (state.solo || state.partnerSeat != null)
+    ) {
+        if (state.solo) strings.soloTeam else strings.partnerTeam
+    } else {
+        null
+    }
+    val fivePlayerModeColor = if (state.solo) {
+        ShelemPalette.DeclarerCrownGold
+    } else {
+        ShelemPalette.PartnerEmerald
+    }
+
     val modeBadgeLabel = when (state.mode) {
         ShelemPlayMode.PASS_AND_PLAY -> if (strings.isPersian) "نوبتی" else "Pass & Play"
         ShelemPlayMode.NEARBY -> if (strings.isPersian) "نزدیک" else "Nearby"
@@ -350,6 +385,24 @@ fun ShelemMatchWorkspaceScreen(
                                             color = ShelemPalette.FrozenIceAccent,
                                         )
                                     }
+                                }
+                            }
+                            if (fivePlayerModeLabel != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = fivePlayerModeColor.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, fivePlayerModeColor),
+                                    modifier = Modifier.testTag("shelem_hud_team_mode"),
+                                ) {
+                                    Text(
+                                        text = fivePlayerModeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                        color = fivePlayerModeColor,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
                                 }
                             }
                         }
@@ -580,26 +633,40 @@ fun ShelemMatchWorkspaceScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (state.declarerSeat == viewerSeat) {
+                                    val fiveModeShort = if (state.rules.playerCount == ShelemPlayerCount.FIVE) {
+                                        if (state.solo) {
+                                            if (strings.isPersian) " · تنها ۱ در ۴" else " · Solo 1v4"
+                                        } else {
+                                            if (strings.isPersian) " · ۳ در ۲" else " · 3v2"
+                                        }
+                                    } else {
+                                        ""
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = ShelemPalette.DeclarerCrownGold.copy(alpha = 0.22f),
                                         border = BorderStroke(1.dp, ShelemPalette.DeclarerCrownGold),
                                     ) {
                                         Text(
-                                            text = if (strings.isPersian) "★ حاکم" else "★ Declarer",
+                                            text = if (strings.isPersian) "★ حاکم$fiveModeShort" else "★ Declarer$fiveModeShort",
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                             color = ShelemPalette.DeclarerCrownGold,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
                                         )
                                     }
                                 } else if (!state.solo && state.partnerSeat == viewerSeat) {
+                                    val partnerModeShort = if (state.rules.playerCount == ShelemPlayerCount.FIVE) {
+                                        if (strings.isPersian) " · ۳ در ۲" else " · 3v2"
+                                    } else {
+                                        ""
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = ShelemPalette.PartnerEmerald.copy(alpha = 0.22f),
                                         border = BorderStroke(1.dp, ShelemPalette.PartnerEmerald),
                                     ) {
                                         Text(
-                                            text = if (strings.isPersian) "شریک" else "Partner",
+                                            text = if (strings.isPersian) "شریک$partnerModeShort" else "Partner$partnerModeShort",
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                             color = ShelemPalette.PartnerEmerald,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
@@ -621,6 +688,9 @@ fun ShelemMatchWorkspaceScreen(
                                     } else {
                                         "Lead Hokm (${t.symbol} ${t.nameEn}) first"
                                     }
+                                }
+                                state.phase == ShelemPhase.PLAYING && state.firstLeadPending -> {
+                                    strings.firstLeadDeclaresHokm
                                 }
                                 state.phase == ShelemPhase.PLAYING && isViewerTurn ->
                                     if (strings.isPersian) "لمس یا کشیدن به بالا" else "Tap twice or swipe up"
@@ -657,6 +727,7 @@ fun ShelemMatchWorkspaceScreen(
                                 }
                                 selectedBuryIds = next
                             },
+                            widowPickedIds = widowPickedIds,
                         )
                     }
                 }

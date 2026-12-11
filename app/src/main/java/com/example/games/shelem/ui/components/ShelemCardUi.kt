@@ -98,6 +98,7 @@ fun ShelemPlayingCard(
     isHighlighted: Boolean = false,
     isPlayableReady: Boolean = false,
     isSelectedForBury: Boolean = false,
+    isWidowPicked: Boolean = false,
     isDimmed: Boolean = false,
     compact: Boolean = false,
 ) {
@@ -107,6 +108,7 @@ fun ShelemPlayingCard(
         isSelectedForBury -> ShelemPalette.SelectedLiftCyan
         isHighlighted -> ShelemPalette.LegalGlowGold
         isPlayableReady -> ShelemPalette.LegalGlowGold
+        isWidowPicked -> ShelemPalette.LegalGlowGold.copy(alpha = 0.88f)
         card.isSpecial -> when (card.kind) {
             ShelemCardKind.BARCODE -> ShelemPalette.BarcodeAccent
             ShelemCardKind.JOKER_RED -> ShelemPalette.JokerRedAccent
@@ -121,6 +123,7 @@ fun ShelemPlayingCard(
         isHighlighted -> 2.6.dp
         isPlayableReady -> 2.3.dp
         isSelectedForBury -> 2.2.dp
+        isWidowPicked -> 1.7.dp
         card.isSpecial -> 1.8.dp
         isDimmed -> 0.9.dp
         else -> 1.1.dp
@@ -571,6 +574,7 @@ fun ShelemFannedHand(
     onPlayCard: (String) -> Unit,
     onToggleBuryCard: (String) -> Unit,
     modifier: Modifier = Modifier,
+    widowPickedIds: Set<String> = emptySet(),
 ) {
     val haptics = rememberBoardHaptics()
 
@@ -661,6 +665,7 @@ fun ShelemFannedHand(
                         val isPlayableReady = !isBuryMode && canInteract && isLegal
                         val isSelectedBury = isBuryMode && card.id in selectedBuryIds
                         val isRaised = !isBuryMode && raisedCardId == card.id && isLegal
+                        val isWidowPicked = card.id in widowPickedIds
 
                         val centerFrac = if (rowCount <= 1) 0f else (colIndex.toFloat() / (rowCount - 1)) * 2f - 1f
                         val fanRotation = if (isTwoRows) {
@@ -782,9 +787,34 @@ fun ShelemFannedHand(
                                 isHighlighted = isRaised,
                                 isPlayableReady = isPlayableReady && hasSubsetFilter,
                                 isSelectedForBury = isSelectedBury,
+                                isWidowPicked = isWidowPicked,
                                 isDimmed = canInteract && !isLegal,
                                 compact = isTwoRows,
                             )
+
+                            if (isWidowPicked) {
+                                // Small widow badge: these cards joined the hand from the dealt widow.
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = ShelemPalette.LegalGlowGold,
+                                    border = BorderStroke(0.7.dp, ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.65f)),
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 3.dp, y = (-5).dp)
+                                        .testTag("shelem_widow_badge_${card.id}"),
+                                ) {
+                                    Text(
+                                        text = if (isPersian) "ز" else "W",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = if (isTwoRows) 8.sp else 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                        ),
+                                        color = ShelemPalette.EmeraldFeltShadow,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp),
+                                    )
+                                }
+                            }
 
                             if (isRaised) {
                                 Surface(

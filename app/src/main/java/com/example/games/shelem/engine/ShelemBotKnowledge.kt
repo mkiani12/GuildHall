@@ -217,7 +217,9 @@ data class ShelemBotKnowledge(
                 if (trick.specialLead || trick.leadSuit == null) return
                 val lead = trick.leadSuit
                 trick.plays.drop(1).forEach { play ->
-                    if (play.card.suit != lead) {
+                    // Special trump cards never satisfy follow-suit, so playing
+                    // one also proves the seat is void in the led suit.
+                    if (play.card.isSpecial || play.card.suit != lead) {
                         voids.getOrPut(play.seat) { mutableSetOf() }.add(lead)
                     }
                 }

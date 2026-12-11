@@ -262,8 +262,17 @@ class ShelemStringBundle(val isPersian: Boolean) {
 
     val soloTrump: String get() = t("Declare Hokm", "اعلام حکم")
     val soloTrumpHint: String get() = t(
-        "Declare the trump suit (Hokm) before trick 1, then lead a card of that Hokm suit. In 5-player Solo, opponents holding a singleton trump also reveal it.",
-        "پیش از دست اول خال حکم را اعلام کنید و کارت اول را از همین خال بازی کنید. در تک‌نفره ۵نفره، حریفانی که دقیقاً یک حکم دارند آن را نمایان می‌کنند.",
+        "Only the five-player Solo table declares Hokm before trick 1. The declarer then leads a card of that suit. Every other table declares trump with the first suit card played.",
+        "فقط میز تک‌نفره پنج‌نفره حکم را پیش از دست اول اعلام می‌کند و حاکم باید کارت اول را از همان خال بازی کند. در بقیه میزها اولین کارت خال، حکم را مشخص می‌کند.",
+    )
+    val firstLeadDeclaresHokm: String get() = t("First card declares Hokm", "کارت اول حکم را اعلام می‌کند")
+    val firstLeadDeclaresHokmHint: String get() = t(
+        "Hokm is not declared after the bury. The first suit card led sets trump; Jokers and Barcode cannot open this lead.",
+        "حکم پس از دفن اعلام نمی‌شود. اولین کارت خالِ بازی‌شده حکم را مشخص می‌کند؛ جوکر و بارکد نمی‌توانند شروع کنند.",
+    )
+    val widowPickedLegend: String get() = t(
+        "Gold-glowed cards came from the widow you picked up.",
+        "کارت‌های با درخشش طلایی از زمینی هستند که برداشتید.",
     )
     val singletonReveal: String get() = t("Singleton trump revealed", "حکم تک‌کارت رو شد")
     val forcedCards: String get() = t("Forced singleton trumps", "حکم‌های تک‌کارت اجباری")
@@ -273,8 +282,8 @@ class ShelemStringBundle(val isPersian: Boolean) {
     val turnOf: String get() = t("Turn", "نوبت")
     val openingLead: String get() = t("Opening lead names trump", "کارت اول حکم را مشخص می‌کند")
     val openingLeadHint: String get() = t(
-        "The declarer must lead a suit card first. Its suit becomes trump. Jokers cannot open this lead.",
-        "حاکم باید اول یک کارت خال بازی کند. خال آن حکم می‌شود. جوکر نمی‌تواند شروع این دست باشد.",
+        "After the bury, the declarer leads a suit card; that suit becomes Hokm. Jokers and Barcode cannot open this lead. Only five-player Solo declares Hokm up front.",
+        "پس از دفن، حاکم یک کارت خال بازی می‌کند و همان خال حکم می‌شود. جوکر و بارکد نمی‌توانند شروع کنند. فقط تک‌نفره پنج‌نفره حکم را از پیش اعلام می‌کند.",
     )
     val followSuit: String get() = t("Follow the led suit", "خالِ بازی‌شده را دنبال کن")
     val freePlay: String get() = t("You are void — play any card", "خالی هستید — هر کارتی می‌توانید بازی کنید")
@@ -343,6 +352,8 @@ class ShelemStringBundle(val isPersian: Boolean) {
     // Score ribbon, standings and penalty band
     val declaringShort: String get() = t("Declaring", "حاکم")
     val defendingShort: String get() = t("Defending", "مدافع")
+    val lastHandChip: String get() = t("Last hand", "دست قبل")
+    val yourSide: String get() = t("Your side", "طرف شما")
     val leadingBid: String get() = t("Leading bid", "تعهد پیشرو")
     val fieldLabel: String get() = t("Field", "میدان")
     val contractShort: String get() = t("Contract", "تعهد")
@@ -438,12 +449,12 @@ class ShelemStringBundle(val isPersian: Boolean) {
             "بازیکن سمت چپ پخش‌کننده شروع می‌کند. تعهدها مضربی از ۵ از ۱۰۰ تا تمام امتیازهای میز هستند. هر کس پاس بدهد خارج می‌شود. بالاترین پیشنهاد حاکم می‌شود، زمین را برمی‌دارد و به همان تعداد کارت دفن می‌کند.",
         ),
         t("Trump", "حکم") to t(
-            "At a normal table the declarer's first card must be a suit card; its suit becomes trump. Jokers and Barcode cannot make that opening lead. In a five-player solo the declarer announces trump before playing, and may open with a joker or Barcode.",
-            "در میز عادی، کارت اول حاکم باید از یک خال باشد؛ همان خال حکم می‌شود. جوکر و بارکد نمی‌توانند شروع کنند. در تک‌نفره پنج‌نفره، حاکم پیش از بازی حکم را اعلام می‌کند و می‌تواند با جوکر یا بارکد شروع کند.",
+            "After the bury the declarer leads first, and that first suit card becomes trump (Hokm). Jokers and Barcode cannot make that opening lead. Only the five-player solo table announces Hokm up front before trick 1.",
+            "پس از دفن، حاکم اول بازی می‌کند و اولین کارت خال، حکم می‌شود. جوکر و بارکد نمی‌توانند شروع کنند. فقط میز تک‌نفره پنج‌نفره حکم را پیش از دست اول اعلام می‌کند.",
         ),
         t("Following suit", "دنبال کردن خال") to t(
-            "Follow the led suit if you can. If you are void you may play any card, including trump or a special card. The highest trump wins a trick; if no trump is played, the highest card of the led suit wins. Barcode beats red joker beats black joker.",
-            "اگر می‌توانید خالِ بازی‌شده را دنبال کنید. اگر خالی هستید هر کارتی می‌توانید بازی کنید، از جمله حکم یا کارت ویژه. بالاترین حکم دست را می‌برد؛ اگر حکمی بازی نشود، بالاترین کارت خالِ شروع. بارکد از جوکر قرمز و جوکر قرمز از جوکر سیاه بالاتر است.",
+            "Follow the led suit if you can. Jokers and Barcode have no suit and never count as following it. If you are void you may play any card, including trump or a special. A special-led trick has no led suit, so anyone may play anything. The highest trump wins a trick; if no trump is played, the highest card of the led suit wins. Barcode beats red joker beats black joker.",
+            "اگر می‌توانید خالِ بازی‌شده را دنبال کنید. جوکر و بارکد خال ندارند و هرگز به‌عنوان دنبال کردن خال حساب نمی‌شوند. اگر خالی هستید هر کارتی می‌توانید بازی کنید، از جمله حکم یا کارت ویژه. دستی که با کارت ویژه شروع شود خالِ شروع ندارد و همه هر کارتی می‌توانند بازی کنند. بالاترین حکم دست را می‌برد؛ اگر حکمی بازی نشود، بالاترین کارت خالِ شروع. بارکد از جوکر قرمز و جوکر قرمز از جوکر سیاه بالاتر است.",
         ),
         t("Scoring", "امتیازدهی") to t(
             "A made contract scores the points the declaring team actually took; a failed contract loses the bid. The defenders always score their own points. If the declarer takes less than the double-negative threshold, the loss doubles. The five-player solo table has no double negative.",
@@ -487,8 +498,8 @@ class ShelemStringBundle(val isPersian: Boolean) {
         2 -> Triple(
             t("3 · Set the trump", "۳ · حکم را مشخص کن"),
             t(
-                "The declarer's first lead is a suit card and that suit becomes trump. Follow the led suit when you can; otherwise play anything. Jokers and Barcode are special trumps.",
-                "کارت اول حاکم از یک خال است و همان خال حکم می‌شود. تا می‌توانید خالِ شروع را دنبال کنید؛ وگرنه هر کارتی. جوکر و بارکد حکم‌های ویژه‌اند.",
+                "The declarer's first lead is a suit card and that suit becomes trump. No separate declaration is needed — except in a five-player solo, where Hokm is named before the first card. Follow the led suit when you can; Jokers and Barcode never count as following.",
+                "کارت اول حاکم از یک خال است و همان خال حکم می‌شود. اعلام جداگانه‌ای لازم نیست — به‌جز تک‌نفره پنج‌نفره که حکم پیش از کارت اول اعلام می‌شود. تا می‌توانید خالِ شروع را دنبال کنید؛ جوکر و بارکد هرگز دنبال کردن خال حساب نمی‌شوند.",
             ),
             "♠ → trump",
         )

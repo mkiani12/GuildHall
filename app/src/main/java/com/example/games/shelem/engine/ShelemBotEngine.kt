@@ -235,8 +235,12 @@ object ShelemBotEngine {
         }
 
         // Void in the led suit: a low trump is usually the cheapest ruff.
+        // Specials never count as following, so only standard cards are
+        // checked here.
         val lead = trick.leadSuit
-        if (!trick.specialLead && lead != null && player.hand.none { it.suit == lead }) {
+        if (!trick.specialLead && lead != null &&
+            player.hand.none { !it.isSpecial && it.suit == lead }
+        ) {
             val trumps = winners.filter { it.suit == state.trumpSuit }
             if (trumps.isNotEmpty() && points > 0) {
                 return trumps.maxByOrNull { it.normalStrength } ?: trumps.first()

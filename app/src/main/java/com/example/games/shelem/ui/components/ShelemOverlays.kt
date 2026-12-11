@@ -302,32 +302,76 @@ fun ShelemHandSummaryDialog(
                 )
             }
 
-            // Revealed buried widow cards
-            if (state.discard.isNotEmpty()) {
-                Text(
-                    text = if (strings.isPersian) {
-                        "کارت‌های دفن‌شده زمین (+${strings.digits(state.discard.sumOf { it.points })} امتیاز کارت)"
-                    } else {
-                        "Revealed Buried Widow (+${state.discard.sumOf { it.points }} card pts)"
-                    },
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
+            // Original dealt widow — hidden during bidding/play, revealed only here.
+            if (state.dealtWidow.isNotEmpty()) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .testTag("shelem_summary_dealt_widow"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    state.discard.forEach { card ->
-                        ShelemPlayingCard(
-                            card = card,
-                            deckSkin = deckSkin,
-                            isPersian = strings.isPersian,
-                            width = 48.dp,
-                            height = 70.dp,
-                            compact = true,
-                        )
+                    Text(
+                        text = if (strings.isPersian) {
+                            "زمین اصلی پخش‌شده (+${strings.digits(state.dealtWidow.sumOf { it.points })} امتیاز کارت)"
+                        } else {
+                            "Original Dealt Widow (+${state.dealtWidow.sumOf { it.points }} card pts)"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = ShelemPalette.FiligreeGoldBright,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        state.dealtWidow.forEach { card ->
+                            ShelemPlayingCard(
+                                card = card,
+                                deckSkin = deckSkin,
+                                isPersian = strings.isPersian,
+                                width = 48.dp,
+                                height = 70.dp,
+                                compact = true,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Revealed buried widow cards
+            if (state.discard.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shelem_summary_buried_widow"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (strings.isPersian) {
+                            "کارت‌های دفن‌شده زمین (+${strings.digits(state.discard.sumOf { it.points })} امتیاز کارت)"
+                        } else {
+                            "Revealed Buried Widow (+${state.discard.sumOf { it.points }} card pts)"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        state.discard.forEach { card ->
+                            ShelemPlayingCard(
+                                card = card,
+                                deckSkin = deckSkin,
+                                isPersian = strings.isPersian,
+                                width = 48.dp,
+                                height = 70.dp,
+                                compact = true,
+                            )
+                        }
                     }
                 }
             }
@@ -1500,13 +1544,15 @@ fun ShelemRulesCodexDialog(
                 },
             )
             ShelemRuleSection(
-                title = if (strings.isPersian) "۳. اعلام حکم، شلم و منفی دوبرابر" else "3. Hokm Lead, Slam & Double Penalty",
+                title = if (strings.isPersian) "۳. حکم، شلم و منفی دوبرابر" else "3. Hokm, Slam & Double Penalty",
                 body = if (strings.isPersian) {
-                    "• پس از دفن زمین، حاکم در همه حالت‌ها (۳، ۴ و ۵ نفره) ابتدا خال حکم را اعلام می‌کند و اولین کارت بازی‌شده حتماً باید از همان خال حکم باشد.\n" +
+                    "• پس از دفن زمین، حاکم اول بازی می‌کند و اولین کارت خال، حکم را مشخص می‌کند. جوکر و بارکد نمی‌توانند شروع کنند.\n" +
+                        "• فقط در تک‌نفره ۵نفره حکم پیش از دست اول اعلام می‌شود و کارت اول باید از همان خال باشد.\n" +
                         "• موفقیت در قرارداد شلم امتیاز دوبرابر می‌دهد.\n" +
                         "• اگر حاکم تعهد را نگیرد، مبلغ تعهد منفی می‌شود؛ و در صورت فعال بودن منفی دوبرابر، اگر مدافعان بیش از نصف کل امتیاز میز را بگیرند (مثلاً ۱۰۵ از ۲۰۰ در ۴نفره جوکر)، جریمه حاکم ۲ برابر می‌شود (به‌جز تک‌نفره ۵ نفره)."
                 } else {
-                    "• After burying the widow, the declarer explicitly declares Hokm (trump suit) in all modes (3P, 4P, 5P), and their very first card MUST be of that declared Hokm suit.\n" +
+                    "• After burying the widow, the declarer leads first and that first suit card names Hokm. Jokers and Barcode cannot open this lead.\n" +
+                        "• Only the five-player solo table declares Hokm up front; its opening lead must be that suit.\n" +
                         "• Making a Shelem Slam contract awards double points.\n" +
                         "• Failing a contract deducts the bid; when Double Penalty is enabled and defenders earn strictly more than half of all table points (e.g., 105+ out of 200 in 4P Jokers), the declarer's penalty doubles (exempt in 5P Solo)."
                 },

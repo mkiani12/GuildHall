@@ -56,16 +56,124 @@ class ShelemBotTest {
             state.declarerSeat!!,
             ShelemBotEngine.chooseDiscard(state, state.declarerSeat!!),
         ).state
-        assertEquals(ShelemPhase.SOLO_TRUMP, state.phase)
-        val declarer = state.declarerSeat!!
-        state = ShelemEngine.declareSoloTrump(
-            state,
-            declarer,
-            ShelemBotEngine.chooseSoloTrump(state, declarer),
-        ).state
+        // Four-player Shelem no longer declares Hokm after the bury:
+        // the first suit lead sets trump.
         assertEquals(ShelemPhase.PLAYING, state.phase)
+        assertEquals(null, state.trumpSuit)
+        assertTrue(state.firstLeadPending)
         assertEquals(0, state.currentSeat)
         return state
+    }
+
+    /** Builds a live trick where seat 0 led the requested card and seat 1 is to play. */
+    private fun followingState(
+        leadCard: com.example.games.shelem.model.ShelemCard,
+        seatOneHand: List<com.example.games.shelem.model.ShelemCard>,
+        difficulty: ShelemDifficulty,
+    ): com.example.games.shelem.model.ShelemMatchState {
+        val rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
+        val players = (0 until 4).map { seat ->
+            com.example.games.shelem.model.ShelemPlayer(
+                seat = seat,
+                id = "p$seat",
+                name = "P$seat",
+                isBot = true,
+                difficulty = difficulty,
+                teamId = seat % 2,
+                hand = if (seat == 1) seatOneHand else listOf(leadCard),
+            )
+        }
+        val trick = com.example.games.shelem.model.ShelemTrick(
+            index = 0,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(com.example.games.shelem.model.ShelemPlay(0, leadCard)),
+            leadSuit = leadCard.suit,
+            specialLead = leadCard.isSpecial,
+        )
+        return com.example.games.shelem.model.ShelemMatchState(
+            sessionId = "bot-follow",
+            rules = rules,
+            mode = ShelemPlayMode.PASS_AND_PLAY,
+            phase = ShelemPhase.PLAYING,
+            players = players,
+            bidding = com.example.games.shelem.model.ShelemBiddingState(currentSeat = 1, highestBid = 100, highestBidderSeat = 0),
+            declarerSeat = 0,
+            currentSeat = 1,
+            currentTrick = trick,
+            trumpSuit = com.example.games.shelem.model.ShelemSuit.SPADES,
+            trumpEstablished = true,
+        )
+    }
+
+    @Test
+    fun everyBotDifficultyFollowsTheLedSuitInsteadOfASpecial() {
+        val ledFive = com.example.games.shelem.model.ShelemCard.standard(
+            com.example.games.shelem.model.ShelemSuit.HEARTS,
+            com.example.games.shelem.model.ShelemRank.FIVE,
+        )
+        val heartAce = com.example.games.shelem.model.ShelemCard.standard(
+            com.example.games.shelem.model.ShelemSuit.HEARTS,
+            com.example.games.shelem.model.ShelemRank.ACE,
+        )
+        val clubTwo = com.example.games.shelem.model.ShelemCard.standard(
+            com.example.games.shelem.model.ShelemSuit.CLUBS,
+            com.example.games.shelem.model.ShelemRank.TWO,
+        )
+        listOf(ShelemDifficulty.EASY, ShelemDifficulty.MEDIUM, ShelemDifficulty.HARD).forEach { difficulty ->
+            repeat(8) { index ->
+                val state = followingState(
+                    leadCard = ledFive,
+                    seatOneHand = listOf(
+                        com.example.games.shelem.model.ShelemCard.JOKER_BLACK,
+                        com.example.games.shelem.model.ShelemCard.JOKER_RED,
+                        heartAce,
+                        clubTwo,
+                    ),
+                    difficulty = difficulty,
+                )
+                val choice = ShelemBotEngine.chooseCard(state, 1, Random(index + 1))
+                assertEquals("$difficulty bot must follow the led suit", heartAce.id, choice)
+                assertTrue(
+                    ShelemEngine.playCard(
+                        state,
+                        1,
+                        choice!!,
+                    ).accepted,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun botsMayUseASpecialOnlyWhenVoidInTheLedSuit() {
+        val ledFive = com.example.games.shelem.model.ShelemCard.standard(
+            com.example.games.shelem.model.ShelemSuit.HEARTS,
+            com.example.games.shelem.model.ShelemRank.FIVE,
+        )
+        val state = followingState(
+            leadCard = ledFive,
+            seatOneHand = listOf(
+                com.example.games.shelem.model.ShelemCard.JOKER_BLACK,
+                com.example.games.shelem.model.ShelemCard.standard(
+                    com.example.games.shelem.model.ShelemSuit.CLUBS,
+                    com.example.games.shelem.model.ShelemRank.TWO,
+                ),
+            ),
+            difficulty = ShelemDifficulty.MEDIUM,
+        )
+        val legal = ShelemEngine.legalCards(state, 1).map { it.id }.toSet()
+        assertEquals(
+            setOf(
+                com.example.games.shelem.model.ShelemCard.JOKER_BLACK.id,
+                com.example.games.shelem.model.ShelemCard.standard(
+                    com.example.games.shelem.model.ShelemSuit.CLUBS,
+                    com.example.games.shelem.model.ShelemRank.TWO,
+                ).id,
+            ),
+            legal,
+        )
+        assertNotNull(ShelemBotEngine.chooseCard(state, 1, Random(3)))
     }
 
     @Test

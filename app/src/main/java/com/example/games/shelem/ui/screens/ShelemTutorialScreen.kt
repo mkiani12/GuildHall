@@ -146,12 +146,12 @@ fun ShelemTutorialScreen(
                 bulletsEn = listOf(
                     "In 5-Player mode, first invite any opponent to be your Partner (2v3) — they can Accept or Decline — or tap Go Solo (1v4).",
                     "Next, tap cards in your fanned hand to bury them face-down into the widow (their points still count for your side).",
-                    "Your very first led card sets the Trump suit automatically (or pick Trump upfront in Solo mode).",
+                    "Your first led suit card becomes Hokm automatically. Only the 5-Player Solo table announces Hokm upfront.",
                 ),
                 bulletsFa = listOf(
                     "در ۵نفره ابتدا یک بازیکن را به شراکت دعوت کنید (۲ به ۳) یا گزینه «تکی» (۱ به ۴) را بزنید.",
                     "سپس روی کارت‌های دست خود بزنید تا آن‌ها را در زمین دفن کنید (امتیاز کارت‌های زمین برای حاکم ثبت می‌شود).",
-                    "خال اولین کارتی که بازی می‌کنید به‌طور خودکار حکم دست می‌شود (در حالت تکی ابتدا حکم را انتخاب می‌کنید).",
+                    "اولین کارت خال شما به‌طور خودکار حکم می‌شود. فقط میز تک‌نفره ۵نفره حکم را از پیش اعلام می‌کند.",
                 ),
                 icon = Icons.Default.Style,
                 showcaseCards = listOf(
@@ -168,13 +168,13 @@ fun ShelemTutorialScreen(
                     "Black Joker (15 pts): Beats Ace of Trumps.",
                     "Red Joker (20 pts): Beats the Black Joker.",
                     "Barcode (25 pts, 5-Player): The supreme card on the table — beats even the Red Joker!",
-                    "You can play a Joker/Barcode at any time, even when holding the led suit.",
+                    "Jokers and Barcode have no suit: they never count as following the led suit. Play them only when you are void (or on a special-led trick).",
                 ),
                 bulletsFa = listOf(
                     "جوکر سیاه (۱۵ امتیاز): آس حکم را می‌زند.",
                     "جوکر قرمز (۲۰ امتیاز): جوکر سیاه را می‌زند.",
                     "بارکد (۲۵ امتیاز در ۵نفره): قدرتمندترین کارت میز — حتی جوکر قرمز را می‌زند!",
-                    "جوکر و بارکد را در هر لحظه می‌توانید بازی کنید، حتی اگر خال زمینه را داشته باشید.",
+                    "جوکر و بارکد خال ندارند و هرگز دنبال کردن خال حساب نمی‌شوند. آن‌ها را فقط وقتی خالی هستید (یا دست با کارت ویژه شروع شده) بازی کنید.",
                 ),
                 icon = Icons.Default.Star,
                 showcaseCards = listOf(
@@ -189,12 +189,12 @@ fun ShelemTutorialScreen(
                 summaryEn = "Tap once to raise a card, then tap again or swipe upward onto the velvet felt.",
                 summaryFa = "یک بار روی کارت بزنید تا بالا بیاید، سپس دوباره بزنید یا به بالا بکشید تا بازی شود.",
                 bulletsEn = listOf(
-                    "You must follow the led suit if you hold it; otherwise ruff with Trump or slough.",
+                    "You must follow the led suit if you hold it; Jokers and Barcode do not count. If void, ruff with Trump, play a special, or slough.",
                     "Make your bid to keep every point you captured; fail and lose your bid amount.",
                     "Double-Negative Danger: If Defenders capture over half the table points, the Declaring side suffers -2x their bid! (5P Solo is exempt.)",
                 ),
                 bulletsFa = listOf(
-                    "در صورت داشتن خال زمینه باید همان خال را بازی کنید؛ وگرنه می‌توانید برش بزنید یا رد کنید.",
+                    "در صورت داشتن خال زمینه باید همان خال را بازی کنید؛ جوکر و بارکد دنبال کردن خال حساب نمی‌شوند. اگر خالی هستید می‌توانید برش بزنید، کارت ویژه بازی کنید یا رد کنید.",
                     "اگر به تعهد خود برسید تمام امتیازات گرفته‌شده ثبت می‌شود؛ در غیر این صورت منفی تعهد می‌خورید.",
                     "هشدار منفی دوبرابر: اگر مدافعان بیش از نصف امتیاز میز را بگیرند، حاکم منفی دوبرابر تعهد می‌خورد! (تکی ۵نفره معاف است.)",
                 ),
