@@ -255,6 +255,7 @@ data class ShelemRules(
     val fivePlayerPartnerEnabled: Boolean = true,
     val freezeRuleEnabled: Boolean = false,
     val scoreSpreadWinEnabled: Boolean = false,
+    /** Lobby-configured opening bid for 3P and 5P tables; ignored at 4P. */
     val startingBid: Int = MINIMUM_BID,
     val bidStep: Int = DEFAULT_BID_STEP,
     val tableFeltId: String = DEFAULT_TABLE_FELT_ID,
@@ -321,8 +322,23 @@ data class ShelemRules(
     val maxBid: Int
         get() = totalPoints
 
+    /**
+     * Four-player tables sync the opening bid to the deck instead of taking a
+     * lobby value: 120 with jokers in play, 100 on the classic deck. Three- and
+     * five-player tables keep the configurable [startingBid].
+     */
+    val syncedFourPlayerMinimumBid: Boolean
+        get() = playerCount == ShelemPlayerCount.FOUR
+
+    val effectiveMinimumBid: Int
+        get() = if (syncedFourPlayerMinimumBid) {
+            if (usesJokers) FOUR_PLAYER_JOKER_MINIMUM_BID else MINIMUM_BID
+        } else {
+            startingBid
+        }
+
     val minimumBid: Int
-        get() = startingBid.coerceAtMost(maxBid)
+        get() = effectiveMinimumBid.coerceAtMost(maxBid)
 
     val validBidAmounts: List<Int>
         get() {
@@ -390,6 +406,7 @@ data class ShelemRules(
 
     companion object {
         const val MINIMUM_BID = 100
+        const val FOUR_PLAYER_JOKER_MINIMUM_BID = 120
         const val DEFAULT_BID_STEP = 5
         const val DEFAULT_TARGET_SCORE = 1165
         const val FREEZE_MARGIN = 200

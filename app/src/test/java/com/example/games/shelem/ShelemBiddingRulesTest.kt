@@ -29,10 +29,16 @@ class ShelemBiddingRulesTest {
     }
 
     @Test
-    fun customStartingBidIsRespected() {
-        val rules = ShelemRules(startingBid = 110)
-        assertEquals(110, ShelemBiddingRules.open(rules, 0).value)
-        assertEquals(110, ShelemBiddingRules.openingAmount(rules))
+    fun customStartingBidIsRespectedOnThreeAndFivePlayerTables() {
+        // Four-player tables sync the opening bid to the deck, so the lobby
+        // value only applies to the 3P/5P modes.
+        val threePlayer = ShelemRules(ShelemPlayerCount.THREE, startingBid = 110)
+        assertEquals(110, ShelemBiddingRules.open(threePlayer, 0).value)
+        assertEquals(110, ShelemBiddingRules.openingAmount(threePlayer))
+
+        val fivePlayer = ShelemRules(ShelemPlayerCount.FIVE, startingBid = 110)
+        assertEquals(110, ShelemBiddingRules.open(fivePlayer, 0).value)
+        assertEquals(110, ShelemBiddingRules.openingAmount(fivePlayer))
     }
 
     @Test

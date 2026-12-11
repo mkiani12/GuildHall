@@ -164,7 +164,7 @@ class ShelemEngineTest {
     fun fourPlayerFixedTeamsStayStableThroughTheAuction() {
         var state = ShelemEngine.createMatch(config(4, false), "fixed-teams", random = Random(10))
         val declarer = state.bidding!!.currentSeat
-        state = ShelemEngine.placeBid(state, declarer, 100).state
+        state = ShelemEngine.placeBid(state, declarer, state.rules.minimumBid).state
         var guard = 0
         while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
             val current = state.currentSeat ?: break
@@ -223,7 +223,7 @@ class ShelemEngineTest {
     fun fivePlayerSoloUsesTrumpAnnouncementAndNoDoublePenalty() {
         var state = ShelemEngine.createMatch(config(5, true), "solo", random = Random(21))
         val declarer = state.bidding!!.currentSeat
-        state = ShelemEngine.placeBid(state, declarer, 100).state
+        state = ShelemEngine.placeBid(state, declarer, state.rules.minimumBid).state
         var guard = 0
         while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
             val current = state.bidding!!.currentSeat
@@ -260,7 +260,7 @@ class ShelemEngineTest {
         listOf(config(3, true), config(4, true), config(4, false)).forEach { cfg ->
             var state = ShelemEngine.createMatch(cfg, "hokm-${cfg.rules.seats}", random = Random(55))
             val declarer = state.bidding!!.currentSeat
-            state = ShelemEngine.placeBid(state, declarer, 100).state
+            state = ShelemEngine.placeBid(state, declarer, state.rules.minimumBid).state
             var guard = 0
             while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
                 val cur = state.bidding!!.currentSeat
@@ -303,7 +303,7 @@ class ShelemEngineTest {
     fun fivePlayerPartnerBuriesThenFirstSuitLeadNamesHokm() {
         var state = ShelemEngine.createMatch(config(5, true), "partner-hokm", random = Random(56))
         val declarer = state.bidding!!.currentSeat
-        state = ShelemEngine.placeBid(state, declarer, 100).state
+        state = ShelemEngine.placeBid(state, declarer, state.rules.minimumBid).state
         var guard = 0
         while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
             val cur = state.bidding!!.currentSeat
@@ -454,7 +454,7 @@ class ShelemEngineTest {
         assertTrue(biddingDefender.widow.none { it.id in dealt.map { card -> card.id } })
 
         val declarer = state.bidding!!.currentSeat
-        state = ShelemEngine.placeBid(state, declarer, 100).state
+        state = ShelemEngine.placeBid(state, declarer, state.rules.minimumBid).state
         var guard = 0
         while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
             val cur = state.bidding!!.currentSeat
@@ -627,7 +627,7 @@ class ShelemEngineTest {
     fun nearbyRedactionKeepsOnlyTheViewerHandAndHidesTheBuriedPile() {
         var state = ShelemEngine.createMatch(config(4, true), "redacted", random = Random(44))
         val declarer = state.bidding!!.currentSeat
-        state = ShelemEngine.placeBid(state, declarer, 100).state
+        state = ShelemEngine.placeBid(state, declarer, state.rules.minimumBid).state
         var guard = 0
         while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
             val current = state.currentSeat ?: break
@@ -717,7 +717,7 @@ class ShelemEngineTest {
     private fun playBotHand(config: ShelemLobbyConfig, random: Random): ShelemMatchState {
         var state = ShelemEngine.createMatch(config, "bot-${random.nextInt()}", random = random)
         val declarerSeat = state.bidding!!.currentSeat
-        state = ShelemEngine.placeBid(state, declarerSeat, 100).state
+        state = ShelemEngine.placeBid(state, declarerSeat, config.rules.minimumBid).state
         var guard = 0
         while (state.phase == ShelemPhase.BIDDING && guard++ < 30) {
             val current = state.bidding!!.currentSeat
@@ -782,7 +782,7 @@ class ShelemEngineTest {
     private fun playHandFromState(initial: ShelemMatchState, random: Random): ShelemMatchState {
         var state = initial
         val declarerSeat = state.bidding!!.currentSeat
-        state = ShelemEngine.placeBid(state, declarerSeat, 100).state
+        state = ShelemEngine.placeBid(state, declarerSeat, state.rules.minimumBid).state
         var guard = 0
         while (state.phase == ShelemPhase.BIDDING && guard++ < 30) {
             val current = state.bidding!!.currentSeat

@@ -19,6 +19,33 @@ import org.junit.Test
 class ShelemRulesTest {
 
     @Test
+    fun fourPlayerOpeningBidFollowsTheDeckWhileThreeAndFiveStayConfigurable() {
+        val fourClassic = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC)
+        val fourJokers = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
+        assertEquals(100, fourClassic.minimumBid)
+        assertEquals(120, fourJokers.minimumBid)
+        assertEquals(listOf(120, 125, 130), fourJokers.validBidAmounts.take(3))
+
+        // A lobby value never leaks into a four-player table.
+        val fourWithLobbyValue = ShelemRules(
+            ShelemPlayerCount.FOUR,
+            ShelemDeckVariant.JOKERS,
+            startingBid = 95,
+        )
+        assertEquals(120, fourWithLobbyValue.minimumBid)
+
+        // Three- and five-player tables still honour the configured value.
+        assertEquals(
+            110,
+            ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS, startingBid = 110).minimumBid,
+        )
+        assertEquals(
+            105,
+            ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS, startingBid = 105).minimumBid,
+        )
+    }
+
+    @Test
     fun specialCardsOutrankNormalTrumpsInTheCorrectOrder() {
         val barcode = ShelemCard.BARCODE
         val red = ShelemCard.JOKER_RED

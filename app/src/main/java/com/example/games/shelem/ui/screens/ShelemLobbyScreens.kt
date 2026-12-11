@@ -816,33 +816,63 @@ private fun ShelemMatchSettingsModal(
             }
         }
 
+        val syncedFourPlayerBid = uiState.selectedPlayerCount == ShelemPlayerCount.FOUR
+        val displayedOpeningBid = if (syncedFourPlayerBid) {
+            if (uiState.selectedDeckVariant == ShelemDeckVariant.JOKERS) {
+                ShelemRules.FOUR_PLAYER_JOKER_MINIMUM_BID
+            } else {
+                ShelemRules.MINIMUM_BID
+            }
+        } else {
+            uiState.startingBid
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = if (strings.isPersian) "کف پیشنهاد حراج" else "Opening Minimum Bid",
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (strings.isPersian) "کف پیشنهاد حراج" else "Opening Minimum Bid",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = if (syncedFourPlayerBid) {
+                        if (strings.isPersian) {
+                            "۴ نفره: همگام با دسته — با جوکر ۱۲۰ و بدون جوکر ۱۰۰"
+                        } else {
+                            "4 players: synced to the deck — 120 with jokers, 100 without"
+                        }
+                    } else {
+                        if (strings.isPersian) "برای ۳ و ۵ نفره قابل تنظیم است" else "Configurable for 3 and 5 players"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 IconButton(
                     onClick = { onSetStartingBid(uiState.startingBid - 5) },
-                    enabled = uiState.startingBid > 80,
+                    enabled = !syncedFourPlayerBid && uiState.startingBid > 80,
                 ) {
                     Icon(Icons.Default.Remove, contentDescription = "-")
                 }
                 Text(
-                    text = strings.digits(uiState.startingBid),
+                    text = strings.digits(displayedOpeningBid),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                    color = BurnishedGold,
+                    color = if (syncedFourPlayerBid) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        BurnishedGold
+                    },
+                    modifier = Modifier.testTag("shelem_opening_bid_value"),
                 )
                 IconButton(
                     onClick = { onSetStartingBid(uiState.startingBid + 5) },
-                    enabled = uiState.startingBid < 140,
+                    enabled = !syncedFourPlayerBid && uiState.startingBid < 140,
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "+")
                 }
