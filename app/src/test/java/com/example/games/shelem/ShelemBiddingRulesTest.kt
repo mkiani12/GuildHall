@@ -14,7 +14,7 @@ import org.junit.Test
 
 class ShelemBiddingRulesTest {
 
-    private val fourClassic = ShelemRules()
+    private val fourClassic = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC)
     private val fiveJokers = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS)
 
     @Test

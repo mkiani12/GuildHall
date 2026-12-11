@@ -251,7 +251,7 @@ enum class ShelemPhase {
 @Immutable
 data class ShelemRules(
     val playerCount: ShelemPlayerCount = ShelemPlayerCount.FOUR,
-    val deckVariant: ShelemDeckVariant = ShelemDeckVariant.CLASSIC,
+    val deckVariant: ShelemDeckVariant = ShelemDeckVariant.JOKERS,
     val targetScore: Int = DEFAULT_TARGET_SCORE,
     val doubleNegativeEnabled: Boolean = true,
     val fivePlayerPartnerEnabled: Boolean = true,
@@ -422,7 +422,7 @@ data class ShelemRules(
         const val MINIMUM_BID = 100
         const val FOUR_PLAYER_JOKER_MINIMUM_BID = 120
         const val DEFAULT_BID_STEP = 5
-        const val DEFAULT_TARGET_SCORE = 990
+        const val DEFAULT_TARGET_SCORE = 1200
         /** Short, standard and long match lengths as multiples of the table's points. */
         val TARGET_TIER_MULTIPLIERS = listOf(2, 4, 6)
         const val FREEZE_MARGIN = 200

@@ -94,7 +94,7 @@ data class ShelemUiState(
     val localDisplayName: String = "Guild Player",
     val localAvatarId: Int = 0,
     val selectedPlayerCount: ShelemPlayerCount = ShelemPlayerCount.FOUR,
-    val selectedDeckVariant: ShelemDeckVariant = ShelemDeckVariant.CLASSIC,
+    val selectedDeckVariant: ShelemDeckVariant = ShelemDeckVariant.JOKERS,
     val selectedTargetScore: Int = ShelemRules.DEFAULT_TARGET_SCORE,
     val doubleNegativeEnabled: Boolean = true,
     val fivePlayerPartnerEnabled: Boolean = true,

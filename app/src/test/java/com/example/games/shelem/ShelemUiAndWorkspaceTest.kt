@@ -102,7 +102,7 @@ class ShelemUiAndWorkspaceTest {
     fun matchWorkspaceRendersRoundTableBiddingBadgesAndCanonicalMenu() {
         var match = ShelemEngine.createMatch(
             config = ShelemLobbyConfig(
-                rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR),
+                rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR, deckVariant = ShelemDeckVariant.CLASSIC),
                 seats = listOf(
                     ShelemSeatDraft(id = "p0", name = "Kiana", avatarId = 0, isBot = false),
                     ShelemSeatDraft(id = "p1", name = "Sina", avatarId = 1, isBot = true),
@@ -182,7 +182,7 @@ class ShelemUiAndWorkspaceTest {
     fun widowBurialKeepsAdjacentCardsSelectableInDeckOrder() {
         var match = ShelemEngine.createMatch(
             config = ShelemLobbyConfig(
-                rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR),
+                rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR, deckVariant = ShelemDeckVariant.CLASSIC),
                 seats = listOf(
                     ShelemSeatDraft(id = "p0", name = "Kiana", avatarId = 0, isBot = false),
                     ShelemSeatDraft(id = "p1", name = "Sina", avatarId = 1, isBot = true),
