@@ -5,6 +5,7 @@ import com.example.games.shelem.model.ShelemMatchState
 import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlay
 import com.example.games.shelem.model.ShelemRoundSummary
+import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.model.ShelemRulesText
 import kotlin.random.Random
 
@@ -66,7 +67,7 @@ internal object ShelemBotSimulator {
         val plays = trick!!.plays
         val currentWinner = ShelemBotHeuristics.trickWinnerPlay(state, plays)
         val partnerWinning = currentWinner != null &&
-            ShelemBotHeuristics.isPartner(state, seat, currentWinner.seat)
+            ShelemBotHeuristics.isScoringAlly(state, seat, currentWinner.seat)
         val lastToPlay = plays.size >= trick.participantSeats.size - 1
         val trickHasPoints = plays.any { it.card.points > 0 }
 
@@ -180,11 +181,14 @@ internal object ShelemBotSimulator {
         } else {
             simulateToEnd(after.state, random)
         }
-        val delta = summary?.teamScoreDelta?.getOrNull(botTeam)
+        // 3P/5P scores are individual: optimize this seat's own delta, not a pooled
+        // defending total. Four-player summaries store the team delta in every seat.
+        val round = summary ?: return Int.MIN_VALUE
+        val delta = round.seatScoreDeltas.getOrNull(seat)
+            ?: round.teamScoreDelta.getOrNull(botTeam)
             ?: return Int.MIN_VALUE
-        // Prefer keeping the contract alive when the raw deltas are close;
-        // this is still purely a team-score objective.
-        return delta * 10 + if (summary.contractMade && summary.declaringTeam == botTeam) 1 else 0
+        // Prefer keeping the contract alive when the raw deltas are close.
+        return delta * 10 + if (round.contractMade && round.declaringTeam == botTeam) 1 else 0
     }
 
     /**
@@ -205,7 +209,7 @@ internal object ShelemBotSimulator {
         val best = legal.maxByOrNull { card ->
             val after = ShelemEngine.playCard(state, seat, card.id, 0L)
             if (!after.accepted) Int.MIN_VALUE else {
-                minimax(after.state, botTeam, 0, Int.MIN_VALUE + 1, Int.MAX_VALUE - 1)
+                minimax(after.state, seat, botTeam, 0, Int.MIN_VALUE + 1, Int.MAX_VALUE - 1)
             }
         } ?: return null
         return best
@@ -213,13 +217,17 @@ internal object ShelemBotSimulator {
 
     private fun minimax(
         state: ShelemMatchState,
+        heroSeat: Int,
         botTeam: Int,
         depth: Int,
         alphaIn: Int,
         betaIn: Int,
     ): Int {
         if (state.phase == ShelemPhase.HAND_SCORING || state.phase == ShelemPhase.MATCH_OVER) {
-            return state.lastRoundSummary?.teamScoreDelta?.getOrNull(botTeam) ?: 0
+            val summary = state.lastRoundSummary
+            return summary?.seatScoreDeltas?.getOrNull(heroSeat)
+                ?: summary?.teamScoreDelta?.getOrNull(botTeam)
+                ?: 0
         }
         if (state.phase != ShelemPhase.PLAYING || depth > 12) return 0
         val seat = state.currentSeat ?: return 0
@@ -227,7 +235,21 @@ internal object ShelemBotSimulator {
         if (legal.isEmpty()) return 0
         var alpha = alphaIn
         var beta = betaIn
-        val maximizing = state.playerAt(seat)?.teamId == botTeam
+        val hero = state.playerAt(heroSeat)
+        val actor = state.playerAt(seat)
+        val individual = state.usesIndividualScores()
+        // Only the hero maximizes in 3P. In 5P the declaring partner shares the contract
+        // and is an ally; every other seat, including the second defender in an individual
+        // game, is maximizing its own score and is treated as an opponent here.
+        val maximizing = if (individual) {
+            seat == heroSeat || (
+                state.rules.playerCount == ShelemPlayerCount.FIVE &&
+                    hero?.teamId == state.declaringTeam &&
+                    actor?.teamId == hero?.teamId
+                )
+        } else {
+            actor?.teamId == botTeam
+        }
         var best = if (maximizing) Int.MIN_VALUE + 1 else Int.MAX_VALUE - 1
         val ordered = if (maximizing) {
             legal.sortedByDescending { ShelemBotHeuristics.cardStrength(state, it) }
@@ -237,7 +259,7 @@ internal object ShelemBotSimulator {
         for (card in ordered) {
             val after = ShelemEngine.playCard(state, seat, card.id, 0L)
             if (!after.accepted) continue
-            val value = minimax(after.state, botTeam, depth + 1, alpha, beta)
+            val value = minimax(after.state, heroSeat, botTeam, depth + 1, alpha, beta)
             if (maximizing) {
                 if (value > best) best = value
                 if (best > alpha) alpha = best

@@ -428,6 +428,21 @@ internal object ShelemBotHeuristics {
         seat != otherSeat &&
             state.playerAt(seat)?.teamId == state.playerAt(otherSeat)?.teamId
 
+    /**
+     * Who actually shares this seat's score.
+     *
+     * Four-player teams always share. In 3P the two defenders are on the same played
+     * "side" but score individually, so the other defender is not an ally. In 5P the
+     * recruited partner does share the declaring side's contract result, while the other
+     * defenders still score only their own captured cards.
+     */
+    fun isScoringAlly(state: ShelemMatchState, seat: Int, otherSeat: Int): Boolean {
+        if (seat == otherSeat || !isPartner(state, seat, otherSeat)) return false
+        if (!state.usesIndividualScores()) return true
+        return state.rules.playerCount == ShelemPlayerCount.FIVE &&
+            state.playerAt(seat)?.teamId == state.declaringTeam
+    }
+
     fun isOpponent(state: ShelemMatchState, seat: Int, otherSeat: Int): Boolean =
         seat != otherSeat &&
             state.playerAt(seat)?.teamId != state.playerAt(otherSeat)?.teamId

@@ -1525,7 +1525,7 @@ object ShelemEngine {
         return null
     }
 
-    private fun allocateSeatDeltas(
+    internal fun allocateSeatDeltas(
         state: ShelemMatchState,
         teamDeltas: List<Int>,
         declaringTeam: Int,
@@ -1551,8 +1551,20 @@ object ShelemEngine {
             }
         }
         allocate(declaringSeats, teamDeltas.getOrElse(declaringTeam) { 0 })
-        allocate(defendingSeats, teamDeltas.getOrElse(1 - declaringTeam) { 0 })
+        // In 3P/5P every defender scores only the cards and tricks that defender
+        // personally captured. Splitting the defending total equally would hand a
+        // defender points taken by somebody else, which changes who wins the match.
+        defendingSeats.forEach { seat ->
+            result[seat] = seatEarnedPoints(state, seat)
+        }
         return result
+    }
+
+    /** Card points plus 5 per trick won, for one seat (already a multiple of 5). */
+    internal fun seatEarnedPoints(state: ShelemMatchState, seat: Int): Int {
+        val player = state.playerAt(seat) ?: return 0
+        val tricks = state.completedTricks.count { it.winnerSeat == seat }
+        return player.capturedCardPoints + tricks * 5
     }
 
     private fun participantSeats(state: ShelemMatchState, leaderSeat: Int): List<Int> {

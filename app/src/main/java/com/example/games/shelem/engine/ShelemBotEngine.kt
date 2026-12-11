@@ -334,7 +334,7 @@ object ShelemBotEngine {
         if (random.nextFloat() < 0.28f) return legal.random(random)
         val currentWinner = ShelemBotHeuristics.trickWinnerPlay(state, trick.plays)
         val partnerWinning = currentWinner?.let {
-            ShelemBotHeuristics.isPartner(state, player.seat, it.seat)
+            ShelemBotHeuristics.isScoringAlly(state, player.seat, it.seat)
         } == true
         if (partnerWinning) {
             return ShelemBotHeuristics.lowest(legal) ?: legal.first()
@@ -356,12 +356,12 @@ object ShelemBotEngine {
         val knowledge = ShelemBotKnowledge.fromState(state, player.seat)
         val trick = state.currentTrick
         if (trick == null || trick.plays.isEmpty()) {
-            return chooseMediumLead(state, player, legal, knowledge)
+            return chooseMediumLead(state, player, legal, knowledge, random)
         }
         val plays = trick.plays
         val currentWinner = ShelemBotHeuristics.trickWinnerPlay(state, plays)
         val partnerWinning = currentWinner?.let {
-            ShelemBotHeuristics.isPartner(state, player.seat, it.seat)
+            ShelemBotHeuristics.isScoringAlly(state, player.seat, it.seat)
         } == true
         val lastToPlay = plays.size >= trick.participantSeats.size - 1
         val points = plays.sumOf { it.card.points }
@@ -406,6 +406,7 @@ object ShelemBotEngine {
         player: ShelemPlayer,
         legal: List<ShelemCard>,
         knowledge: ShelemBotKnowledge,
+        random: Random,
     ): ShelemCard {
         if (state.firstLeadPending) {
             val trump = ShelemBotHeuristics.bestTrumpSuit(player.hand)
@@ -448,14 +449,44 @@ object ShelemBotEngine {
             .filterKeys { seat -> state.playerAt(seat)?.teamId != player.teamId }
             .flatMap { it.value }
             .toSet()
+        val isDefender = player.teamId != state.declaringTeam
         val safeAces = legal.filter { it.rank?.id == "A" || it.rank?.id == "10" }
             .filterNot { card ->
                 (isFiveSoloDeclarer && card.suit != null && card.suit in avoidSuits) ||
                     (isFivePartneredDeclarer && card.suit != null && card.suit in defenderVoidSuits) ||
                     (isThreeDeclarer && card.suit != null && card.suit in defenderVoidSuits)
             }
+            .filter { card ->
+                // In an individual game a defender's 10 is only a "safe cash" when no unseen
+                // higher card can beat it. Otherwise leading it is a calculated risk handled
+                // by the probabilistic branch below, not an automatic donation.
+                if (!state.usesIndividualScores() || !isDefender || card.suit == null) {
+                    true
+                } else {
+                    val unseenHigher = knowledge.unseenCards.any { unseen ->
+                        unseen.suit == card.suit && unseen.normalStrength > card.normalStrength
+                    }
+                    // A declaring-side player known void in this suit may ruff the "safe"
+                    // cash if any trump is still unseen. That is the risk the defender has
+                    // to weigh, not a reason to assume the 10 is unbeatable.
+                    val declaringVoid = knowledge.voids.any { (seat, suits) ->
+                        state.playerAt(seat)?.teamId == state.declaringTeam && card.suit in suits
+                    }
+                    val unseenTrumps = knowledge.unseenCards.count { it.suit == state.trumpSuit }
+                    val canBeRuffed = card.suit != state.trumpSuit && declaringVoid && unseenTrumps > 0
+                    !unseenHigher && !canBeRuffed
+                }
+            }
         if (safeAces.isNotEmpty()) {
             return safeAces.minByOrNull { it.normalStrength } ?: safeAces.first()
+        }
+        // An individual defender may take a calculated risk and lead a 5/10/Ace that is
+        // not proven safe. It sometimes wins the trick outright, and sometimes it draws
+        // a trump or a higher card; doing it every time would just donate points.
+        if (state.usesIndividualScores() && isDefender && random.nextFloat() < 0.12f) {
+            val riskyPoint = legal.filter { !it.isSpecial && it.points > 0 }
+                .maxByOrNull { it.points + it.normalStrength }
+            if (riskyPoint != null) return riskyPoint
         }
         val candidates = legal.filter { !it.isSpecial && it.suit !in avoidSuits }
         return ShelemBotHeuristics.lowest(candidates.ifEmpty { legal }) ?: legal.first()
@@ -552,7 +583,7 @@ object ShelemBotEngine {
         }
         val winner = ShelemBotHeuristics.trickWinnerPlay(state, trick.plays)
         val partnerWinning = winner?.let {
-            ShelemBotHeuristics.isPartner(state, player.seat, it.seat)
+            ShelemBotHeuristics.isScoringAlly(state, player.seat, it.seat)
         } == true
         val canWin = ShelemBotHeuristics.canWinTrick(state, player.seat, card, trick.plays)
         var score = if (canWin) 30 else 0

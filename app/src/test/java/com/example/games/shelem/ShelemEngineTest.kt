@@ -907,6 +907,17 @@ class ShelemEngineTest {
                         summary.teamScoreDelta.sum(),
                         summary.seatScoreDeltas.sum(),
                     )
+                    // Each defender scores exactly the cards and tricks that defender
+                    // captured; the defending total must never be split equally.
+                    state.players.filter { it.teamId != summary.declaringTeam }.forEach { defender ->
+                        val captured = defender.capturedCardPoints +
+                            state.completedTricks.count { it.winnerSeat == defender.seat } * 5
+                        assertEquals(
+                            "defender ${defender.seat} must keep only its own captured points",
+                            captured,
+                            summary.seatScoreDeltas[defender.seat],
+                        )
+                    }
                 }
             }
         }
