@@ -51,6 +51,21 @@ object DowBotAi {
             )
         }
 
+        // A crossroads choice blocks every other action, including a queued panic draw:
+        // ending the turn or drawing panic while it is open is rejected by the engine.
+        state.activeCrossroads?.let { active ->
+            val card = DowContent.crossroadsById(active.cardId) ?: return null
+            val player = state.playerById(active.playerId) ?: return null
+            if (!player.isBot) return null
+            val optionIndex = bestCrossroadsOption(state, player, card)
+            return DowAction(
+                senderId = player.id,
+                actionType = DowActionTypes.RESOLVE_CROSSROADS,
+                optionIndex = optionIndex,
+                survivorId = player.livingSurvivors().firstOrNull()?.instanceId,
+            )
+        }
+
         state.activePanic?.let { pendingPanic ->
             val actor = state.playerById(pendingPanic.triggeredByPlayerId)?.takeIf { !it.isEliminated }
                 ?: state.activePlayer()
@@ -96,19 +111,6 @@ object DowBotAi {
                 )
             }
             return null
-        }
-
-        state.activeCrossroads?.let { active ->
-            val card = DowContent.crossroadsById(active.cardId) ?: return null
-            val player = state.playerById(active.playerId) ?: return null
-            if (!player.isBot) return null
-            val optionIndex = bestCrossroadsOption(state, player, card)
-            return DowAction(
-                senderId = player.id,
-                actionType = DowActionTypes.RESOLVE_CROSSROADS,
-                optionIndex = optionIndex,
-                survivorId = player.livingSurvivors().firstOrNull()?.instanceId,
-            )
         }
 
         if (state.phaseEnum() == DowPhase.COLONY_PHASE) {
