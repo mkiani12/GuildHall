@@ -1,0 +1,335 @@
+package com.example.games.deadofwinter
+
+import android.app.Application
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.example.core.audio.BoardSfx
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.profile.PixelAvatarCatalog
+import com.example.core.theme.GuildHallTheme
+import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.DowAction
+import com.example.games.deadofwinter.model.DowActionOutcome
+import com.example.games.deadofwinter.model.DowActionTypes
+import com.example.games.deadofwinter.model.DowActiveCrossroads
+import com.example.games.deadofwinter.model.DowGameSettings
+import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.model.DowPlayEffect
+import com.example.games.deadofwinter.model.DowTriggerType
+import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDrawer
+import com.example.games.deadofwinter.ui.components.DowHelpTip
+import com.example.games.deadofwinter.ui.components.DowPhysicalSurvivorCard
+import com.example.games.deadofwinter.ui.components.DowSurvivorPortrait
+import com.example.games.deadofwinter.viewmodel.DowActionFeedback
+import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
+class DowUxPolishTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private fun match(seed: Long = 71L): DowGameState {
+        val state = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = seed, crossroadsEnabled = false),
+            sessionId = "dow_ux_polish_$seed",
+        )
+        val p1 = state.players.first()
+        return state.copy(
+            activePlayerIndex = 0,
+            firstPlayerIndex = 0,
+            activeCrossroads = null,
+            players = listOf(
+                p1.copy(
+                    unusedDice = listOf(6, 3),
+                    dice = emptyList(),
+                    survivors = p1.survivors.map {
+                        if (it.instanceId == p1.survivors.first().instanceId) it.copy(locationId = DowBoard.GROCERY) else it
+                    },
+                ),
+            ) + state.players.drop(1),
+        )
+    }
+
+    @Test
+    fun dieSpendingActionsRejectSilentAutoPickAndAcceptExplicitSelection() {
+        val state = match()
+        val p1 = state.players.first()
+        val survivor = p1.livingSurvivors().first()
+
+        val noDieSearch = DowEngine.applyAction(
+            state,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.SEARCH,
+                survivorId = survivor.instanceId,
+                noise = 0,
+            ),
+        )
+        assertFalse("A search without a chosen die must be rejected", noDieSearch.accepted)
+
+        val explicitSearch = DowEngine.applyAction(
+            state,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.SEARCH,
+                survivorId = survivor.instanceId,
+                dieIndex = 0,
+                noise = 0,
+            ),
+        )
+        assertTrue(explicitSearch.errorMessage ?: "Explicit die search must succeed", explicitSearch.accepted)
+
+        val noDieBarricade = DowEngine.applyAction(
+            state,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.BARRICADE,
+                survivorId = survivor.instanceId,
+            ),
+        )
+        assertFalse("A barricade without a chosen die must be rejected", noDieBarricade.accepted)
+
+        val noDieFood = DowEngine.applyAction(
+            state.copy(colony = state.colony.copy(food = 2)),
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.SPEND_FOOD,
+                amount = 1,
+            ),
+        )
+        assertFalse("Spend Food without a chosen die must be rejected", noDieFood.accepted)
+
+        val explicitFood = DowEngine.applyAction(
+            state.copy(colony = state.colony.copy(food = 2)),
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.SPEND_FOOD,
+                amount = 1,
+                dieIndex = 1,
+            ),
+        )
+        assertTrue("Spend Food with an explicit die must succeed", explicitFood.accepted)
+    }
+
+    @Test
+    fun actionFocusPlannerTargetsAffectedSurvivorAndLocation() {
+        val state = match()
+        val p1 = state.players.first()
+        val survivor = p1.livingSurvivors().first()
+        val moved = state.copy(
+            players = state.players.map { player ->
+                if (player.id == p1.id) {
+                    player.copy(survivors = player.survivors.map {
+                        if (it.instanceId == survivor.instanceId) it.copy(locationId = DowBoard.HOSPITAL) else it
+                    })
+                } else player
+            },
+        )
+        val focus = DowActionFeedback.focusFor(
+            sequence = 1L,
+            previous = state,
+            next = moved,
+            action = DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.MOVE,
+                survivorId = survivor.instanceId,
+                destinationId = DowBoard.HOSPITAL,
+            ),
+        )
+        assertNotNull(focus)
+        assertEquals(DowBoard.HOSPITAL, focus!!.locationId)
+        assertEquals(survivor.instanceId, focus.survivorId)
+        assertEquals("Move", focus.labelEn)
+    }
+
+    @Test
+    fun synthesizedCuesCoverMoveFuelDamageFrostbiteZombieWalkAndCrossroads() {
+        val state = match()
+        val p1 = state.players.first()
+        val survivor = p1.livingSurvivors().first()
+        val fuelItem = DowContent.items.first { it.playEffect == DowPlayEffect.FUEL_MOVE }
+
+        fun cues(
+            next: DowGameState,
+            action: DowAction,
+            outcome: DowActionOutcome = DowActionOutcome(next),
+        ): List<BoardSfx> = DowActionFeedback.sfxFor(state, next, action, outcome)
+
+        val moveAction = DowAction(
+            senderId = p1.id,
+            actionType = DowActionTypes.MOVE,
+            survivorId = survivor.instanceId,
+            destinationId = DowBoard.HOSPITAL,
+        )
+        assertTrue(BoardSfx.DOW_MOVE in cues(state, moveAction))
+        assertTrue(
+            BoardSfx.DOW_FUEL in cues(
+                state,
+                moveAction.copy(itemId = fuelItem.id),
+            ),
+        )
+
+        val wounded = state.copy(
+            players = state.players.map { player ->
+                if (player.id == p1.id) {
+                    player.copy(survivors = player.survivors.map {
+                        if (it.instanceId == survivor.instanceId) it.copy(wounds = 1) else it
+                    })
+                } else player
+            },
+        )
+        assertTrue(BoardSfx.DOW_DAMAGE in cues(wounded, moveAction))
+
+        val frostbitten = state.copy(
+            players = state.players.map { player ->
+                if (player.id == p1.id) {
+                    player.copy(survivors = player.survivors.map {
+                        if (it.instanceId == survivor.instanceId) it.copy(frostbite = 1) else it
+                    })
+                } else player
+            },
+        )
+        assertTrue(BoardSfx.DOW_FROSTBITE in cues(frostbitten, moveAction))
+
+        val zombieRise = state.copy(
+            colony = state.colony.copy(entranceZombies = state.colony.entranceZombies.mapIndexed { idx, z -> if (idx == 0) z + 1 else z }),
+        )
+        assertTrue(BoardSfx.DOW_ZOMBIE_ADDED in cues(zombieRise, moveAction))
+
+        val attract = DowAction(
+            senderId = p1.id,
+            actionType = DowActionTypes.ATTRACT,
+            survivorId = survivor.instanceId,
+            locationId = DowBoard.POLICE,
+        )
+        assertTrue(BoardSfx.DOW_WALK in cues(state, attract))
+
+        val crossroads = state.copy(
+            activeCrossroads = DowActiveCrossroads(
+                cardId = "christmas",
+                playerId = p1.id,
+                triggeredByAction = DowTriggerType.START_TURN.name,
+            ),
+        )
+        assertTrue(BoardSfx.DOW_CROSSROADS in cues(crossroads, moveAction))
+    }
+
+    @Test
+    fun survivorPortraitUsesStableLocallyGeneratedAvatarAndExistingInitials() {
+        val avatarId = DowSurvivorPortrait.avatarIdFor("alexis_grey")
+        assertTrue(avatarId in PixelAvatarCatalog.all.indices)
+        assertEquals(avatarId, DowSurvivorPortrait.avatarIdFor("alexis_grey"))
+        assertEquals("AG", DowSurvivorPortrait.initialsFor("Alexis Grey"))
+    }
+
+    @Test
+    fun footerSurvivorCardShowsSpecialAbilityInEnglishAndPersian() {
+        val state = match()
+        val p1 = state.players.first()
+        val survivor = p1.livingSurvivors().first()
+        val def = DowContent.survivorById(survivor.cardId)!!
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowPhysicalSurvivorCard(
+                    survivor = survivor,
+                    def = def,
+                    playerColorIndex = p1.colorIndex,
+                    selected = true,
+                    selectedDieValue = 6,
+                    strings = DowStrings(isPersian = false),
+                    onClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_survivor_portrait_${def.id}", useUnmergedTree = true)
+            .assertExists()
+        composeTestRule.onNodeWithTag("dow_survivor_ability_en_${survivor.instanceId}", useUnmergedTree = true)
+            .assertExists()
+            .assertTextContains(def.abilityText)
+        composeTestRule.onNodeWithTag("dow_survivor_ability_fa_${survivor.instanceId}", useUnmergedTree = true)
+            .assertExists()
+            .assertTextContains(def.abilityTextFa)
+    }
+
+    @Test
+    fun crossroadsDrawerSealsWatchCardForNonActiveViewerAndHasNoManualDrawCta() {
+        val state = match().copy(
+            settings = match().settings.copy(crossroadsEnabled = true),
+            drawnCrossroadsId = "little_survivors",
+        )
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowCrossroadsDeckDrawer(
+                    state = state,
+                    selectedSurvivorId = state.players.first().livingSurvivors().first().instanceId,
+                    canReadWatchCard = false,
+                    strings = DowStrings(isPersian = false),
+                    onOpenTriggeredModal = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_crossroads_deck_drawer").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_crossroads_watch_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_crossroads_sealed_badge", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("dow_crossroads_draw_btn").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("dow_crossroads_trigger_now_btn").assertDoesNotExist()
+    }
+
+    @Test
+    fun helpTipOpensDismissibleParchmentPopover() {
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowHelpTip(
+                    textEn = "This is a manual help popover.",
+                    textFa = "این یک راهنمای دستی است.",
+                    strings = DowStrings(isPersian = false),
+                    testTag = "dow_test_help",
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_test_help").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dow_test_help_popover").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_test_help_close").performClick()
+        composeTestRule.onNodeWithTag("dow_test_help_popover").assertDoesNotExist()
+    }
+
+    @Test
+    fun actionFocusToggleDefaultsOnAndCanBeDisabledFromSettings() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DowSessionViewModel(app)
+        assertTrue("Action focus should default ON", vm.uiState.value.settings.actionFocusEnabled)
+        vm.setActionFocusEnabled(false)
+        assertFalse(vm.uiState.value.settings.actionFocusEnabled)
+        vm.setActionFocusEnabled(true)
+        assertTrue(vm.uiState.value.settings.actionFocusEnabled)
+    }
+}

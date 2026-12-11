@@ -157,6 +157,8 @@ fun DowLocationInspectorDialog(
 
     val survivorHere = selectedSurvivor != null && selectedSurvivor.locationId == locationId && !selectedSurvivor.isDead
     val canMoveHere = isMyTurn && selectedSurvivor != null && !selectedSurvivor.isDead && selectedSurvivor.locationId != locationId
+    val selectedSurvivorDef = selectedSurvivor?.let { DowContent.survivorById(it.cardId) }
+    val hasSelectedDie = selectedDieValue != null
     val zombiesHere = if (isColony) state.colony.entranceZombies.sum() else (locState?.zombies ?: 0)
     val barricadesHere = if (isColony) state.colony.entranceBarricades.sum() else (locState?.barricades ?: 0)
     val banditsHere = locState?.bandits ?: 0
@@ -371,6 +373,7 @@ fun DowLocationInspectorDialog(
                                     val name = def?.let { if (strings.isPersian) it.nameFa else it.name } ?: survivor.cardId
                                     DowSurvivorStandeeChip(
                                         name = name,
+                                        cardId = survivor.cardId,
                                         playerColorIndex = owner.colorIndex,
                                         wounds = survivor.wounds,
                                         frostbite = survivor.frostbite,
@@ -500,6 +503,8 @@ fun DowLocationInspectorDialog(
                                             onSearchHere(noiseBoost)
                                             onDismiss()
                                         },
+                                        enabled = hasSelectedDie && selectedSurvivorDef != null &&
+                                            (selectedDieValue ?: 0) >= selectedSurvivorDef.search,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)
@@ -517,6 +522,17 @@ fun DowLocationInspectorDialog(
                             }
                         }
 
+                        if (!hasSelectedDie) {
+                            Text(
+                                text = strings.t(
+                                    "Pick an Action Die in the tray below first — each die-spending action asks which die to use.",
+                                    "ابتدا یک تاس اقدام در سینی پایین انتخاب کنید — هر اقدام تاسی می‌پرسد کدام تاس خرج شود.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BurnishedGold,
+                                modifier = Modifier.testTag("dow_inspector_die_prompt"),
+                            )
+                        }
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -529,6 +545,8 @@ fun DowLocationInspectorDialog(
                                         onAttackZombie()
                                         onDismiss()
                                     },
+                                    enabled = hasSelectedDie && selectedSurvivorDef != null &&
+                                        (selectedDieValue ?: 0) >= selectedSurvivorDef.attack,
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("dow_inspector_attack_btn"),
@@ -546,6 +564,7 @@ fun DowLocationInspectorDialog(
                                         onAttackBandit()
                                         onDismiss()
                                     },
+                                    enabled = hasSelectedDie && (selectedDieValue ?: 0) >= 4,
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("dow_inspector_attack_bandit_btn"),
@@ -560,6 +579,7 @@ fun DowLocationInspectorDialog(
                                     onBarricadeHere(if (isColony) targetDoorIndex else -1)
                                     onDismiss()
                                 },
+                                enabled = hasSelectedDie,
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("dow_inspector_barricade_btn"),
@@ -581,6 +601,7 @@ fun DowLocationInspectorDialog(
                                         onCleanWaste()
                                         onDismiss()
                                     },
+                                    enabled = hasSelectedDie,
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("dow_inspector_waste_btn"),
@@ -614,6 +635,7 @@ fun DowLocationInspectorDialog(
                                         onAttractFromColony()
                                         onDismiss()
                                     },
+                                    enabled = hasSelectedDie,
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
                                     Icon(Icons.Default.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))

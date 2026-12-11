@@ -433,6 +433,7 @@ private fun DowColonyBoardPanel(
                             val name = def?.let { if (strings.isPersian) it.nameFa else it.name } ?: surv.cardId
                             DowSurvivorStandeeChip(
                                 name = name,
+                                cardId = surv.cardId,
                                 playerColorIndex = owner.colorIndex,
                                 wounds = surv.wounds,
                                 frostbite = surv.frostbite,
@@ -658,6 +659,7 @@ private fun DowOuterLocationCard(
                             val sName = sDef?.let { if (strings.isPersian) it.nameFa else it.name } ?: surv.cardId
                             DowSurvivorStandeeChip(
                                 name = sName,
+                                cardId = surv.cardId,
                                 playerColorIndex = owner.colorIndex,
                                 wounds = surv.wounds,
                                 frostbite = surv.frostbite,

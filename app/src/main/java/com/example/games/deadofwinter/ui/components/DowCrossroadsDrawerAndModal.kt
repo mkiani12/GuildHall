@@ -46,13 +46,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.HistoryEdu
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +78,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -207,26 +206,26 @@ fun DowCrossroadsDeckDockButton(
 /**
  * Interactive Parchment Crossroads Deck Drawer:
  * - Renders the physical stacked Crossroads deck (`img_dow_cardback.jpg`) with remaining count.
- * - Shows the currently armed turn Watch Card with an interactive 3D flip toggle for the right-side
- *   watcher and live criteria checklist evaluated against the real board state.
- * - Lets players draw a watch card if none is armed and immediately triggers the parchment Event Modal
- *   when criteria are satisfied.
- * - Keeps an aged-parchment chronicle of Crossroads resolved during this match.
+ * - Shows the currently armed turn Watch Card with an interactive 3D flip toggle for the active
+ *   player and a live criteria checklist. Other viewers see a sealed card and no story text.
+ * - Has no manual Draw CTA: the ViewModel auto-draws at turn start and re-evaluates criteria after
+ *   every action, auto-unfolding the parchment Event Modal when DowCrossroadsEngine matches.
+ * - Keeps an aged-parchment chronicle of Crossroads resolved during this match for review.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DowCrossroadsDeckDrawer(
     state: DowGameState,
     selectedSurvivorId: String?,
-    canDrawWatchCard: Boolean,
+    canReadWatchCard: Boolean,
     strings: DowStrings,
-    onDrawOrCheckWatch: () -> Unit,
     onOpenTriggeredModal: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberBoardHaptics()
     val density = LocalDensity.current.density
     var peekRevealed by rememberSaveable(state.drawnCrossroadsId) { mutableStateOf(false) }
+    val activePlayerName = state.activePlayer()?.name ?: strings.t("the active player", "بازیکن فعال")
 
     val armedCard = remember(state.drawnCrossroadsId) {
         DowContent.crossroadsById(state.drawnCrossroadsId)
@@ -384,9 +383,11 @@ fun DowCrossroadsDeckDrawer(
                                         modifier = Modifier
                                             .width(108.dp)
                                             .height(148.dp)
-                                            .clickable(enabled = canDrawWatchCard && state.settings.crossroadsEnabled) {
-                                                haptics.cardTap()
-                                                onDrawOrCheckWatch()
+                                            .semantics(mergeDescendants = true) {
+                                                contentDescription = strings.t(
+                                                    "Crossroads deck, ${state.crossroadsDeck.size} cards",
+                                                    "دسته چهارراه، ${strings.digit(state.crossroadsDeck.size)} کارت",
+                                                )
                                             }
                                             .testTag("dow_crossroads_deck_stack"),
                                         contentAlignment = Alignment.Center,
@@ -462,7 +463,7 @@ fun DowCrossroadsDeckDrawer(
                                         }
                                     }
                                     Text(
-                                        text = strings.t("Tap stack to draw", "لمس برای کشیدن"),
+                                        text = strings.t("Auto-drawn each turn", "هر نوبت خودکار کشیده می‌شود"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = DeadOfWinterPalette.WeatheredInkMuted,
                                     )
@@ -492,8 +493,8 @@ fun DowCrossroadsDeckDrawer(
                                     } else if (armedCard == null) {
                                         ParchmentNoticeBox(
                                             text = strings.t(
-                                                "No Crossroads watch card is armed right now. Tap the deck to draw a watch card for this turn.",
-                                                "اکنون کارت چهارراهی مسلح نیست. برای کشیدن کارت نگهبان روی دسته ضربه بزنید.",
+                                                "No watch card is armed right now. The Colony draws one automatically when the next turn begins and evaluates it after every action.",
+                                                "اکنون کارت نگهبانی مسلح نیست. کلنی در شروع نوبت بعدی یکی را خودکار می‌کشد و پس از هر اقدام آن را بررسی می‌کند.",
                                             ),
                                         )
                                     } else {
@@ -506,7 +507,7 @@ fun DowCrossroadsDeckDrawer(
                                                     cameraDistance = 12f * density
                                                 }
                                                 .clip(RoundedCornerShape(14.dp))
-                                                .clickable {
+                                                .clickable(enabled = canReadWatchCard) {
                                                     haptics.cardTap()
                                                     peekRevealed = !peekRevealed
                                                 }
@@ -527,8 +528,8 @@ fun DowCrossroadsDeckDrawer(
                                             ),
                                             shadowElevation = 5.dp,
                                         ) {
-                                            if (flipRotation <= 90f) {
-                                                // Face-down Watch Card Front (preserves secret twist!)
+                                            if (!canReadWatchCard || flipRotation <= 90f) {
+                                                // Face-down / sealed Watch Card Front: private-read gated.
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -552,14 +553,25 @@ fun DowCrossroadsDeckDrawer(
                                                         )
                                                     }
                                                     Text(
-                                                        text = strings.t(
-                                                            "Armed for ${state.activePlayer()?.name ?: "active player"}'s turn. Waiting for its hidden game trigger to occur.",
-                                                            "برای نوبت ${state.activePlayer()?.name ?: "بازیکن فعال"} مسلح شده و منتظر تحقق شرط پنهان است.",
-                                                        ),
+                                                        text = if (canReadWatchCard) {
+                                                            strings.t(
+                                                                "Armed for $activePlayerName's turn. Waiting for its hidden game trigger to occur.",
+                                                                "برای نوبت $activePlayerName مسلح شده و منتظر تحقق شرط پنهان است.",
+                                                            )
+                                                        } else {
+                                                            strings.t(
+                                                                "Sealed for $activePlayerName's turn. Only the active player may read this watch card.",
+                                                                "برای نوبت $activePlayerName مهروموم شده است. فقط بازیکن فعال می‌تواند این کارت را بخواند.",
+                                                            )
+                                                        },
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = DeadOfWinterPalette.SnowdriftPaper.copy(alpha = 0.9f),
                                                     )
                                                     Surface(
+                                                        modifier = Modifier.testTag(
+                                                            if (canReadWatchCard) "dow_crossroads_watch_badge"
+                                                            else "dow_crossroads_sealed_badge",
+                                                        ),
                                                         shape = RoundedCornerShape(8.dp),
                                                         color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.5f),
                                                         border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
@@ -570,13 +582,17 @@ fun DowCrossroadsDeckDrawer(
                                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                         ) {
                                                             Icon(
-                                                                imageVector = Icons.Default.Visibility,
+                                                                imageVector = if (canReadWatchCard) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                                                 contentDescription = null,
                                                                 tint = BurnishedGoldBright,
                                                                 modifier = Modifier.size(14.dp),
                                                             )
                                                             Text(
-                                                                text = strings.t("Tap to Peek (Watcher)", "لمس برای مشاهده شرط"),
+                                                                text = if (canReadWatchCard) {
+                                                                    strings.t("Tap to Peek (Watcher)", "لمس برای مشاهده شرط")
+                                                                } else {
+                                                                    strings.t("Sealed Watch — Private Read", "کارت مهروموم — مشاهده خصوصی")
+                                                                },
                                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                                 color = BurnishedGoldBright,
                                                             )
@@ -643,7 +659,7 @@ fun DowCrossroadsDeckDrawer(
 
                             // 2. Primary Interactive Action Row (Trigger Modal / Draw Watch Card)
                             when {
-                                hasActiveEvent -> {
+                                hasActiveEvent && canReadWatchCard -> {
                                     BeveledLacquerCtaButton(
                                         onClick = {
                                             haptics.milestoneConfirm()
@@ -664,49 +680,23 @@ fun DowCrossroadsDeckDrawer(
                                         )
                                     }
                                 }
-                                armedCard == null && state.settings.crossroadsEnabled && canDrawWatchCard -> {
-                                    BeveledLacquerCtaButton(
-                                        onClick = {
-                                            haptics.milestoneConfirm()
-                                            onDrawOrCheckWatch()
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .testTag("dow_crossroads_draw_btn"),
-                                    ) {
-                                        Icon(Icons.Default.Layers, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = strings.t("Draw Crossroads Watch Card", "کشیدن کارت نگهبان چهارراه"),
-                                            color = IvoryCardSurface,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
+                                hasActiveEvent -> {
+                                    ParchmentNoticeBox(
+                                        text = strings.t(
+                                            "A Crossroads event is unfolding for $activePlayerName. Its full text stays sealed on this view.",
+                                            "یک رویداد چهارراه برای $activePlayerName در حال باز شدن است. متن کامل آن در این نما مهروموم می‌ماند.",
+                                        ),
+                                    )
                                 }
-                                armedCard != null && liveEval?.matched == true && canDrawWatchCard -> {
-                                    Button(
-                                        onClick = {
-                                            haptics.milestoneConfirm()
-                                            onDrawOrCheckWatch()
-                                            onDismiss()
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .testTag("dow_crossroads_trigger_now_btn"),
-                                        colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.BiohazardCrimson),
-                                    ) {
-                                        Icon(Icons.Default.Warning, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = strings.t("Criteria Met — Trigger Event Modal", "شرط محقق شد — اجرای چهارراه"),
-                                            color = DeadOfWinterPalette.SnowdriftPaper,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
-                                    }
+                                armedCard == null -> {
+                                    ParchmentNoticeBox(
+                                        text = strings.t(
+                                            "The deck is watched automatically. A new card is drawn at turn start and checked after every action; no manual draw is needed.",
+                                            "دسته به‌صورت خودکار پایش می‌شود. کارت تازه در شروع نوبت کشیده و پس از هر اقدام بررسی می‌شود؛ نیازی به کشیدن دستی نیست.",
+                                        ),
+                                    )
                                 }
-                                armedCard != null -> {
+                                canReadWatchCard -> {
                                     OutlinedButton(
                                         onClick = {
                                             haptics.cardTap()
@@ -735,6 +725,14 @@ fun DowCrossroadsDeckDrawer(
                                             fontWeight = FontWeight.Bold,
                                         )
                                     }
+                                }
+                                else -> {
+                                    ParchmentNoticeBox(
+                                        text = strings.t(
+                                            "This watch card is sealed for $activePlayerName. It will unfold automatically if its hidden criteria match.",
+                                            "این کارت برای $activePlayerName مهروموم است. در صورت تحقق شرط پنهان، خودکار باز می‌شود.",
+                                        ),
+                                    )
                                 }
                             }
 

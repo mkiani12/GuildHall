@@ -156,6 +156,8 @@ class DowRedesignedUiTest {
             sessionId = "dow_crossroads_ui",
         )
         val armedMatch = baseMatch.copy(
+            activePlayerIndex = 0,
+            firstPlayerIndex = 0,
             activeCrossroads = null,
             drawnCrossroadsId = "little_survivors",
         )

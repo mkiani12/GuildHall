@@ -174,6 +174,7 @@ data class DowGameSettings(
     val crossroadsEnabled: Boolean = true,
     val matureContentEnabled: Boolean = false,
     val betrayalGuaranteed: Boolean = true,
+    val actionFocusEnabled: Boolean = true,
     val defaultBotDifficulty: String = DowBotDifficulty.MEDIUM.name,
     val randomSeed: Long = 0L,
 ) {

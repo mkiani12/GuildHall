@@ -70,6 +70,7 @@ import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.ui.components.DowActionFocusPulse
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
 import com.example.games.deadofwinter.ui.components.DowArchiveTab
 import com.example.games.deadofwinter.ui.components.DowBetrayerDockChip
@@ -84,6 +85,7 @@ import com.example.games.deadofwinter.ui.components.DowCrossroadsEventModal
 import com.example.games.deadofwinter.ui.components.DowDeckTab
 import com.example.games.deadofwinter.ui.components.DowExileVotingOverlay
 import com.example.games.deadofwinter.ui.components.DowExposureRollStrip
+import com.example.games.deadofwinter.ui.components.DowHelpTip
 import com.example.games.deadofwinter.ui.components.DowLocationInspectorDialog
 import com.example.games.deadofwinter.ui.components.DowPanicOverlay
 import com.example.games.deadofwinter.ui.components.DowPrivacyCurtainDialog
@@ -198,6 +200,11 @@ fun DowMatchWorkspaceScreen(
     // Automatically conceal the Betrayer Secret Panel whenever the active Pass-and-Play viewer changes.
     LaunchedEffect(viewer?.id, canAccessBetrayer) {
         if (!canAccessBetrayer) showBetrayerPanel = false
+    }
+
+    // A criterion match auto-unfolds the parchment event modal, even if the review drawer was open.
+    LaunchedEffect(state.activeCrossroads?.cardId) {
+        if (state.activeCrossroads != null) showCrossroadsDrawer = false
     }
 
     // Ensure a living survivor is auto-selected so Move/Search/Attack work on the very first tap.
@@ -358,6 +365,12 @@ fun DowMatchWorkspaceScreen(
                         )
                     },
                     modifier = Modifier.testTag("dow_mode_crossroads_tab"),
+                )
+                DowHelpTip(
+                    textEn = "Colony shows the shared board. Outskirts opens the six search sites. Crossroads opens the sealed watch deck and its resolved chronicle — the watch card itself is drawn and triggered automatically every turn.",
+                    textFa = "کلنی تخته مشترک را نشان می‌دهد. حومه شش مکان جست‌وجو را باز می‌کند. چهارراه دسته کارت مهروموم و تاریخچه آن را باز می‌کند — کارت نگهبان هر نوبت خودکار کشیده و فعال می‌شود.",
+                    strings = strings,
+                    testTag = "dow_board_help_tip",
                 )
                 if (canAccessBetrayer) {
                     DowBetrayerDockChip(
@@ -543,6 +556,29 @@ fun DowMatchWorkspaceScreen(
                 }
             }
         }
+
+        // Risk-like zoom/pulse focus on the location & survivor affected by the latest action.
+        val focus = uiState.actionFocus
+        if (focus != null && state.settings.actionFocusEnabled && !state.isOver() &&
+            uiState.privacyCurtainForPlayerId == null
+        ) {
+            val focusOwner = focus.survivorId?.let { survivorId ->
+                state.players.firstOrNull { player -> player.survivors.any { it.instanceId == survivorId } }
+            }
+            val focusSurvivor = focusOwner?.survivorById(focus.survivorId)
+            DowActionFocusPulse(
+                sequence = focus.sequence,
+                actionType = focus.actionType,
+                labelEn = focus.labelEn,
+                labelFa = focus.labelFa,
+                locationId = focus.locationId,
+                survivorId = focus.survivorId,
+                owner = focusOwner,
+                survivor = focusSurvivor,
+                strings = strings,
+                onDismiss = { viewModel.dismissActionFocus(focus.sequence) },
+            )
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -596,13 +632,14 @@ fun DowMatchWorkspaceScreen(
     }
 
     if (showCrossroadsDrawer && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
-        val canDrawWatchCard = state.modeEnum() == GameMode.PASS_AND_PLAY || isOnlineHost || isNearbyHost
+        // Private read: only the active human player's view may unfold the armed watch card.
+        val activeId = state.activePlayer()?.id
+        val canReadWatchCard = viewer != null && !viewer.isBot && activeId != null && activeId == viewer.id
         DowCrossroadsDeckDrawer(
             state = state,
             selectedSurvivorId = selectedSurvivor?.instanceId,
-            canDrawWatchCard = canDrawWatchCard,
+            canReadWatchCard = canReadWatchCard,
             strings = strings,
-            onDrawOrCheckWatch = viewModel::drawOrEvaluateCrossroadsWatch,
             onOpenTriggeredModal = { showCrossroadsDrawer = false },
             onDismiss = { showCrossroadsDrawer = false },
         )
@@ -611,8 +648,8 @@ fun DowMatchWorkspaceScreen(
     val activeCrossroads = state.activeCrossroads
     val crossroadsCard = state.activeCrossroadsCard()
     if (activeCrossroads != null && crossroadsCard != null && uiState.privacyCurtainForPlayerId == null &&
-        !showCrossroadsDrawer &&
-        (activeCrossroads.playerId == viewer?.id || state.modeEnum() == GameMode.PASS_AND_PLAY)
+        !showCrossroadsDrawer && viewer != null && !viewer.isBot &&
+        activeCrossroads.playerId == viewer.id
     ) {
         DowCrossroadsEventModal(
             card = crossroadsCard,

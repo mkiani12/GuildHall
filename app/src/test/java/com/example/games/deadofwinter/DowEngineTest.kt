@@ -85,7 +85,7 @@ class DowEngineTest {
         )
         val search = DowEngine.applyAction(
             state,
-            DowAction(senderId = active.id, actionType = DowActionTypes.SEARCH, survivorId = survivor.instanceId, noise = 0),
+            DowAction(senderId = active.id, actionType = DowActionTypes.SEARCH, survivorId = survivor.instanceId, dieIndex = 0, noise = 0),
             Random(3),
         )
         assertTrue(search.accepted)

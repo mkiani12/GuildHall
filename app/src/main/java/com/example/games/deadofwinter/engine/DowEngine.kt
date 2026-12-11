@@ -409,7 +409,7 @@ object DowEngine {
         val currentDeck = state.scavengerDeck.ifEmpty {
             return reject(state, "The Colony Scavenger Deck is empty.")
         }
-        val spent = takeDie(state, active.id, action.dieIndex, SCAVENGER_MIN_DIE, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, SCAVENGER_MIN_DIE, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die of $SCAVENGER_MIN_DIE or higher to draw Scavenger gear.")
         var s = spent.first
         val dieUsed = spent.second
@@ -564,7 +564,7 @@ object DowEngine {
             (location?.zombies ?: 0) + (location?.specialZombies ?: 0)
         if (zombiesHere <= 0) return reject(state, "There is no zombie at that location.")
         val required = effectiveAttack(state, active, survivor)
-        val spent = takeDie(state, active.id, action.dieIndex, required, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, required, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die of $required or higher.")
         var s = spent.first
         var player = s.playerById(active.id)!!
@@ -629,7 +629,7 @@ object DowEngine {
             ?: return reject(state, "Choose a target survivor.")
         if (target.locationId != attacker.locationId) return reject(state, "The target must share a location.")
         val required = effectiveAttack(state, active, attacker)
-        val spent = takeDie(state, active.id, action.dieIndex, required, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, required, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die of $required or higher.")
         var s = spent.first
         var player = s.playerById(active.id)!!
@@ -685,7 +685,7 @@ object DowEngine {
             return reject(state, "Danica cannot search while she shares a location with zombies.")
         }
         val required = effectiveSearch(state, active, survivor)
-        val spent = takeDie(state, active.id, action.dieIndex, required, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, required, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die of $required or higher.")
         var s = spent.first
         var player = s.playerById(active.id)!!
@@ -820,7 +820,7 @@ object DowEngine {
     private fun handleBarricade(state: DowGameState, active: DowPlayerState, action: DowAction): DowActionOutcome {
         val survivor = active.survivorById(action.survivorId)?.takeIf { !it.isDead }
             ?: return reject(state, "Choose one of your survivors.")
-        val spent = takeDie(state, active.id, action.dieIndex, 1, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, 1, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die.")
         var s = spent.first
         var player = s.playerById(active.id)!!
@@ -855,7 +855,7 @@ object DowEngine {
         val survivor = active.survivorById(action.survivorId)?.takeIf { !it.isDead }
             ?: return reject(state, "Choose one of your survivors.")
         if (survivor.locationId != DowBoard.COLONY_ID) return reject(state, "The survivor must be at the colony.")
-        val spent = takeDie(state, active.id, action.dieIndex, 1, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, 1, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die.")
         var s = spent.first
         var player = s.playerById(active.id)!!
@@ -890,7 +890,7 @@ object DowEngine {
         if (sourceId == survivor.locationId) return reject(state, "Choose a different source location.")
         val source = state.locations[sourceId] ?: return reject(state, "Unknown source location.")
         if (source.zombies <= 0) return reject(state, "There is no zombie to attract there.")
-        val spent = takeDie(state, active.id, action.dieIndex, 1, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, 1, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die.")
         var s = spent.first
         var player = s.playerById(active.id)!!
@@ -1063,11 +1063,11 @@ object DowEngine {
     private fun handleSpendFood(state: DowGameState, active: DowPlayerState, action: DowAction): DowActionOutcome {
         val amount = action.amount.coerceAtLeast(1)
         if (state.colony.food < amount) return reject(state, "The colony does not have that much food.")
-        val target = if (action.dieId == null && action.dieIndex < 0) {
-            diceFor(active).firstOrNull { !it.spent && it.rank < DowDiceSystem.maxRank(it.kindId) }
-        } else {
-            resolveUnspentDie(active, action.dieId, action.dieIndex, minimumRank = 1)
-        } ?: return reject(state, "Choose an unused action die.")
+        if (action.dieId == null && action.dieIndex < 0) {
+            return reject(state, "Choose which unused action die to raise with food.")
+        }
+        val target = resolveUnspentDie(active, action.dieId, action.dieIndex, minimumRank = 1)
+            ?: return reject(state, "Choose an unused action die.")
         val maxRank = DowDiceSystem.maxRank(target.kindId)
         if (target.rank >= maxRank) return reject(state, "That die is already at its maximum rank.")
         val next = spendFood(state, active.id, target.id, amount)
@@ -1093,9 +1093,20 @@ object DowEngine {
         if (!abilityCanChange(state, active, survivor, definition)) {
             return reject(state, "That ability would have no effect right now.")
         }
+        if (definition.abilityKind == DowAbilityKind.REROLL_DIE) {
+            val unspent = diceFor(active).filter { !it.spent }
+            val explicitTarget = when {
+                action.dieId != null -> unspent.any { it.id == action.dieId }
+                action.dieIndex >= 0 -> action.dieIndex in unspent.indices
+                else -> false
+            }
+            if (!explicitTarget) {
+                return reject(state, "Choose which unused action die to reroll.")
+            }
+        }
         var s = state
         if (definition.abilityCost > 0) {
-            val spent = takeDie(s, active.id, action.dieIndex, definition.abilityCost, action.dieId, action.autoPick)
+            val spent = takeDie(s, active.id, action.dieIndex, definition.abilityCost, action.dieId, autoPick = false)
                 ?: return reject(state, "You need an action die of ${definition.abilityCost} or higher.")
             s = spent.first
         }
@@ -1317,7 +1328,7 @@ object DowEngine {
         val survivor = active.survivorById(action.survivorId)?.takeIf { !it.isDead }
             ?: return reject(state, "Choose one of your survivors.")
         if (survivor.locationId != DowBoard.COLONY_ID) return reject(state, "Improvements are built at the colony.")
-        val spent = takeDie(state, active.id, action.dieIndex, 3, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, 3, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die of 3 or higher.")
         var s = spent.first
         s = advanceFirstImprovement(s)
@@ -1330,7 +1341,7 @@ object DowEngine {
         val survivor = active.survivorById(action.survivorId)?.takeIf { !it.isDead }
             ?: return reject(state, "Choose one of your survivors.")
         if (survivor.locationId != DowBoard.RAXXON) return reject(state, "The survivor must be at Raxxon.")
-        val spent = takeDie(state, active.id, action.dieIndex, 1, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, 1, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die.")
         val value = spent.second
         if (value !in raxxon.containmentCode) {
@@ -1347,7 +1358,7 @@ object DowEngine {
             ?: return reject(state, "Choose one of your survivors.")
         val location = state.locations[survivor.locationId] ?: return reject(state, "There is no bandit here.")
         if (location.bandits <= 0) return reject(state, "There is no bandit here.")
-        val spent = takeDie(state, active.id, action.dieIndex, 4, action.dieId, action.autoPick)
+        val spent = takeDie(state, active.id, action.dieIndex, 4, action.dieId, autoPick = false)
             ?: return reject(state, "Bandits require an action die of 4 or higher.")
         var s = spent.first
         val roll = random.nextInt(1, 7)
@@ -2686,8 +2697,10 @@ object DowEngine {
     }
 
     /**
-     * Interactive Crossroads Deck Drawer entry point:
-     * - Draws a fresh Crossroads watch card if none is currently armed (reshuffling discard if empty).
+     * Automatic Crossroads watch entry point used by the ViewModel after turn and action
+     * transitions:
+     * - Draws a fresh Crossroads watch card if none is armed (reshuffling discard if empty) when
+     *   [drawIfMissing] is true; mid-turn actions pass false so a resolved card never redraws.
      * - Evaluates live tabletop criteria on the armed card; if criteria are already met,
      *   promotes it to `activeCrossroads` so the parchment Event Modal opens immediately.
      */
@@ -2695,6 +2708,7 @@ object DowEngine {
         state: DowGameState,
         selectedSurvivorId: String? = null,
         rng: Random? = null,
+        drawIfMissing: Boolean = true,
     ): DowActionOutcome {
         if (!state.settings.crossroadsEnabled) {
             return reject(state, "Crossroads deck is disabled for this match.")
@@ -2707,6 +2721,9 @@ object DowEngine {
         var s = state
 
         if (s.drawnCrossroadsId == null) {
+            // Mid-turn actions only re-evaluate the armed card. A fresh watch card is drawn at
+            // turn start (or match start), never immediately after a resolved Crossroads.
+            if (!drawIfMissing) return DowActionOutcome(state = state)
             if (s.crossroadsDeck.isEmpty() && s.crossroadsDiscard.isNotEmpty()) {
                 s = s.copy(
                     crossroadsDeck = s.crossroadsDiscard.shuffled(random),

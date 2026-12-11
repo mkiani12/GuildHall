@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Favorite
@@ -81,12 +84,10 @@ fun DowPhysicalSurvivorCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
     val canAttackWithDie = selectedDieValue != null && selectedDieValue >= def.attack
     val canSearchWithDie = selectedDieValue != null && selectedDieValue >= def.search
     val name = if (strings.isPersian) def.nameFa else def.name
     val role = if (strings.isPersian) def.roleFa else def.role
-    val abilityText = if (strings.isPersian) def.abilityTextFa else def.abilityText
     val locationName = DowBoard.nameFor(survivor.locationId, strings.isPersian)
 
     Surface(
@@ -119,20 +120,14 @@ fun DowPhysicalSurvivorCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(standeeColor)
-                        .border(1.5.dp, BurnishedGoldBright, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = strings.digit(survivor.influence),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = DeadOfWinterPalette.SnowdriftPaper,
-                    )
-                }
+                DowSurvivorPortraitMedallion(
+                    cardId = def.id,
+                    displayName = def.name,
+                    playerColorIndex = playerColorIndex,
+                    size = 44.dp,
+                    selected = selected,
+                    influence = survivor.influence,
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (survivor.isLeader) "★ $name" else name,
@@ -207,21 +202,41 @@ fun DowPhysicalSurvivorCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Printed Special Ability Box
-                if (abilityText.isNotBlank()) {
+                // Printed Special Ability Box — always bilingual EN + FA from DowSurvivors/DowContent
+                if (def.abilityText.isNotBlank() || def.abilityTextFa.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.55f),
                         border = BorderStroke(0.8.dp, DeadOfWinterPalette.WeatheredInkMuted.copy(alpha = 0.3f)),
                     ) {
-                        Text(
-                            text = abilityText,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                            color = DeadOfWinterPalette.WeatheredInk,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
-                        )
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 150.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (def.abilityText.isNotBlank()) {
+                                Text(
+                                    text = def.abilityText,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                                    color = DeadOfWinterPalette.WeatheredInk,
+                                    modifier = Modifier.testTag("dow_survivor_ability_en_${survivor.instanceId}"),
+                                )
+                            }
+                            if (def.abilityTextFa.isNotBlank()) {
+                                Text(
+                                    text = def.abilityTextFa,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        textDirection = androidx.compose.ui.text.style.TextDirection.Rtl,
+                                    ),
+                                    color = DeadOfWinterPalette.WeatheredInkMuted,
+                                    modifier = Modifier.testTag("dow_survivor_ability_fa_${survivor.instanceId}"),
+                                )
+                            }
+                        }
                     }
                 }
 
