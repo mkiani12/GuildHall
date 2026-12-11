@@ -1026,8 +1026,10 @@ private data class OvalTableGeometry(
 /**
  * Polar angles around the oval table (screen Y points downward: +90° = South / Viewer,
  * 0° = East, -90° = North, 180° = West). Counter-clockwise seating order for 3P, 4P, and 5P.
+ *
+ * Shared with the last-trick recap so a replayed trick sits exactly where it was played.
  */
-private fun seatAngleDegrees(relativeOffset: Int, seatCount: Int): Double = when (seatCount) {
+internal fun shelemSeatAngleDegrees(relativeOffset: Int, seatCount: Int): Double = when (seatCount) {
     3 -> when (relativeOffset) {
         0 -> 90.0    // South (You)
         1 -> -34.0   // Upper-Right
@@ -1088,7 +1090,7 @@ private fun computeOvalTableGeometry(
     val cardRy = (feltRy * 0.54f).coerceAtMost(maxCardRy).coerceAtMost(cardRx * 1.12f)
 
     val seats = (0 until seatCount).map { offset ->
-        val rad = seatAngleDegrees(offset, seatCount) * PI / 180.0
+        val rad = shelemSeatAngleDegrees(offset, seatCount) * PI / 180.0
         val cosA = cos(rad).toFloat()
         val sinA = sin(rad).toFloat()
         val isSide = offset != 0 && abs(cosA) > 0.55f

@@ -1,17 +1,21 @@
 package com.example.games.shelem.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,13 +52,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
@@ -712,6 +727,7 @@ fun ShelemScoreboardDialog(
     onDismiss: () -> Unit,
     initialTab: ShelemScoreboardTab = ShelemScoreboardTab.STANDINGS,
     deckSkin: ShelemDeckSkin = ShelemCosmetics.defaultDeckSkin,
+    viewerSeat: Int = 0,
 ) {
     val guide = ShelemPenaltyGuide.derive(state)
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
@@ -832,6 +848,7 @@ fun ShelemScoreboardDialog(
                     state = state,
                     strings = strings,
                     deckSkin = deckSkin,
+                    viewerSeat = viewerSeat,
                 )
             } else {
             if (state.usesIndividualScores()) {
@@ -1338,6 +1355,7 @@ fun ShelemLastTrickDialog(
     deckSkin: ShelemDeckSkin,
     strings: ShelemStringBundle,
     onDismiss: () -> Unit,
+    viewerSeat: Int = 0,
 ) {
     val winnerName = state.playerAt(lastTrick.winnerSeat)?.name.orEmpty()
     ShelemModalDialogFrame(
@@ -1347,36 +1365,16 @@ fun ShelemLastTrickDialog(
         testTag = "shelem_last_trick_dialog",
         onDismiss = onDismiss,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            lastTrick.plays.forEach { play ->
-                val isWinner = play.seat == lastTrick.winnerSeat
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    ShelemPlayingCard(
-                        card = play.card,
-                        deckSkin = deckSkin,
-                        isPersian = strings.isPersian,
-                        width = 62.dp,
-                        height = 90.dp,
-                        isHighlighted = isWinner,
-                    )
-                    Text(
-                        text = state.playerAt(play.seat)?.name.orEmpty().take(12),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isWinner) FontWeight.Black else FontWeight.Medium,
-                        ),
-                        color = if (isWinner) BurnishedGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        ShelemLastTrickSpatialTable(
+            trick = lastTrick,
+            state = state,
+            viewerSeat = viewerSeat,
+            strings = strings,
+            deckSkin = deckSkin,
+            cardWidth = 54.dp,
+            cardHeight = 78.dp,
+            tagPrefix = "shelem_last_trick_dialog",
+        )
     }
 }
 
@@ -1722,6 +1720,180 @@ fun ShelemPrivacyHandoverOverlay(
 }
 
 /**
+ * Miniature table for a completed trick.
+ *
+ * Each card is pinned to the same polar seat slot the live table uses for that player, so the
+ * recap reads like the moment the trick landed: the viewer at the south edge, the seat to
+ * their right on the east, their left on the west, and the far seats north. Works for the
+ * 3P, 4P and 5P angles. The numbered badge on each card also records the actual play order.
+ */
+@Composable
+private fun ShelemLastTrickSpatialTable(
+    trick: ShelemTrick,
+    state: ShelemMatchState,
+    viewerSeat: Int,
+    strings: ShelemStringBundle,
+    deckSkin: ShelemDeckSkin,
+    cardWidth: Dp,
+    cardHeight: Dp,
+    tagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    val seatCount = state.seatCount.coerceIn(3, 5)
+    val density = LocalDensity.current
+    val cardWidthPx = with(density) { cardWidth.toPx() }
+    val cardHeightPx = with(density) { cardHeight.toPx() }
+    val labelWidth = cardWidth + 22.dp
+    val labelWidthPx = with(density) { labelWidth.toPx() }
+    val nameHeightPx = with(density) { 14.sp.toPx() }
+    val gapPx = with(density) { 2.dp.toPx() }
+    val edgePx = with(density) { 4.dp.toPx() }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(cardHeight * 3f + 34.dp)
+            .testTag("${tagPrefix}_spatial_table"),
+    ) {
+        val stageW = constraints.maxWidth.toFloat()
+        val stageH = constraints.maxHeight.toFloat()
+        val cx = stageW / 2f
+        val cy = stageH / 2f
+        val rx = ((stageW - labelWidthPx) / 2f - edgePx).coerceAtLeast(cardWidthPx * 0.55f)
+        val ry = (stageH / 2f - cardHeightPx / 2f - nameHeightPx - gapPx - edgePx)
+            .coerceAtLeast(cardHeightPx * 0.45f)
+        val feltRx = rx + cardWidthPx * 0.5f
+        val feltRy = ry + cardHeightPx * 0.5f
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(ShelemPalette.EmeraldFeltMid, ShelemPalette.EmeraldFeltDeep),
+                    center = Offset(cx, cy),
+                    radius = (feltRx + feltRy) * 0.5f,
+                ),
+                topLeft = Offset(cx - feltRx, cy - feltRy),
+                size = Size(feltRx * 2f, feltRy * 2f),
+            )
+            drawOval(
+                color = ShelemPalette.FiligreeGold.copy(alpha = 0.5f),
+                topLeft = Offset(cx - feltRx, cy - feltRy),
+                size = Size(feltRx * 2f, feltRy * 2f),
+                style = Stroke(width = 1.2.dp.toPx()),
+            )
+        }
+
+        trick.plays.forEachIndexed { playIndex, play ->
+            val player = state.playerAt(play.seat) ?: return@forEachIndexed
+            val relative = Math.floorMod(play.seat - viewerSeat, seatCount)
+            val rad = shelemSeatAngleDegrees(relative, seatCount) * PI / 180.0
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
+            // The viewer's south slot carries its label below the card so the felt centre stays
+            // empty; every other slot carries it above, away from the middle of the table.
+            val nameBelow = sinA > 0.55f
+            val x = cx + cosA * rx - labelWidthPx / 2f
+            val cardCenterY = cy + sinA * ry
+            val y = if (nameBelow) {
+                cardCenterY - cardHeightPx / 2f
+            } else {
+                cardCenterY - cardHeightPx / 2f - nameHeightPx - gapPx
+            }
+            val maxX = (stageW - labelWidthPx).coerceAtLeast(0f)
+            val maxY = (stageH - cardHeightPx - nameHeightPx - gapPx).coerceAtLeast(0f)
+            val isWinner = play.seat == trick.winnerSeat
+
+            Column(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x.roundToInt().coerceIn(0, maxX.roundToInt()),
+                            y.roundToInt().coerceIn(0, maxY.roundToInt()),
+                        )
+                    }
+                    .width(labelWidth)
+                    .testTag("${tagPrefix}_seat_${play.seat}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (!nameBelow) {
+                    ShelemLastTrickName(
+                        name = player.name,
+                        isWinner = isWinner,
+                        modifier = Modifier.testTag("${tagPrefix}_name_$playIndex"),
+                    )
+                }
+                Box {
+                    ShelemPlayingCard(
+                        card = play.card,
+                        deckSkin = deckSkin,
+                        isPersian = strings.isPersian,
+                        width = cardWidth,
+                        height = cardHeight,
+                        isTrump = play.card.suit != null && play.card.suit == state.trumpSuit,
+                        isHighlighted = isWinner,
+                        compact = true,
+                        modifier = Modifier.testTag("${tagPrefix}_card_$playIndex"),
+                    )
+                    // Play-order badge: position 1 is the lead, 5 the last answer.
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isWinner) ShelemPalette.FiligreeGoldBright else ShelemPalette.EmeraldFeltDeep,
+                        border = BorderStroke(1.dp, ShelemPalette.FiligreeGold),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = (-4).dp, y = (-4).dp)
+                            .size(16.dp)
+                            .testTag("${tagPrefix}_order_$playIndex"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = strings.digits(playIndex + 1),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 7.sp,
+                                    fontWeight = FontWeight.Black,
+                                ),
+                                color = if (isWinner) {
+                                    ShelemPalette.EmeraldFeltDeep
+                                } else {
+                                    ShelemPalette.FiligreeGoldBright
+                                },
+                            )
+                        }
+                    }
+                }
+                if (nameBelow) {
+                    ShelemLastTrickName(
+                        name = player.name,
+                        isWinner = isWinner,
+                        modifier = Modifier.testTag("${tagPrefix}_name_$playIndex"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShelemLastTrickName(
+    name: String,
+    isWinner: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = name.substringBefore(" "),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 9.sp,
+            fontWeight = if (isWinner) FontWeight.Black else FontWeight.Medium,
+        ),
+        color = if (isWinner) ShelemPalette.FiligreeGoldBright else IvoryCardSurface.copy(alpha = 0.9f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/**
  * The last completed trick, shown as the cards that were actually laid down.
  *
  * In Shelem a "دست" is one trick: the leader's card plus one answer from every other
@@ -1734,6 +1906,7 @@ private fun ShelemLastTrickContent(
     state: ShelemMatchState,
     strings: ShelemStringBundle,
     deckSkin: ShelemDeckSkin,
+    viewerSeat: Int,
     modifier: Modifier = Modifier,
 ) {
     val trick = state.lastTrick
@@ -1800,45 +1973,16 @@ private fun ShelemLastTrickContent(
             color = ShelemPalette.FiligreeGoldBright,
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            trick.plays.forEachIndexed { playIndex, play ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = state.playerAt(play.seat)?.name.orEmpty().substringBefore(" "),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.sp,
-                            fontWeight = if (play.seat == trick.winnerSeat) FontWeight.Black else FontWeight.Medium,
-                        ),
-                        color = if (play.seat == trick.winnerSeat) {
-                            ShelemPalette.FiligreeGoldBright
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                    )
-                    ShelemPlayingCard(
-                        card = play.card,
-                        deckSkin = deckSkin,
-                        isPersian = strings.isPersian,
-                        width = 46.dp,
-                        height = 66.dp,
-                        isTrump = play.card.suit != null && play.card.suit == state.trumpSuit,
-                        isHighlighted = play.seat == trick.winnerSeat,
-                        compact = true,
-                        modifier = Modifier.testTag("shelem_last_trick_card_$playIndex"),
-                    )
-                }
-            }
-        }
+        ShelemLastTrickSpatialTable(
+            trick = trick,
+            state = state,
+            viewerSeat = viewerSeat,
+            strings = strings,
+            deckSkin = deckSkin,
+            cardWidth = 46.dp,
+            cardHeight = 66.dp,
+            tagPrefix = "shelem_last_trick",
+        )
     }
 }
 

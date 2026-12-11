@@ -722,6 +722,23 @@ class ShelemUiAndWorkspaceTest {
         }
         composeTestRule.onNodeWithText("Trick 1", substring = true).assertExists()
         composeTestRule.onNodeWithText("won by West", substring = true).assertExists()
+
+        // The recap keeps the live table's geography: viewer south, East to the right,
+        // North across the top and West to the left.
+        fun cardBounds(index: Int): DpRect =
+            composeTestRule.onNodeWithTag("shelem_last_trick_card_$index", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+
+        val viewerCard = cardBounds(0)
+        val eastCard = cardBounds(1)
+        val northCard = cardBounds(2)
+        val westCard = cardBounds(3)
+        assertTrue("East must sit to the viewer's right", eastCard.left > viewerCard.left)
+        assertTrue("West must sit to the viewer's left", westCard.right < viewerCard.right)
+        assertTrue("North must sit above the viewer", northCard.top < viewerCard.top)
+        (0..3).forEach { index ->
+            composeTestRule.onNodeWithTag("shelem_last_trick_order_$index", useUnmergedTree = true).assertExists()
+        }
     }
 
     @Test

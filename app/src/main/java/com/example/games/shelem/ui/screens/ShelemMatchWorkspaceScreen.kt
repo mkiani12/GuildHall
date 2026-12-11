@@ -867,6 +867,7 @@ fun ShelemMatchWorkspaceScreen(
             initialTab = scoreboardInitialTab,
             onDismiss = { showScoreboardDialog = false },
             deckSkin = uiState.deckSkin,
+            viewerSeat = viewerSeat,
         )
     }
 
@@ -878,6 +879,7 @@ fun ShelemMatchWorkspaceScreen(
             deckSkin = uiState.deckSkin,
             strings = strings,
             onDismiss = { showLastTrickDialog = false },
+            viewerSeat = viewerSeat,
         )
     }
 
