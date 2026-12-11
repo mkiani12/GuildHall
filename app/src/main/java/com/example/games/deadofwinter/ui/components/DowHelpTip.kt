@@ -1,5 +1,11 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +71,8 @@ fun DowHelpTip(
 ) {
     val haptics = rememberBoardHaptics()
     var expanded by remember { mutableStateOf(false) }
+    // Entrance animates on the first open only; later opens are instant, so repeat use feels fast.
+    var hasShownOnce by remember { mutableStateOf(false) }
     // Keep the tiny manual popover fully on-screen near any edge or corner.
     val positionProvider = remember {
         object : PopupPositionProvider {
@@ -87,26 +96,32 @@ fun DowHelpTip(
         }
     }
 
-    Box(modifier = modifier.size(40.dp), contentAlignment = Alignment.Center) {
-        Surface(
+    Box(modifier = modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        // 48dp invisible touch target around the 32dp visual, so it stays thumb-friendly.
+        Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(48.dp)
                 .clickable {
                     haptics.cardTap()
                     expanded = !expanded
                 }
                 .testTag(testTag),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f),
-            border = BorderStroke(1.1.dp, BurnishedGold.copy(alpha = 0.75f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                    contentDescription = strings.t("Help", "راهنما"),
-                    tint = BurnishedGold,
-                    modifier = Modifier.size(17.dp),
-                )
+            Surface(
+                modifier = Modifier.size(32.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f),
+                border = BorderStroke(1.1.dp, BurnishedGold.copy(alpha = 0.75f)),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = strings.t("Help", "راهنما"),
+                        tint = BurnishedGold,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
         }
 
@@ -116,6 +131,23 @@ fun DowHelpTip(
                 onDismissRequest = { expanded = false },
                 properties = PopupProperties(focusable = true),
             ) {
+                var appeared by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { appeared = true }
+                val firstOpen = !hasShownOnce
+                LaunchedEffect(Unit) { hasShownOnce = true }
+                AnimatedVisibility(
+                    visible = appeared,
+                    enter = if (firstOpen) {
+                        fadeIn(tween(durationMillis = 160)) +
+                            scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = tween(durationMillis = 160),
+                            )
+                    } else {
+                        EnterTransition.None
+                    },
+                    exit = ExitTransition.None,
+                ) {
                 Surface(
                     modifier = Modifier
                         .widthIn(min = 220.dp, max = 290.dp)
@@ -157,21 +189,26 @@ fun DowHelpTip(
                                 color = DeadOfWinterPalette.CrossroadsHeaderAmber,
                                 modifier = Modifier.weight(1f),
                             )
-                            Surface(
+                            Box(
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(48.dp)
                                     .clickable { expanded = false }
                                     .testTag("${testTag}_close"),
-                                shape = CircleShape,
-                                color = DeadOfWinterPalette.SnowdriftPaperEdge,
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = strings.close,
-                                        tint = DeadOfWinterPalette.WeatheredInkMuted,
-                                        modifier = Modifier.size(14.dp),
-                                    )
+                                Surface(
+                                    modifier = Modifier.size(28.dp),
+                                    shape = CircleShape,
+                                    color = DeadOfWinterPalette.SnowdriftPaperEdge,
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = strings.close,
+                                            tint = DeadOfWinterPalette.WeatheredInkMuted,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -188,6 +225,7 @@ fun DowHelpTip(
                             color = DeadOfWinterPalette.WeatheredInkMuted,
                         )
                     }
+                }
                 }
             }
         }

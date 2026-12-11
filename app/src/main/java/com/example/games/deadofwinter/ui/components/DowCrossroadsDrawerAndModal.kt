@@ -1,6 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -849,15 +850,21 @@ fun DowCrossroadsEventModal(
     ) {
         AnimatedVisibility(
             visible = revealed,
-            enter = fadeIn(tween(220)) +
+            // One timing family: a calm 230ms ease-out settle. A bouncy spring next to a
+            // 220ms fade made the card read as out of sync with itself.
+            enter = fadeIn(
+                tween(
+                    durationMillis = 230,
+                    easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
+                ),
+            ) +
                 scaleIn(
-                    initialScale = 0.90f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
+                    initialScale = 0.96f,
+                    animationSpec = tween(
+                        durationMillis = 230,
+                        easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
                     ),
-                ) +
-                slideInVertically(initialOffsetY = { it / 12 }),
+                ),
         ) {
             Surface(
                 modifier = Modifier

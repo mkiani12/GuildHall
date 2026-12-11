@@ -34,6 +34,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +99,7 @@ import com.example.games.deadofwinter.ui.components.DowStarvationPenaltyOverlay
 import com.example.games.deadofwinter.ui.components.DowTabletopBoardAtlas
 import com.example.games.deadofwinter.ui.components.DowTopTelemetryHud
 import com.example.games.deadofwinter.ui.components.DowVictoryOverlay
+import com.example.games.deadofwinter.viewmodel.DowActionFocus
 import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.deadofwinter.viewmodel.DowUiState
 import com.example.hub.RoomChatModalSheet
@@ -559,25 +564,36 @@ fun DowMatchWorkspaceScreen(
 
         // Risk-like zoom/pulse focus on the location & survivor affected by the latest action.
         val focus = uiState.actionFocus
-        if (focus != null && state.settings.actionFocusEnabled && !state.isOver() &&
-            uiState.privacyCurtainForPlayerId == null
+        var lastFocus by remember { mutableStateOf<DowActionFocus?>(null) }
+        LaunchedEffect(focus) {
+            if (focus != null) lastFocus = focus
+        }
+        AnimatedVisibility(
+            visible = focus != null && state.settings.actionFocusEnabled && !state.isOver() &&
+                uiState.privacyCurtainForPlayerId == null,
+            enter = fadeIn(tween(durationMillis = 140)),
+            exit = fadeOut(tween(durationMillis = 110)),
         ) {
-            val focusOwner = focus.survivorId?.let { survivorId ->
-                state.players.firstOrNull { player -> player.survivors.any { it.instanceId == survivorId } }
+            // Keep the last focus composed while the exit fade runs.
+            val shown = focus ?: lastFocus
+            if (shown != null) {
+                val focusOwner = shown.survivorId?.let { survivorId ->
+                    state.players.firstOrNull { player -> player.survivors.any { it.instanceId == survivorId } }
+                }
+                val focusSurvivor = focusOwner?.survivorById(shown.survivorId)
+                DowActionFocusPulse(
+                    sequence = shown.sequence,
+                    actionType = shown.actionType,
+                    labelEn = shown.labelEn,
+                    labelFa = shown.labelFa,
+                    locationId = shown.locationId,
+                    survivorId = shown.survivorId,
+                    owner = focusOwner,
+                    survivor = focusSurvivor,
+                    strings = strings,
+                    onDismiss = { viewModel.dismissActionFocus(shown.sequence) },
+                )
             }
-            val focusSurvivor = focusOwner?.survivorById(focus.survivorId)
-            DowActionFocusPulse(
-                sequence = focus.sequence,
-                actionType = focus.actionType,
-                labelEn = focus.labelEn,
-                labelFa = focus.labelFa,
-                locationId = focus.locationId,
-                survivorId = focus.survivorId,
-                owner = focusOwner,
-                survivor = focusSurvivor,
-                strings = strings,
-                onDismiss = { viewModel.dismissActionFocus(focus.sequence) },
-            )
         }
     }
 

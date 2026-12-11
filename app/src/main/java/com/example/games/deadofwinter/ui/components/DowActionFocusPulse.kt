@@ -1,5 +1,6 @@
 package com.example.games.deadofwinter.ui.components
 
+import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -12,8 +13,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,24 +80,32 @@ fun DowActionFocusPulse(
     modifier: Modifier = Modifier,
 ) {
     val zoom = remember { Animatable(1.24f) }
+    val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
     val ringTransition = rememberInfiniteTransition(label = "dow_action_focus_ring")
-    val ringPulse by ringTransition.animateFloat(
-        initialValue = 0.35f,
+    val ringState = ringTransition.animateFloat(
+        initialValue = 0.45f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "dow_action_focus_ring_alpha",
     )
+    // Composite-only alpha for the ring; animating a border colour would repaint each frame.
+    val ringPulse = if (animationsEnabled) ringState.value else 0.85f
 
     LaunchedEffect(sequence) {
-        zoom.snapTo(1.24f)
-        zoom.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
-        )
-        delay(1_650L)
+        if (animationsEnabled) {
+            zoom.animateTo(
+                targetValue = 1f,
+                // A focus camera settles calmly; bounce is for playful or drag interactions.
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
+            )
+            delay(1_150L)
+        } else {
+            zoom.snapTo(1f)
+            delay(900L)
+        }
         onDismiss()
     }
 
@@ -107,11 +116,15 @@ fun DowActionFocusPulse(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.28f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onDismiss() }
+            .background(DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.24f))
+            // Observe the first touch and dismiss, but never consume it: the next tap must
+            // still reach the board underneath. Choreography never blocks interaction.
+            .pointerInput(sequence) {
+                awaitPointerEventScope {
+                    awaitPointerEvent(PointerEventPass.Initial)
+                    onDismiss()
+                }
+            }
             .testTag("dow_action_focus_pulse"),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -136,9 +149,10 @@ fun DowActionFocusPulse(
                     Box(
                         modifier = Modifier
                             .size(56.dp)
+                            .graphicsLayer { alpha = ringPulse }
                             .border(
                                 width = 2.dp,
-                                color = BurnishedGoldBright.copy(alpha = ringPulse),
+                                color = BurnishedGoldBright,
                                 shape = CircleShape,
                             )
                             .padding(3.dp),

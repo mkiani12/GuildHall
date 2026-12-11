@@ -252,7 +252,7 @@ fun DowSurvivorStandeeChip(
     val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
     Surface(
         modifier = modifier
-            .defaultMinSize(minHeight = 32.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(8.dp),

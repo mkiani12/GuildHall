@@ -974,21 +974,17 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val newRoundCrisisRevealed = next.currentCrisisId != null && !next.isOver() &&
             (previous == null || next.round > previous.round || next.currentCrisisId != previous.currentCrisisId)
         val moraleAlert = DowColonyFlowEngine.detectMoraleTargetAlert(previous, next, viewer)
-        val focus = if (next.settings.actionFocusEnabled && sourceAction != null) {
-            val planned = DowActionFeedback.focusFor(++focusSequence, previous, next, sourceAction)
-            if (autoCrossroads.changed && next.activeCrossroads != null) {
-                val actor = next.activePlayer()?.livingSurvivors()?.firstOrNull()
-                DowActionFocus(
-                    sequence = focusSequence,
-                    actionType = "CROSSROADS_AUTO",
-                    labelEn = "Crossroads",
-                    labelFa = "چهارراه",
-                    locationId = actor?.locationId ?: planned?.locationId,
-                    survivorId = actor?.instanceId ?: planned?.survivorId,
-                )
-            } else {
-                planned
-            }
+        // Skip the focus camera for the viewer's own moves: the board change is already the
+        // feedback, and a blocking overlay would eat their next tap. When a Crossroads auto-
+        // opens, the modal is the single lead for that moment, so suppress the pulse too.
+        val actedByViewer = sourceAction?.senderId == viewer
+        val focus = if (
+            next.settings.actionFocusEnabled &&
+            sourceAction != null &&
+            !actedByViewer &&
+            !(autoCrossroads.changed && next.activeCrossroads != null)
+        ) {
+            DowActionFeedback.focusFor(++focusSequence, previous, next, sourceAction)
         } else {
             null
         }
