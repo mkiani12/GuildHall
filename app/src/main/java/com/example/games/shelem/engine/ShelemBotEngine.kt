@@ -67,7 +67,24 @@ object ShelemBotEngine {
             ShelemBotHeuristics.nearFreezeThreshold(state, seat) -> profile.freezeBoost / 2
             else -> 0
         }
-        val adjusted = (comfort + freezeBoost).coerceIn(0, highestLegal)
+        val baseAdjusted = (comfort + freezeBoost).coerceIn(0, highestLegal)
+        val activeOpponents = ShelemBotHeuristics.activeOpponentCount(state, seat)
+        val trailingPasses = ShelemBotHeuristics.trailingPassCount(bidding)
+        // Individual 3P/5P standings change the physics of the auction: a dangerous rival on a
+        // cheap contract gets raised, a frozen/near-target bot reaches further, and a clear
+        // leader stops gambling. Four-player team play keeps the old profile.
+        val endgame = ShelemBotHeuristics.endgameBidPlan(
+            state = state,
+            seat = seat,
+            estimate = baseAdjusted,
+            current = current,
+            step = step,
+            trailingPasses = trailingPasses,
+        )
+        val adjusted = (
+            baseAdjusted + endgame.comfortBonusSteps * step -
+                if (endgame.protectLead) step else 0
+            ).coerceIn(0, highestLegal)
 
         // Partnerships only exist during a four-player auction, or after a
         // five-player declarer has recruited a partner. Three-player and
@@ -85,16 +102,22 @@ object ShelemBotEngine {
         }
         if (partnerCurrentlyHighest && adjusted < current + step * 5) return null
 
-        val activeOpponents = ShelemBotHeuristics.activeOpponentCount(state, seat)
-        val trailingPasses = ShelemBotHeuristics.trailingPassCount(bidding)
         // A bluff is most attractive with nobody left to punish it, near the
-        // freeze line, or after opponents have gone quiet.
+        // freeze line, or after opponents have gone quiet. A showdown adds
+        // pressure; a protected lead removes it.
         val pressure = (if (activeOpponents <= 1) 1 else 0) +
             (if (ShelemBotHeuristics.nearFreezeThreshold(state, seat)) 1 else 0) +
             (if (trailingPasses >= 2) 1 else 0)
-        val bluffChance = (profile.bluffBaseChance + pressure * profile.bluffPressureBonus)
+        var bluffChance = (profile.bluffBaseChance + pressure * profile.bluffPressureBonus)
             .coerceAtMost(profile.maxBluffChance)
+        if (endgame.extraBluffChance > 0f) {
+            bluffChance = (bluffChance + endgame.extraBluffChance).coerceAtMost(0.75f)
+        }
+        if (endgame.protectLead) bluffChance *= 0.4f
         val bluffing = random.nextFloat() < bluffChance
+        // A hard 3P bot that is mathematically out of the race may step aside for a lower
+        // third player instead of bidding a contract that only helps the current leader.
+        if (difficulty == ShelemDifficulty.HARD && endgame.kingmakerPass) return null
 
         if (current <= 0) {
             // Weak hands usually stay out, but easy bots will reach a little
@@ -122,22 +145,30 @@ object ShelemBotEngine {
 
         // Withdraw as soon as the auction is clearly past this hand. The
         // margin grows with every opponent still bidding, so a crowded table
-        // tolerates a little more competition than a heads-up endgame.
-        val withdrawMargin = step * (profile.withdrawBaseSteps + activeOpponents)
+        // tolerates a little more competition than a heads-up endgame. A
+        // spoiler/call-the-bluff line deliberately stays in below its comfort.
+        val withdrawMargin = (
+            step * (profile.withdrawBaseSteps + activeOpponents) -
+                endgame.withdrawReliefSteps * step
+            ).coerceAtLeast(step)
         val overNeeded = needed - adjusted
-        if (overNeeded >= withdrawMargin + step) return null
-        if (overNeeded >= withdrawMargin && !bluffing) return null
+        if (!endgame.spoilRival && !endgame.callBluff) {
+            if (overNeeded >= withdrawMargin + step) return null
+            if (overNeeded >= withdrawMargin && !bluffing) return null
+        }
 
         // Low auctions move one or two steps at a time. A high auction earns
         // a three-step move; only a hand near the table maximum may leap.
         val auctionHigh = current >= lowestLegal + step * 6
         val exceptional = adjusted >= highestLegal - step * 4 ||
             adjusted - current >= step * 6
-        val maxJumpSteps = when {
-            exceptional -> 4
-            auctionHigh -> 3
-            else -> 2
-        }
+        val maxJumpSteps = (
+            when {
+                exceptional -> 4
+                auctionHigh -> 3
+                else -> 2
+            } + endgame.jumpBonus
+            ).coerceAtMost(5)
         val desired = ShelemBotHeuristics.alignBidDown(adjusted, step)
             .coerceAtLeast(needed)
         val wantedSteps = ((desired - needed) / step + 1).coerceIn(1, maxJumpSteps)
@@ -151,8 +182,11 @@ object ShelemBotEngine {
         if (bluffing) bid = (bid + step).coerceAtMost(highestLegal)
         // Sandbagging while raising makes the same hand produce a different
         // final contract on another seed without ever bidding below the
-        // current auction.
-        if (!bluffing && bid > needed && random.nextFloat() < profile.underbidChance) {
+        // current auction. A spoiler bid never sandbags: the point is to make
+        // the rival's contract harder, not to make it cheaper.
+        if (!bluffing && !endgame.spoilRival && bid > needed &&
+            random.nextFloat() < profile.underbidChance
+        ) {
             bid -= step
         }
         return bid.takeIf { it > current && it >= lowestLegal && it % step == 0 }
@@ -169,11 +203,23 @@ object ShelemBotEngine {
         val estimate = bot?.let {
             ShelemBotHeuristics.estimatedContractValue(it.hand, state.rules, it.difficulty)
         } ?: 0
+        val standings = ShelemBotHeuristics.endgameStandings(state, seat)
 
         // A monster hand can reasonably go alone, but a partner is usually
-        // better in the five-player 3-vs-2 game.
-        if (bot?.difficulty == ShelemDifficulty.HARD && estimate >= state.rules.maxBid - 20) {
-            return null
+        // better in the five-player 3-vs-2 game. In the individual endgame a
+        // partner who is about to win would share the very points that push
+        // them over the target, so a strong enough hand chooses solo instead.
+        val dangerousPartners = eligible.filter { candidate ->
+            standings.individual && (
+                state.seatScore(candidate.seat) >= state.rules.freezeThreshold ||
+                    state.seatScore(candidate.seat) > standings.botScore + 100
+                )
+        }
+        if (bot?.difficulty == ShelemDifficulty.HARD) {
+            val allPartnersDangerous = dangerousPartners.size == eligible.size
+            val soloEscape = standings.individual && allPartnersDangerous &&
+                estimate >= state.rules.maxBid - 70
+            if (estimate >= state.rules.maxBid - 20 || soloEscape) return null
         }
 
         val previousHighest = state.bidding?.previousHighestBidderSeat
@@ -190,7 +236,19 @@ object ShelemBotEngine {
             ShelemDifficulty.HARD -> recommended.maxByOrNull { candidate ->
                 val bid = state.playerAt(candidate)?.bid ?: 0
                 val prior = if (candidate == previousHighest) 15 else 0
-                bid + prior
+                // Prefer a useful partner who is not already closing on the target.
+                val risk = if (!standings.individual) {
+                    0.0
+                } else {
+                    val score = state.seatScore(candidate)
+                    when {
+                        score >= state.rules.freezeThreshold -> 120.0
+                        score > standings.botScore + 100 -> 50.0 + (score - standings.botScore) / 5.0
+                        score > standings.botScore -> 15.0 + (score - standings.botScore) / 10.0
+                        else -> 0.0
+                    }
+                }
+                bid + prior - risk
             } ?: eligible.random().seat
             ShelemDifficulty.MEDIUM -> recommended.firstOrNull() ?: eligible.random().seat
             ShelemDifficulty.EASY -> eligible.random().seat
@@ -203,6 +261,15 @@ object ShelemBotEngine {
         random: Random = Random.Default,
     ): Boolean {
         val player = state.playerAt(seat) ?: return false
+        val standings = ShelemBotHeuristics.endgameStandings(state, seat)
+        // In the individual endgame, partnering a declarer who is already closing on the
+        // target usually pushes that rival over the line first. A hard bot refuses unless
+        // it is itself in the same race.
+        if (player.difficulty == ShelemDifficulty.HARD && standings.individual) {
+            val declarerScore = state.declarerSeat?.let { state.seatScore(it) } ?: 0
+            val declarerDanger = declarerScore >= state.rules.freezeThreshold
+            if (declarerDanger && declarerScore > standings.botScore + 50) return false
+        }
         val estimate = ShelemBotHeuristics.estimatedContractValue(player.hand, state.rules, player.difficulty)
         val threshold = when (player.difficulty) {
             ShelemDifficulty.EASY -> 112
