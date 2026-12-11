@@ -669,18 +669,41 @@ private fun ShelemMatchSettingsModal(
             }
         }
 
-        // 2. Deck Variant (Classic vs Jokers + Barcode info)
-        GuildMenuSectionHeader(title = if (strings.isPersian) "نوع دسته کارت" else "DECK VARIANT")
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ShelemDeckVariant.entries.forEach { variant ->
-                FilterChip(
-                    selected = uiState.selectedDeckVariant == variant,
-                    onClick = { onSelectDeckVariant(variant) },
-                    label = { Text(if (strings.isPersian) variant.labelFa else variant.labelEn) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("shelem_deck_variant_${variant.name}"),
+        // 2. Deck Variant — five-player tables have no variant: the 55-card
+        // joker + Barcode deck is mandatory there, so the choice is removed entirely.
+        if (uiState.selectedPlayerCount == ShelemPlayerCount.FIVE) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shelem_deck_locked_5p"),
+            ) {
+                Text(
+                    text = if (strings.isPersian) {
+                        "میز پنج‌نفره همیشه با دسته کامل ۵۵ کارتی بازی می‌شود: هر دو جوکر و بارکد. گزینه دسته در این حالت وجود ندارد."
+                    } else {
+                        "Five-player tables always use the full 55-card deck — both jokers and the Barcode. There is no deck variant here."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 )
+            }
+        } else {
+            GuildMenuSectionHeader(title = if (strings.isPersian) "نوع دسته کارت" else "DECK VARIANT")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ShelemDeckVariant.entries.forEach { variant ->
+                    FilterChip(
+                        selected = uiState.selectedDeckVariant == variant,
+                        onClick = { onSelectDeckVariant(variant) },
+                        label = { Text(if (strings.isPersian) variant.labelFa else variant.labelEn) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("shelem_deck_variant_${variant.name}"),
+                    )
+                }
             }
         }
         Text(

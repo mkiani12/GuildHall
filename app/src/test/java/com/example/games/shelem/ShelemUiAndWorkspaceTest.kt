@@ -563,6 +563,48 @@ class ShelemUiAndWorkspaceTest {
     }
 
     @Test
+    fun fivePlayerLobbyRemovesTheDeckVariantChoice() {
+        val uiState = ShelemUiState(
+            localPlayerId = "p0",
+            localDisplayName = "Kiana",
+            selectedPlayerCount = ShelemPlayerCount.FIVE,
+            selectedDeckVariant = ShelemDeckVariant.JOKERS,
+            rules = ShelemRules(ShelemPlayerCount.FIVE),
+            passAndPlaySeats = List(5) { index ->
+                ShelemSeatDraft(id = "p$index", name = "P$index", isBot = index != 0)
+            },
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemPassAndPlayLobbyScreen(
+                    uiState = uiState,
+                    onSelectPlayerCount = {},
+                    onSelectDeckVariant = {},
+                    onSelectTargetScore = {},
+                    onSetDoubleNegative = {},
+                    onSetFivePlayerPartner = {},
+                    onSetStartingBid = {},
+                    onSelectTableTheme = {},
+                    onSelectDeckSkin = {},
+                    onUpdateSeatName = { _, _ -> },
+                    onToggleSeatBot = {},
+                    onSelectSeatDifficulty = { _, _ -> },
+                    onStartMatch = {},
+                    onBack = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_lobby_settings_btn").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("shelem_match_settings_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_deck_locked_5p").assertExists()
+        // No variant chips at all for five players.
+        composeTestRule.onNodeWithTag("shelem_deck_variant_CLASSIC").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("shelem_deck_variant_JOKERS").assertDoesNotExist()
+    }
+
+    @Test
     fun partnerPickerShowsEachCandidatesFinalBid() {
         var state = ShelemEngine.createMatch(
             config = ShelemLobbyConfig(

@@ -245,9 +245,16 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 newCount = count,
                 newVariant = current.selectedDeckVariant,
             )
-            val rules = rulesFor(count, current.selectedDeckVariant, target)
+            // Five-player tables have no deck variant: they always use jokers + Barcode.
+            val variant = if (count == ShelemPlayerCount.FIVE) {
+                ShelemDeckVariant.JOKERS
+            } else {
+                current.selectedDeckVariant
+            }
+            val rules = rulesFor(count, variant, target)
             current.copy(
                 selectedPlayerCount = count,
+                selectedDeckVariant = variant,
                 selectedTargetScore = target,
                 rules = rules,
                 passAndPlaySeats = adjustSeats(
