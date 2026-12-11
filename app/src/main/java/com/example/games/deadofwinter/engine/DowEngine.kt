@@ -367,6 +367,12 @@ object DowEngine {
         }
         if (state.phaseEnum() != DowPhase.PLAYER_TURNS) return reject(state, "No player actions are allowed now.")
 
+        // The target of a card request answers it outside their own turn; every other action
+        // still belongs to the active player.
+        if (action.actionType == DowActionTypes.RESPOND_CARD_REQUEST) {
+            return handleRespondCardRequest(state, action)
+        }
+
         val active = state.activePlayer() ?: return reject(state, "No active player.")
         if (action.senderId.isNotBlank() && action.senderId != active.id) {
             return reject(state, "It is ${active.name}'s turn.")
@@ -386,6 +392,8 @@ object DowEngine {
             DowActionTypes.SPEND_FOOD -> handleSpendFood(state, active, action)
             DowActionTypes.USE_ABILITY -> handleUseAbility(state, active, action, random)
             DowActionTypes.HAND_OFF -> handleHandOff(state, active, action)
+            DowActionTypes.REQUEST_CARD -> handleRequestCard(state, active, action)
+            DowActionTypes.RESPOND_CARD_REQUEST -> reject(state, "No card request is waiting.")
             DowActionTypes.VOTE_TO_EXILE -> handleVoteToExile(state, active, action, random)
             DowActionTypes.BUILD_IMPROVEMENT -> handleBuildImprovement(state, active, action, random)
             DowActionTypes.CONTAIN_RAXXON -> handleContainRaxxon(state, active, action)
@@ -1392,22 +1400,156 @@ object DowEngine {
 
     private fun handleHandOff(state: DowGameState, active: DowPlayerState, action: DowAction): DowActionOutcome {
         val from = active.survivorById(action.survivorId) ?: return reject(state, "Choose the survivor handing off the item.")
-        val to = active.survivorById(action.targetSurvivorId) ?: return reject(state, "Choose the survivor receiving the item.")
-        val itemId = action.itemId ?: return reject(state, "Choose an equipped item.")
+        // Hand-offs are not limited to one player's own standees: any survivor at the same
+        // location may receive the card, including another player's survivor.
+        val receiverOwner = state.players.firstOrNull { player ->
+            player.survivors.any { it.instanceId == action.targetSurvivorId }
+        } ?: return reject(state, "Choose a survivor receiving the item.")
+        val to = receiverOwner.survivorById(action.targetSurvivorId)
+            ?: return reject(state, "Choose a survivor receiving the item.")
+        if (to.isDead) return reject(state, "A dead survivor cannot receive gear.")
+        if (from.instanceId == to.instanceId) return reject(state, "Choose a different survivor.")
         if (from.locationId != to.locationId) return reject(state, "Both survivors must share a location.")
+        val itemId = action.itemId ?: return reject(state, "Choose an equipped item.")
         if (itemId !in from.equippedItemIds) return reject(state, "That item is not equipped on the first survivor.")
-        var player = active.copy(
-            survivors = active.survivors.map {
-                when (it.instanceId) {
-                    from.instanceId -> it.copy(equippedItemIds = it.equippedItemIds - itemId)
-                    to.instanceId -> it.copy(equippedItemIds = it.equippedItemIds + itemId)
-                    else -> it
-                }
-            },
+        var s = replacePlayer(
+            state,
+            state.playerById(active.id)!!.copy(
+                survivors = state.playerById(active.id)!!.survivors.map {
+                    if (it.instanceId == from.instanceId) {
+                        it.copy(equippedItemIds = it.equippedItemIds - itemId)
+                    } else {
+                        it
+                    }
+                },
+            ),
         )
-        var s = replacePlayer(state, player)
-        s = log(s, "${player.name} hands off ${DowContent.itemById(itemId)?.name ?: "an item"}.", "CARD")
+        val receiver = s.playerById(receiverOwner.id)!!
+        s = replacePlayer(
+            s,
+            receiver.copy(
+                survivors = receiver.survivors.map {
+                    if (it.instanceId == to.instanceId) {
+                        it.copy(equippedItemIds = it.equippedItemIds + itemId)
+                    } else {
+                        it
+                    }
+                },
+            ),
+        )
+        val itemName = DowContent.itemById(itemId)?.name ?: "an item"
+        val ownerSuffix = if (receiverOwner.id == active.id) "" else " (${receiverOwner.name})"
+        s = log(
+            s,
+            "${active.name} hands off $itemName to ${state.survivorCard(to.cardId)?.name ?: "a survivor"}$ownerSuffix.",
+            "CARD",
+        )
         return DowActionOutcome(state = s, newLogEntries = s.log.takeLast(2))
+    }
+
+    private fun handleRequestCard(state: DowGameState, active: DowPlayerState, action: DowAction): DowActionOutcome {
+        if (active.requestedThisTurn) return reject(state, "You have already requested a card this turn.")
+        if (state.pendingCardRequest != null) return reject(state, "Another card request is still waiting for an answer.")
+        val target = state.playerById(action.targetPlayerId) ?: return reject(state, "Choose a player to ask.")
+        if (target.id == active.id) return reject(state, "You cannot request a card from yourself.")
+        if (target.isEliminated) return reject(state, "That player is out of the game.")
+        val requesterSurvivor = active.survivorById(action.survivorId)?.takeIf { !it.isDead }
+            ?: return reject(state, "Choose one of your living survivors.")
+        val targetHasSurvivor = target.livingSurvivors().any { it.locationId == requesterSurvivor.locationId }
+        if (!targetHasSurvivor) {
+            return reject(state, "That player has no survivor at ${DowBoard.nameFor(requesterSurvivor.locationId, false)}.")
+        }
+        val targetHasCards = target.hand.isNotEmpty() ||
+            target.livingSurvivors().any { it.equippedItemIds.isNotEmpty() }
+        if (!targetHasCards) return reject(state, "${target.name} has no cards to give.")
+
+        var s = replacePlayer(state, active.copy(requestedThisTurn = true))
+        val request = DowPendingCardRequest(
+            requesterId = active.id,
+            requesterSurvivorId = requesterSurvivor.instanceId,
+            targetPlayerId = target.id,
+            locationId = requesterSurvivor.locationId,
+        )
+        s = log(s, "${active.name} asks ${target.name} for a card.", "CARD")
+        // A bot answers immediately, so solo/pass-and-play never waits on a computer seat.
+        if (target.isBot) {
+            val gift = botCardGift(s, target)
+            return if (gift == null) {
+                s = log(s, "${target.name} declines.", "CARD")
+                DowActionOutcome(state = s, newLogEntries = s.log.takeLast(2))
+            } else {
+                val resolved = giveRequestedCard(s, request, gift)
+                DowActionOutcome(state = resolved, newLogEntries = resolved.log.takeLast(2))
+            }
+        }
+        s = s.copy(pendingCardRequest = request)
+        return DowActionOutcome(state = s, newLogEntries = s.log.takeLast(2))
+    }
+
+    private fun handleRespondCardRequest(state: DowGameState, action: DowAction): DowActionOutcome {
+        val request = state.pendingCardRequest ?: return reject(state, "No card request is waiting.")
+        if (action.senderId != request.targetPlayerId) {
+            return reject(state, "Only ${state.playerById(request.targetPlayerId)?.name ?: "the asked player"} can answer this request.")
+        }
+        val target = state.playerById(request.targetPlayerId)
+            ?: return reject(state.copy(pendingCardRequest = null), "The asked player left the game.")
+        val requester = state.playerById(request.requesterId)
+            ?: return reject(state.copy(pendingCardRequest = null), "The requesting player left the game.")
+        val stillTogether = target.livingSurvivors().any { it.locationId == request.locationId } &&
+            requester.livingSurvivors().any { it.locationId == request.locationId }
+        if (!stillTogether) {
+            val cleared = state.copy(pendingCardRequest = null)
+            return reject(cleared, "The survivors no longer share a location; the request is cancelled.")
+        }
+        val itemId = action.itemId
+        if (itemId.isNullOrBlank()) {
+            var s = state.copy(pendingCardRequest = null)
+            s = log(s, "${target.name} declines ${requester.name}'s request.", "CARD")
+            return DowActionOutcome(state = s, newLogEntries = s.log.takeLast(2))
+        }
+        val inHand = itemId in target.hand
+        val holder = target.livingSurvivors().firstOrNull { itemId in it.equippedItemIds }
+        if (!inHand && holder == null) return reject(state, "That card is not in ${target.name}'s hand or gear.")
+        val resolved = giveRequestedCard(state, request, itemId)
+        return DowActionOutcome(state = resolved, newLogEntries = resolved.log.takeLast(2))
+    }
+
+    /** Move the chosen card from the target to the requester's hand, clearing the request. */
+    private fun giveRequestedCard(state: DowGameState, request: DowPendingCardRequest, itemId: String): DowGameState {
+        val target = state.playerById(request.targetPlayerId) ?: return state.copy(pendingCardRequest = null)
+        val requester = state.playerById(request.requesterId) ?: return state.copy(pendingCardRequest = null)
+        val updatedTarget = if (itemId in target.hand) {
+            target.copy(hand = target.hand - itemId)
+        } else {
+            target.copy(
+                survivors = target.survivors.map { survivor ->
+                    if (itemId in survivor.equippedItemIds) {
+                        survivor.copy(equippedItemIds = survivor.equippedItemIds - itemId)
+                    } else {
+                        survivor
+                    }
+                },
+            )
+        }
+        var s = replacePlayer(state, updatedTarget)
+        s = replacePlayer(s, s.playerById(requester.id)!!.copy(hand = s.playerById(requester.id)!!.hand + itemId))
+        s = s.copy(pendingCardRequest = null)
+        val itemName = DowContent.itemById(itemId)?.name ?: "a card"
+        s = log(s, "${target.name} gives $itemName to ${requester.name}.", "CARD")
+        return s
+    }
+
+    /** Bots part with junk first, then duplicate cards; co-op bots share a non-weapon spare. */
+    private fun botCardGift(state: DowGameState, target: DowPlayerState): String? {
+        val junk = target.hand.firstOrNull { DowContent.itemById(it)?.kind == DowItemKind.JUNK }
+        if (junk != null) return junk
+        val duplicate = target.hand.groupBy { it }.entries.firstOrNull { it.value.size > 1 }?.key
+        if (duplicate != null) return duplicate
+        return if (state.isCoop()) {
+            target.hand.firstOrNull { DowContent.itemById(it)?.kind != DowItemKind.WEAPON }
+        } else {
+            null
+        }
     }
 
     private fun handleVoteToExile(state: DowGameState, active: DowPlayerState, action: DowAction, random: Random): DowActionOutcome {
@@ -1636,7 +1778,11 @@ object DowEngine {
         s = resetRepeatSearchDrawsFor(s, active.id)
         // Reset per-turn rest heal flags and apply automatic 1-wound healing for resting Colony survivors.
         val resetSurvivors = active.survivors.map { it.copy(restedThisTurn = false) }
-        s = replacePlayer(s, active.copy(survivors = resetSurvivors))
+        s = replacePlayer(s, active.copy(survivors = resetSurvivors, requestedThisTurn = false))
+        // A request whose requester has come around to another turn has expired.
+        if (s.pendingCardRequest?.requesterId == active.id) {
+            s = s.copy(pendingCardRequest = null)
+        }
         s.playerById(active.id)?.livingSurvivors()
             ?.filter { it.isResting && it.locationId == DowBoard.COLONY_ID && it.totalWounds() > 0 }
             ?.forEach { restingSurv ->

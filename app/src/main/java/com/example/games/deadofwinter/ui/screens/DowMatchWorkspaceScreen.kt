@@ -66,6 +66,7 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.games.deadofwinter.ui.components.DowStoryObjectiveDialog
 import com.example.games.deadofwinter.ui.components.DowAbilityDicePickerDialog
+import com.example.games.deadofwinter.ui.components.DowCardRequestDialog
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
@@ -706,6 +707,7 @@ fun DowMatchWorkspaceScreen(
             onBuildImprovement = viewModel::buildImprovement,
             onContainRaxxon = viewModel::containRaxxon,
             onHandOff = viewModel::handOff,
+            onRequestCard = viewModel::requestCard,
             onDismiss = { inspectedLocationId = null },
         )
     }
@@ -1034,6 +1036,23 @@ fun DowMatchWorkspaceScreen(
             onToggleDie = viewModel::toggleAbilityDie,
             onConfirm = viewModel::confirmAbilityDice,
             onDismiss = viewModel::dismissAbilityDicePicker,
+        )
+    }
+
+    // Formal card request addressed to the viewer: the target picks the card or declines.
+    val pendingCardRequest = state.pendingCardRequest
+    val requestTargetPlayer = pendingCardRequest?.let { state.playerById(it.targetPlayerId) }
+    if (pendingCardRequest != null && requestTargetPlayer != null &&
+        requestTargetPlayer.id == viewer?.id && uiState.privacyCurtainForPlayerId == null
+    ) {
+        val requester = state.playerById(pendingCardRequest.requesterId)
+        DowCardRequestDialog(
+            requesterName = requester?.name ?: "A player",
+            locationName = DowBoard.nameFor(pendingCardRequest.locationId, strings.isPersian),
+            targetPlayer = requestTargetPlayer,
+            strings = strings,
+            onGive = { itemId -> viewModel.respondCardRequest(itemId) },
+            onDecline = { viewModel.respondCardRequest(null) },
         )
     }
 

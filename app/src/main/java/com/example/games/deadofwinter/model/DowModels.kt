@@ -240,6 +240,8 @@ data class DowPlayerState(
     val usedDice: List<Int> = emptyList(),
     val freeMoves: Int = 0,
     val votedThisTurn: Boolean = false,
+    /** One formal card request per turn: once asked, the requester cannot ask again. */
+    val requestedThisTurn: Boolean = false,
     val privateIntel: List<String> = emptyList(),
     val stats: DowPlayerStats = DowPlayerStats(),
     val dice: List<DowDieInstance> = emptyList(),
@@ -371,6 +373,19 @@ data class DowPendingExile(
     val votes: Map<String, Boolean> = emptyMap(),
     val waitingFor: List<String> = emptyList(),
     val reason: String = "SUSPICION",
+)
+
+/**
+ * A formal table request: one player asks another for a card. The target picks the card to
+ * hand over (or declines). The card goes to the requester's hand; equipped cards are unequipped.
+ */
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DowPendingCardRequest(
+    val requesterId: String,
+    val requesterSurvivorId: String,
+    val targetPlayerId: String,
+    val locationId: String,
 )
 
 @Immutable
@@ -608,6 +623,7 @@ data class DowGameState(
      */
     val repeatSearchDraws: Map<String, Int> = emptyMap(),
     val pendingExile: DowPendingExile? = null,
+    val pendingCardRequest: DowPendingCardRequest? = null,
     val mainObjectiveId: String = "we_need_more_samples",
     val exiledObjectiveDeck: List<String> = emptyList(),
     val raxxon: DowRaxxonState? = null,
@@ -687,6 +703,8 @@ object DowActionTypes {
     const val SPEND_FOOD = "DOW_SPEND_FOOD"
     const val USE_ABILITY = "DOW_USE_ABILITY"
     const val HAND_OFF = "DOW_HAND_OFF"
+    const val REQUEST_CARD = "DOW_REQUEST_CARD"
+    const val RESPOND_CARD_REQUEST = "DOW_RESPOND_CARD_REQUEST"
     const val VOTE_TO_EXILE = "DOW_VOTE_TO_EXILE"
     const val CAST_EXILE_VOTE = "DOW_CAST_EXILE_VOTE"
     const val RESOLVE_CROSSROADS = "DOW_RESOLVE_CROSSROADS"

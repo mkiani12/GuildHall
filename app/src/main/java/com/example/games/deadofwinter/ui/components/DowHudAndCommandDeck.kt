@@ -370,6 +370,9 @@ fun DowCommandDeckPanel(
     val haptics = rememberBoardHaptics()
     var internalTab by remember { mutableStateOf(DowDeckTab.SURVIVORS) }
     var itemActionSheetId by remember { mutableStateOf<String?>(null) }
+    // Read-only dossier for equipped gear: the card is no longer in hand, so this is how a
+    // survivor's attached card stays inspectable after equipping.
+    var equippedInfoItemId by remember { mutableStateOf<String?>(null) }
 
     // Visible-height fraction of the sheet's own (always full) height. 0 would be fully hidden,
     // so the collapsed rest is clamped to the measured thin-bar height; 0.5 is half, 1 is full.
@@ -770,12 +773,15 @@ fun DowCommandDeckPanel(
 
                         // Direct Die-Driven Action Bar for the Selected Survivor, as the last
                         // roster row so it scrolls with the cards instead of being clipped.
-                        if (selectedSurvivor != null && selectedDef != null && isMyTurn) {
+                        if (selectedSurvivor != null && selectedDef != null &&
+                            (isMyTurn || selectedSurvivor.equippedItemIds.isNotEmpty())
+                        ) {
                             item(key = "dow_survivor_action_bar") {
                             val hasDie = selectedDieVal != null
                             val canAttack = hasDie && selectedDieVal >= selectedDef.attack
                             val canSearch = hasDie && selectedDieVal >= selectedDef.search && selectedSurvivor.locationId != DowBoard.COLONY_ID
                             val atColony = selectedSurvivor.locationId == DowBoard.COLONY_ID
+                            if (isMyTurn) {
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -871,6 +877,50 @@ fun DowCommandDeckPanel(
                                         Icon(Icons.Default.Lock, null, tint = DeadOfWinterPalette.DespairViolet, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(strings.containRaxxon, maxLines = 1)
+                                    }
+                                }
+                            }
+                            }
+                            // Equipped gear is no longer in the hand. These chips keep each
+                            // attached card one tap away so its function stays readable.
+                            if (selectedSurvivor.equippedItemIds.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp)
+                                        .testTag("dow_selected_equipped_gear"),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = strings.t(
+                                            "Equipped gear — tap for its effect",
+                                            "تجهیزات همراه — برای دیدن اثر لمس کنید",
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        selectedSurvivor.equippedItemIds.forEach { itemId ->
+                                            val item = DowContent.itemById(itemId) ?: return@forEach
+                                            val itemName = if (strings.isPersian) item.nameFa else item.name
+                                            OutlinedButton(
+                                                onClick = {
+                                                    haptics.cardTap()
+                                                    equippedInfoItemId = itemId
+                                                },
+                                                modifier = Modifier
+                                                    .heightIn(min = 38.dp)
+                                                    .testTag("dow_selected_gear_$itemId"),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            ) {
+                                                Icon(Icons.Default.Build, null, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(itemName, maxLines = 1)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1162,6 +1212,20 @@ fun DowCommandDeckPanel(
                 itemActionSheetId = null
                 onToggleCard(sheetItem.id)
             },
+        )
+    }
+
+    // Read-only equipped-gear dossier, reachable from the selected survivor's gear chips.
+    val infoItem = equippedInfoItemId?.let { DowContent.itemById(it) }
+    if (infoItem != null) {
+        val holder = selectedSurvivor?.let { survivor ->
+            state.survivorCard(survivor.cardId)?.let { if (strings.isPersian) it.nameFa else it.name }
+        }
+        DowItemInfoDialog(
+            item = infoItem,
+            strings = strings,
+            holderName = holder,
+            onDismiss = { equippedInfoItemId = null },
         )
     }
 }

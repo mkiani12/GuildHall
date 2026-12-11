@@ -840,15 +840,45 @@ fun DowSurvivorAbilityTooltipCard(
             }
 
             if (survivor.equippedItemIds.isNotEmpty()) {
-                val gear = survivor.equippedItemIds.mapNotNull { id ->
-                    DowContent.itemById(id)?.let { if (strings.isPersian) it.nameFa else it.name }
-                }.joinToString(" · ")
-                if (gear.isNotBlank()) {
+                // Gear leaves the hand when equipped, so the survivor card must still explain
+                // each attached card's printed effect instead of only listing its name.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dow_tooltip_equipped_gear"),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Text(
-                        text = "${strings.equipped}: $gear",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = DeadOfWinterPalette.SymbolTool,
+                        text = strings.equipped,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = DeadOfWinterPalette.WeatheredInkMuted,
                     )
+                    survivor.equippedItemIds.forEach { itemId ->
+                        val item = DowContent.itemById(itemId) ?: return@forEach
+                        val itemName = if (strings.isPersian) item.nameFa else item.name
+                        val effect = if (strings.isPersian) {
+                            item.textFa.ifBlank { item.equipTextFa }
+                        } else {
+                            item.text.ifBlank { item.equipText }
+                        }
+                        Column(
+                            modifier = Modifier.testTag("dow_tooltip_equipped_$itemId"),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            Text(
+                                text = "· $itemName",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = DeadOfWinterPalette.SymbolTool,
+                            )
+                            if (effect.isNotBlank()) {
+                                Text(
+                                    text = effect,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = DeadOfWinterPalette.WeatheredInk,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

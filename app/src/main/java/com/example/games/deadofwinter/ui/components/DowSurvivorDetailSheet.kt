@@ -33,6 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +83,7 @@ fun DowSurvivorDetailSheet(
     val (owner, survivor) = entry
     val def = state.survivorCard(survivor.cardId)
     val haptics = rememberBoardHaptics()
+    var expandedItemId by remember { mutableStateOf<String?>(null) }
 
     val name = def?.let { if (strings.isPersian) it.nameFa else it.name } ?: survivor.cardId
     val role = def?.let { if (strings.isPersian) it.roleFa else it.role } ?: ""
@@ -444,6 +449,12 @@ fun DowSurvivorDetailSheet(
                                             shape = RoundedCornerShape(7.dp),
                                             color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.55f),
                                             border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.5f)),
+                                            modifier = Modifier
+                                                .clickable {
+                                                    haptics.cardTap()
+                                                    expandedItemId = if (expandedItemId == itemId) null else itemId
+                                                }
+                                                .testTag("dow_equipped_item_${survivor.instanceId}_$itemId"),
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
@@ -462,6 +473,53 @@ fun DowSurvivorDetailSheet(
                                                         fontWeight = FontWeight.SemiBold,
                                                     ),
                                                     color = DeadOfWinterPalette.WeatheredInk,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // Equipped gear stays readable after it leaves the hand: tapping a
+                            // chip expands its printed effect and stat bonuses in place.
+                            expandedItemId?.let { itemId ->
+                                val item = DowContent.itemById(itemId)
+                                if (item != null) {
+                                    val effect = if (strings.isPersian) {
+                                        item.textFa.ifBlank { item.equipTextFa }
+                                    } else {
+                                        item.text.ifBlank { item.equipText }
+                                    }
+                                    val bonuses = buildList {
+                                        if (item.attackBonus != 0) add("+${item.attackBonus} ${strings.t("Attack", "حمله")}")
+                                        if (item.searchBonus != 0) add("+${item.searchBonus} ${strings.t("Search", "جست‌وجو")}")
+                                        if (item.influenceBonus != 0) add("+${item.influenceBonus} ${strings.t("Influence", "نفوذ")}")
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.4f),
+                                        border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("dow_equipped_item_info_${survivor.instanceId}"),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(9.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            if (effect.isNotBlank()) {
+                                                Text(
+                                                    text = effect,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = DeadOfWinterPalette.WeatheredInk,
+                                                )
+                                            }
+                                            if (bonuses.isNotEmpty()) {
+                                                Text(
+                                                    text = bonuses.joinToString(" · "),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Black,
+                                                    ),
+                                                    color = DeadOfWinterPalette.MoraleSafeJade,
                                                 )
                                             }
                                         }

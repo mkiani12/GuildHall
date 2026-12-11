@@ -1055,6 +1055,28 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         ),
     )
 
+    /** Formal Request action: ask a player who shares this survivor's location for a card. */
+    fun requestCard(targetPlayerId: String) {
+        val survivor = selectedSurvivor() ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.REQUEST_CARD,
+                survivorId = survivor.instanceId,
+                targetPlayerId = targetPlayerId,
+            ),
+        )
+    }
+
+    /** Answer a pending request: [itemId] null declines, otherwise that card is handed over. */
+    fun respondCardRequest(itemId: String?) = sendLocalAction(
+        DowAction(
+            senderId = localActorId(),
+            actionType = DowActionTypes.RESPOND_CARD_REQUEST,
+            itemId = itemId,
+        ),
+    )
+
     fun voteToExile(targetPlayerId: String, reason: String? = null) {
         _uiState.update { it.copy(moraleTargetedExilePrompt = null, lastExileVerdict = null) }
         sendLocalAction(
@@ -1243,6 +1265,19 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     curtain = waitingHuman
                 }
             } else if (previous?.pendingExile != null) {
+                val active = next.activePlayer()
+                if (active != null && !active.isBot) {
+                    viewer = active.id
+                    curtain = active.id
+                }
+            } else if (next.pendingCardRequest != null) {
+                // Pass the device to the human who has to answer the request, then hand it back.
+                val target = next.playerById(next.pendingCardRequest.targetPlayerId)
+                if (target != null && !target.isBot) {
+                    viewer = target.id
+                    curtain = target.id
+                }
+            } else if (previous?.pendingCardRequest != null) {
                 val active = next.activePlayer()
                 if (active != null && !active.isBot) {
                     viewer = active.id

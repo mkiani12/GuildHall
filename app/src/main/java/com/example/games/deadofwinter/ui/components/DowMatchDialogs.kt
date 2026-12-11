@@ -121,6 +121,7 @@ fun DowLocationInspectorDialog(
     onBuildImprovement: () -> Unit,
     onContainRaxxon: () -> Unit,
     onHandOff: (String, String, String) -> Unit,
+    onRequestCard: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberBoardHaptics()
@@ -714,13 +715,14 @@ fun DowLocationInspectorDialog(
                             }
                         }
 
-                        // Hand Off Equipped Item to another of your survivors sharing this location
-                        val teammatesHere = viewer?.livingSurvivors().orEmpty()
-                            .filter { it.locationId == locationId && it.instanceId != selectedSurvivor.instanceId }
+                        // Hand off equipped gear to ANY survivor at this location, including
+                        // another player's survivor; the receiver still carries it equipped.
+                        val teammatesHere = state.survivorsAt(locationId)
+                            .filter { (_, mate) -> mate.instanceId != selectedSurvivor.instanceId }
                         if (selectedSurvivor.equippedItemIds.isNotEmpty() && teammatesHere.isNotEmpty()) {
                             BrassOrnamentDivider()
                             Text(
-                                text = strings.t("HAND OFF EQUIPPED GEAR", "تحویل تجهیزات به هم‌تیمی"),
+                                text = strings.t("HAND OFF EQUIPPED GEAR", "تحویل تجهیزات به بازمانده‌های این مکان"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -730,8 +732,9 @@ fun DowLocationInspectorDialog(
                             ) {
                                 selectedSurvivor.equippedItemIds.forEach { eqId ->
                                     val eqName = DowContent.itemById(eqId)?.let { if (strings.isPersian) it.nameFa else it.name } ?: eqId
-                                    teammatesHere.forEach { mate ->
+                                    teammatesHere.forEach { (owner, mate) ->
                                         val mateName = state.survivorCard(mate.cardId)?.let { if (strings.isPersian) it.nameFa else it.name } ?: mate.cardId
+                                        val ownerSuffix = if (owner.id == viewer?.id) "" else " · ${owner.name}"
                                         OutlinedButton(
                                             onClick = {
                                                 haptics.milestoneConfirm()
@@ -744,11 +747,68 @@ fun DowLocationInspectorDialog(
                                         ) {
                                             Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("$eqName → ${mateName.substringBefore(" ")}", maxLines = 1)
+                                            Text("$eqName → ${mateName.substringBefore(" ")}$ownerSuffix", maxLines = 1)
                                         }
                                     }
                                 }
                             }
+                        }
+
+                        // Formal Request action: ask a player with a survivor here for one card.
+                        val requestTargets = state.players.filter { player ->
+                            player.id != viewer?.id &&
+                                !player.isEliminated &&
+                                player.livingSurvivors().any { it.locationId == locationId } &&
+                                (
+                                    player.hand.isNotEmpty() ||
+                                        player.livingSurvivors().any { it.equippedItemIds.isNotEmpty() }
+                                    )
+                        }
+                        val pendingRequest = state.pendingCardRequest
+                        if (isMyTurn && viewer != null && !viewer.requestedThisTurn &&
+                            pendingRequest == null && requestTargets.isNotEmpty()
+                        ) {
+                            BrassOrnamentDivider()
+                            Text(
+                                text = strings.t("REQUEST A CARD", "درخواست کارت"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                requestTargets.forEach { target ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.milestoneConfirm()
+                                            onRequestCard(target.id)
+                                            onDismiss()
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 44.dp)
+                                            .testTag("dow_request_card_${target.id}"),
+                                    ) {
+                                        Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = strings.t("Ask ${target.name}", "درخواست از ${target.name}"),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (pendingRequest != null && pendingRequest.requesterId == viewer?.id) {
+                            val targetName = state.playerById(pendingRequest.targetPlayerId)?.name.orEmpty()
+                            Text(
+                                text = strings.t(
+                                    "Waiting for $targetName to answer your card request.",
+                                    "در انتظار پاسخ $targetName به درخواست کارت شما.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DeadOfWinterPalette.WeatheredInkMuted,
+                                modifier = Modifier.testTag("dow_request_pending_notice"),
+                            )
                         }
 
                         // Betrayal / PvP Attack Rival Survivor sharing this location
