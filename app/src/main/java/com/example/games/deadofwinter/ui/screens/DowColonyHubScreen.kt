@@ -230,6 +230,9 @@ fun DowColonyHubScreen(
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("dow_colony_hub_screen"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
+        // The command deck floats over the bottom of the board; keep the last card
+        // reachable above the collapsed bar instead of hiding behind it.
+        contentPadding = PaddingValues(bottom = 96.dp),
     ) {
         // 1. CUSTOM TABLETOP COLONY ARTWORK HERO + SCENARIO + PHYSICAL MORALE & ROUND TRACKERS
         item(key = "colony_hero_board") {

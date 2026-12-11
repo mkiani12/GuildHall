@@ -3,6 +3,8 @@ package com.example.games.deadofwinter.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -345,46 +347,66 @@ fun DowMatchWorkspaceScreen(
             )
 
             // 2b. GuildHall Tabletop Mode Switcher (Colony Hub | 6 Outer Locations | Crossroads Deck Drawer)
+            // Locked layout: the chips size to their full labels and the strip scrolls sideways
+            // if it ever runs out of room, so no tab name can ever be truncated. The trailing
+            // utility icons sit outside the scroll strip and always stay visible.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                FilterChip(
-                    selected = boardViewMode == DowBoardViewMode.COLONY_HUB,
-                    onClick = { boardViewMode = DowBoardViewMode.COLONY_HUB },
-                    leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(strings.colony, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("dow_mode_colony_hub_tab"),
-                )
-                FilterChip(
-                    selected = boardViewMode == DowBoardViewMode.OUTER_LOCATIONS,
-                    onClick = { boardViewMode = DowBoardViewMode.OUTER_LOCATIONS },
-                    leadingIcon = { Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(strings.outskirts, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("dow_mode_outer_map_tab"),
-                )
-                FilterChip(
-                    selected = showCrossroadsDrawer || state.activeCrossroads != null,
-                    onClick = { showCrossroadsDrawer = true },
-                    leadingIcon = { Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = {
-                        Text(
-                            text = "${strings.crossroads} (${strings.digit(state.crossroadsDeck.size)})",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("dow_mode_crossroads_tab"),
-                )
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = boardViewMode == DowBoardViewMode.COLONY_HUB,
+                        onClick = { boardViewMode = DowBoardViewMode.COLONY_HUB },
+                        leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text(
+                                text = strings.colony,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        modifier = Modifier.testTag("dow_mode_colony_hub_tab"),
+                    )
+                    FilterChip(
+                        selected = boardViewMode == DowBoardViewMode.OUTER_LOCATIONS,
+                        onClick = { boardViewMode = DowBoardViewMode.OUTER_LOCATIONS },
+                        leadingIcon = { Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text(
+                                text = strings.outskirts,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        modifier = Modifier.testTag("dow_mode_outer_map_tab"),
+                    )
+                    FilterChip(
+                        selected = showCrossroadsDrawer || state.activeCrossroads != null,
+                        onClick = { showCrossroadsDrawer = true },
+                        leadingIcon = { Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text(
+                                text = "${strings.crossroads} (${strings.digit(state.crossroadsDeck.size)})",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        modifier = Modifier.testTag("dow_mode_crossroads_tab"),
+                    )
+                }
                 DowHelpTip(
                     textEn = "Colony shows the shared board. Outskirts opens the six search sites. Crossroads opens the sealed watch deck and its resolved chronicle — the watch card itself is drawn and triggered automatically every turn.",
                     textFa = "کلنی تخته مشترک را نشان می‌دهد. حومه شش مکان جست‌وجو را باز می‌کند. چهارراه دسته کارت مهروموم و تاریخچه آن را باز می‌کند — کارت نگهبان هر نوبت خودکار کشیده و فعال می‌شود.",
@@ -400,8 +422,6 @@ fun DowMatchWorkspaceScreen(
                         onClick = { showBetrayerPanel = true },
                     )
                 }
-
-                // Read-only public dossier of every seat — one compact icon in the trailing cluster.
                 DowRivalsLauncherButton(
                     strings = strings,
                     onClick = { showRivalsSheet = true },
@@ -569,6 +589,29 @@ fun DowMatchWorkspaceScreen(
             }
         }
 
+        // One narration surface at a time. Modals own the screen while they are up, and the
+        // bot ticker takes precedence over the focus camera so two cards never stack on top
+        // of each other at the top of the board.
+        val narrationBlockedByModal = state.activeCrossroads != null ||
+            state.activePanic != null ||
+            state.pendingSearch != null ||
+            state.pendingExile != null ||
+            inspectedLocationId != null ||
+            manualCrisisOverlayOpen ||
+            manualPanicOverlayOpen ||
+            manualExileOverlayOpen ||
+            showCrossroadsDrawer ||
+            showRivalsSheet ||
+            showBetrayerPanel ||
+            uiState.colonyReport != null ||
+            uiState.starvationPenaltyReport != null
+        LaunchedEffect(narrationBlockedByModal) {
+            if (narrationBlockedByModal) viewModel.clearBotActionNotices()
+        }
+        val tickerVisible = uiState.botActionNotices.isNotEmpty() &&
+            !narrationBlockedByModal &&
+            uiState.privacyCurtainForPlayerId == null
+
         // Risk-like zoom/pulse focus on the location & survivor affected by the latest action.
         val focus = uiState.actionFocus
         var lastFocus by remember { mutableStateOf<DowActionFocus?>(null) }
@@ -577,7 +620,8 @@ fun DowMatchWorkspaceScreen(
         }
         AnimatedVisibility(
             visible = focus != null && state.settings.actionFocusEnabled && !state.isOver() &&
-                uiState.privacyCurtainForPlayerId == null,
+                uiState.privacyCurtainForPlayerId == null &&
+                !narrationBlockedByModal && !tickerVisible,
             enter = fadeIn(tween(durationMillis = 160, easing = DowMotionEaseOut)),
             exit = fadeOut(tween(durationMillis = 120, easing = DowMotionEaseOut)),
         ) {
@@ -606,7 +650,7 @@ fun DowMatchWorkspaceScreen(
         // Solo-vs-bots pass-and-play: every bot action leaves a tick note behind so a
         // lone human can follow what happened without watching the board the whole time.
         val botNotice = uiState.botActionNotices.firstOrNull()
-        if (botNotice != null && uiState.privacyCurtainForPlayerId == null) {
+        if (botNotice != null && tickerVisible) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

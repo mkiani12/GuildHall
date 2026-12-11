@@ -576,6 +576,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
+    /** Drop every queued narration item; used when a modal takes over the screen. */
+    fun clearBotActionNotices() = _uiState.update {
+        it.copy(botActionNotices = emptyList(), botActionNoticeBeatsMs = emptyList())
+    }
+
     fun dismissActionFocus(sequence: Long) = _uiState.update { state ->
         if (state.actionFocus?.sequence == sequence) state.copy(actionFocus = null) else state
     }

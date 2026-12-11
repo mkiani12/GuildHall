@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -121,6 +122,8 @@ fun DowTabletopBoardAtlas(
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("dow_tabletop_board"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
+        // Clear the floating command deck so the final location card is never covered.
+        contentPadding = PaddingValues(bottom = 96.dp),
     ) {
         // 1. CENTRAL COLONY BOARD
         item(key = "colony_board") {
