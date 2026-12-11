@@ -82,3 +82,14 @@ Recommended: square-ish crop of the portrait, 256-512 px, JPG.
 | `img_dow_survivor_sparky.jpg` |
 | `img_dow_survivor_talia_jones.jpg` |
 | `img_dow_survivor_thomas_heart.jpg` |
+
+## Importing photos
+
+```bash
+python3 tools/import_survivor_art.py ~/pictures/dow-survivors --focus top
+```
+
+Photos must be named `<survivor_id>.jpg` (or `img_dow_survivor_<id>.jpg`). The script
+centre-crops to a square, resizes to 512 px and writes the drawables above. Use
+`--focus top` when faces sit high in the frame. Rebuild and the game uses them
+everywhere: roster, board standees, rivals sheet and survivor detail sheet.
