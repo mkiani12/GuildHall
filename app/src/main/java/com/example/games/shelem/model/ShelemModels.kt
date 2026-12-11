@@ -432,7 +432,29 @@ data class ShelemRules(
 
         fun safeTargetScore(value: Int): Int =
             value.coerceIn(165, 10_000)
-    }
+    
+        /**
+         * Keeps the chosen match length (short / standard / long) when the table's point
+         * pool changes. The tier is found in the old table's classic OR joker ladder, so
+         * switching 3P classic to jokers moves 350/700/1050 to 430/860/1290 instead of
+         * leaving a stale target. A genuinely custom value is returned untouched.
+         */
+        fun syncedTargetScore(
+            currentTarget: Int,
+            oldCount: ShelemPlayerCount,
+            newCount: ShelemPlayerCount,
+            newVariant: ShelemDeckVariant,
+        ): Int {
+            val oldClassic = ShelemRules(oldCount, ShelemDeckVariant.CLASSIC).recommendedTargetScores
+            val oldJokers = ShelemRules(oldCount, ShelemDeckVariant.JOKERS).recommendedTargetScores
+            val tierIndex = oldClassic.indexOf(currentTarget)
+                .takeIf { it >= 0 }
+                ?: oldJokers.indexOf(currentTarget).takeIf { it >= 0 }
+                ?: return currentTarget
+            return ShelemRules(newCount, newVariant).recommendedTargetScores
+                .getOrElse(tierIndex) { currentTarget }
+        }
+}
 }
 
 @Immutable

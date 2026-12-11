@@ -289,13 +289,12 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         newCount: ShelemPlayerCount,
         newVariant: ShelemDeckVariant,
     ): Int {
-        val oldTiers = ShelemRules(playerCount = oldCount, deckVariant = oldVariant)
-            .recommendedTargetScores
-        val tierIndex = oldTiers.indexOf(currentTarget)
-        if (tierIndex < 0) return currentTarget
-        return ShelemRules(playerCount = newCount, deckVariant = newVariant)
-            .recommendedTargetScores
-            .getOrElse(tierIndex) { currentTarget }
+        return ShelemRules.syncedTargetScore(
+            currentTarget = currentTarget,
+            oldCount = oldCount,
+            newCount = newCount,
+            newVariant = newVariant,
+        )
     }
 
     fun setSelectedTargetScore(score: Int) {

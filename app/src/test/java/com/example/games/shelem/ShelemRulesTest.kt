@@ -74,6 +74,51 @@ class ShelemRulesTest {
     }
 
     @Test
+    fun targetTierFollowsDeckAndPlayerCountChanges() {
+        // 3P classic -> jokers keeps the same tier and renumbers it.
+        assertEquals(
+            430,
+            ShelemRules.syncedTargetScore(
+                currentTarget = 350,
+                oldCount = ShelemPlayerCount.THREE,
+                newCount = ShelemPlayerCount.THREE,
+                newVariant = ShelemDeckVariant.JOKERS,
+            ),
+        )
+        assertEquals(
+            860,
+            ShelemRules.syncedTargetScore(700, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS),
+        )
+        assertEquals(
+            1290,
+            ShelemRules.syncedTargetScore(1050, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS),
+        )
+        // ...and back again.
+        assertEquals(
+            700,
+            ShelemRules.syncedTargetScore(860, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.CLASSIC),
+        )
+
+        // 5P always carries the full joker+barcode deck, so the tier number is unchanged.
+        assertEquals(
+            860,
+            ShelemRules.syncedTargetScore(860, ShelemPlayerCount.FIVE, ShelemPlayerCount.FIVE, ShelemDeckVariant.CLASSIC),
+        )
+
+        // Changing the table size keeps the tier: 4P standard -> 3P standard.
+        assertEquals(
+            700,
+            ShelemRules.syncedTargetScore(660, ShelemPlayerCount.FOUR, ShelemPlayerCount.THREE, ShelemDeckVariant.CLASSIC),
+        )
+
+        // A custom target is not silently rewritten.
+        assertEquals(
+            555,
+            ShelemRules.syncedTargetScore(555, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS),
+        )
+    }
+
+    @Test
     fun targetScoresScaleWithTheTablePointPool() {
         // 2x / 4x / 6x the live points: a joker table carries 35 more points than classic,
         // so its long match is 1200 on four players instead of 990. Five-player tables
