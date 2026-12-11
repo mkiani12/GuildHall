@@ -13,6 +13,9 @@ import androidx.compose.ui.unit.DpRect
 import com.example.core.theme.GuildHallTheme
 import com.example.games.shelem.engine.ShelemAction
 import com.example.games.shelem.engine.ShelemEngine
+import com.example.games.shelem.model.ShelemSuit
+import com.example.games.shelem.model.ShelemRank
+import com.example.games.shelem.model.ShelemCard
 import com.example.games.shelem.model.ShelemDeckVariant
 import com.example.games.shelem.model.ShelemDifficulty
 import com.example.games.shelem.model.ShelemLobbyConfig
@@ -436,6 +439,90 @@ class ShelemUiAndWorkspaceTest {
         composeTestRule
             .onNodeWithTag("shelem_widow_badge_${cards.first().id}", useUnmergedTree = true)
             .assertIsDisplayed()
+    }
+
+    private fun tugStateWithWidow(): com.example.games.shelem.model.ShelemMatchState {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
+                seats = listOf(
+                    ShelemSeatDraft("p0", "Host", isBot = false),
+                    ShelemSeatDraft("p1", "East", isBot = true),
+                    ShelemSeatDraft("p2", "North", isBot = true),
+                    ShelemSeatDraft("p3", "West", isBot = true),
+                ),
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_tug_widow",
+            random = Random(311L),
+        )
+        // 35 trick points + 20 buried card points + 5 phantom trick = 60 = bid.
+        val buried = listOf(
+            ShelemCard.standard(ShelemSuit.DIAMONDS, ShelemRank.TEN),
+            ShelemCard.standard(ShelemSuit.SPADES, ShelemRank.TEN),
+        )
+        val trick = com.example.games.shelem.model.ShelemTrick(
+            index = 0,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = emptyList(),
+            winnerSeat = 0,
+            points = 35,
+        )
+        return match.copy(
+            phase = com.example.games.shelem.model.ShelemPhase.PLAYING,
+            declarerSeat = 0,
+            partnerSeat = 2,
+            bidding = match.bidding?.copy(highestBid = 60, highestBidderSeat = 0),
+            trumpSuit = ShelemSuit.HEARTS,
+            discard = buried,
+            completedTricks = listOf(trick),
+        )
+    }
+
+    @Test
+    fun tugBarCountsTheBuriedWidowSoAFulfilledContractReachesTheBidLine() {
+        val state = tugStateWithWidow()
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                com.example.games.shelem.ui.components.ShelemContractRiskRibbon(
+                    state = state,
+                    strings = com.example.games.shelem.ui.ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                    viewerSeat = 0,
+                )
+            }
+        }
+        // Solid fill is only the 35 points won at the table...
+        composeTestRule.onNodeWithTag("shelem_live_tug_viewer_fill", useUnmergedTree = true)
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(35f / 165f, 0f..1f))
+        // ...and the buried widow (20 card points + 5 phantom trick) is the banked ghost
+        // segment, which together reaches the 60 bid tick.
+        composeTestRule.onNodeWithTag("shelem_live_tug_viewer_ghost", useUnmergedTree = true)
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(25f / 165f, 0f..1f))
+        composeTestRule.onNodeWithTag("shelem_tug_contract_state", useUnmergedTree = true)
+            .assertExists()
+        composeTestRule.onNodeWithText("Contract secured", substring = true).assertExists()
+    }
+
+    @Test
+    fun tugBarKeepsHiddenWidowPointsFromTheDefendingViewer() {
+        val state = tugStateWithWidow()
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                com.example.games.shelem.ui.components.ShelemContractRiskRibbon(
+                    state = state,
+                    strings = com.example.games.shelem.ui.ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                    viewerSeat = 1,
+                )
+            }
+        }
+        // Defender only sees the 35 trick points, never the buried 20 card points.
+        composeTestRule.onNodeWithTag("shelem_live_tug_opponent_fill", useUnmergedTree = true)
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(35f / 165f, 0f..1f))
+        composeTestRule.onNodeWithTag("shelem_tug_contract_state", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test

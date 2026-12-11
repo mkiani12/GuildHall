@@ -207,10 +207,25 @@ fun ShelemContractRiskRibbon(
     val trump = state.trumpSuit
     val showLiveHandScores = state.phase == ShelemPhase.PLAYING ||
         (state.completedTricks.isNotEmpty() && state.phase != ShelemPhase.BIDDING)
-    // The tug-of-war tracks points physically earned on the table this hand
-    // (cards + 5 per trick). The declarer's buried widow is deliberately not
-    // pre-loaded so both halves start empty before the first trick lands.
+    // The tug-of-war tracks points physically earned on the table this hand.
+    // The declaring side also owns the buried widow: its card points plus the
+    // phantom trick. Without that the bar stops just short of the bid line even
+    // when the contract is already fulfilled. Widow points stay hidden from the
+    // defenders, so only a viewer who has seen the burial (the declarer, or the
+    // end-of-hand reveal) counts them.
+    val widowRevealed = state.phase == ShelemPhase.HAND_SCORING || state.phase == ShelemPhase.MATCH_OVER
+    val viewerKnowsWidow = widowRevealed || viewerSeat == state.declarerSeat
+    val widowPoints = if (viewerKnowsWidow && state.discard.isNotEmpty()) {
+        state.discard.sumOf { it.points } +
+            if (state.rules.discardCountsAsTrick) 5 else 0
+    } else {
+        0
+    }
+    // Solid fill = points physically won this hand (starts at zero). The buried widow
+    // is drawn as a separate banked segment so a fulfilled contract visibly reaches
+    // the bid tick without pretending those points were won at the table.
     val liveDeclaring = state.liveDeclaringTrickPoints()
+    val liveDeclaringWithWidow = liveDeclaring + widowPoints
     val liveDefending = state.liveDefendingEarned()
     val breakThreshold = state.contractBreakDefendingThreshold()
     val doubleThreshold = state.rules.doubleNegativeDefendingThreshold
@@ -219,6 +234,9 @@ fun ShelemContractRiskRibbon(
 
     // Viewer-relative live sides: viewer versus opponents.
     val viewerOnDeclaringSide = state.isDeclaringSeat(viewerSeat)
+    val contractSecuredLive = viewerOnDeclaringSide && viewerKnowsWidow &&
+        guide.bid > 0 && liveDeclaringWithWidow >= guide.bid
+    val viewerWidowGhostPoints = if (viewerOnDeclaringSide) widowPoints else 0
     val viewerLivePoints = if (viewerOnDeclaringSide) liveDeclaring else liveDefending
     val opponentLivePoints = if (viewerOnDeclaringSide) liveDefending else liveDeclaring
     // Colour each side by its role, not by the viewer: gold always means declaring,
@@ -493,6 +511,9 @@ fun ShelemContractRiskRibbon(
                             doubleThreshold = if (guide.doubleEnabled) doubleThreshold else null,
                             viewerColor = viewerBarColor,
                             opponentColor = opponentBarColor,
+                            contractSecured = contractSecuredLive,
+                            contractBroken = brokenLive,
+                            viewerGhostPoints = viewerWidowGhostPoints,
                             strings = strings,
                             modifier = Modifier.padding(top = 2.dp),
                         )
@@ -577,6 +598,9 @@ private fun ShelemLiveTugBar(
     doubleThreshold: Int?,
     viewerColor: Color,
     opponentColor: Color,
+    contractSecured: Boolean,
+    contractBroken: Boolean,
+    viewerGhostPoints: Int = 0,
     strings: ShelemStringBundle,
     modifier: Modifier = Modifier,
 ) {
@@ -599,6 +623,12 @@ private fun ShelemLiveTugBar(
         targetValue = opponentTarget,
         animationSpec = fillSpec,
         label = "shelem_tug_opponent_fill",
+    )
+    val ghostTarget = (viewerGhostPoints.toFloat() / safeTotal).coerceIn(0f, 1f)
+    val viewerGhostFill by animateFloatAsState(
+        targetValue = ghostTarget,
+        animationSpec = fillSpec,
+        label = "shelem_tug_viewer_ghost",
     )
 
     val barHeight = 8.dp
@@ -672,6 +702,25 @@ private fun ShelemLiveTugBar(
         val markerHitWidthPx = with(density) { markerHitWidth.toPx() }
         val barHeightPx = with(density) { barHeight.toPx() }
 
+        // Reaching the threshold must be unmistakable, not a hairline difference.
+        if (contractSecured || contractBroken) {
+            Text(
+                text = if (contractSecured) {
+                    if (strings.isPersian) "تعهد تأمین شد ✓" else "Contract secured ✓"
+                } else {
+                    if (strings.isPersian) "تعهد شکست" else "Contract broken"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Black,
+                ),
+                color = if (contractSecured) ShelemPalette.PartnerEmerald else ShelemPalette.DoubleNegDanger,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .testTag("shelem_tug_contract_state"),
+            )
+        }
+
         // Track, fills and the zero marker.
         Box(
             modifier = Modifier
@@ -704,6 +753,31 @@ private fun ShelemLiveTugBar(
                         .background(opponentColor.copy(alpha = 0.9f)),
                 )
             }
+            // Banked widow segment: hidden points the declaring side already owns,
+            // drawn behind the live fill so it can satisfy the bid tick.
+            if (viewerGhostFill > 0.001f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.5f)
+                        .testTag("shelem_live_tug_viewer_ghost")
+                        .semantics {
+                            progressBarRangeInfo = ProgressBarRangeInfo(viewerGhostFill, 0f..1f)
+                        },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = viewerGhostFill
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
+                            .background(viewerColor.copy(alpha = 0.30f)),
+                    )
+                }
+            }
+
             // Viewer half: the right half of the track, growing rightwards from
             // the centre (transform origin at its left edge).
             Box(
