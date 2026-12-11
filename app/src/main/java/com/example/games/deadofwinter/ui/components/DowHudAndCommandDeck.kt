@@ -454,6 +454,7 @@ fun DowCommandDeckPanel(
                     textEn = "Survivors shows your living roster and die actions; Hand holds item cards; Crisis opens the current crisis; Log is the shared table chronicle.",
                     textFa = "بازمانده‌ها فهرست زنده و اقدام‌های تاس را نشان می‌دهد؛ دست کارت‌های کالا را دارد؛ بحران بحران فعلی را باز می‌کند؛ گزارش تاریخچه مشترک میز است.",
                     strings = strings,
+                    compact = true,
                     testTag = "dow_footer_help_tip",
                 )
             }

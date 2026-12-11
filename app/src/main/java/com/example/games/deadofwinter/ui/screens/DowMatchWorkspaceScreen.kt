@@ -369,12 +369,15 @@ fun DowMatchWorkspaceScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    modifier = Modifier.testTag("dow_mode_crossroads_tab"),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dow_mode_crossroads_tab"),
                 )
                 DowHelpTip(
                     textEn = "Colony shows the shared board. Outskirts opens the six search sites. Crossroads opens the sealed watch deck and its resolved chronicle — the watch card itself is drawn and triggered automatically every turn.",
                     textFa = "کلنی تخته مشترک را نشان می‌دهد. حومه شش مکان جست‌وجو را باز می‌کند. چهارراه دسته کارت مهروموم و تاریخچه آن را باز می‌کند — کارت نگهبان هر نوبت خودکار کشیده و فعال می‌شود.",
                     strings = strings,
+                    compact = true,
                     testTag = "dow_board_help_tip",
                 )
                 if (canAccessBetrayer) {
