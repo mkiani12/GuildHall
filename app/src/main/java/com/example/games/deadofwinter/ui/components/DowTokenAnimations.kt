@@ -500,9 +500,8 @@ fun DowHoverableSurvivorChip(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
-    val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
     val name = if (strings.isPersian) def.nameFa else def.name
-    val initials = name.split(" ").mapNotNull { it.firstOrNull()?.uppercaseChar() }.take(2).joinToString("")
+    val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
     var isHovered by remember { mutableStateOf(false) }
 
     val borderColor = when {
@@ -559,21 +558,13 @@ fun DowHoverableSurvivorChip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(standeeColor)
-                    .border(1.2.dp, BurnishedGoldBright, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = initials.ifBlank { "S" },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
-                    color = DeadOfWinterPalette.SnowdriftPaper,
-                    maxLines = 1,
-                )
-            }
+            DowSurvivorPortraitDisc(
+                cardId = def.id,
+                displayName = name,
+                playerColorIndex = playerColorIndex,
+                size = 34.dp,
+                selected = selected || tooltipExpanded,
+            )
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = if (survivor.isLeader) "★ ${name.substringBefore(" ")}" else name.substringBefore(" "),
@@ -652,9 +643,8 @@ fun DowSurvivorAbilityTooltipCard(
     val haptics = rememberBoardHaptics()
     val name = if (strings.isPersian) def.nameFa else def.name
     val role = if (strings.isPersian) def.roleFa else def.role
-    val abilityText = (if (strings.isPersian) def.abilityTextFa else def.abilityText)
-        .ifBlank { strings.t("No special ability printed.", "توانایی ویژه‌ای ثبت نشده است.") }
-    val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
+    val abilityTextEn = def.abilityText.ifBlank { "No special ability printed." }
+    val abilityTextFa = def.abilityTextFa.ifBlank { "توانایی ویژه‌ای ثبت نشده است." }
 
     val modeLabel = when {
         def.passive -> strings.passive
@@ -685,20 +675,13 @@ fun DowSurvivorAbilityTooltipCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(standeeColor)
-                        .border(1.5.dp, BurnishedGoldBright, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = strings.digit(survivor.influence),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                        color = DeadOfWinterPalette.SnowdriftPaper,
-                    )
-                }
+                DowSurvivorPortraitMedallion(
+                    cardId = def.id,
+                    displayName = def.name,
+                    playerColorIndex = playerColorIndex,
+                    size = 46.dp,
+                    influence = survivor.influence,
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (survivor.isLeader) "★ $name" else name,
@@ -808,15 +791,28 @@ fun DowSurvivorAbilityTooltipCard(
                         tint = BurnishedGold,
                         modifier = Modifier.size(18.dp),
                     )
-                    Text(
-                        text = abilityText,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Medium,
-                            lineHeight = 18.sp,
-                        ),
-                        color = DeadOfWinterPalette.WeatheredInk,
+                    Column(
                         modifier = Modifier.weight(1f),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = abilityTextEn,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 18.sp,
+                            ),
+                            color = DeadOfWinterPalette.WeatheredInk,
+                        )
+                        Text(
+                            text = abilityTextFa,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 19.sp,
+                                textDirection = androidx.compose.ui.text.style.TextDirection.Rtl,
+                            ),
+                            color = DeadOfWinterPalette.WeatheredInkMuted,
+                        )
+                    }
                 }
             }
 

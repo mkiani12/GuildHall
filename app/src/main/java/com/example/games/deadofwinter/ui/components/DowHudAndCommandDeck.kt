@@ -450,6 +450,12 @@ fun DowCommandDeckPanel(
                     label = { Text(strings.log, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.weight(1f).testTag("dow_tab_table"),
                 )
+                DowHelpTip(
+                    textEn = "Survivors shows your living roster and die actions; Hand holds item cards; Crisis opens the current crisis; Log is the shared table chronicle.",
+                    textFa = "بازمانده‌ها فهرست زنده و اقدام‌های تاس را نشان می‌دهد؛ دست کارت‌های کالا را دارد؛ بحران بحران فعلی را باز می‌کند؛ گزارش تاریخچه مشترک میز است.",
+                    strings = strings,
+                    testTag = "dow_footer_help_tip",
+                )
             }
 
             // 3. COLLAPSIBLE TAB CONTENT

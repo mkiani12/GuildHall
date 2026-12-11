@@ -240,6 +240,7 @@ fun DowTokenPill(
 @Composable
 fun DowSurvivorStandeeChip(
     name: String,
+    cardId: String,
     playerColorIndex: Int,
     wounds: Int,
     frostbite: Int,
@@ -249,10 +250,9 @@ fun DowSurvivorStandeeChip(
     modifier: Modifier = Modifier,
 ) {
     val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
-    val initials = name.split(" ").mapNotNull { it.firstOrNull()?.uppercaseChar() }.take(2).joinToString("")
     Surface(
         modifier = modifier
-            .defaultMinSize(minHeight = 32.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(8.dp),
@@ -268,20 +268,13 @@ fun DowSurvivorStandeeChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(standeeColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = initials.ifBlank { "S" },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
-                    color = DeadOfWinterPalette.SnowdriftPaper,
-                    maxLines = 1,
-                )
-            }
+            DowSurvivorPortraitDisc(
+                cardId = cardId,
+                displayName = name,
+                playerColorIndex = playerColorIndex,
+                size = 32.dp,
+                selected = selected,
+            )
             Text(
                 text = if (isLeader) "★ ${name.substringBefore(" ")}" else name.substringBefore(" "),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),

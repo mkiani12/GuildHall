@@ -100,6 +100,7 @@ data class DowUiState(
     val lastExileVerdict: DowExileVerdict? = null,
     val lastRolls: List<DowDiceRoll> = emptyList(),
     val searchReveal: List<String> = emptyList(),
+    val actionFocus: DowActionFocus? = null,
     val savedLocalMatch: SavedLocalMatchSummary? = null,
     val preparationStageEnabled: Boolean = false,
     val activePreparation: GamePreparationState? = null,
@@ -145,6 +146,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     private val processedOnlineActionIds = mutableSetOf<String>()
     private val recordedCompletedSessionIds = mutableSetOf<String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
+    private var focusSequence = 0L
     private var nearbyEndpointToPlayerId: MutableMap<String, String> = mutableMapOf()
     private var nearbyRawSeats: MutableList<LobbySeat> = mutableListOf()
 
@@ -266,6 +268,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setMatureContentEnabled(enabled: Boolean) = _uiState.update { state ->
         state.copy(settings = state.settings.copy(matureContentEnabled = enabled))
+    }
+
+    fun setActionFocusEnabled(enabled: Boolean) = _uiState.update { state ->
+        state.copy(
+            settings = state.settings.copy(actionFocusEnabled = enabled),
+            actionFocus = if (enabled) state.actionFocus else null,
+        )
     }
 
     fun setBetrayalGuaranteed(enabled: Boolean) = _uiState.update { state ->
@@ -411,13 +420,14 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             defaultBotDifficulty = state.selectedBotDifficulty,
             sessionId = "dow_${UUID.randomUUID().toString().take(8)}",
         )
-        val viewer = firstHumanViewer(match)
-        val activeHuman = match.activePlayer()?.takeIf { !it.isBot }
+        val initial = maybeAdvanceCrossroadsAuto(match, null).state
+        val viewer = firstHumanViewer(initial)
+        val activeHuman = initial.activePlayer()?.takeIf { !it.isBot }
         _uiState.update {
             it.copy(
-                gameState = match,
+                gameState = initial,
                 viewingPlayerId = viewer,
-                privacyCurtainForPlayerId = if (match.players.count { p -> !p.isBot } > 1 && activeHuman != null && activeHuman.id != viewer) activeHuman.id else null,
+                privacyCurtainForPlayerId = if (initial.players.count { p -> !p.isBot } > 1 && activeHuman != null && activeHuman.id != viewer) activeHuman.id else null,
                 bannerMessage = null,
                 activeOnlineRoomCode = null,
                 activeOnlineHostUid = null,
@@ -430,11 +440,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 moraleTargetedExilePrompt = null,
                 lastExileVerdict = null,
                 searchReveal = emptyList(),
+                actionFocus = null,
                 isBotThinking = false,
             )
         }
-        syncLocalPersistence(match, viewer)
+        syncLocalPersistence(initial, viewer)
         playSfx(BoardSfx.DRAW_TILES)
+        if (initial.activeCrossroads != null) playSfx(BoardSfx.DOW_CROSSROADS)
         maybeScheduleBotTurn()
     }
 
@@ -478,9 +490,47 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     fun dismissExileVerdict() = _uiState.update { it.copy(lastExileVerdict = null) }
     fun dismissSearchReveal() = _uiState.update { it.copy(searchReveal = emptyList()) }
 
+    fun dismissActionFocus(sequence: Long) = _uiState.update { state ->
+        if (state.actionFocus?.sequence == sequence) state.copy(actionFocus = null) else state
+    }
+
     // -----------------------------------------------------------------------
     // Action dispatch
     // -----------------------------------------------------------------------
+
+    /**
+     * Human dice actions never auto-pick a die. Every dispatcher below requires an explicit
+     * `selectedDieIndex` from the action-dice tray (or a visibly selected die in the inspector)
+     * and rejects the tap with a plain-language banner when no qualifying die is armed.
+     */
+    private fun viewerForDieChoice(): Pair<DowGameState, DowPlayerState>? {
+        val state = _uiState.value
+        val match = state.gameState ?: return null
+        val viewer = match.playerById(state.viewingPlayerId) ?: match.activePlayer() ?: return null
+        return match to viewer
+    }
+
+    private fun requireSelectedDie(required: Int, label: String): Int? {
+        val (_, viewer) = viewerForDieChoice() ?: return null
+        val index = _uiState.value.selectedDieIndex
+        val value = viewer.unusedDice.getOrNull(index)
+        if (index < 0 || value == null) {
+            showBanner("$label: choose which Action Die to spend first (dice tray below).")
+            return null
+        }
+        if (value < required) {
+            showBanner("$label needs a die of $required+. The selected die is $value.")
+            return null
+        }
+        return index
+    }
+
+    private fun selectedSurvivor(): DowSurvivorState? {
+        val (match, viewer) = viewerForDieChoice() ?: return null
+        return viewer.survivorById(_uiState.value.selectedSurvivorId)
+            ?: viewer.livingSurvivors().firstOrNull()
+            ?: match.activePlayer()?.livingSurvivors()?.firstOrNull()
+    }
 
     fun moveSelected(destinationId: String, fuelItemId: String? = null) = sendLocalAction(
         DowAction(
@@ -489,57 +539,89 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             survivorId = _uiState.value.selectedSurvivorId,
             destinationId = destinationId,
             itemId = fuelItemId,
+            autoPick = false,
         ),
     )
 
-    fun attackZombie() = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.ATTACK_ZOMBIE,
-            survivorId = _uiState.value.selectedSurvivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-        ),
-    )
+    fun attackZombie() {
+        val (_, viewer) = viewerForDieChoice() ?: return
+        val survivor = selectedSurvivor() ?: return
+        val required = DowEngine.effectiveAttack(_uiState.value.gameState!!, viewer, survivor)
+        val die = requireSelectedDie(required, "Attack") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.ATTACK_ZOMBIE,
+                survivorId = survivor.instanceId,
+                dieIndex = die,
+                autoPick = false,
+            ),
+        )
+    }
 
-    fun attackSurvivor(targetPlayerId: String, targetSurvivorId: String) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.ATTACK_SURVIVOR,
-            survivorId = _uiState.value.selectedSurvivorId,
-            targetPlayerId = targetPlayerId,
-            targetSurvivorId = targetSurvivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-        ),
-    )
+    fun attackSurvivor(targetPlayerId: String, targetSurvivorId: String) {
+        val (match, viewer) = viewerForDieChoice() ?: return
+        val survivor = selectedSurvivor() ?: return
+        val required = DowEngine.effectiveAttack(match, viewer, survivor)
+        val die = requireSelectedDie(required, "Attack") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.ATTACK_SURVIVOR,
+                survivorId = survivor.instanceId,
+                targetPlayerId = targetPlayerId,
+                targetSurvivorId = targetSurvivorId,
+                dieIndex = die,
+                autoPick = false,
+            ),
+        )
+    }
 
-    fun attackBandit() = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.ATTACK_BANDIT,
-            survivorId = _uiState.value.selectedSurvivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-        ),
-    )
+    fun attackBandit() {
+        val survivor = selectedSurvivor() ?: return
+        val die = requireSelectedDie(4, "Attack Bandit") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.ATTACK_BANDIT,
+                survivorId = survivor.instanceId,
+                dieIndex = die,
+                autoPick = false,
+            ),
+        )
+    }
 
-    fun search(noise: Int = 0) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.SEARCH,
-            survivorId = _uiState.value.selectedSurvivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-            noise = noise,
-        ),
-    )
+    fun search(noise: Int = 0) {
+        val (match, viewer) = viewerForDieChoice() ?: return
+        val survivor = selectedSurvivor() ?: return
+        val required = DowEngine.effectiveSearch(match, viewer, survivor)
+        val die = requireSelectedDie(required, "Search") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.SEARCH,
+                survivorId = survivor.instanceId,
+                dieIndex = die,
+                noise = noise,
+                autoPick = false,
+            ),
+        )
+    }
 
     fun searchWithSurvivor(survivorId: String, noise: Int = 0) {
         _uiState.update { it.copy(selectedSurvivorId = survivorId) }
+        val (match, viewer) = viewerForDieChoice() ?: return
+        val survivor = viewer.survivorById(survivorId) ?: return
+        val required = DowEngine.effectiveSearch(match, viewer, survivor)
+        val die = requireSelectedDie(required, "Search") ?: return
         sendLocalAction(
             DowAction(
                 senderId = localActorId(),
                 actionType = DowActionTypes.SEARCH,
                 survivorId = survivorId,
-                dieIndex = _uiState.value.selectedDieIndex,
+                dieIndex = die,
                 noise = noise,
+                autoPick = false,
             ),
         )
     }
@@ -552,14 +634,18 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         ),
     )
 
-    fun drawScavengerGear(survivorId: String? = _uiState.value.selectedSurvivorId) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.DRAW_SCAVENGER_GEAR,
-            survivorId = survivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-        ),
-    )
+    fun drawScavengerGear(survivorId: String? = _uiState.value.selectedSurvivorId) {
+        val die = requireSelectedDie(3, "Scavenger Gear") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.DRAW_SCAVENGER_GEAR,
+                survivorId = survivorId,
+                dieIndex = die,
+                autoPick = false,
+            ),
+        )
+    }
 
     fun resolveScavengerGear(keepIndex: Int, equipImmediately: Boolean = false) = sendLocalAction(
         DowAction(
@@ -570,34 +656,49 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         ),
     )
 
-    fun barricade(entranceIndex: Int = -1) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.BARRICADE,
-            survivorId = _uiState.value.selectedSurvivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-            entranceIndex = entranceIndex,
-        ),
-    )
+    fun barricade(entranceIndex: Int = -1) {
+        val survivor = selectedSurvivor() ?: return
+        val die = requireSelectedDie(1, "Barricade") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.BARRICADE,
+                survivorId = survivor.instanceId,
+                dieIndex = die,
+                entranceIndex = entranceIndex,
+                autoPick = false,
+            ),
+        )
+    }
 
-    fun cleanWaste() = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.CLEAN_WASTE,
-            survivorId = _uiState.value.selectedSurvivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-        ),
-    )
+    fun cleanWaste() {
+        val survivor = selectedSurvivor() ?: return
+        val die = requireSelectedDie(1, "Clean Waste") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.CLEAN_WASTE,
+                survivorId = survivor.instanceId,
+                dieIndex = die,
+                autoPick = false,
+            ),
+        )
+    }
 
-    fun attract(sourceLocationId: String) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.ATTRACT,
-            survivorId = _uiState.value.selectedSurvivorId,
-            locationId = sourceLocationId,
-            dieIndex = _uiState.value.selectedDieIndex,
-        ),
-    )
+    fun attract(sourceLocationId: String) {
+        val survivor = selectedSurvivor() ?: return
+        val die = requireSelectedDie(1, "Attract") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.ATTRACT,
+                survivorId = survivor.instanceId,
+                locationId = sourceLocationId,
+                dieIndex = die,
+                autoPick = false,
+            ),
+        )
+    }
 
     fun playItem(itemId: String, targetSurvivorId: String? = null, locationId: String? = null) = sendLocalAction(
         DowAction(
@@ -606,6 +707,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             itemId = itemId,
             targetSurvivorId = targetSurvivorId,
             locationId = locationId,
+            autoPick = false,
         ),
     )
 
@@ -619,23 +721,50 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         ),
     )
 
-    fun spendFood(amount: Int, dieIndex: Int) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.SPEND_FOOD,
-            amount = amount,
-            dieIndex = dieIndex,
-        ),
-    )
+    fun spendFood(amount: Int, dieIndex: Int) {
+        val selected = _uiState.value.selectedDieIndex
+        if (selected < 0) {
+            showBanner("Spend Food: choose which Action Die to raise first (dice tray below).")
+            return
+        }
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.SPEND_FOOD,
+                amount = amount,
+                dieIndex = selected,
+                autoPick = false,
+            ),
+        )
+    }
 
-    fun useAbility(survivorId: String) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.USE_ABILITY,
-            survivorId = survivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-        ),
-    )
+    fun useAbility(survivorId: String) {
+        val survivor = selectedSurvivor()?.takeIf { it.instanceId == survivorId }
+            ?: _uiState.value.gameState?.let { match ->
+                val viewer = match.playerById(_uiState.value.viewingPlayerId) ?: match.activePlayer()
+                viewer?.survivorById(survivorId)
+            }
+        val def = survivor?.let { DowContent.survivorById(it.cardId) }
+        // A reroll ability always targets one specific unused die, even when it is free.
+        // Forwarding -1 for a zero-cost reroll leaves the engine with nothing to reroll.
+        val die = when {
+            def == null -> -1
+            def.abilityKind == DowAbilityKind.REROLL_DIE -> {
+                requireSelectedDie(1, def.name) ?: return
+            }
+            def.abilityCost > 0 -> requireSelectedDie(def.abilityCost, def.name) ?: return
+            else -> -1
+        }
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.USE_ABILITY,
+                survivorId = survivorId,
+                dieIndex = die,
+                autoPick = false,
+            ),
+        )
+    }
 
     fun handOff(fromSurvivorId: String, toSurvivorId: String, itemId: String) = sendLocalAction(
         DowAction(
@@ -699,45 +828,33 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         ),
     )
 
-    /**
-     * Interactive Crossroads Deck Drawer trigger: draws a fresh watch card when none is armed
-     * and evaluates live tabletop criteria, opening the parchment Crossroads Event Modal if met.
-     */
-    fun drawOrEvaluateCrossroadsWatch() {
-        val state = _uiState.value
-        val match = state.gameState ?: return
-        if (!isAuthoritative()) {
-            showBanner("Only the table host can draw a new Crossroads watch card.")
-            return
-        }
-        val outcome = DowEngine.drawOrEvaluateCrossroadsWatch(
-            state = match,
-            selectedSurvivorId = state.selectedSurvivorId,
-        )
-        commitOutcome(
-            outcome = outcome,
-            broadcastNearby = match.modeEnum() == GameMode.NEARBY_LOCAL,
-            onlineRoomCode = latestOnlineRoom?.roomCode,
+    fun buildImprovement() {
+        val survivor = selectedSurvivor() ?: return
+        val die = requireSelectedDie(3, "Build Improvement") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.BUILD_IMPROVEMENT,
+                survivorId = survivor.instanceId,
+                dieIndex = die,
+                autoPick = false,
+            ),
         )
     }
 
-    fun buildImprovement() = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.BUILD_IMPROVEMENT,
-            survivorId = _uiState.value.selectedSurvivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-        ),
-    )
-
-    fun containRaxxon() = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.CONTAIN_RAXXON,
-            survivorId = _uiState.value.selectedSurvivorId,
-            dieIndex = _uiState.value.selectedDieIndex,
-        ),
-    )
+    fun containRaxxon() {
+        val survivor = selectedSurvivor() ?: return
+        val die = requireSelectedDie(1, "Contain Raxxon") ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.CONTAIN_RAXXON,
+                survivorId = survivor.instanceId,
+                dieIndex = die,
+                autoPick = false,
+            ),
+        )
+    }
 
     fun endTurn() = sendLocalAction(
         DowAction(senderId = localActorId(), actionType = DowActionTypes.END_TURN),
@@ -779,12 +896,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         when (match.modeEnum()) {
             GameMode.PASS_AND_PLAY -> {
                 val outcome = DowEngine.applyAction(match, action)
-                commitOutcome(outcome, broadcastNearby = false, onlineRoomCode = null)
+                commitOutcome(outcome, broadcastNearby = false, onlineRoomCode = null, sourceAction = action)
             }
             GameMode.NEARBY_LOCAL -> {
                 if (nearbyState.value.role == NearbyRole.HOST) {
-                    val outcome = DowEngine.applyAction(match, action.copy(senderId = action.senderId.ifBlank { state.localPlayerId }))
-                    commitOutcome(outcome, broadcastNearby = true, onlineRoomCode = null)
+                    val authoritativeAction = action.copy(senderId = action.senderId.ifBlank { state.localPlayerId })
+                    val outcome = DowEngine.applyAction(match, authoritativeAction)
+                    commitOutcome(outcome, broadcastNearby = true, onlineRoomCode = null, sourceAction = authoritativeAction)
                 } else {
                     nearbyManager.sendDowActionToHost(DowStateCodec.actionToJson(action.copy(senderId = action.senderId.ifBlank { state.viewingPlayerId })))
                 }
@@ -794,8 +912,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 if (room == null) return
                 val uid = currentOnlineUser()?.uid ?: return
                 if (room.hostUid == uid) {
-                    val outcome = DowEngine.applyAction(match, action.copy(senderId = uid))
-                    commitOutcome(outcome, broadcastNearby = false, onlineRoomCode = room.roomCode)
+                    val authoritativeAction = action.copy(senderId = uid)
+                    val outcome = DowEngine.applyAction(match, authoritativeAction)
+                    commitOutcome(outcome, broadcastNearby = false, onlineRoomCode = room.roomCode, sourceAction = authoritativeAction)
                 } else {
                     viewModelScope.launch {
                         getFirestoreRepo()?.submitRawRoomAction(
@@ -815,6 +934,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         outcome: DowActionOutcome,
         broadcastNearby: Boolean,
         onlineRoomCode: String?,
+        sourceAction: DowAction? = null,
     ) {
         if (!outcome.accepted) {
             _uiState.update { it.copy(bannerMessage = outcome.errorMessage ?: "That action is not allowed.") }
@@ -825,6 +945,14 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         if (previous != null && next.sessionId == previous.sessionId) {
             next = next.copy(revision = previous.revision + 1)
         }
+        // Automatic Crossroads watch: after every accepted turn/action transition, evaluate the
+        // armed card and unfold its modal the moment DowCrossroadsEngine criteria match.
+        val autoCrossroads = maybeAdvanceCrossroadsAuto(
+            state = next,
+            selectedSurvivorId = _uiState.value.selectedSurvivorId,
+            previous = previous,
+        )
+        next = autoCrossroads.state
         var viewer = resolveViewer(next, previous)
         var curtain = buildCurtain(next, previous, viewer)
         if (next.modeEnum() == GameMode.PASS_AND_PLAY) {
@@ -846,6 +974,20 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val newRoundCrisisRevealed = next.currentCrisisId != null && !next.isOver() &&
             (previous == null || next.round > previous.round || next.currentCrisisId != previous.currentCrisisId)
         val moraleAlert = DowColonyFlowEngine.detectMoraleTargetAlert(previous, next, viewer)
+        // Skip the focus camera for the viewer's own moves: the board change is already the
+        // feedback, and a blocking overlay would eat their next tap. When a Crossroads auto-
+        // opens, the modal is the single lead for that moment, so suppress the pulse too.
+        val actedByViewer = sourceAction?.senderId == viewer
+        val focus = if (
+            next.settings.actionFocusEnabled &&
+            sourceAction != null &&
+            !actedByViewer &&
+            !(autoCrossroads.changed && next.activeCrossroads != null)
+        ) {
+            DowActionFeedback.focusFor(++focusSequence, previous, next, sourceAction)
+        } else {
+            null
+        }
         _uiState.update {
             it.copy(
                 gameState = next,
@@ -856,6 +998,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedCardIds = emptyList(),
                 lastRolls = outcome.rolls,
                 searchReveal = outcome.searchCards,
+                actionFocus = if (sourceAction != null) focus else it.actionFocus,
                 colonyReport = outcome.colonyReport,
                 starvationPenaltyReport = when {
                     next.isOver() -> null
@@ -886,6 +1029,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             if (roll.face == DowExposureFace.BITTEN.name) playSfx(BoardSfx.TRADE_REJECTED)
             else playSfx(BoardSfx.DICE_ROLL)
         }
+        DowActionFeedback.sfxFor(previous, next, sourceAction, outcome).forEach(::playSfx)
+        if (autoCrossroads.changed && autoCrossroads.triggered && BoardSfx.DOW_CROSSROADS !in
+            DowActionFeedback.sfxFor(previous, next, sourceAction, outcome)
+        ) {
+            playSfx(BoardSfx.DOW_CROSSROADS)
+        }
         if (outcome.gameEnded || next.isOver()) {
             playSfx(BoardSfx.MILESTONE_FANFARE)
             maybeEmitCompletion(next)
@@ -907,6 +1056,56 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         maybeScheduleBotTurn()
+    }
+
+    private data class AutoCrossroadsResult(
+        val state: DowGameState,
+        val changed: Boolean = false,
+        val triggered: Boolean = false,
+    )
+
+    /**
+     * Draws the turn watch card (if the turn began without one) and re-evaluates its live criteria
+     * after each action. The drawer is therefore review/history only: no player taps a Draw button.
+     */
+    private fun maybeAdvanceCrossroadsAuto(
+        state: DowGameState,
+        selectedSurvivorId: String?,
+        previous: DowGameState? = null,
+    ): AutoCrossroadsResult {
+        val authoritative = when (state.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> true
+            GameMode.NEARBY_LOCAL -> nearbyState.value.role == NearbyRole.HOST
+            GameMode.ONLINE -> {
+                val uid = currentOnlineUser()?.uid
+                uid != null && latestOnlineRoom?.hostUid == uid
+            }
+        }
+        if (!authoritative) return AutoCrossroadsResult(state)
+        if (!state.settings.crossroadsEnabled || state.isOver()) return AutoCrossroadsResult(state)
+        if (state.phaseEnum() != DowPhase.PLAYER_TURNS) return AutoCrossroadsResult(state)
+        if (state.pendingSearch != null || state.pendingExile != null || state.pendingBite != null ||
+            state.activePanic != null || state.activeCrossroads != null ||
+            state.pendingScavenge != null
+        ) {
+            return AutoCrossroadsResult(state)
+        }
+        val turnStart = previous == null ||
+            previous.round != state.round ||
+            previous.activePlayer()?.id != state.activePlayer()?.id
+        val outcome = DowEngine.drawOrEvaluateCrossroadsWatch(
+            state = state,
+            selectedSurvivorId = selectedSurvivorId,
+            drawIfMissing = turnStart,
+        )
+        if (!outcome.accepted || outcome.state == state) return AutoCrossroadsResult(state)
+        val updated = outcome.state.copy(revision = state.revision + 1)
+        val drew = updated.drawnCrossroadsId != state.drawnCrossroadsId
+        return AutoCrossroadsResult(
+            state = updated,
+            changed = true,
+            triggered = drew || updated.activeCrossroads?.cardId != state.activeCrossroads?.cardId,
+        )
     }
 
     private fun resolveViewer(next: DowGameState, previous: DowGameState?): String {
@@ -998,7 +1197,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             val action = DowBotAi.chooseNextAction(latest) ?: return@launch
             val outcome = DowEngine.applyAction(latest, action)
             if (outcome.accepted) {
-                commitOutcome(outcome, broadcastNearby = latest.modeEnum() == GameMode.NEARBY_LOCAL, onlineRoomCode = latestOnlineRoom?.roomCode)
+                commitOutcome(
+                    outcome,
+                    broadcastNearby = latest.modeEnum() == GameMode.NEARBY_LOCAL,
+                    onlineRoomCode = latestOnlineRoom?.roomCode,
+                    sourceAction = action,
+                )
             } else {
                 // Never deadlock on a malformed bot decision: end the turn / resolve the phase.
                 val fallback = when {
@@ -1016,7 +1220,14 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 if (fallback != null) {
                     val fallbackOutcome = DowEngine.applyAction(latest, fallback)
-                    if (fallbackOutcome.accepted) commitOutcome(fallbackOutcome, broadcastNearby = latest.modeEnum() == GameMode.NEARBY_LOCAL, onlineRoomCode = latestOnlineRoom?.roomCode)
+                    if (fallbackOutcome.accepted) {
+                        commitOutcome(
+                            fallbackOutcome,
+                            broadcastNearby = latest.modeEnum() == GameMode.NEARBY_LOCAL,
+                            onlineRoomCode = latestOnlineRoom?.roomCode,
+                            sourceAction = fallback,
+                        )
+                    }
                 }
             }
         }
@@ -1131,19 +1342,21 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             defaultBotDifficulty = _uiState.value.selectedBotDifficulty,
             sessionId = "dow_nearby_${UUID.randomUUID().toString().take(6)}",
         )
+        val initial = maybeAdvanceCrossroadsAuto(match, null).state
         _uiState.update {
             it.copy(
-                gameState = match,
+                gameState = initial,
                 viewingPlayerId = it.localPlayerId,
                 bannerMessage = null,
                 privacyCurtainForPlayerId = null,
                 selectedSurvivorId = null,
                 selectedLocationId = null,
-                crisisBoardOverlayRound = if (match.currentCrisisId != null) match.round else null,
+                crisisBoardOverlayRound = if (initial.currentCrisisId != null) initial.round else null,
             )
         }
         nearbyManager.updateHostMatchStatus(true)
-        nearbyManager.broadcastDowState(DowStateCodec.stateToJson(match), _uiState.value.nearbyVoiceChatEnabled)
+        nearbyManager.broadcastDowState(DowStateCodec.stateToJson(initial), _uiState.value.nearbyVoiceChatEnabled)
+        if (initial.activeCrossroads != null) playSfx(BoardSfx.DOW_CROSSROADS)
         maybeScheduleBotTurn()
     }
 
@@ -1197,6 +1410,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                                 isBotThinking = false,
                             )
                         }
+                        if (current != null) {
+                            DowActionFeedback.sfxFor(current, decoded, null, DowActionOutcome(decoded)).forEach(::playSfx)
+                        }
                         if (decoded.isOver()) maybeEmitCompletion(decoded)
                     }
                     "PLAYER_ACTION" -> {
@@ -1211,7 +1427,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                             return@collect
                         }
                         val outcome = DowEngine.applyAction(current, action)
-                        commitOutcome(outcome, broadcastNearby = true, onlineRoomCode = null)
+                        commitOutcome(outcome, broadcastNearby = true, onlineRoomCode = null, sourceAction = action)
                     }
                 }
             }
@@ -1325,28 +1541,30 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     defaultBotDifficulty = _uiState.value.selectedBotDifficulty,
                     sessionId = room.roomCode,
                 )
+                latestOnlineRoom = room.copy(status = "IN_PROGRESS", revision = match.revision, roster = seats)
+                val initial = maybeAdvanceCrossroadsAuto(match, null).state
                 repo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = "IN_PROGRESS",
-                    turnNumber = match.round,
-                    phase = match.phase,
-                    revision = match.revision,
-                    boardMap = DowStateCodec.encodeStateToFirestoreMap(match),
+                    turnNumber = initial.round,
+                    phase = initial.phase,
+                    revision = initial.revision,
+                    boardMap = DowStateCodec.encodeStateToFirestoreMap(initial),
                     updatedRoster = seats,
                 )
-                latestOnlineRoom = room.copy(status = "IN_PROGRESS", revision = match.revision, roster = seats)
+                latestOnlineRoom = room.copy(status = "IN_PROGRESS", revision = initial.revision, roster = seats)
                 onlineMemberLastSeenMs.clear()
                 val now = System.currentTimeMillis()
                 seats.filter { it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = now }
                 _uiState.update {
                     it.copy(
-                        gameState = match,
+                        gameState = initial,
                         viewingPlayerId = uid,
                         activeOnlineRoomCode = room.roomCode,
                         activeOnlineHostUid = uid,
                         isStartingOnlineMatch = false,
                         privacyCurtainForPlayerId = null,
-                        crisisBoardOverlayRound = if (match.currentCrisisId != null) match.round else null,
+                        crisisBoardOverlayRound = if (initial.currentCrisisId != null) initial.round else null,
                     )
                 }
                 startHostOnlineActionProcessor(room.roomCode)
@@ -1418,6 +1636,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 },
                 isBotThinking = false,
             )
+        }
+        if (current != null) {
+            DowActionFeedback.sfxFor(current, decoded, null, DowActionOutcome(decoded)).forEach(::playSfx)
         }
         if (room.hostUid == uid) {
             startHostOnlineActionProcessor(room.roomCode)
@@ -1498,7 +1719,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 return@forEach
             }
             val outcome = DowEngine.applyAction(current, action)
-            commitOutcome(outcome, broadcastNearby = false, onlineRoomCode = room.roomCode)
+            commitOutcome(outcome, broadcastNearby = false, onlineRoomCode = room.roomCode, sourceAction = action)
             getFirestoreRepo()?.markActionProcessed(room.roomCode, envelope.actionId)
         }
     }
@@ -1598,6 +1819,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedLocationId = null,
             )
         }
+        val resumed = maybeAdvanceCrossroadsAuto(decoded, null).state
+        if (resumed != decoded) _uiState.update { it.copy(gameState = resumed) }
         maybeScheduleBotTurn()
         return true
     }
@@ -1652,6 +1875,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 moraleTargetedExilePrompt = null,
                 lastExileVerdict = null,
                 searchReveal = emptyList(),
+                actionFocus = null,
                 isBotThinking = false,
             )
         }

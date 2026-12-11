@@ -34,6 +34,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +74,7 @@ import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.ui.components.DowActionFocusPulse
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
 import com.example.games.deadofwinter.ui.components.DowArchiveTab
 import com.example.games.deadofwinter.ui.components.DowBetrayerDockChip
@@ -84,6 +89,7 @@ import com.example.games.deadofwinter.ui.components.DowCrossroadsEventModal
 import com.example.games.deadofwinter.ui.components.DowDeckTab
 import com.example.games.deadofwinter.ui.components.DowExileVotingOverlay
 import com.example.games.deadofwinter.ui.components.DowExposureRollStrip
+import com.example.games.deadofwinter.ui.components.DowHelpTip
 import com.example.games.deadofwinter.ui.components.DowLocationInspectorDialog
 import com.example.games.deadofwinter.ui.components.DowPanicOverlay
 import com.example.games.deadofwinter.ui.components.DowPrivacyCurtainDialog
@@ -93,6 +99,7 @@ import com.example.games.deadofwinter.ui.components.DowStarvationPenaltyOverlay
 import com.example.games.deadofwinter.ui.components.DowTabletopBoardAtlas
 import com.example.games.deadofwinter.ui.components.DowTopTelemetryHud
 import com.example.games.deadofwinter.ui.components.DowVictoryOverlay
+import com.example.games.deadofwinter.viewmodel.DowActionFocus
 import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.deadofwinter.viewmodel.DowUiState
 import com.example.hub.RoomChatModalSheet
@@ -198,6 +205,11 @@ fun DowMatchWorkspaceScreen(
     // Automatically conceal the Betrayer Secret Panel whenever the active Pass-and-Play viewer changes.
     LaunchedEffect(viewer?.id, canAccessBetrayer) {
         if (!canAccessBetrayer) showBetrayerPanel = false
+    }
+
+    // A criterion match auto-unfolds the parchment event modal, even if the review drawer was open.
+    LaunchedEffect(state.activeCrossroads?.cardId) {
+        if (state.activeCrossroads != null) showCrossroadsDrawer = false
     }
 
     // Ensure a living survivor is auto-selected so Move/Search/Attack work on the very first tap.
@@ -358,6 +370,12 @@ fun DowMatchWorkspaceScreen(
                         )
                     },
                     modifier = Modifier.testTag("dow_mode_crossroads_tab"),
+                )
+                DowHelpTip(
+                    textEn = "Colony shows the shared board. Outskirts opens the six search sites. Crossroads opens the sealed watch deck and its resolved chronicle — the watch card itself is drawn and triggered automatically every turn.",
+                    textFa = "کلنی تخته مشترک را نشان می‌دهد. حومه شش مکان جست‌وجو را باز می‌کند. چهارراه دسته کارت مهروموم و تاریخچه آن را باز می‌کند — کارت نگهبان هر نوبت خودکار کشیده و فعال می‌شود.",
+                    strings = strings,
+                    testTag = "dow_board_help_tip",
                 )
                 if (canAccessBetrayer) {
                     DowBetrayerDockChip(
@@ -543,6 +561,40 @@ fun DowMatchWorkspaceScreen(
                 }
             }
         }
+
+        // Risk-like zoom/pulse focus on the location & survivor affected by the latest action.
+        val focus = uiState.actionFocus
+        var lastFocus by remember { mutableStateOf<DowActionFocus?>(null) }
+        LaunchedEffect(focus) {
+            if (focus != null) lastFocus = focus
+        }
+        AnimatedVisibility(
+            visible = focus != null && state.settings.actionFocusEnabled && !state.isOver() &&
+                uiState.privacyCurtainForPlayerId == null,
+            enter = fadeIn(tween(durationMillis = 140)),
+            exit = fadeOut(tween(durationMillis = 110)),
+        ) {
+            // Keep the last focus composed while the exit fade runs.
+            val shown = focus ?: lastFocus
+            if (shown != null) {
+                val focusOwner = shown.survivorId?.let { survivorId ->
+                    state.players.firstOrNull { player -> player.survivors.any { it.instanceId == survivorId } }
+                }
+                val focusSurvivor = focusOwner?.survivorById(shown.survivorId)
+                DowActionFocusPulse(
+                    sequence = shown.sequence,
+                    actionType = shown.actionType,
+                    labelEn = shown.labelEn,
+                    labelFa = shown.labelFa,
+                    locationId = shown.locationId,
+                    survivorId = shown.survivorId,
+                    owner = focusOwner,
+                    survivor = focusSurvivor,
+                    strings = strings,
+                    onDismiss = { viewModel.dismissActionFocus(shown.sequence) },
+                )
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -596,13 +648,14 @@ fun DowMatchWorkspaceScreen(
     }
 
     if (showCrossroadsDrawer && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
-        val canDrawWatchCard = state.modeEnum() == GameMode.PASS_AND_PLAY || isOnlineHost || isNearbyHost
+        // Private read: only the active human player's view may unfold the armed watch card.
+        val activeId = state.activePlayer()?.id
+        val canReadWatchCard = viewer != null && !viewer.isBot && activeId != null && activeId == viewer.id
         DowCrossroadsDeckDrawer(
             state = state,
             selectedSurvivorId = selectedSurvivor?.instanceId,
-            canDrawWatchCard = canDrawWatchCard,
+            canReadWatchCard = canReadWatchCard,
             strings = strings,
-            onDrawOrCheckWatch = viewModel::drawOrEvaluateCrossroadsWatch,
             onOpenTriggeredModal = { showCrossroadsDrawer = false },
             onDismiss = { showCrossroadsDrawer = false },
         )
@@ -611,8 +664,8 @@ fun DowMatchWorkspaceScreen(
     val activeCrossroads = state.activeCrossroads
     val crossroadsCard = state.activeCrossroadsCard()
     if (activeCrossroads != null && crossroadsCard != null && uiState.privacyCurtainForPlayerId == null &&
-        !showCrossroadsDrawer &&
-        (activeCrossroads.playerId == viewer?.id || state.modeEnum() == GameMode.PASS_AND_PLAY)
+        !showCrossroadsDrawer && viewer != null && !viewer.isBot &&
+        activeCrossroads.playerId == viewer.id
     ) {
         DowCrossroadsEventModal(
             card = crossroadsCard,

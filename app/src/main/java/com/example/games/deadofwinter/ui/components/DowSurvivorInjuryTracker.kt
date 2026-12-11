@@ -516,7 +516,6 @@ fun DowColonySurvivorInjuryCard(
 ) {
     val haptics = rememberBoardHaptics()
     val profile = computeInjuryProfile(survivor)
-    val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
     val name = if (strings.isPersian) def.nameFa else def.name
     val role = if (strings.isPersian) def.roleFa else def.role
     val locationName = DowBoard.nameFor(survivor.locationId, strings.isPersian)
@@ -565,20 +564,14 @@ fun DowColonySurvivorInjuryCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(standeeColor)
-                            .border(1.4.dp, BurnishedGoldBright, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = strings.digit(survivor.influence),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                            color = DeadOfWinterPalette.SnowdriftPaper,
-                        )
-                    }
+                    DowSurvivorPortraitMedallion(
+                        cardId = def.id,
+                        displayName = def.name,
+                        playerColorIndex = playerColorIndex,
+                        size = 40.dp,
+                        selected = selected,
+                        influence = survivor.influence,
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (survivor.isLeader) "★ $name" else name,

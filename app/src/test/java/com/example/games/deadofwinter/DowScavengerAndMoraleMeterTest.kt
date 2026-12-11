@@ -131,14 +131,14 @@ class DowScavengerAndMoraleMeterTest {
         assertEquals(initialDeckSize - 1, afterKeep.scavengerDeck.size)
         assertEquals(returnedId, afterKeep.scavengerDeck.last())
 
-        // Draw again using remaining die 6 (autoPick = true) and equip an equippable specialized item directly
+        // Draw again using the remaining die 6 (explicitly chosen; no silent auto-pick)
         val drawnAgainOutcome = DowEngine.applyAction(
             afterKeep,
             DowAction(
                 senderId = p1.id,
                 actionType = DowActionTypes.DRAW_SCAVENGER_GEAR,
                 survivorId = surv.instanceId,
-                autoPick = true,
+                dieIndex = 1,
             ),
         )
         assertTrue(drawnAgainOutcome.accepted)
@@ -245,7 +245,7 @@ class DowScavengerAndMoraleMeterTest {
                                 senderId = viewer.id,
                                 actionType = DowActionTypes.DRAW_SCAVENGER_GEAR,
                                 survivorId = survId,
-                                autoPick = true,
+                                dieIndex = 1,
                             ),
                         ).state
                     },

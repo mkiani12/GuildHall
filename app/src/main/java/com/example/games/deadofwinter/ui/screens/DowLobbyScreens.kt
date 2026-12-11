@@ -93,6 +93,7 @@ import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
 import com.example.games.deadofwinter.ui.components.DowArchiveTab
+import com.example.games.deadofwinter.ui.components.DowHelpTip
 import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.deadofwinter.viewmodel.DowUiState
 
@@ -353,6 +354,39 @@ private fun DowMatchSettingsContent(
                     modifier = Modifier.testTag("dow_mature_content_switch"),
                 )
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.t("Action Focus Pulse", "پالس تمرکز اقدام"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = strings.t(
+                            "Zoom & pulse the affected site and survivor after each action",
+                            "بزرگ‌نمایی و پالس مکان و بازمانده درگیر بعد از هر اقدام",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DowHelpTip(
+                    textEn = "A short Risk-like camera pulse highlights the board location and survivor touched by the latest action, including bot turns. Tap anywhere to skip it; switch this off for a completely still board.",
+                    textFa = "یک پالس کوتاه شبیه ریسک، مکان و بازمانده درگیر آخرین اقدام را برجسته می‌کند، حتی نوبت ربات‌ها. با لمس هرجا رد می‌شود؛ برای تخته کاملاً ثابت این گزینه را خاموش کنید.",
+                    strings = strings,
+                    testTag = "dow_action_focus_help_tip",
+                )
+                Spacer(Modifier.width(4.dp))
+                Switch(
+                    checked = uiState.settings.actionFocusEnabled,
+                    onCheckedChange = viewModel::setActionFocusEnabled,
+                    modifier = Modifier.testTag("dow_action_focus_switch"),
+                )
+            }
         }
     }
 
@@ -446,14 +480,23 @@ fun DowPassAndPlayLobbyScreen(
 
             // Uncluttered Match Configuration Summary Card (opens Match Settings Sheet)
             item {
-                GuildLobbySettingsSummaryCard(
-                    title = strings.t("Match Settings & Scenario", "تنظیمات مسابقه و داستان"),
-                    subtitle = strings.t("Editions, scenarios, variants, modules & rules", "نسخه‌ها، داستان‌ها، حالت‌ها و قوانین"),
-                    summaryPills = summaryPills,
-                    customizeLabel = strings.t("Customize", "سفارشی‌سازی"),
-                    summaryTestTag = "dow_pnp_settings_summary",
-                    onClick = { showSettingsSheet = true },
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    GuildLobbySettingsSummaryCard(
+                        title = strings.t("Match Settings & Scenario", "تنظیمات مسابقه و داستان"),
+                        subtitle = strings.t("Editions, scenarios, variants, modules & rules", "نسخه‌ها، داستان‌ها، حالت‌ها و قوانین"),
+                        summaryPills = summaryPills,
+                        customizeLabel = strings.t("Customize", "سفارشی‌سازی"),
+                        summaryTestTag = "dow_pnp_settings_summary",
+                        onClick = { showSettingsSheet = true },
+                    )
+                    DowHelpTip(
+                        textEn = "Choose editions, a story, variants, modules, Crossroads, and the Action Focus Pulse. Everything here is applied when you start the match.",
+                        textFa = "نسخه‌ها، داستان، حالت‌ها، ماژول‌ها، چهارراه و پالس تمرکز اقدام را انتخاب کنید. همه این‌ها هنگام شروع مسابقه اعمال می‌شوند.",
+                        strings = strings,
+                        testTag = "dow_pnp_config_help_tip",
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp),
+                    )
+                }
             }
 
             // Player Seats Header
@@ -482,6 +525,13 @@ fun DowPassAndPlayLobbyScreen(
                             Spacer(Modifier.width(4.dp))
                             Text(strings.t("Add Player", "افزودن بازیکن"))
                         }
+                        Spacer(Modifier.width(6.dp))
+                        DowHelpTip(
+                            textEn = "Adds a fifth seat. Tap the Smart Bot badge on a seat to switch it between a human hot-seat player and a bot.",
+                            textFa = "صندلی پنجم را اضافه می‌کند. برای تغییر بین بازیکن انسانی و ربات، نشان ربات روی صندلی را لمس کنید.",
+                            strings = strings,
+                            testTag = "dow_pnp_add_help_tip",
+                        )
                     }
                 }
             }
@@ -753,19 +803,35 @@ fun DowNearbyLobbyScreen(
                         Spacer(Modifier.width(6.dp))
                         Text(strings.t("Find Table", "جست‌وجوی میز"))
                     }
+
+                    DowHelpTip(
+                        textEn = "Host Table opens a local Wi-Fi/Bluetooth room on this device. Find Table scans for nearby hosts. The host starts the match once seats are filled.",
+                        textFa = "میزبانی میز یک اتاق محلی وای‌فای/بلوتوث روی این دستگاه باز می‌کند. جست‌وجوی میز میزبان‌های نزدیک را پیدا می‌کند. میزبان پس از پر شدن صندلی‌ها بازی را شروع می‌کند.",
+                        strings = strings,
+                        testTag = "dow_nearby_mode_help_tip",
+                    )
                 }
             }
 
             // Compact Settings & Voice Policy Summary Card
             item {
-                GuildLobbySettingsSummaryCard(
-                    title = strings.t("Table Settings & Voice Policy", "تنظیمات میز و گفتگو"),
-                    subtitle = strings.t("Scenario, editions, voice chat & prep stage", "داستان، نسخه‌ها، چت صوتی و آماده‌سازی"),
-                    summaryPills = summaryPills,
-                    customizeLabel = if (isHost) strings.t("Customize", "سفارشی‌سازی") else strings.t("View", "مشاهده"),
-                    summaryTestTag = "dow_nearby_settings_summary",
-                    onClick = { showSettingsSheet = true },
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    GuildLobbySettingsSummaryCard(
+                        title = strings.t("Table Settings & Voice Policy", "تنظیمات میز و گفتگو"),
+                        subtitle = strings.t("Scenario, editions, voice chat & prep stage", "داستان، نسخه‌ها، چت صوتی و آماده‌سازی"),
+                        summaryPills = summaryPills,
+                        customizeLabel = if (isHost) strings.t("Customize", "سفارشی‌سازی") else strings.t("View", "مشاهده"),
+                        summaryTestTag = "dow_nearby_settings_summary",
+                        onClick = { showSettingsSheet = true },
+                    )
+                    DowHelpTip(
+                        textEn = "Host-only settings: scenario, editions, modules and voice policy. Guests can review the same configuration before the match begins.",
+                        textFa = "تنظیمات مخصوص میزبان: داستان، نسخه‌ها، ماژول‌ها و سیاست صدا. مهمان‌ها می‌توانند پیش از شروع همان تنظیمات را ببینند.",
+                        strings = strings,
+                        testTag = "dow_nearby_config_help_tip",
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp),
+                    )
+                }
             }
 
             if (nearbyState.statusMessage.isNotBlank()) {
@@ -856,6 +922,13 @@ fun DowNearbyLobbyScreen(
                                 Spacer(Modifier.width(4.dp))
                                 Text(strings.t("Add Bot", "افزودن ربات"))
                             }
+                            Spacer(Modifier.width(6.dp))
+                            DowHelpTip(
+                                textEn = "Seats an AI survivor. Bots use the selected difficulty and act automatically on their turns.",
+                                textFa = "یک بازمانده هوش مصنوعی اضافه می‌کند. ربات‌ها از سختی انتخابی استفاده می‌کنند و در نوبت خودکار عمل می‌کنند.",
+                                strings = strings,
+                                testTag = "dow_nearby_add_help_tip",
+                            )
                         }
                     }
                 }
