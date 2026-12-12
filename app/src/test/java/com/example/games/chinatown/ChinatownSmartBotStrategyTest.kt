@@ -19,6 +19,7 @@ import com.example.games.chinatown.model.PlayerAction
 import com.example.games.chinatown.model.TradeOffer
 import com.example.games.chinatown.model.TradeOfferIntent
 import com.example.games.chinatown.model.TradeStatus
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -350,12 +351,14 @@ class ChinatownSmartBotStrategyTest {
                 LobbySeat("b1", "Bot1", 1, ready = true, isBot = true, botDifficulty = rotated[1].name),
                 LobbySeat("b2", "Bot2", 2, ready = true, isBot = true, botDifficulty = rotated[2].name),
             )
+            val matchSeed = 7_000L + matchIdx * 131L
             var state = ChinatownEngine.createNewGame(
                 sessionId = "bench_$matchIdx",
                 mode = GameMode.PASS_AND_PLAY,
                 seats = seats,
-                seed = 7_000L + matchIdx * 131L,
+                seed = matchSeed,
             )
+            val botRng = Random(matchSeed)
 
             var steps = 0
             while (state.phaseEnum() != GamePhase.GAME_OVER && steps < 400) {
@@ -363,7 +366,7 @@ class ChinatownSmartBotStrategyTest {
                 for (player in state.players) {
                     val act = ChinatownSmartBotEngine.nextActionForBot(state, player.id)
                     if (act != null) {
-                        state = ChinatownEngine.applyAction(state, act).getOrThrow()
+                        state = ChinatownEngine.applyAction(state, act, botRng).getOrThrow()
                         progressed = true
                         break
                     }
