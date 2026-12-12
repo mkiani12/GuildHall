@@ -355,32 +355,53 @@ fun DowColonyHubScreen(
                                 for (r in 1..roundsTotal) {
                                     val isCurrent = r == state.round
                                     val isPast = r < state.round
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(if (isCurrent) 20.dp else 16.dp)
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(
-                                                when {
-                                                    isCurrent -> BurnishedGoldBright
-                                                    isPast -> DeadOfWinterPalette.GlacierIceDeep.copy(alpha = 0.72f)
-                                                    else -> DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.65f)
-                                                },
-                                            )
-                                            .border(
-                                                width = if (isCurrent) 1.4.dp else 0.7.dp,
-                                                color = if (isCurrent) DeadOfWinterPalette.WeatheredInk else DeadOfWinterPalette.FrostTableBorder,
-                                                shape = RoundedCornerShape(5.dp),
-                                            ),
-                                        contentAlignment = Alignment.Center,
+                                    // The number lives under its bar so the bar can never cover it.
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(1.dp),
                                     ) {
+                                        // A fixed-height slot keeps every number on the same baseline
+                                        // even though the current round's bar is taller.
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(20.dp),
+                                            contentAlignment = Alignment.BottomCenter,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(if (isCurrent) 20.dp else 16.dp)
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(
+                                                        when {
+                                                            isCurrent -> BurnishedGoldBright
+                                                            isPast -> DeadOfWinterPalette.GlacierIceDeep.copy(alpha = 0.72f)
+                                                            else -> DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.65f)
+                                                        },
+                                                    )
+                                                    .border(
+                                                        width = if (isCurrent) 1.4.dp else 0.7.dp,
+                                                        color = if (isCurrent) DeadOfWinterPalette.WeatheredInk else DeadOfWinterPalette.FrostTableBorder,
+                                                        shape = RoundedCornerShape(5.dp),
+                                                    ),
+                                            )
+                                        }
                                         Text(
                                             text = strings.digit(r),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontSize = 9.sp,
+                                                lineHeight = 10.sp,
                                                 fontWeight = if (isCurrent) FontWeight.Black else FontWeight.SemiBold,
                                             ),
-                                            color = if (isCurrent) DeadOfWinterPalette.WeatheredInk else DeadOfWinterPalette.SnowdriftPaper,
+                                            color = when {
+                                                isCurrent -> BurnishedGoldBright
+                                                isPast -> DeadOfWinterPalette.GlacierIce
+                                                else -> DeadOfWinterPalette.SnowdriftPaper.copy(alpha = 0.8f)
+                                            },
+                                            maxLines = 1,
+                                            modifier = Modifier.testTag("dow_colony_round_$r"),
                                         )
                                     }
                                 }
