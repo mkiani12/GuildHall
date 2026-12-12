@@ -1,6 +1,9 @@
 package com.example.core.ui
 
 import com.example.core.theme.HubPalette
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,6 +14,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -759,5 +772,127 @@ fun LeaveTableConfirmDialog(
         },
     )
 }
+
+/**
+ * Smooth rolling odometer counter for scores, cash, morale, tricks, and telemetry readouts.
+ * Slides digits upward when increasing and downward when decreasing without layout jitter.
+ */
+@Composable
+fun GuildAnimatedCounterText(
+    numericValue: Int,
+    formattedText: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign? = null,
+    maxLines: Int = 1,
+) {
+    AnimatedContent(
+        targetState = numericValue to formattedText,
+        transitionSpec = {
+            val increasing = targetState.first >= initialState.first
+            val enter = slideInVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            ) { height -> if (increasing) height / 2 else -height / 2 } + fadeIn(tween(150))
+            val exit = slideOutVertically(
+                animationSpec = tween(140, easing = FastOutSlowInEasing),
+            ) { height -> if (increasing) -height / 2 else height / 2 } + fadeOut(tween(120))
+            (enter togetherWith exit).using(SizeTransform(clip = false))
+        },
+        contentKey = { it.second },
+        modifier = modifier,
+        label = "guild_animated_counter",
+    ) { (_, label) ->
+        Text(
+            text = label,
+            style = style,
+            color = color,
+            textAlign = textAlign,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Crisp staggered entrance animation for Hub showcase cards, launcher tiles, and list items.
+ * Runs purely on GPU graphicsLayer (alpha + translationY + subtle scale) on initial composition.
+ */
+@Composable
+fun GuildStaggeredReveal(
+    index: Int,
+    modifier: Modifier = Modifier,
+    stepDelayMs: Int = 38,
+    maxDelayMs: Int = 220,
+    slideDistancePx: Float = 20f,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        val delayMs = (index.coerceAtLeast(0) * stepDelayMs).coerceAtMost(maxDelayMs)
+        if (delayMs > 0) delay(delayMs.toLong())
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.84f,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+    }
+    Box(
+        modifier = modifier.graphicsLayer {
+            val p = progress.value.coerceIn(0f, 1.05f)
+            alpha = p.coerceIn(0f, 1f)
+            translationY = (1f - p) * slideDistancePx
+            val s = 0.975f + 0.025f * p
+            scaleX = s
+            scaleY = s
+        },
+        content = content,
+    )
+}
+
+/**
+ * Tactile spring pop-pulse wrapper that subtly bounces once whenever [triggerKey] changes
+ * (e.g., when a trump suit locks in, Hearts breaks, a trick tally increments, or a combo updates).
+ */
+@Composable
+fun GuildChangePopBox(
+    triggerKey: Any?,
+    modifier: Modifier = Modifier,
+    peakScale: Float = 1.12f,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val scaleAnim = remember { Animatable(1f) }
+    val initialized = remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(triggerKey) {
+        if (!initialized.value) {
+            initialized.value = true
+            return@LaunchedEffect
+        }
+        scaleAnim.snapTo(peakScale)
+        scaleAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+        )
+    }
+    Box(
+        modifier = modifier.graphicsLayer {
+            val s = scaleAnim.value
+            scaleX = s
+            scaleY = s
+        },
+        contentAlignment = contentAlignment,
+        content = content,
+    )
+}
+
 
 

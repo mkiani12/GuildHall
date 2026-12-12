@@ -1,5 +1,6 @@
 package com.example.games.shelem.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -9,6 +10,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import com.example.core.ui.GuildAnimatedCounterText
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -193,17 +196,23 @@ fun ShelemContractRiskRibbon(
     val doubleLive = state.isDoublePenaltyLive()
     val doubleEligible = state.isDoublePenaltyEligible()
 
+    val ribbonBorderColor by animateColorAsState(
+        targetValue = when {
+            doubleLive -> ShelemPalette.DoubleNegDanger
+            brokenLive -> ShelemPalette.DoubleNegWarn
+            else -> ShelemPalette.HudPillBorder
+        },
+        animationSpec = tween(280),
+        label = "shelem_ribbon_border",
+    )
+
     Surface(
         onClick = onOpenScoreboard,
         shape = RoundedCornerShape(16.dp),
         color = ShelemPalette.HudPillDark,
         border = BorderStroke(
-            width = if (doubleLive || brokenLive) 1.4.dp else 1.dp,
-            color = when {
-                doubleLive -> ShelemPalette.DoubleNegDanger
-                brokenLive -> ShelemPalette.DoubleNegWarn
-                else -> ShelemPalette.HudPillBorder
-            },
+            width = if (doubleLive || brokenLive) 1.5.dp else 1.dp,
+            color = ribbonBorderColor,
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -246,15 +255,16 @@ fun ShelemContractRiskRibbon(
                             )
                         }
                     }
-                    Text(
-                        text = strings.digits(sides.left.headline),
+                    GuildAnimatedCounterText(
+                        numericValue = sides.left.headline,
+                        formattedText = strings.digits(sides.left.headline),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                         color = if (leftFrozen) ShelemPalette.FrozenIceAccent else IvoryCardSurface,
-                        maxLines = 1,
                     )
                 }
 
                 // Center Contract + Trump + Target pill
+                GuildChangePopBox(triggerKey = "${trump?.name}_${guide.bid}_${guide.slam}") {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = ShelemPalette.RoyalCarpetBase.copy(alpha = 0.88f),
@@ -320,6 +330,7 @@ fun ShelemContractRiskRibbon(
                         }
                     }
                 }
+                }
 
                 // Right standing pill
                 val rightFrozen = !state.usesIndividualScores() && state.isTeamFrozen(1)
@@ -350,42 +361,45 @@ fun ShelemContractRiskRibbon(
                             maxLines = 1,
                         )
                     }
-                    Text(
-                        text = strings.digits(sides.right.headline),
+                    GuildAnimatedCounterText(
+                        numericValue = sides.right.headline,
+                        formattedText = strings.digits(sides.right.headline),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                         color = if (rightFrozen) ShelemPalette.FrozenIceAccent else IvoryCardSurface,
-                        maxLines = 1,
                     )
                 }
             }
 
             // Live In-Hand Collected Points Telemetry Bar
             if (showLiveHandScores) {
+                val liveBarBg by animateColorAsState(
+                    targetValue = when {
+                        doubleLive -> ShelemPalette.AlertDoubleBg.copy(alpha = 0.85f)
+                        brokenLive -> ShelemPalette.AlertBrokenBg.copy(alpha = 0.82f)
+                        else -> ShelemPalette.RoyalCarpetBase.copy(alpha = 0.78f)
+                    },
+                    animationSpec = tween(260),
+                    label = "shelem_live_hand_bg",
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(9.dp))
-                        .background(
-                            when {
-                                doubleLive -> ShelemPalette.AlertDoubleBg.copy(alpha = 0.85f)
-                                brokenLive -> ShelemPalette.AlertBrokenBg.copy(alpha = 0.82f)
-                                else -> ShelemPalette.RoyalCarpetBase.copy(alpha = 0.78f)
-                            },
-                        )
+                        .background(liveBarBg)
                         .padding(horizontal = 9.dp, vertical = 3.dp)
                         .testTag("shelem_live_hand_scores"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = if (strings.isPersian) {
+                    GuildAnimatedCounterText(
+                        numericValue = liveDeclaring,
+                        formattedText = if (strings.isPersian) {
                             "امتیاز دست حاکم: ${strings.digits(liveDeclaring)}"
                         } else {
                             "Hand Decl: $liveDeclaring"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
                         color = ShelemPalette.DeclarerCrownGold,
-                        maxLines = 1,
                     )
 
                     val statusBadge = when {
@@ -394,12 +408,14 @@ fun ShelemContractRiskRibbon(
                         else -> null
                     }
                     if (statusBadge != null) {
-                        Text(
-                            text = statusBadge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
-                            color = if (doubleLive) ShelemPalette.LegalGlowGold else ShelemPalette.DoubleNegWarn,
-                            maxLines = 1,
-                        )
+                        GuildChangePopBox(triggerKey = statusBadge, peakScale = 1.18f) {
+                            Text(
+                                text = statusBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
+                                color = if (doubleLive) ShelemPalette.LegalGlowGold else ShelemPalette.DoubleNegWarn,
+                                maxLines = 1,
+                            )
+                        }
                     }
 
                     val defLabel = if (doubleEligible && doubleThreshold > 0) {
@@ -415,15 +431,15 @@ fun ShelemContractRiskRibbon(
                             "Def: $liveDefending / $breakThreshold"
                         }
                     }
-                    Text(
-                        text = defLabel,
+                    GuildAnimatedCounterText(
+                        numericValue = liveDefending,
+                        formattedText = defLabel,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
                         color = when {
                             doubleLive -> ShelemPalette.DoubleNegDanger
                             brokenLive -> ShelemPalette.DoubleNegWarn
                             else -> ShelemPalette.PartnerEmerald
                         },
-                        maxLines = 1,
                     )
                 }
             }

@@ -1,10 +1,20 @@
 package com.example.hub
 
 import com.example.core.theme.HubPalette
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import com.example.core.ui.GuildStaggeredReveal
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -296,7 +306,24 @@ fun GuildHallHomeScreen(
     ) { _ ->
         TabletopAtmosphereBackground {
             Box(modifier = Modifier.fillMaxSize()) {
-                when (selectedTab) {
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        val movingRight = targetState > initialState
+                        val enter = slideInHorizontally(
+                            animationSpec = tween(240, easing = FastOutSlowInEasing),
+                        ) { width -> if (movingRight) width / 12 else -width / 12 } +
+                            fadeIn(tween(220))
+                        val exit = slideOutHorizontally(
+                            animationSpec = tween(190, easing = FastOutSlowInEasing),
+                        ) { width -> if (movingRight) -width / 14 else width / 14 } +
+                            fadeOut(tween(160))
+                        (enter togetherWith exit).using(SizeTransform(clip = false))
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "guild_hub_tab_transition",
+                ) { activeTab ->
+                when (activeTab) {
                     1 -> {
                         DailyMissionsTabScreen(
                             state = dailyMissionsState,
@@ -516,18 +543,35 @@ fun GuildHallHomeScreen(
                                 )
 
                                 // 5. Full-Bleed Collector's Box Game Showcase Shelves
-                                filteredCategories.forEach { category ->
-                                    val games = GameCatalog.gamesInCategory(category)
-                                    if (games.isNotEmpty()) {
-                                        CategoryShelfSection(
-                                            category = category,
-                                            games = games,
-                                            onOpenGame = { gameId ->
-                                                haptics.cardTap()
-                                                onOpenGame(gameId)
-                                            },
-                                            modifier = Modifier.padding(horizontal = 16.dp),
-                                        )
+                                AnimatedContent(
+                                    targetState = selectedCategoryId to filteredCategories,
+                                    transitionSpec = {
+                                        (fadeIn(tween(220)) togetherWith fadeOut(tween(150)))
+                                            .using(SizeTransform(clip = false))
+                                    },
+                                    contentKey = { it.first ?: "all_categories" },
+                                    label = "guild_category_filter_shelf",
+                                ) { (_, categoriesToShow) ->
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        categoriesToShow.forEachIndexed { idx, category ->
+                                            val games = GameCatalog.gamesInCategory(category)
+                                            if (games.isNotEmpty()) {
+                                                GuildStaggeredReveal(index = idx, stepDelayMs = 45) {
+                                                    CategoryShelfSection(
+                                                        category = category,
+                                                        games = games,
+                                                        onOpenGame = { gameId ->
+                                                            haptics.cardTap()
+                                                            onOpenGame(gameId)
+                                                        },
+                                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
 
@@ -540,6 +584,7 @@ fun GuildHallHomeScreen(
                             }
                         }
                     }
+                }
                 }
 
                 // Floating Sculpted Obsidian-and-Brass Bottom Navigation Dock

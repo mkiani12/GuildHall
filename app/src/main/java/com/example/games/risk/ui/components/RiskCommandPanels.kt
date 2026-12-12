@@ -1,7 +1,16 @@
 package com.example.games.risk.ui.components
 
 import com.example.core.theme.RiskPalette
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -196,11 +205,13 @@ fun RiskTopWarHud(
                 }
 
                 if (active != null) {
-                    PixelAvatarMedallion(
-                        avatarId = active.avatarId,
-                        ringColor = factionColor,
-                        size = 32.dp,
-                    )
+                    GuildChangePopBox(triggerKey = active.id, peakScale = 1.12f) {
+                        PixelAvatarMedallion(
+                            avatarId = active.avatarId,
+                            ringColor = factionColor,
+                            size = 32.dp,
+                        )
+                    }
                     Column(
                         modifier = Modifier.widthIn(min = 110.dp, max = 210.dp),
                     ) {
@@ -216,26 +227,39 @@ fun RiskTopWarHud(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = factionColor,
-                            ) {
-                                Text(
-                                    text = riskFactionName(active.colorIndex, strings.isPersian),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    color = IvoryCardSurface,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                )
+                            GuildChangePopBox(triggerKey = active.colorIndex, peakScale = 1.12f) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = factionColor,
+                                ) {
+                                    Text(
+                                        text = riskFactionName(active.colorIndex, strings.isPersian),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        color = IvoryCardSurface,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    )
+                                }
                             }
                         }
-                        Text(
-                            text = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = BurnishedGoldBright,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        val statusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}"
+                        AnimatedContent(
+                            targetState = statusLine,
+                            transitionSpec = {
+                                (slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(160)) togetherWith
+                                    slideOutVertically(tween(130)) { -it / 3 } + fadeOut(tween(110)))
+                                    .using(SizeTransform(clip = false))
+                            },
+                            label = "risk_landscape_status_line",
+                        ) { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = BurnishedGoldBright,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -247,14 +271,16 @@ fun RiskTopWarHud(
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HudPillChip(
-                        icon = Icons.Default.Style,
-                        label = "${strings.cardsLabel} (${strings.digits(myCardsCount)})",
-                        highlighted = mustTradeCards,
-                        accent = if (mustTradeCards) LacquerRed else BurnishedGold,
-                        onClick = onOpenCards,
-                        testTag = "risk_hud_cards_btn",
-                    )
+                    GuildChangePopBox(triggerKey = "${myCardsCount}_$mustTradeCards", peakScale = 1.1f) {
+                        HudPillChip(
+                            icon = Icons.Default.Style,
+                            label = "${strings.cardsLabel} (${strings.digits(myCardsCount)})",
+                            highlighted = mustTradeCards,
+                            accent = if (mustTradeCards) LacquerRed else BurnishedGold,
+                            onClick = onOpenCards,
+                            testTag = "risk_hud_cards_btn",
+                        )
+                    }
                     if (state.hasTroopSupplyLimit() && supplySubject != null) {
                         val deployedCount = state.totalDeployedTroops(supplySubject.id)
                         val atSupplyCap = state.remainingTroopSupplyOnBoard(supplySubject.id) <= 0
@@ -337,11 +363,13 @@ fun RiskTopWarHud(
                     }
 
                     if (active != null) {
-                        PixelAvatarMedallion(
-                            avatarId = active.avatarId,
-                            ringColor = factionColor,
-                            size = 34.dp,
-                        )
+                        GuildChangePopBox(triggerKey = active.id, peakScale = 1.12f) {
+                            PixelAvatarMedallion(
+                                avatarId = active.avatarId,
+                                ringColor = factionColor,
+                                size = 34.dp,
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -355,26 +383,39 @@ fun RiskTopWarHud(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = factionColor,
-                                ) {
-                                    Text(
-                                        text = riskFactionName(active.colorIndex, strings.isPersian),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = IvoryCardSurface,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                    )
+                                GuildChangePopBox(triggerKey = active.colorIndex, peakScale = 1.12f) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = factionColor,
+                                    ) {
+                                        Text(
+                                            text = riskFactionName(active.colorIndex, strings.isPersian),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = IvoryCardSurface,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        )
+                                    }
                                 }
                             }
-                            Text(
-                                text = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BurnishedGoldBright,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            val portraitStatusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}"
+                            AnimatedContent(
+                                targetState = portraitStatusLine,
+                                transitionSpec = {
+                                    (slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(160)) togetherWith
+                                        slideOutVertically(tween(130)) { -it / 3 } + fadeOut(tween(110)))
+                                        .using(SizeTransform(clip = false))
+                                },
+                                label = "risk_portrait_status_line",
+                            ) { line ->
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BurnishedGoldBright,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     } else {
                         Spacer(Modifier.weight(1f))

@@ -1,6 +1,15 @@
 package com.example.games.deadofwinter.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -370,59 +379,75 @@ fun DowMatchWorkspaceScreen(
             ) {
                 val isWide = maxWidth >= 720.dp
                 val primaryBoardContent: @Composable (Modifier) -> Unit = { boardMod ->
-                    if (boardViewMode == DowBoardViewMode.COLONY_HUB) {
-                        DowColonyHubScreen(
-                            state = state,
-                            viewer = viewer,
-                            selectedSurvivor = selectedSurvivor,
-                            isMyTurn = isMyTurn,
-                            selectedDieIndex = uiState.selectedDieIndex,
-                            selectedDieValue = selectedDieVal,
-                            strings = strings,
-                            onSelectSurvivor = viewModel::selectSurvivor,
-                            onInspectLocation = { locId ->
-                                viewModel.selectLocation(locId)
-                                inspectedLocationId = locId
-                            },
-                            onOpenOuterLocations = { boardViewMode = DowBoardViewMode.OUTER_LOCATIONS },
-                            onOpenCrossroadsDrawer = { showCrossroadsDrawer = true },
-                            onOpenCrisisTab = { manualCrisisOverlayOpen = true },
-                            onCleanWaste = viewModel::cleanWaste,
-                            onBarricadeColony = { doorIdx -> viewModel.barricade(doorIdx) },
-                            onAttackColonyZombie = viewModel::attackZombie,
-                            onSpendFood = viewModel::spendFood,
-                            onUseAbility = viewModel::useAbility,
-                            onBuildImprovement = viewModel::buildImprovement,
-                            onContainRaxxon = viewModel::containRaxxon,
-                            onEndTurn = viewModel::endTurn,
-                            onResolveColonyPhase = viewModel::resolveColonyPhase,
-                            onOpenExileCouncil = {
-                                manualExileOverlayOpen = true
-                                viewModel.setManualExileOverlayOpen(true)
-                            },
-                            onToggleRest = viewModel::toggleSurvivorRest,
-                            onOpenPanicDeck = { manualPanicOverlayOpen = true },
-                            onPlayFoodCard = { itemId -> viewModel.playItem(itemId) },
-                            onSearchAtLocation = { survId, noise -> viewModel.searchWithSurvivor(survId, noise) },
-                            onDrawScavengerGear = { survId -> viewModel.drawScavengerGear(survId) },
-                            compactDrawersByDefault = true,
-                            modifier = boardMod,
-                        )
-                    } else {
-                        DowTabletopBoardAtlas(
-                            state = state,
-                            selectedSurvivorId = selectedSurvivor?.instanceId,
-                            selectedLocationId = inspectedLocationId ?: uiState.selectedLocationId,
-                            strings = strings,
-                            onSelectLocation = { locId ->
-                                viewModel.selectLocation(locId)
-                                inspectedLocationId = locId
-                            },
-                            onSelectSurvivor = viewModel::selectSurvivor,
-                            onOpenCrisis = { manualCrisisOverlayOpen = true },
-                            highlightedLocationIds = uiState.activeBotBeat?.highlightedLocationIds().orEmpty(),
-                            modifier = boardMod,
-                        )
+                    AnimatedContent(
+                        targetState = boardViewMode,
+                        transitionSpec = {
+                            val toOuter = targetState == DowBoardViewMode.OUTER_LOCATIONS
+                            val enter = slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { w ->
+                                if (toOuter) w / 10 else -w / 10
+                            } + fadeIn(tween(210))
+                            val exit = slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { w ->
+                                if (toOuter) -w / 12 else w / 12
+                            } + fadeOut(tween(150))
+                            (enter togetherWith exit).using(SizeTransform(clip = false))
+                        },
+                        modifier = boardMod,
+                        label = "dow_board_view_switch",
+                    ) { mode ->
+                        if (mode == DowBoardViewMode.COLONY_HUB) {
+                            DowColonyHubScreen(
+                                state = state,
+                                viewer = viewer,
+                                selectedSurvivor = selectedSurvivor,
+                                isMyTurn = isMyTurn,
+                                selectedDieIndex = uiState.selectedDieIndex,
+                                selectedDieValue = selectedDieVal,
+                                strings = strings,
+                                onSelectSurvivor = viewModel::selectSurvivor,
+                                onInspectLocation = { locId ->
+                                    viewModel.selectLocation(locId)
+                                    inspectedLocationId = locId
+                                },
+                                onOpenOuterLocations = { boardViewMode = DowBoardViewMode.OUTER_LOCATIONS },
+                                onOpenCrossroadsDrawer = { showCrossroadsDrawer = true },
+                                onOpenCrisisTab = { manualCrisisOverlayOpen = true },
+                                onCleanWaste = viewModel::cleanWaste,
+                                onBarricadeColony = { doorIdx -> viewModel.barricade(doorIdx) },
+                                onAttackColonyZombie = viewModel::attackZombie,
+                                onSpendFood = viewModel::spendFood,
+                                onUseAbility = viewModel::useAbility,
+                                onBuildImprovement = viewModel::buildImprovement,
+                                onContainRaxxon = viewModel::containRaxxon,
+                                onEndTurn = viewModel::endTurn,
+                                onResolveColonyPhase = viewModel::resolveColonyPhase,
+                                onOpenExileCouncil = {
+                                    manualExileOverlayOpen = true
+                                    viewModel.setManualExileOverlayOpen(true)
+                                },
+                                onToggleRest = viewModel::toggleSurvivorRest,
+                                onOpenPanicDeck = { manualPanicOverlayOpen = true },
+                                onPlayFoodCard = { itemId -> viewModel.playItem(itemId) },
+                                onSearchAtLocation = { survId, noise -> viewModel.searchWithSurvivor(survId, noise) },
+                                onDrawScavengerGear = { survId -> viewModel.drawScavengerGear(survId) },
+                                compactDrawersByDefault = true,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            DowTabletopBoardAtlas(
+                                state = state,
+                                selectedSurvivorId = selectedSurvivor?.instanceId,
+                                selectedLocationId = inspectedLocationId ?: uiState.selectedLocationId,
+                                strings = strings,
+                                onSelectLocation = { locId ->
+                                    viewModel.selectLocation(locId)
+                                    inspectedLocationId = locId
+                                },
+                                onSelectSurvivor = viewModel::selectSurvivor,
+                                onOpenCrisis = { manualCrisisOverlayOpen = true },
+                                highlightedLocationIds = uiState.activeBotBeat?.highlightedLocationIds().orEmpty(),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
 

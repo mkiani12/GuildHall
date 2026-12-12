@@ -89,6 +89,8 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.OnBurnishedGold
 import com.example.core.theme.WarmSepiaSubtext
 import com.example.core.theme.clanColor
+import com.example.core.ui.GuildAnimatedCounterText
+import com.example.core.ui.GuildChangePopBox
 import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.GamePhase
@@ -405,36 +407,31 @@ private fun PlayerDashboardSeatCard(
                             tint = if (isActiveTurn) BurnishedGoldBright else BurnishedGold,
                             modifier = Modifier.size(12.dp),
                         )
-                        AnimatedContent(
-                            targetState = player.cash,
-                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                            label = "playerCashCounter",
-                        ) { cashValue ->
+                        GuildAnimatedCounterText(
+                            numericValue = player.cash,
+                            formattedText = strings.formatUsd(player.cash),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = if (isActiveTurn) 12.sp else 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = if (isActiveTurn) BurnishedGoldBright else ChinatownPalette.Amber_FFE5C478,
+                        )
+                    }
+
+                    if (isActiveTurn && projectedIncome > 0) {
+                        GuildChangePopBox(triggerKey = projectedIncome, peakScale = 1.14f) {
                             Text(
-                                text = strings.formatUsd(cashValue),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = if (isActiveTurn) 12.sp else 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
+                                text = "+${strings.formatShortUsd(projectedIncome)}${strings.perYearSuffix}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                 ),
-                                color = if (isActiveTurn) BurnishedGoldBright else ChinatownPalette.Amber_FFE5C478,
+                                color = ChinatownPalette.Emerald_FF7BE0B8,
                                 maxLines = 1,
                                 softWrap = false,
                             )
                         }
-                    }
-
-                    if (isActiveTurn && projectedIncome > 0) {
-                        Text(
-                            text = "+${strings.formatShortUsd(projectedIncome)}${strings.perYearSuffix}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = ChinatownPalette.Emerald_FF7BE0B8,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
                 }
             }

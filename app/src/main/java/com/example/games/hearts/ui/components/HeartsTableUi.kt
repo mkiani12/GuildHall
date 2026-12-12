@@ -1,5 +1,6 @@
 package com.example.games.hearts.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -9,6 +10,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import com.example.core.ui.GuildAnimatedCounterText
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -187,13 +190,29 @@ fun HeartsScoreRibbon(
     val leader = remember(state.players) { state.standingsOrder().firstOrNull() }
     val broken = state.heartsBroken
 
+    val ribbonBorder by animateColorAsState(
+        targetValue = if (broken) HeartsPalette.HeartsBrokenAccent else HeartsPalette.HudPillBorder,
+        animationSpec = tween(280),
+        label = "hearts_ribbon_border",
+    )
+    val brokenPulse = rememberInfiniteTransition(label = "hearts_broken_heartbeat")
+    val brokenHeartScale by brokenPulse.animateFloat(
+        initialValue = 1f,
+        targetValue = if (broken) 1.14f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(720, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "hearts_broken_icon_scale",
+    )
+
     Surface(
         onClick = onOpenScoreboard,
         shape = RoundedCornerShape(16.dp),
         color = HeartsPalette.HudPillDark,
         border = BorderStroke(
-            width = if (broken) 1.4.dp else 1.dp,
-            color = if (broken) HeartsPalette.HeartsBrokenAccent else HeartsPalette.HudPillBorder,
+            width = if (broken) 1.5.dp else 1.dp,
+            color = ribbonBorder,
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -223,8 +242,9 @@ fun HeartsScoreRibbon(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = if (leader != null) {
+                    GuildAnimatedCounterText(
+                        numericValue = leader?.totalScore ?: 0,
+                        formattedText = if (leader != null) {
                             if (strings.isPersian) {
                                 "پیشتاز: ${leader.name} (${strings.digits(leader.totalScore)})"
                             } else {
@@ -235,75 +255,87 @@ fun HeartsScoreRibbon(
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, fontSize = 13.sp),
                         color = IvoryCardSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
                 // Center: Hearts Broken / Closed Status Pill
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (broken) HeartsPalette.HeartsBrokenBg else HeartsPalette.HudPillChip,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (broken) HeartsPalette.HeartsBrokenAccent else ShelemPalette.FiligreeGold.copy(alpha = 0.55f),
-                    ),
-                    modifier = Modifier.testTag("hearts_broken_badge"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                GuildChangePopBox(triggerKey = broken, peakScale = 1.18f) {
+                    val badgeBg by animateColorAsState(
+                        targetValue = if (broken) HeartsPalette.HeartsBrokenBg else HeartsPalette.HudPillChip,
+                        animationSpec = tween(260),
+                        label = "hearts_broken_bg",
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = badgeBg,
+                        border = BorderStroke(
+                            width = if (broken) 1.3.dp else 1.dp,
+                            color = if (broken) HeartsPalette.HeartsBrokenAccent else ShelemPalette.FiligreeGold.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier.testTag("hearts_broken_badge"),
                     ) {
-                        Icon(
-                            imageVector = if (broken) Icons.Default.HeartBroken else Icons.Default.Lock,
-                            contentDescription = null,
-                            tint = if (broken) HeartsPalette.HeartsBrokenAccent else ShelemPalette.FiligreeGoldBright,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = if (broken) strings.heartsBroken else strings.heartsIntact,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = IvoryCardSurface,
-                            maxLines = 1,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (broken) Icons.Default.HeartBroken else Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = if (broken) HeartsPalette.HeartsBrokenAccent else ShelemPalette.FiligreeGoldBright,
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .graphicsLayer {
+                                        scaleX = brokenHeartScale
+                                        scaleY = brokenHeartScale
+                                    },
+                            )
+                            Text(
+                                text = if (broken) strings.heartsBroken else strings.heartsIntact,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
                 // Right: Pass Cycle Pill (L / R / Across / Hold)
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = HeartsPalette.HudPillChip,
-                    border = BorderStroke(1.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.5f)),
-                    modifier = Modifier.testTag("hearts_pass_direction_pill"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                val totalTricks = state.totalTricksPerHand.coerceAtLeast(1)
+                val currentTrickNum = (state.completedTricks.size + 1).coerceAtMost(totalTricks)
+                GuildChangePopBox(triggerKey = "${state.passDirection.name}_$currentTrickNum", peakScale = 1.09f) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = HeartsPalette.HudPillChip,
+                        border = BorderStroke(1.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.5f)),
+                        modifier = Modifier.testTag("hearts_pass_direction_pill"),
                     ) {
-                        Text(
-                            text = "${state.passDirection.arrow} ${strings.passLabel(state.passDirection)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                            color = HeartsPalette.PassSelectGold,
-                            maxLines = 1,
-                        )
-                        val totalTricks = state.totalTricksPerHand.coerceAtLeast(1)
-                        val currentTrickNum = (state.completedTricks.size + 1).coerceAtMost(totalTricks)
-                        val subLabel = if (state.rules.jackOfDiamondsBonus) {
-                            if (strings.isPersian) "سرباز خشت ۱۰−" else "J♦ -10 ON"
-                        } else {
-                            if (strings.isPersian) {
-                                "دست ${strings.digits(currentTrickNum)}/${strings.digits(totalTricks)}"
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "${state.passDirection.arrow} ${strings.passLabel(state.passDirection)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = HeartsPalette.PassSelectGold,
+                                maxLines = 1,
+                            )
+                            val subLabel = if (state.rules.jackOfDiamondsBonus) {
+                                if (strings.isPersian) "سرباز خشت ۱۰−" else "J♦ -10 ON"
                             } else {
-                                "Trick $currentTrickNum/$totalTricks"
+                                if (strings.isPersian) {
+                                    "دست ${strings.digits(currentTrickNum)}/${strings.digits(totalTricks)}"
+                                } else {
+                                    "Trick $currentTrickNum/$totalTricks"
+                                }
                             }
+                            Text(
+                                text = subLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                                color = if (state.rules.jackOfDiamondsBonus) HeartsPalette.JackDiamondsAccent else IvoryCardSurface.copy(alpha = 0.8f),
+                                maxLines = 1,
+                            )
                         }
-                        Text(
-                            text = subLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                            color = if (state.rules.jackOfDiamondsBonus) HeartsPalette.JackDiamondsAccent else IvoryCardSurface.copy(alpha = 0.8f),
-                            maxLines = 1,
-                        )
                     }
                 }
             }
