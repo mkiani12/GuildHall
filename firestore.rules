@@ -178,7 +178,10 @@ service cloud.firestore {
         'MARS_ACTION', 'MARS_PRODUCTION', 'MARS_FINAL_GREENERY', 'MARS_GAME_OVER',
         'PLAYER_TURNS', 'COLONY_PHASE',
         'BIDDING', 'PARTNER_SELECTION', 'PARTNER_RESPONSE', 'WIDOW_DISCARD',
-        'SOLO_TRUMP', 'PLAYING', 'HAND_SCORING', 'MATCH_OVER'
+        'SOLO_TRUMP', 'PLAYING', 'HAND_SCORING', 'MATCH_OVER',
+        'HAKEM_SELECTION', 'TRUMP_SELECTION', 'BAAM_DECISION', 'HAND_SUMMARY',
+        'PASSING', 'MOON_DECISION',
+        'CHOOSE_SUIT', 'CHOOSE_TARGET', 'ROUND_SUMMARY'
       ];
     }
 
@@ -271,7 +274,10 @@ service cloud.firestore {
         'DOW_DISCONNECT',
         'DOW_RECLAIM_SEAT',
         'DOW_CHOOSE_BITE_SPREAD',
-        'SHELEM_ACTION'
+        'SHELEM_ACTION',
+        'HOKM_ACTION',
+        'HEARTS_ACTION',
+        'HAFT_KHABIS_ACTION'
       ];
     }
 
@@ -281,7 +287,7 @@ service cloud.firestore {
 
     // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
-      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic'];
+      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis'];
     }
 
     function isValidMissionGameId(gameId) {
@@ -411,6 +417,34 @@ service cloud.firestore {
         data.rank is int && data.rank >= 1 && data.rank <= 6 &&
         data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 6 &&
         data.completedBusinesses is int && data.completedBusinesses >= 0 && data.completedBusinesses <= 42 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidHokmMatchDetail(data) {
+      return data.keys().hasAll([
+          'matchId', 'mode', 'wonMatch', 'localTeamScore', 'opponentTeamScore',
+          'targetScore', 'handsPlayed', 'handsWon', 'tricksWon', 'tricksLost',
+          'kotWins', 'hakemKotiWins', 'baamWins', 'recordJson', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'matchId', 'mode', 'wonMatch', 'localTeamScore', 'opponentTeamScore',
+          'targetScore', 'handsPlayed', 'handsWon', 'tricksWon', 'tricksLost',
+          'kotWins', 'hakemKotiWins', 'baamWins', 'recordJson', 'createdAt'
+        ]) &&
+        isValidId(data.matchId) &&
+        isValidGameMode(data.mode) &&
+        data.wonMatch is bool &&
+        data.localTeamScore is int && data.localTeamScore >= 0 && data.localTeamScore <= 30 &&
+        data.opponentTeamScore is int && data.opponentTeamScore >= 0 && data.opponentTeamScore <= 30 &&
+        data.targetScore is int && data.targetScore >= 1 && data.targetScore <= 30 &&
+        data.handsPlayed is int && data.handsPlayed >= 0 && data.handsPlayed <= 40 &&
+        data.handsWon is int && data.handsWon >= 0 && data.handsWon <= 40 &&
+        data.tricksWon is int && data.tricksWon >= 0 && data.tricksWon <= 520 &&
+        data.tricksLost is int && data.tricksLost >= 0 && data.tricksLost <= 520 &&
+        data.kotWins is int && data.kotWins >= 0 && data.kotWins <= 20 &&
+        data.hakemKotiWins is int && data.hakemKotiWins >= 0 && data.hakemKotiWins <= 20 &&
+        data.baamWins is int && data.baamWins >= 0 && data.baamWins <= 5 &&
+        data.recordJson is string && data.recordJson.size() >= 2 && data.recordJson.size() <= 16000 &&
         data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -735,7 +769,7 @@ service cloud.firestore {
         incoming().roster.size() == 1 &&
         incoming().status == 'LOBBY' &&
         incoming().year == 1 &&
-        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS', 'BIDDING'] &&
+        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS', 'BIDDING', 'HAKEM_SELECTION', 'PASSING', 'PLAYING'] &&
         incoming().revision == 0;
 
       function canUpdateRoomPresence(inc, ext, uid) {
@@ -984,6 +1018,28 @@ service cloud.firestore {
         isValidId(matchId) &&
         request.auth.uid == userId &&
         isValidMatchRecord(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+        isValidId(matchId) &&
+        request.auth.uid == userId;
+    }
+
+    // Collection 3a: Per-User Detailed Persian Hokm Match History & Stats Ledger
+    match /users/{userId}/hokmMatches/{matchId} {
+      allow get: if isSignedIn() &&
+        isValidId(matchId) &&
+        request.auth.uid == userId;
+
+      allow list: if isSignedIn() &&
+        request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(matchId) &&
+        request.auth.uid == userId &&
+        isValidHokmMatchDetail(incoming()) &&
+        incoming().matchId == matchId;
 
       allow update: if false;
 

@@ -218,6 +218,9 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         GameCatalog.MARS_ID -> "MARS_CORP_SELECT"
         GameCatalog.DEAD_OF_WINTER_ID -> "PLAYER_TURNS"
         GameCatalog.SHELEM_ID -> "BIDDING"
+        GameCatalog.HOKM_ID -> "HAKEM_SELECTION"
+        GameCatalog.HEARTS_ID -> "PASSING"
+        GameCatalog.HAFT_KHABIS_ID -> "PLAYING"
         else -> GamePhase.DEAL_LOTS.name
     }
 
@@ -1209,6 +1212,84 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                     }
                     throw error
                 }
+        )
+    }
+
+    suspend fun archiveHokmMatchRecord(
+        record: com.example.games.hokm.stats.HokmMatchRecord,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/hokmMatches"
+        return try {
+            val uid = requireUserId()
+            val docId = com.example.games.hokm.stats.HokmStatsStore.sanitizeDocumentId(record.matchId)
+            val docRef = db.collection("users").document(uid).collection("hokmMatches").document(docId)
+            path = docRef.path
+            val normalizedRecord = record.copy(matchId = docId, syncedToCloud = true)
+            val encodedJson = com.example.games.hokm.stats.HokmStatsStore.encodeRecordJson(normalizedRecord)
+                .let { raw ->
+                    if (raw.length <= 15_500) raw
+                    else com.example.games.hokm.stats.HokmStatsStore.encodeRecordJson(
+                        normalizedRecord.copy(rounds = normalizedRecord.rounds.takeLast(12)),
+                    ).take(15_900)
+                }
+            val storageMode = when (record.mode) {
+                com.example.games.hokm.model.HokmPlayMode.ONLINE -> "ONLINE"
+                com.example.games.hokm.model.HokmPlayMode.NEARBY -> "NEARBY_LOCAL"
+                com.example.games.hokm.model.HokmPlayMode.PASS_AND_PLAY -> "PASS_AND_PLAY"
+            }
+            val payload = mapOf(
+                "matchId" to docId,
+                "mode" to storageMode,
+                "wonMatch" to record.wonMatch,
+                "localTeamScore" to record.localTeamScore.coerceIn(0, 30),
+                "opponentTeamScore" to record.opponentTeamScore.coerceIn(0, 30),
+                "targetScore" to record.targetScore.coerceIn(1, 30),
+                "handsPlayed" to record.handsPlayed.coerceIn(0, 40),
+                "handsWon" to record.handsWon.coerceIn(0, 40),
+                "tricksWon" to record.tricksWon.coerceIn(0, 520),
+                "tricksLost" to record.tricksLost.coerceIn(0, 520),
+                "kotWins" to record.kotWins.coerceIn(0, 20),
+                "hakemKotiWins" to record.hakemKotiWins.coerceIn(0, 20),
+                "baamWins" to record.baamWins.coerceIn(0, 5),
+                "recordJson" to encodedJson,
+                "createdAt" to FieldValue.serverTimestamp(),
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeHokmMatchRecords(): Flow<List<com.example.games.hokm.stats.HokmMatchRecord>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/hokmMatches"
+        emitAll(
+            db.collection("users")
+                .document(uid)
+                .collection("hokmMatches")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { doc ->
+                        val rawJson = doc.getString("recordJson")
+                        val decoded = com.example.games.hokm.stats.HokmStatsStore.decodeRecordJson(rawJson)
+                        decoded?.copy(matchId = doc.id, syncedToCloud = true)
+                    }.sortedByDescending { it.playedAtEpochMs }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                },
         )
     }
 

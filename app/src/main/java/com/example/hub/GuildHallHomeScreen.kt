@@ -428,10 +428,6 @@ fun GuildHallHomeScreen(
                                         haptics.cardTap()
                                         onOpenSettings()
                                     },
-                                    onToggleLanguage = {
-                                        haptics.cardTap()
-                                        onSelectLanguage(if (strings.isPersian) AppLanguage.ENGLISH else AppLanguage.PERSIAN)
-                                    },
                                 )
 
                                 // 1b. Pinned Home Resume Banner for Unfinished Online Matches (with live 1:30 countdown)
@@ -822,7 +818,6 @@ private fun GuildHallHeroBanner(
     onCoinsClick: () -> Unit,
     onStreakClick: () -> Unit,
     onOpenSettings: () -> Unit,
-    onToggleLanguage: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val settingsLabel = if (strings.isPersian) "تنظیمات" else "Settings"
@@ -945,36 +940,6 @@ private fun GuildHallHeroBanner(
                         state = dailyMissionsState,
                         onClick = onStreakClick,
                     )
-
-                    Surface(
-                        onClick = onToggleLanguage,
-                        shape = RoundedCornerShape(999.dp),
-                        color = MahoganyInk.copy(alpha = 0.78f),
-                        border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .widthIn(min = 48.dp)
-                            .testTag("home_language_toggle_pill"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Language,
-                                contentDescription = strings.languageLabel,
-                                tint = BurnishedGoldBright,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = if (strings.isPersian) "EN" else "FA",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = IvoryCardSurface,
-                                maxLines = 1,
-                            )
-                        }
-                    }
 
                     BadgedBox(
                         badge = {

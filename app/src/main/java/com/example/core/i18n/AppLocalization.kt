@@ -658,6 +658,45 @@ interface AppStrings {
                 "Master bidding, 5-player partner calls, widow burial, Jokers, the 25-point Barcode, double-negative, and Slam.",
             )
         }
+        com.example.core.registry.GameCatalog.HOKM_ID -> if (isPersian) {
+            Triple(
+                "آکادمی حُکم · ۴ نفره",
+                "آموزش تعاملی حُکم",
+                "قرعه تک حاکم، پخش ۵+۸، کُت (+۲)، حاکم کُتی (+۳)، انتخاب ریسکی بام ۱۳–۰ و سرس و نرس را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "HOKM ACADEMY · 4P",
+                "Interactive Persian Hokm Guide",
+                "Master the Ace draw, 5+8 deal, Kot (+2), Hakem Koti (+3), the 7–0 Baam push (13–0), and optional Saras & Naras.",
+            )
+        }
+        com.example.core.registry.GameCatalog.HEARTS_ID -> if (isPersian) {
+            Triple(
+                "آکادمی هارتس · ۲ تا ۵ نفر",
+                "آموزش تعاملی دل (هارتس)",
+                "پخش ۲ تا ۵ نفره (از جمله بانک ۲۶ کارتی دونفره)، شکستن دل، بی‌بی پیک (۱۳+)، سرباز خشت (۱۰−) و تسخیر ماه را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "HEARTS ACADEMY · 2–5P",
+                "Interactive Hearts Guide",
+                "Master 2–5P rules (including 2P 26-card stock), breaking Hearts, dodging Q♠ (+13), J♦ (-10), and Shooting the Moon.",
+            )
+        }
+        com.example.core.registry.GameCatalog.HAFT_KHABIS_ID -> if (isPersian) {
+            Triple(
+                "آکادمی هفت خبیث · ۲ تا ۵ نفر",
+                "آموزش تعاملی هفت خبیث",
+                "قدرت کارت‌های ۷ (+۲ پیاپی)، ۲ (انتخاب هدف)، ۸ (بازی اضافه)، ۱۰ (برعکس)، آس (نوبت‌سوز)، سرباز و تک‌کارت را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "HAFT KHABIS ACADEMY · 2–5P",
+                "Interactive Haft Khabis Guide",
+                "Master Evil 7 (+2 stack), 2 (Pick Target), 8 (Bonus Play), 10 (Reverse), Ace (Skip), Wild Jack, and Tak-Kart calls.",
+            )
+        }
         else -> Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)
     }
 

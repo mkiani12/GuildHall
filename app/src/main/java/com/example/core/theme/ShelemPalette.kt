@@ -111,6 +111,7 @@ object ShelemPalette {
     val PlayableCardTopSheen = Color(0xFFFFE28A)
     val PlayableCardGlowShadow = Color(0xCCFFD66B)
     val UnplayableCardMutedBorder = Color(0xFF9E927B)
+    val UnplayableCardScrim = Color(0xFF0A080C)
 
     // Scrims & translucent table surfaces
     val HudPillDark = Color(0xCC071C15)
