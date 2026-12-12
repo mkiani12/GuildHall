@@ -337,17 +337,35 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             DowVariant.COOP -> {
                 variants.remove(DowVariant.BETRAYAL.name)
                 variants.remove(DowVariant.PRISONERS_DILEMMA.name)
+                variants.remove(DowVariant.MORALE_EXILE_TRIAL.name)
                 if (variant.name in variants) variants.remove(variant.name) else variants.add(variant.name)
             }
             DowVariant.BETRAYAL -> {
                 variants.remove(DowVariant.COOP.name)
                 variants.remove(DowVariant.PRISONERS_DILEMMA.name)
-                if (variant.name in variants) variants.remove(variant.name) else variants.add(variant.name)
+                if (variant.name in variants) {
+                    variants.remove(variant.name)
+                    variants.remove(DowVariant.MORALE_EXILE_TRIAL.name)
+                } else {
+                    variants.add(variant.name)
+                }
             }
             DowVariant.PRISONERS_DILEMMA -> {
                 variants.remove(DowVariant.COOP.name)
                 variants.remove(DowVariant.BETRAYAL.name)
+                variants.remove(DowVariant.MORALE_EXILE_TRIAL.name)
                 if (variant.name in variants) variants.remove(variant.name) else variants.add(variant.name)
+            }
+            DowVariant.MORALE_EXILE_TRIAL -> {
+                // The trial is a betrayal house rule, so enabling it also enables Betrayal.
+                variants.remove(DowVariant.COOP.name)
+                variants.remove(DowVariant.PRISONERS_DILEMMA.name)
+                if (variant.name in variants) {
+                    variants.remove(variant.name)
+                } else {
+                    if (DowVariant.BETRAYAL.name !in variants) variants.add(DowVariant.BETRAYAL.name)
+                    variants.add(variant.name)
+                }
             }
             else -> if (variant.name in variants) variants.remove(variant.name) else variants.add(variant.name)
         }

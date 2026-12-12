@@ -353,6 +353,11 @@ object DowEngine {
         }
 
         if (action.actionType == DowActionTypes.VOTE_TO_EXILE && action.exileReason == "MORALE_TARGETED") {
+            // The emergency morale trial is an opt-in house rule; without it, exile calls follow
+            // the normal turn-owner restriction below.
+            if (!state.settings.hasVariant(DowVariant.MORALE_EXILE_TRIAL)) {
+                return reject(state, "Morale trials are disabled at this table.")
+            }
             val caller = state.playerById(action.senderId)?.takeIf { !it.isEliminated && !it.isExiled }
                 ?: state.activePlayer()
                 ?: return reject(state, "No eligible colony member to call the vote.")

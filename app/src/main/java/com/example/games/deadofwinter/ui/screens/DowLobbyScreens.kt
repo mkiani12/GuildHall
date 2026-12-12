@@ -280,8 +280,8 @@ private fun DowMatchSettingsContent(
     // 3. Variants
     DowSettingsSectionHeader(
         title = strings.variants.uppercase(),
-        helpEn = "Possible Betrayer adds a hidden traitor with a separate objective. Full Co-op removes the traitor entirely. Prisoner's Dilemma is the two-player duel. Player Elimination lets dead players leave the table. Hardcore Objective uses the harder goal. Despair Tokens add despair markers that must be cleared. Lone Wolf gives one player a private solo objective.",
-        helpFa = "«خیانتکار احتمالی» یک خائن پنهان با هدف جداگانه اضافه می‌کند. «همکاری کامل» خائن را کامل حذف می‌کند. «دوراهی زندانی» دوئل دو نفره است. «حذف بازیکن» به بازیکنان مرده اجازه خروج از میز می‌دهد. «هدف سخت‌گیرانه» هدف دشوارتر را اعمال می‌کند. «نشانه‌های ناامیدی» نشانه‌هایی اضافه می‌کند که باید پاک شوند. «گرگ تنها» به یک بازیکن هدف انفرادی خصوصی می‌دهد.",
+        helpEn = "Possible Betrayer adds a hidden traitor with a separate objective. Full Co-op removes the traitor entirely. Prisoner's Dilemma is the two-player duel. Player Elimination lets dead players leave the table. Hardcore Objective uses the harder goal. Despair Tokens add despair markers that must be cleared. Lone Wolf gives one player a private solo objective. Morale Exile Trial automatically summons an exile vote whenever morale drops; leave it off and only the active player can call a banishment.",
+        helpFa = "«خیانتکار احتمالی» یک خائن پنهان با هدف جداگانه اضافه می‌کند. «همکاری کامل» خائن را کامل حذف می‌کند. «دوراهی زندانی» دوئل دو نفره است. «حذف بازیکن» به بازیکنان مرده اجازه خروج از میز می‌دهد. «هدف سخت‌گیرانه» هدف دشوارتر را اعمال می‌کند. «نشانه‌های ناامیدی» نشانه‌هایی اضافه می‌کند که باید پاک شوند. «گرگ تنها» به یک بازیکن هدف انفرادی خصوصی می‌دهد. «دادگاه تبعید روحیه» با هر افت روحیه خودکار رأی تبعید تشکیل می‌دهد؛ اگر خاموش باشد فقط بازیکن نوبت می‌تواند درخواست تبعید بدهد.",
         strings = strings,
         tipTag = "dow_help_variants",
     )
