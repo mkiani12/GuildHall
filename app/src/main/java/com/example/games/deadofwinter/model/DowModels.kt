@@ -59,6 +59,8 @@ enum class DowVariant(val labelEn: String, val labelFa: String) {
     DESPAIR("Despair Tokens", "نشانه‌های ناامیدی"),
     FIRST_PLAYER_VOTE("First Player Vote", "رأی نفر اول"),
     LONE_WOLF("Lone Wolf", "گرگ تنها"),
+    /** House rule: a morale drop automatically convenes an emergency exile trial. Off by default. */
+    MORALE_EXILE_TRIAL("Morale Exile Trial", "دادگاه تبعید روحیه"),
 }
 
 enum class DowAbilityKind {

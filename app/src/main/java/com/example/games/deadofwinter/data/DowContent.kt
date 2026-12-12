@@ -137,8 +137,8 @@ object DowContent {
         DowRuleSection(
             "Betrayal, Exile and Voting",
             "خیانت، تبعید و رأی‌گیری",
-            "In betrayal games one player may be a secret betrayer whose objective is to make the colony fail. Once per turn a player may call a vote to exile another player. Exiles lose their vote and crisis contributions, but the colony no longer loses morale when their survivors die. Two exiled non-betrayers collapse the colony.",
-            "در بازی خیانت، ممکن است یک بازیکن خیانتکار پنهانی باشد که هدفش شکست کلنی است. هر بازیکن یک بار در هر نوبت می‌تواند برای تبعید بازیکن دیگر رأی‌گیری کند. تبعیدی‌ها حق رأی و کمک به بحران را از دست می‌دهند، اما مرگ بازمانده‌هایشان روحیه کم نمی‌کند. تبعید دو غیرخیانتکار کلنی را فرو می‌پاشاند.",
+            "In betrayal games one player may be a secret betrayer whose objective is to make the colony fail. On their own turn, the active player may call one vote to exile another player; a Crossroads card or the opt-in Morale Exile Trial is the only exception. Exiles lose their vote and crisis contributions, but the colony no longer loses morale when their survivors die. Two exiled non-betrayers collapse the colony.",
+            "در بازی خیانت، ممکن است یک بازیکن خیانتکار پنهانی باشد که هدفش شکست کلنی است. فقط بازیکن فعال در نوبت خودش می‌تواند یک بار برای تبعید بازیکن دیگر رأی‌گیری کند؛ تنها استثنا کارت چهارراه یا قانون اختیاری «دادگاه تبعید روحیه» است. تبعیدی‌ها حق رأی و کمک به بحران را از دست می‌دهند، اما مرگ بازمانده‌هایشان روحیه کم نمی‌کند. تبعید دو غیرخیانتکار کلنی را فرو می‌پاشاند.",
         ),
         DowRuleSection(
             "Modules and Variants",
