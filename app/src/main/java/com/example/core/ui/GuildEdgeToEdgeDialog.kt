@@ -19,12 +19,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -254,10 +262,40 @@ fun GuildEdgeToEdgeDialog(
             }
         }
 
+        val scrimProgress = remember { Animatable(0f) }
+        val contentProgress = remember { Animatable(0f) }
+        LaunchedEffect(Unit) {
+            launch {
+                scrimProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
+                )
+            }
+            launch {
+                contentProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = if (applySafeDrawingPadding) {
+                        spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMedium,
+                        )
+                    } else {
+                        tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                    },
+                )
+            }
+        }
+
+        val animatedScrim = if (scrimColor == Color.Transparent) {
+            Color.Transparent
+        } else {
+            scrimColor.copy(alpha = scrimColor.alpha * scrimProgress.value.coerceIn(0f, 1f))
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(scrimColor),
+                .background(animatedScrim),
         ) {
             if (dismissOnClickOutside) {
                 Box(
@@ -277,7 +315,18 @@ fun GuildEdgeToEdgeDialog(
                         } else {
                             Modifier
                         },
-                    ),
+                    )
+                    .graphicsLayer {
+                        val p = contentProgress.value
+                        alpha = p.coerceIn(0f, 1f)
+                        val startScale = if (applySafeDrawingPadding) 0.93f else 0.98f
+                        val s = startScale + (1f - startScale) * p
+                        scaleX = s
+                        scaleY = s
+                        if (applySafeDrawingPadding) {
+                            translationY = (1f - p) * 20f
+                        }
+                    },
                 contentAlignment = contentAlignment,
             ) {
                 if (dismissOnClickOutside) {

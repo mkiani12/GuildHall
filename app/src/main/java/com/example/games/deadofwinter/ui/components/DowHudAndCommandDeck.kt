@@ -1,8 +1,25 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -175,17 +192,38 @@ fun DowTopTelemetryHud(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = "${strings.roundsLeft(state.round, state.maxRounds)} · $phaseLabel",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    AnimatedContent(
+                        targetState = "${strings.roundsLeft(state.round, state.maxRounds)} · $phaseLabel",
+                        transitionSpec = {
+                            (slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(160)) togetherWith
+                                slideOutVertically(tween(130)) { -it / 3 } + fadeOut(tween(110)))
+                                .using(SizeTransform(clip = false))
+                        },
+                        label = "dow_phase_subtitle",
+                    ) { subtitle ->
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 // Compact Food & Waste Pills right on the header row for zero vertical bloat.
                 // Both are tappable status chips with a parchment explanation popover.
+                val wasteDanger = state.colony.waste.size >= 8
+                val wastePulse = rememberInfiniteTransition(label = "dow_waste_danger_pulse")
+                val wasteScale by wastePulse.animateFloat(
+                    initialValue = 1f,
+                    targetValue = if (wasteDanger) 1.07f else 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(560, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "dow_waste_scale",
+                )
                 DowTrayStatusHint(
                     titleEn = "Colony food",
                     titleFa = "غذای کلنی",
@@ -194,13 +232,15 @@ fun DowTopTelemetryHud(
                     strings = strings,
                     testTag = "dow_status_hint_food",
                 ) {
-                    DowTokenPill(
-                        icon = Icons.Default.Restaurant,
-                        labelText = strings.food,
-                        valueText = strings.digit(state.colony.food),
-                        tint = DeadOfWinterPalette.SymbolFood,
-                        contentDescription = strings.food,
-                    )
+                    GuildChangePopBox(triggerKey = state.colony.food, peakScale = 1.15f) {
+                        DowTokenPill(
+                            icon = Icons.Default.Restaurant,
+                            labelText = strings.food,
+                            valueText = strings.digit(state.colony.food),
+                            tint = DeadOfWinterPalette.SymbolFood,
+                            contentDescription = strings.food,
+                        )
+                    }
                 }
                 DowTrayStatusHint(
                     titleEn = "Waste pile",
@@ -210,13 +250,22 @@ fun DowTopTelemetryHud(
                     strings = strings,
                     testTag = "dow_status_hint_waste",
                 ) {
-                    DowTokenPill(
-                        icon = Icons.Default.DeleteOutline,
-                        labelText = strings.waste,
-                        valueText = "${strings.digit(state.colony.waste.size)}/10",
-                        tint = if (state.colony.waste.size >= 8) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WasteMoss,
-                        contentDescription = strings.waste,
-                    )
+                    GuildChangePopBox(
+                        triggerKey = state.colony.waste.size,
+                        peakScale = 1.15f,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = wasteScale
+                            scaleY = wasteScale
+                        },
+                    ) {
+                        DowTokenPill(
+                            icon = Icons.Default.DeleteOutline,
+                            labelText = strings.waste,
+                            valueText = "${strings.digit(state.colony.waste.size)}/10",
+                            tint = if (wasteDanger) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WasteMoss,
+                            contentDescription = strings.waste,
+                        )
+                    }
                 }
 
                 if (showChatButton) {

@@ -1,15 +1,28 @@
 package com.example.games.shelem.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -240,11 +253,22 @@ fun ShelemPlayingCard(
             }
         }
 
-        if (isSelectedForBury) {
+        AnimatedVisibility(
+            visible = isSelectedForBury,
+            enter = scaleIn(
+                initialScale = 0.45f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            ) + fadeIn(tween(120)),
+            exit = scaleOut(targetScale = 0.5f, animationSpec = tween(100)) + fadeOut(tween(100)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 3.dp),
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 3.dp)
                     .size(if (compact) 15.dp else 18.dp)
                     .clip(CircleShape)
                     .background(ShelemPalette.SelectedLiftCyan)
@@ -802,6 +826,17 @@ fun ShelemFannedHand(
                             else -> index.toFloat()
                         }
 
+                        val cardInteraction = remember(card.id) { MutableInteractionSource() }
+                        val isCardPressed by cardInteraction.collectIsPressedAsState()
+                        val pressScaleState = animateFloatAsState(
+                            targetValue = if (isCardPressed && canInteract && isLegal) 0.955f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessHigh,
+                            ),
+                            label = "shelem_card_press_${card.id}",
+                        )
+
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
@@ -809,12 +844,15 @@ fun ShelemFannedHand(
                                 .offset { IntOffset(0, dragOffsetY.roundToInt()) }
                                 .zIndex(cardZOrder)
                                 .graphicsLayer {
+                                    val s = scale * pressScaleState.value
                                     rotationZ = animRot
-                                    scaleX = scale
-                                    scaleY = scale
+                                    scaleX = s
+                                    scaleY = s
                                 }
                                 .then(swipeModifier)
                                 .clickable(
+                                    interactionSource = cardInteraction,
+                                    indication = null,
                                     enabled = canInteract && isLegal,
                                     role = Role.Button,
                                 ) {
@@ -873,13 +911,23 @@ fun ShelemFannedHand(
                             }
 
                             if (isRaised) {
+                                val bobTransition = rememberInfiniteTransition(label = "raised_chevron_bob_${card.id}")
+                                val bobY by bobTransition.animateFloat(
+                                    initialValue = -10f,
+                                    targetValue = -14.5f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(560, easing = FastOutSlowInEasing),
+                                        repeatMode = RepeatMode.Reverse,
+                                    ),
+                                    label = "raised_chevron_y_${card.id}",
+                                )
                                 Surface(
                                     shape = CircleShape,
                                     color = ShelemPalette.LegalGlowGold,
-                                    shadowElevation = 4.dp,
+                                    shadowElevation = 5.dp,
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
-                                        .offset(y = (-10).dp)
+                                        .offset(y = bobY.dp)
                                         .size(20.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
