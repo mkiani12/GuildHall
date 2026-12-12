@@ -688,6 +688,20 @@ class ShelemEngineTest {
         )
         assertFalse(solo5.isDoublePenaltyEligible())
         assertFalse(solo5.isDoublePenaltyLive())
+
+        // 3P has no partner to double; a partnered 5P side does.
+        val three = base.copy(
+            rules = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS, doubleNegativeEnabled = true),
+            solo = false,
+            partnerSeat = null,
+        )
+        assertFalse(three.isDoublePenaltyEligible())
+        val partnered5 = base.copy(
+            rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS, doubleNegativeEnabled = true),
+            solo = false,
+            partnerSeat = 1,
+        )
+        assertTrue(partnered5.isDoublePenaltyEligible())
     }
 
     @Test
@@ -907,6 +921,21 @@ class ShelemEngineTest {
                         summary.teamScoreDelta.sum(),
                         summary.seatScoreDeltas.sum(),
                     )
+                    // The declaring side is paid the bid per seat, never the earned
+                    // points and never a split. A 5P partner gets the same independent bid.
+                    val expectedDeclaring = ShelemEngine.individualDeclaringSeatDelta(
+                        bid = summary.bid,
+                        slam = summary.slam,
+                        contractMade = summary.contractMade,
+                        doubleNegative = summary.doubleNegative,
+                    )
+                    state.players.filter { it.teamId == summary.declaringTeam }.forEach { declarer ->
+                        assertEquals(
+                            "declaring seat ${declarer.seat} must receive the contract result",
+                            expectedDeclaring,
+                            summary.seatScoreDeltas[declarer.seat],
+                        )
+                    }
                     // Each defender scores exactly the cards and tricks that defender
                     // captured; the defending total must never be split equally.
                     state.players.filter { it.teamId != summary.declaringTeam }.forEach { defender ->

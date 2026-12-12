@@ -1361,25 +1361,25 @@ object ShelemEngine {
         val bid = state.bidding?.highestBid ?: 0
         val contractMade = teamEarned[declaringTeam] >= bid
         val slam = bid == rules.slamBid
-        // Optional Double Penalty: triggers when defenders collect strictly more
-        // than half of all table points (e.g. 105+ out of 200 in 4P Jokers).
-        // Five-player Solo is always exempt.
-        val doubleNegative = rules.doubleNegativeEnabled &&
-            !contractMade &&
-            !(rules.playerCount == ShelemPlayerCount.FIVE && state.solo) &&
-            teamEarned[defendingTeam] * 2 > rules.totalPoints
+        val individual = state.rules.playerCount == ShelemPlayerCount.THREE ||
+            state.rules.playerCount == ShelemPlayerCount.FIVE
+        val declaringSeatCount = state.players.count { it.teamId == declaringTeam }
+        // Optional Double Penalty: defenders collected strictly more than half the table.
+        // It only doubles a PARTNERED declaring side (5P partner). A 3P declarer and a 5P
+        // solo declarer have no partner to double, so they take the simple penalty only.
+        val doubleNegative = doubleNegativeApplies(state, contractMade, teamEarned[defendingTeam])
+        val basePenalty = if (slam) bid * 2 else bid
+        val declaringSeatDelta = individualDeclaringSeatDelta(bid, slam, contractMade, doubleNegative)
 
         val deltas = MutableList(2) { 0 }
         deltas[defendingTeam] = teamEarned[defendingTeam]
-        deltas[declaringTeam] = if (contractMade) {
+        deltas[declaringTeam] = if (individual) {
+            declaringSeatDelta * declaringSeatCount
+        } else if (contractMade) {
             if (slam) teamEarned[declaringTeam] * 2 else teamEarned[declaringTeam]
         } else {
-            val basePenalty = if (slam) bid * 2 else bid
             -basePenalty * if (doubleNegative) 2 else 1
         }
-
-        val individual = state.rules.playerCount == ShelemPlayerCount.THREE ||
-            state.rules.playerCount == ShelemPlayerCount.FIVE
 
         var frozenBlockedTeam: Int? = null
         val frozenBlockedSeats = mutableSetOf<Int>()
@@ -1399,7 +1399,7 @@ object ShelemEngine {
             List(state.seatCount) { 0 }
         }
         val rawSeatDeltas = if (individual) {
-            allocateSeatDeltas(state, deltas, declaringTeam)
+            allocateSeatDeltas(state, declaringSeatDelta, declaringTeam)
         } else {
             state.players.map { player -> deltas.getOrElse(player.teamId) { 0 } }
         }
@@ -1525,37 +1525,58 @@ object ShelemEngine {
         return null
     }
 
+    /**
+     * Whether a failed contract carries the doubled penalty.
+     *
+     * Only a partnered declaring side can be doubled: 4P teams, or a 5P declarer with a
+     * recruited partner. A 3P declarer and a 5P solo declarer have nobody to share the
+     * double, so they take the simple penalty.
+     */
+    internal fun doubleNegativeApplies(
+        state: ShelemMatchState,
+        contractMade: Boolean,
+        defendingEarned: Int,
+    ): Boolean {
+        if (!state.rules.doubleNegativeEnabled || contractMade) return false
+        val partnered = when (state.rules.playerCount) {
+            ShelemPlayerCount.FOUR -> true
+            ShelemPlayerCount.FIVE -> !state.solo && state.partnerSeat != null
+            else -> false
+        }
+        return partnered && defendingEarned * 2 > state.rules.totalPoints
+    }
+
+    /**
+     * The score one declaring seat receives in a 3P/5P individual hand.
+     *
+     * A made contract pays exactly the bid to the declarer and, in 5P, independently to
+     * the partner as well. It is never the earned points and never split. A failed
+     * contract is -bid, doubled to -2x bid only for a partnered double negative.
+     */
+    internal fun individualDeclaringSeatDelta(
+        bid: Int,
+        slam: Boolean,
+        contractMade: Boolean,
+        doubleNegative: Boolean,
+    ): Int {
+        if (contractMade) return bid
+        val basePenalty = if (slam) bid * 2 else bid
+        return -basePenalty * if (doubleNegative) 2 else 1
+    }
+
     internal fun allocateSeatDeltas(
         state: ShelemMatchState,
-        teamDeltas: List<Int>,
+        declaringSeatDelta: Int,
         declaringTeam: Int,
     ): List<Int> {
         val result = MutableList(state.seatCount) { 0 }
-        val declaringSeats = state.players.filter { it.teamId == declaringTeam }.map { it.seat }
-        val defendingSeats = state.players.filter { it.teamId != declaringTeam }.map { it.seat }
-        fun allocate(seats: List<Int>, amount: Int) {
-            if (seats.isEmpty()) return
-            // Shelem scores move in fives (card points + 5 per trick), so a side's
-            // points must be split in 5-point units. Dividing the raw amount would
-            // leave seats with 39 or 29 and break that invariant.
-            val units = amount / 5
-            val baseUnits = units / seats.size
-            val remainderUnits = units % seats.size
-            seats.forEachIndexed { index, seat ->
-                val extra = when {
-                    index >= kotlin.math.abs(remainderUnits) -> 0
-                    remainderUnits > 0 -> 1
-                    else -> -1
-                }
-                result[seat] = (baseUnits + extra) * 5
-            }
+        // Each declaring seat gets the same contract result independently; it is never
+        // split between a declarer and a partner. Each defender keeps its own capture.
+        state.players.filter { it.teamId == declaringTeam }.forEach { player ->
+            result[player.seat] = declaringSeatDelta
         }
-        allocate(declaringSeats, teamDeltas.getOrElse(declaringTeam) { 0 })
-        // In 3P/5P every defender scores only the cards and tricks that defender
-        // personally captured. Splitting the defending total equally would hand a
-        // defender points taken by somebody else, which changes who wins the match.
-        defendingSeats.forEach { seat ->
-            result[seat] = seatEarnedPoints(state, seat)
+        state.players.filter { it.teamId != declaringTeam }.forEach { player ->
+            result[player.seat] = seatEarnedPoints(state, player.seat)
         }
         return result
     }

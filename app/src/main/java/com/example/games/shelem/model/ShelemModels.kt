@@ -841,8 +841,13 @@ data class ShelemMatchState(
         return liveDefendingEarned() > rules.totalPoints - bid
     }
 
-    fun isDoublePenaltyEligible(): Boolean =
-        rules.doubleNegativeEnabled && !(rules.playerCount == ShelemPlayerCount.FIVE && solo)
+    fun isDoublePenaltyEligible(): Boolean = rules.doubleNegativeEnabled && when (rules.playerCount) {
+        ShelemPlayerCount.FOUR -> true
+        // Only a partnered 5P declaring side can double; 3P has no partner and 5P solo
+        // is a lone declarer.
+        ShelemPlayerCount.FIVE -> !solo && partnerSeat != null
+        else -> false
+    }
 
     fun isDoublePenaltyLive(): Boolean {
         val bid = bidding?.highestBid ?: 0

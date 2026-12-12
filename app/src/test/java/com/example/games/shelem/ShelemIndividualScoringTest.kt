@@ -13,6 +13,8 @@ import com.example.games.shelem.model.ShelemSeatDraft
 import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.model.ShelemTrick
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
@@ -46,6 +48,65 @@ class ShelemIndividualScoringTest {
     private fun card(rank: ShelemRank) = ShelemCard.standard(ShelemSuit.HEARTS, rank)
 
     @Test
+    fun aMadeIndividualContractPaysTheBidToEachDeclaringSeat() {
+        assertEquals(
+            120,
+            ShelemEngine.individualDeclaringSeatDelta(
+                bid = 120,
+                slam = false,
+                contractMade = true,
+                doubleNegative = false,
+            ),
+        )
+        assertEquals(
+            215,
+            ShelemEngine.individualDeclaringSeatDelta(
+                bid = 215,
+                slam = true,
+                contractMade = true,
+                doubleNegative = false,
+            ),
+        )
+    }
+
+    @Test
+    fun aNearMissPaysTheSimplePenaltyAndOnlyAPartneredBelowHalfDoubles() {
+        assertEquals(
+            -120,
+            ShelemEngine.individualDeclaringSeatDelta(
+                bid = 120,
+                slam = false,
+                contractMade = false,
+                doubleNegative = false,
+            ),
+        )
+        assertEquals(
+            -240,
+            ShelemEngine.individualDeclaringSeatDelta(
+                bid = 120,
+                slam = false,
+                contractMade = false,
+                doubleNegative = true,
+            ),
+        )
+    }
+
+    @Test
+    fun onlyAPartneredDeclaringSideCanBeDoublePenalized() {
+        val four = ShelemEngine.createMatch(config(4), "double-4p", random = Random(21))
+        val three = ShelemEngine.createMatch(config(3), "double-3p", random = Random(22))
+        val five = ShelemEngine.createMatch(config(5), "double-5p", random = Random(23))
+        val partnered = five.copy(declarerSeat = 0, partnerSeat = 1, solo = false)
+        val solo = five.copy(declarerSeat = 0, partnerSeat = null, solo = true)
+
+        assertTrue(ShelemEngine.doubleNegativeApplies(four, contractMade = false, defendingEarned = 105))
+        assertFalse("3P has no partner to double", ShelemEngine.doubleNegativeApplies(three, contractMade = false, defendingEarned = 110))
+        assertFalse("5P solo has no partner to double", ShelemEngine.doubleNegativeApplies(solo, contractMade = false, defendingEarned = 110))
+        assertTrue(ShelemEngine.doubleNegativeApplies(partnered, contractMade = false, defendingEarned = 110))
+        assertFalse(ShelemEngine.doubleNegativeApplies(partnered, contractMade = true, defendingEarned = 200))
+    }
+
+    @Test
     fun threePlayerDefendersKeepExactlyWhatTheyCaptured() {
         val base = ShelemEngine.createMatch(config(3), "individual-scoring-3p", random = Random(11))
         val p0 = base.playerAt(0)!!.copy(teamId = 0)
@@ -63,7 +124,7 @@ class ShelemIndividualScoringTest {
         assertEquals(10, ShelemEngine.seatEarnedPoints(state, 2)) // 5 card + 1 trick
         val deltas = ShelemEngine.allocateSeatDeltas(
             state = state,
-            teamDeltas = listOf(0, 30),
+            declaringSeatDelta = 0,
             declaringTeam = 0,
         )
         assertEquals(20, deltas[1])
@@ -98,7 +159,7 @@ class ShelemIndividualScoringTest {
         assertEquals(15, ShelemEngine.seatEarnedPoints(state, 4)) // 10 + 1 trick
         val deltas = ShelemEngine.allocateSeatDeltas(
             state = state,
-            teamDeltas = listOf(0, 45),
+            declaringSeatDelta = 120,
             declaringTeam = 0,
         )
         assertEquals(listOf(20, 10, 15), listOf(deltas[2], deltas[3], deltas[4]))

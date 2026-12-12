@@ -90,26 +90,21 @@ class ShelemPenaltyGuideTest {
     }
 
     @Test
-    fun threePlayerLadderUsesDefendersAtOrAboveThreshold() {
+    fun threePlayerDeclarerNeverDoublesWithoutAPartner() {
         val guide = ShelemPenaltyGuide.derive(threeJokers, 130)
         assertEquals(215, guide.tableTotal)
         assertEquals(130, guide.simplePenalty)
-        assertEquals(260, guide.doublePenalty)
-        assertEquals(110, guide.threshold)
-        assertEquals(ShelemSideRole.DEFENDING, guide.thresholdSide)
-        assertEquals(ShelemPenaltyArmedRule.DEFENDERS_AT_OR_ABOVE, guide.armedRule)
-
-        assertTrue(guide.armsDouble(declaringCardPoints = 500, defendingCardPoints = 110))
-        assertFalse(guide.armsDouble(declaringCardPoints = 500, defendingCardPoints = 105))
-        // A made contract is never a double negative, whatever the threshold says.
+        // A 3P declarer has no partner to double, even below half the table.
+        assertFalse(guide.doubleEnabled)
+        assertEquals(130, guide.doublePenalty)
+        assertEquals(130, guide.scaleMax)
+        assertEquals(ShelemPenaltyArmedRule.NONE, guide.armedRule)
+        assertNull(guide.threshold)
+        assertNull(guide.thresholdSide)
+        assertEquals(1, guide.zones.size)
+        assertEquals(130, guide.penaltyMagnitude(doubleNegative = true))
+        assertFalse(guide.armsDouble(declaringCardPoints = 0, defendingCardPoints = 110))
         assertFalse(
-            guide.isDoubleNegative(
-                contractMade = true,
-                declaringCardPoints = 0,
-                defendingCardPoints = 110,
-            ),
-        )
-        assertTrue(
             guide.isDoubleNegative(
                 contractMade = false,
                 declaringCardPoints = 0,

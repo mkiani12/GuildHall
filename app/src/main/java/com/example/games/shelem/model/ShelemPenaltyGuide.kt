@@ -189,8 +189,13 @@ data class ShelemPenaltyGuide(
                 slam -> safeBid * 2
                 else -> safeBid
             }
-            val doubleEnabled = rules.doubleNegativeEnabled &&
-                !(rules.playerCount == ShelemPlayerCount.FIVE && solo)
+            // Only a partnered declaring side can double. 3P has no partner, and a
+            // 5P solo declarer is also alone, so both take the simple penalty only.
+            val doubleEnabled = rules.doubleNegativeEnabled && when (rules.playerCount) {
+                ShelemPlayerCount.FOUR -> true
+                ShelemPlayerCount.FIVE -> !solo
+                else -> false
+            }
             val double = if (doubleEnabled) simple * 2 else simple
             val zones = when {
                 safeBid == 0 -> emptyList()

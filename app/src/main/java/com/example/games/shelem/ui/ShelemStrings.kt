@@ -457,19 +457,19 @@ class ShelemStringBundle(val isPersian: Boolean) {
             "اگر می‌توانید خالِ بازی‌شده را دنبال کنید. جوکر و بارکد خال ندارند و هرگز به‌عنوان دنبال کردن خال حساب نمی‌شوند. اگر خالی هستید هر کارتی می‌توانید بازی کنید، از جمله حکم یا کارت ویژه. دستی که با کارت ویژه شروع شود خالِ شروع ندارد و همه هر کارتی می‌توانند بازی کنند. بالاترین حکم دست را می‌برد؛ اگر حکمی بازی نشود، بالاترین کارت خالِ شروع. بارکد از جوکر قرمز و جوکر قرمز از جوکر سیاه بالاتر است.",
         ),
         t("Scoring", "امتیازدهی") to t(
-            "A made contract scores the points the declaring team actually took; a failed contract loses the bid. The defenders always score their own points. If the declarer takes less than the double-negative threshold, the loss doubles. The five-player solo table has no double negative.",
-            "تعهد انجام‌شده امتیاز واقعی تیم حاکم را می‌دهد؛ تعهد شکسته به اندازه تعهد منفی می‌شود. تیم مدافع همیشه امتیاز خودش را می‌گیرد. اگر حاکم کمتر از آستانه منفی دوبرابر بگیرد، جریمه دو برابر می‌شود. میز تک‌نفره پنج‌نفره اصلاً منفی دوبرابر ندارد.",
+            "In 4P the declaring team scores the points it actually took, while each defender keeps their own capture. In 3P/5P scoring is individual: every declaring seat (the declarer and a recruited 5P partner) receives exactly the bid when the contract is made, never the earned points and never a split. A failed contract is −bid per declaring seat. A partnered 5P side that takes less than half the table doubles that to −2× bid per seat; 3P and 5P solo never double. Defenders always score only the cards and tricks they personally captured.",
+            "در ۴ نفره تیم حاکم امتیاز واقعی خودش را می‌گیرد و هر مدافع امتیاز دست‌های خودش را. در ۳ و ۵ نفره امتیازها فردی است: هر صندلی حاکم (حاکم و شریک انتخابی ۵ نفره) در صورت ساخت تعهد دقیقاً همان تعهد را می‌گیرد، نه امتیاز واقعی و نه سهم تقسیم‌شده. تعهد شکسته برای هر صندلی حاکم −تعهد است. در ۵ نفره شریک‌دار، اگر طرف حاکم کمتر از نصف میز بگیرد این جریمه برای هر دو صندلی −۲ برابر تعهد می‌شود؛ ۳ نفره و ۵ نفره تک‌نفره هرگز دو برابر نمی‌شوند. مدافع همیشه فقط کارت و دست‌های خودش را می‌گیرد.",
         ),
         t("Custom variants", "واریانت‌های سفارشی") to t(
-            "Three-player is 1 vs 2. If the two defenders reach 115 card points (80 in the classic 175-point table), the declarer's negative doubles; below that it stays single. Five-player lets the declarer recruit a partner for 3 vs 2; if nobody accepts, the declarer plays solo 1 vs 4. Because the sides rotate each hand, 3p/5p matches track individual cumulative scores; a tie at the target is broken by captured cards in the deciding hand.",
-            "سه‌نفره ۱ در برابر ۲ است. اگر دو مدافع مجموعاً به ۱۱۵ امتیاز کارت برسند (در میز کلاسیک ۱۷۵ امتیازی: ۸۰)، منفی حاکم دوبرابر می‌شود؛ کمتر از آن منفی ساده است. پنج‌نفره به حاکم اجازه می‌دهد برای ۳ در برابر ۲ شریک بگیرد؛ اگر کسی قبول نکند، حاکم تنها و ۱ در برابر ۴ بازی می‌کند. چون طرف‌ها هر دست عوض می‌شوند، امتیاز مسابقه سه و پنج‌نفره برای هر بازیکن جداگانه حساب می‌شود؛ در صورت تساوی در امتیاز هدف، کارت‌های جمع‌شده در دست تعیین‌کننده، برنده را مشخص می‌کند.",
+            "Three-player is 1 vs 2 with no partner, so a failed 3P contract is a single −bid. Five-player lets the declarer recruit a partner for 3 vs 2; if nobody accepts, the declarer plays solo 1 vs 4. A 5P solo failure is also a single −bid; only a partnered 5P failure below half the table doubles both declaring seats. Because the sides rotate each hand, 3p/5p matches track individual cumulative scores; a tie at the target is broken by captured cards in the deciding hand.",
+            "سه‌نفره ۱ در برابر ۲ و بدون شریک است، پس تعهد شکسته سه‌نفره فقط یک −تعهد است. پنج‌نفره به حاکم اجازه می‌دهد برای ۳ در برابر ۲ شریک بگیرد؛ اگر کسی قبول نکند، حاکم تنها و ۱ در برابر ۴ بازی می‌کند. شکست تک‌نفره پنج‌نفره هم فقط یک −تعهد است؛ تنها شکست شریک‌دار پنج‌نفره زیر نصف میز، هر دو صندلی حاکم را دو برابر می‌کند. چون طرف‌ها هر دست عوض می‌شوند، امتیاز مسابقه سه و پنج‌نفره برای هر بازیکن جداگانه حساب می‌شود؛ در صورت تساوی در امتیاز هدف، کارت‌های جمع‌شده در دست تعیین‌کننده، برنده را مشخص می‌کند.",
         ),
         t("This table", "این میز") to if (isPersian) {
             ShelemRulesText.totalPointsNoteFa(rules) +
-                " در میز سه‌نفره، اگر دو مدافع مجموعاً به ${digits(rules.doubleNegativeOpponentThreshold ?: 115)} امتیاز کارت برسند، منفی حاکم دوبرابر می‌شود؛ در تک‌نفره پنج‌نفره هرگز جریمه دوبرابر وجود ندارد."
+                " شکست سه‌نفره یا تک‌نفره پنج‌نفره فقط −تعهد برای حاکم است؛ تنها شکست شریک‌دار پنج‌نفره زیر نصف میز، هر دو صندلی حاکم را −۲ برابر تعهد می‌کند."
         } else {
             ShelemRulesText.totalPointsNoteEn(rules) +
-                " At the three-player table the solo declarer is doubled if the two defenders reach ${rules.doubleNegativeOpponentThreshold ?: 115} card points; a five-player solo never suffers a double negative."
+                " A failed 3P or 5P solo contract is −bid for the declarer; only a partnered 5P failure below half the table doubles both declaring seats."
         },
     )
 
@@ -506,10 +506,10 @@ class ShelemStringBundle(val isPersian: Boolean) {
         else -> Triple(
             t("4 · Score the hand", "۴ · امتیاز دست"),
             t(
-                "The declaring team needs its bid. The defenders keep what they take. Take fewer than the threshold and the negative doubles — except in a five-player solo.",
-                "تیم حاکم باید تعهدش را بسازد. مدافع هرچه گرفته نگه می‌دارد. کمتر از آستانه، منفی دوبرابر می‌شود — به‌جز تک‌نفره پنج‌نفره.",
+                "The declaring side needs its bid. In 3P/5P each declaring seat gets the bid if made, otherwise −bid; only a partnered 5P side below half the table doubles both seats. Defenders keep only their own captured cards and tricks.",
+                "طرف حاکم باید تعهدش را بسازد. در ۳ و ۵ نفره هر صندلی حاکم در صورت ساخت تعهد، تعهد را می‌گیرد و در غیر این صورت −تعهد؛ فقط طرف شریک‌دار ۵ نفره زیر نصف میز هر دو صندلی را دو برابر می‌کند. مدافع فقط کارت و دست‌های خودش را نگه می‌دارد.",
             ),
-            t("Made: +earned · Set: −bid", "ساخت: +امتیاز واقعی · شکست: −تعهد"),
+            t("Made: +bid each · Set: −bid", "ساخت: +تعهد برای هر صندلی · شکست: −تعهد"),
         )
     }
 
