@@ -160,6 +160,7 @@ fun DowColonyHubScreen(
     onSearchAtLocation: (String, Int) -> Unit = { _, _ -> },
     onDrawScavengerGear: (String?) -> Unit = {},
     compactDrawersByDefault: Boolean = false,
+    focusedSurvivorId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
@@ -1021,7 +1022,7 @@ fun DowColonyHubScreen(
                                     survivor = surv,
                                     def = def,
                                     playerColorIndex = owner.colorIndex,
-                                    selected = surv.instanceId == selectedSurvivor?.instanceId,
+                                    selected = surv.instanceId == (focusedSurvivorId ?: selectedSurvivor?.instanceId),
                                     tooltipExpanded = activeTooltipSurvivorId == surv.instanceId,
                                     strings = strings,
                                     onSelect = {
@@ -1131,7 +1132,7 @@ fun DowColonyHubScreen(
                                     def = def,
                                     ownerName = owner.name,
                                     playerColorIndex = owner.colorIndex,
-                                    selected = surv.instanceId == selectedSurvivor?.instanceId,
+                                    selected = surv.instanceId == (focusedSurvivorId ?: selectedSurvivor?.instanceId),
                                     strings = strings,
                                     onSelect = {
                                         if (owner.id == viewer?.id) {

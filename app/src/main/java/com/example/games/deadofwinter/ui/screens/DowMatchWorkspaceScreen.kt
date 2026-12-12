@@ -41,6 +41,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import com.example.games.deadofwinter.ui.components.DowColonyWalkthrough
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,7 +148,10 @@ fun DowMatchWorkspaceScreen(
 ) {
     GameImmersiveFullscreenEffect()
     val appStrings = LocalAppStrings.current
-    val state = uiState.gameState
+    // The engine commits atomically; the board follows its immutable colony checkpoints.
+    val state = if (uiState.cinematicEnabled) {
+        uiState.colonyReport?.frames?.getOrNull(uiState.colonyReportStep) ?: uiState.gameState
+    } else uiState.gameState
 
     var showLeaveConfirm by rememberSaveable { mutableStateOf(false) }
     var showMatchMenu by rememberSaveable { mutableStateOf(false) }
@@ -446,6 +451,7 @@ fun DowMatchWorkspaceScreen(
                 val primaryBoardContent: @Composable (Modifier) -> Unit = { boardMod ->
                     if (boardViewMode == DowBoardViewMode.COLONY_HUB) {
                         DowColonyHubScreen(
+                            focusedSurvivorId = uiState.actionFocus?.survivorId.takeIf { uiState.cinematicEnabled },
                             state = state,
                             viewer = viewer,
                             selectedSurvivor = selectedSurvivor,
@@ -483,8 +489,8 @@ fun DowMatchWorkspaceScreen(
                     } else {
                         DowTabletopBoardAtlas(
                             state = state,
-                            selectedSurvivorId = selectedSurvivor?.instanceId,
-                            selectedLocationId = inspectedLocationId ?: uiState.selectedLocationId,
+                            selectedSurvivorId = uiState.actionFocus?.survivorId.takeIf { uiState.cinematicEnabled } ?: selectedSurvivor?.instanceId,
+                            selectedLocationId = inspectedLocationId ?: uiState.actionFocus?.locationId.takeIf { uiState.cinematicEnabled } ?: uiState.selectedLocationId,
                             strings = strings,
                             onSelectLocation = { locId ->
                                 viewModel.selectLocation(locId)
@@ -601,9 +607,9 @@ fun DowMatchWorkspaceScreen(
         // One narration surface at a time. Modals own the screen while they are up, and the
         // bot ticker takes precedence over the focus camera so two cards never stack on top
         // of each other at the top of the board.
-        val narrationBlockedByModal = state.activeCrossroads != null ||
+        val narrationBlockedByModal = state.activeCrossroads?.playerId == viewer?.id ||
             state.activePanic != null ||
-            state.pendingSearch != null ||
+            state.pendingSearch?.playerId == viewer?.id ||
             state.pendingExile != null ||
             inspectedLocationId != null ||
             manualCrisisOverlayOpen ||
@@ -613,11 +619,23 @@ fun DowMatchWorkspaceScreen(
             showRivalsSheet ||
             showBetrayerPanel ||
             uiState.colonyReport != null ||
-            uiState.starvationPenaltyReport != null
+            uiState.starvationPenaltyReport != null ||
+            uiState.crisisBoardOverlayRound != null ||
+            uiState.lastExileVerdict != null ||
+            uiState.moraleTargetedExilePrompt != null ||
+            showMatchMenu || showStoryObjective || showArchive || showCrisisResolutionLog
         LaunchedEffect(narrationBlockedByModal) {
             if (narrationBlockedByModal) viewModel.clearBotActionNotices()
         }
-        val tickerVisible = uiState.botActionNotices.isNotEmpty() &&
+        val inspectionPaused = inspectedLocationId != null || manualCrisisOverlayOpen ||
+            manualPanicOverlayOpen || manualExileOverlayOpen || showCrossroadsDrawer ||
+            showRivalsSheet || showBetrayerPanel || showMatchMenu || showStoryObjective ||
+            showArchive || showCrisisResolutionLog || showLeaveConfirm
+        DisposableEffect(inspectionPaused) {
+            viewModel.setPresentationPaused(inspectionPaused)
+            onDispose { viewModel.setPresentationPaused(false) }
+        }
+        val tickerVisible = uiState.cinematicEnabled && uiState.botActionNotices.isNotEmpty() &&
             !narrationBlockedByModal &&
             uiState.privacyCurtainForPlayerId == null
 
@@ -628,7 +646,7 @@ fun DowMatchWorkspaceScreen(
             if (focus != null) lastFocus = focus
         }
         AnimatedVisibility(
-            visible = focus != null && state.settings.actionFocusEnabled && !state.isOver() &&
+            visible = focus != null && uiState.cinematicEnabled && state.settings.actionFocusEnabled && !state.isOver() &&
                 uiState.privacyCurtainForPlayerId == null &&
                 !narrationBlockedByModal && !tickerVisible,
             enter = fadeIn(tween(durationMillis = 160, easing = DowMotionEaseOut)),
@@ -749,7 +767,7 @@ fun DowMatchWorkspaceScreen(
     val activeCrossroads = state.activeCrossroads
     val crossroadsCard = state.activeCrossroadsCard()
     if (activeCrossroads != null && crossroadsCard != null && uiState.privacyCurtainForPlayerId == null &&
-        !showCrossroadsDrawer && viewer != null && !viewer.isBot &&
+        uiState.colonyReport == null && !showCrossroadsDrawer && viewer != null && !viewer.isBot &&
         activeCrossroads.playerId == viewer.id
     ) {
         DowCrossroadsEventModal(
@@ -781,7 +799,7 @@ fun DowMatchWorkspaceScreen(
     }
 
     val pendingExile = state.pendingExile
-    val showExileOverlay = !state.isOver() && uiState.privacyCurtainForPlayerId == null && (
+    val showExileOverlay = uiState.colonyReport == null && uiState.starvationPenaltyReport == null && !state.isOver() && uiState.privacyCurtainForPlayerId == null && (
         pendingExile != null ||
             uiState.moraleTargetedExilePrompt != null ||
             uiState.lastExileVerdict != null ||
@@ -820,8 +838,14 @@ fun DowMatchWorkspaceScreen(
     }
 
     val colonyReport = uiState.colonyReport
-    if (colonyReport != null && starvationReport == null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
-        DowColonyPhaseReportDialog(
+    if (colonyReport != null && starvationReport == null && uiState.privacyCurtainForPlayerId == null) {
+        if (uiState.cinematicEnabled) DowColonyWalkthrough(
+            report = colonyReport,
+            step = uiState.colonyReportStep,
+            onStepChanged = viewModel::setColonyReportStep,
+            strings = strings,
+            onDismiss = viewModel::dismissColonyReport,
+        ) else DowColonyPhaseReportDialog(
             report = colonyReport,
             strings = strings,
             onDismiss = viewModel::dismissColonyReport,
@@ -830,7 +854,7 @@ fun DowMatchWorkspaceScreen(
 
     // Parchment Panic Deck Overlay — auto-opens when Colony noise exceeds threshold
     if ((state.activePanic != null || manualPanicOverlayOpen) &&
-        starvationReport == null &&
+        starvationReport == null && uiState.colonyReport == null &&
         uiState.privacyCurtainForPlayerId == null &&
         !state.isOver()
     ) {
@@ -901,6 +925,18 @@ fun DowMatchWorkspaceScreen(
         }
         val statusLabel = "${strings.roundsLeft(state.round, state.maxRounds)} · ${strings.morale} ${strings.digit(state.colony.morale)}"
         val dowTools = buildList {
+            add(GuildMenuActionItem(
+                id = "dow_cinematic",
+                isToggle = true,
+                checked = uiState.cinematicEnabled,
+                title = strings.t("Bot animations & guided pacing", "پویانمایی ربات‌ها و ریتم راهنما"),
+                subtitle = if (uiState.cinematicEnabled) strings.t("On · tap for fast play", "روشن · برای بازی سریع لمس کنید")
+                    else strings.t("Off · tap for guided play", "خاموش · برای بازی راهنما لمس کنید"),
+                icon = Icons.Default.Explore,
+                accent = BurnishedGold,
+                testTag = "dow_menu_cinematic_toggle",
+                onClick = { viewModel.setCinematicEnabled(!uiState.cinematicEnabled) },
+            ))
             add(
                 GuildMenuActionItem(
                     id = "dow_story_objective",
@@ -1084,7 +1120,7 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
-    if (state.isOver()) {
+    if (state.isOver() && uiState.colonyReport == null) {
         DowVictoryOverlay(
             state = state,
             strings = strings,
