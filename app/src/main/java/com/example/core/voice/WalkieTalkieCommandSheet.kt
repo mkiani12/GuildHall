@@ -1,5 +1,6 @@
 package com.example.core.voice
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -158,8 +159,8 @@ internal data class WalkieStrings(val isPersian: Boolean) {
 }
 
 internal fun signalQualityColor(quality: WalkieSignalQuality): Color = when (quality) {
-    WalkieSignalQuality.EXCELLENT -> Color(0xFF34D399) // Crisp Emerald
-    WalkieSignalQuality.GOOD -> Color(0xFF84CC16) // Vibrant Lime-Jade
+    WalkieSignalQuality.EXCELLENT -> HubPalette.Emerald_FF34D399 // Crisp Emerald
+    WalkieSignalQuality.GOOD -> HubPalette.Emerald_FF84CC16 // Vibrant Lime-Jade
     WalkieSignalQuality.FAIR -> BurnishedGoldBright
     WalkieSignalQuality.POOR -> LacquerRed
     WalkieSignalQuality.CONNECTING -> BurnishedGold
@@ -346,9 +347,9 @@ internal fun WalkieTalkieCommandSheet(
             val adaptive = uiState.adaptiveBitrate
             val sigColor = signalQualityColor(health.quality)
             val bitrateAccent = when (adaptive.profile) {
-                WalkieBitrateProfile.HIGH -> Color(0xFF34D399)
+                WalkieBitrateProfile.HIGH -> HubPalette.Emerald_FF34D399
                 WalkieBitrateProfile.MEDIUM -> BurnishedGoldBright
-                WalkieBitrateProfile.LOW_POWER -> Color(0xFFF59E0B)
+                WalkieBitrateProfile.LOW_POWER -> HubPalette.Amber_FFF59E0B
             }
             Surface(
                 shape = RoundedCornerShape(14.dp),

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -44,6 +45,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -99,13 +101,19 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.core.ui.HostLeaveOrTerminateDialog
+import com.example.core.multiplayer.model.OnlineUiState
+import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.games.chinatown.ui.screens.SeatRowCard
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
-import com.example.games.chinatown.viewmodel.OnlineUiState
-import com.example.games.chinatown.viewmodel.RoomChatUiState
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskMatchOptions
+import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
+import com.example.games.risk.ui.RiskStringBundle
+import com.example.games.risk.ui.components.RiskMatchOptionsPanel
+import com.example.games.risk.ui.components.RiskOptionsTagMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -142,10 +150,33 @@ fun OnlineLoungeScreen(
     onClearRoomChatError: () -> Unit = {},
     riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
     onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit = {},
+    riskSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    onSelectRiskSetupStyle: (RiskSetupStyle) -> Unit = {},
+    riskRevisedStaticSetup: Boolean = false,
+    onSelectRiskRevisedStaticSetup: (Boolean) -> Unit = {},
+    riskTroopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
+    onSelectRiskTroopLimitMode: (RiskTroopLimitMode) -> Unit = {},
     riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit = {},
+    onUpdateOnlineRiskOptions: (RiskMatchOptions) -> Unit = {},
     marsCorporateEra: Boolean = true,
     marsDraftEnabled: Boolean = true,
+    marsPreludeEnabled: Boolean = false,
+    marsBonusExpansionsEnabled: Boolean = false,
+    shelemDeckVariant: com.example.games.shelem.model.ShelemDeckVariant = com.example.games.shelem.model.ShelemDeckVariant.CLASSIC,
+    onSelectShelemDeckVariant: (com.example.games.shelem.model.ShelemDeckVariant) -> Unit = {},
+    shelemTargetScore: Int = com.example.games.shelem.model.ShelemRules.DEFAULT_TARGET_SCORE,
+    onSelectShelemTargetScore: (Int) -> Unit = {},
+    shelemDoubleNegativeEnabled: Boolean = true,
+    onSetShelemDoubleNegative: (Boolean) -> Unit = {},
+    shelemFivePlayerPartnerEnabled: Boolean = true,
+    onSetShelemFivePlayerPartner: (Boolean) -> Unit = {},
+    shelemFreezeRuleEnabled: Boolean = false,
+    onSetShelemFreezeRule: (Boolean) -> Unit = {},
+    shelemScoreSpreadWinEnabled: Boolean = false,
+    onSetShelemScoreSpreadWin: (Boolean) -> Unit = {},
+    shelemTableTheme: com.example.games.shelem.ui.theme.ShelemTableTheme = com.example.games.shelem.ui.theme.ShelemTableTheme.PERSIAN_EMERALD,
+    onSelectShelemTableTheme: (com.example.games.shelem.ui.theme.ShelemTableTheme) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -243,7 +274,7 @@ fun OnlineLoungeScreen(
                             },
                             modifier = Modifier.testTag("sign_out_button"),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign Out", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = strings.signOutLabel, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
@@ -335,8 +366,7 @@ fun OnlineLoungeScreen(
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp)
-                        .navigationBarsPadding(),
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text(
@@ -376,8 +406,29 @@ fun OnlineLoungeScreen(
                             onToggleOnlinePreparation = onToggleOnlinePreparation,
                             riskVictoryMode = riskVictoryMode,
                             onSelectRiskVictoryMode = onSelectRiskVictoryMode,
+                            riskSetupStyle = riskSetupStyle,
+                            onSelectRiskSetupStyle = onSelectRiskSetupStyle,
+                            riskRevisedStaticSetup = riskRevisedStaticSetup,
+                            onSelectRiskRevisedStaticSetup = onSelectRiskRevisedStaticSetup,
+                            riskTroopLimitMode = riskTroopLimitMode,
+                            onSelectRiskTroopLimitMode = onSelectRiskTroopLimitMode,
                             riskBotDifficulty = riskBotDifficulty,
                             onSelectRiskBotDifficulty = onSelectRiskBotDifficulty,
+                            onUpdateOnlineRiskOptions = onUpdateOnlineRiskOptions,
+                            shelemDeckVariant = shelemDeckVariant,
+                            onSelectShelemDeckVariant = onSelectShelemDeckVariant,
+                            shelemTargetScore = shelemTargetScore,
+                            onSelectShelemTargetScore = onSelectShelemTargetScore,
+                            shelemDoubleNegativeEnabled = shelemDoubleNegativeEnabled,
+                            onSetShelemDoubleNegative = onSetShelemDoubleNegative,
+                            shelemFivePlayerPartnerEnabled = shelemFivePlayerPartnerEnabled,
+                            onSetShelemFivePlayerPartner = onSetShelemFivePlayerPartner,
+                            shelemFreezeRuleEnabled = shelemFreezeRuleEnabled,
+                            onSetShelemFreezeRule = onSetShelemFreezeRule,
+                            shelemScoreSpreadWinEnabled = shelemScoreSpreadWinEnabled,
+                            onSetShelemScoreSpreadWin = onSetShelemScoreSpreadWin,
+                            shelemTableTheme = shelemTableTheme,
+                            onSelectShelemTableTheme = onSelectShelemTableTheme,
                             onInviteFriend = onInviteFriendToActiveRoom,
                             onSendRoomChat = onSendRoomChat,
                             onSetRoomChatOpen = onSetRoomChatOpen,
@@ -717,7 +768,7 @@ fun OnlineLoungeScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
                                                         Text(
-                                                            text = "#${strings.digits(rec.rank)} of ${strings.digits(rec.playerCount)} · ${strings.winnerLabel}: ${rec.winnerName}",
+                                                            text = "${String.format(strings.rankOfFormat, strings.digits(rec.rank), strings.digits(rec.playerCount))} · ${strings.winnerLabel}: ${rec.winnerName}",
                                                             style = MaterialTheme.typography.titleSmall,
                                                             color = MaterialTheme.colorScheme.onSurface,
                                                         )
@@ -728,14 +779,14 @@ fun OnlineLoungeScreen(
                                                     ) {
                                                         GameTagPill(gameId = rec.gameId)
                                                         Text(
-                                                            text = "${strings.digits(rec.completedBusinesses)} ${strings.completedShopsUnit}",
+                                                            text = strings.matchHistorySubtext(rec.gameId, rec.completedBusinesses),
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         )
                                                     }
                                                 }
                                                 Text(
-                                                    text = strings.formatUsd(rec.finalCash),
+                                                    text = strings.matchHistoryScoreHeadline(rec.gameId, rec.completedBusinesses, rec.finalCash),
                                                     style = MaterialTheme.typography.titleMedium,
                                                     color = MaterialTheme.colorScheme.secondary,
                                                 )
@@ -769,14 +820,22 @@ fun OnlineLoungeScreen(
             friends = dialogFriends,
             initialGameId = initialGameId,
             initialRiskVictoryMode = riskVictoryMode,
+            initialRiskSetupStyle = riskSetupStyle,
+            initialRiskRevisedStaticSetup = riskRevisedStaticSetup,
+            initialRiskTroopLimitMode = riskTroopLimitMode,
             initialRiskBotDifficulty = riskBotDifficulty,
             initialMarsCorporateEra = marsCorporateEra,
             initialMarsDraftEnabled = marsDraftEnabled,
+            initialMarsPreludeEnabled = marsPreludeEnabled,
+            initialMarsBonusExpansionsEnabled = marsBonusExpansionsEnabled,
             isSubmitting = uiState.isOnlineBusy,
             onConfirm = { request ->
                 showAdvanceCreateDialog = false
                 if (request.gameId == GameCatalog.RISK_ID) {
                     onSelectRiskVictoryMode(request.riskVictoryMode)
+                    onSelectRiskSetupStyle(request.riskSetupStyle)
+                    onSelectRiskRevisedStaticSetup(request.riskRevisedStaticSetup)
+                    onSelectRiskTroopLimitMode(request.riskTroopLimitMode)
                     onSelectRiskBotDifficulty(request.riskBotDifficulty)
                 }
                 if (onCreateRoomWithRequest != null) {
@@ -850,8 +909,29 @@ private fun OnlineWaitingRoomCard(
     onToggleOnlinePreparation: (Boolean) -> Unit = {},
     riskVictoryMode: RiskVictoryMode,
     onSelectRiskVictoryMode: (RiskVictoryMode) -> Unit,
+    riskSetupStyle: RiskSetupStyle,
+    onSelectRiskSetupStyle: (RiskSetupStyle) -> Unit,
+    riskRevisedStaticSetup: Boolean,
+    onSelectRiskRevisedStaticSetup: (Boolean) -> Unit,
+    riskTroopLimitMode: RiskTroopLimitMode,
+    onSelectRiskTroopLimitMode: (RiskTroopLimitMode) -> Unit,
     riskBotDifficulty: RiskBotDifficulty,
     onSelectRiskBotDifficulty: (RiskBotDifficulty) -> Unit,
+    onUpdateOnlineRiskOptions: (RiskMatchOptions) -> Unit,
+    shelemDeckVariant: com.example.games.shelem.model.ShelemDeckVariant,
+    onSelectShelemDeckVariant: (com.example.games.shelem.model.ShelemDeckVariant) -> Unit,
+    shelemTargetScore: Int,
+    onSelectShelemTargetScore: (Int) -> Unit,
+    shelemDoubleNegativeEnabled: Boolean,
+    onSetShelemDoubleNegative: (Boolean) -> Unit,
+    shelemFivePlayerPartnerEnabled: Boolean,
+    onSetShelemFivePlayerPartner: (Boolean) -> Unit,
+    shelemFreezeRuleEnabled: Boolean,
+    onSetShelemFreezeRule: (Boolean) -> Unit,
+    shelemScoreSpreadWinEnabled: Boolean,
+    onSetShelemScoreSpreadWin: (Boolean) -> Unit,
+    shelemTableTheme: com.example.games.shelem.ui.theme.ShelemTableTheme,
+    onSelectShelemTableTheme: (com.example.games.shelem.ui.theme.ShelemTableTheme) -> Unit,
     onInviteFriend: (friendUid: String, friendName: String) -> Unit,
     onSendRoomChat: (String) -> Unit,
     onSetRoomChatOpen: (Boolean) -> Unit,
@@ -1118,13 +1198,15 @@ private fun OnlineWaitingRoomCard(
                 }
             }
 
-            GamePreparationToggleCard(
-                enabled = room.isPreparationEnabled,
-                canEdit = isHost && !isOnlineBusy,
-                isPersian = strings.isPersian,
-                onToggle = onToggleOnlinePreparation,
-                switchTestTag = "online_prep_toggle_switch",
-            )
+            if (room.gameId != GameCatalog.RISK_ID) {
+                GamePreparationToggleCard(
+                    enabled = room.isPreparationEnabled,
+                    canEdit = isHost && !isOnlineBusy,
+                    isPersian = strings.isPersian,
+                    onToggle = onToggleOnlinePreparation,
+                    switchTestTag = "online_prep_toggle_switch",
+                )
+            }
 
             // Real-Time Room Chat Panel inside Waiting Room
             InlineRoomChatPanel(
@@ -1136,116 +1218,207 @@ private fun OnlineWaitingRoomCard(
                 onClearError = onClearRoomChatError,
             )
 
-            if (isHost && room.gameId == GameCatalog.RISK_ID) {
+            if (room.gameId == GameCatalog.RISK_ID) {
+                val riskStrings = remember(strings.isPersian) { RiskStringBundle(strings.isPersian) }
+                val effectiveRiskOptions = remember(
+                    room.rawBoardState,
+                    room.isPreparationEnabled,
+                    riskVictoryMode,
+                    riskSetupStyle,
+                    riskRevisedStaticSetup,
+                    riskTroopLimitMode,
+                    riskBotDifficulty,
+                ) {
+                    if (room.hasExplicitRiskOptions()) {
+                        room.riskMatchOptions().copy(preparationStageEnabled = room.isPreparationEnabled).normalized()
+                    } else {
+                        RiskMatchOptions(
+                            victoryMode = riskVictoryMode,
+                            setupStyle = riskSetupStyle,
+                            revisedStaticSetup = riskRevisedStaticSetup,
+                            troopLimitMode = riskTroopLimitMode,
+                            botDifficulty = riskBotDifficulty,
+                            preparationStageEnabled = room.isPreparationEnabled,
+                        ).normalized()
+                    }
+                }
+                RiskMatchOptionsPanel(
+                    options = effectiveRiskOptions,
+                    playerCount = room.roster.size.coerceAtLeast(2),
+                    strings = riskStrings,
+                    isHostEditable = isHost && !isOnlineBusy,
+                    onOptionsChanged = { updated ->
+                        if (updated.preparationStageEnabled != room.isPreparationEnabled) {
+                            onToggleOnlinePreparation(updated.preparationStageEnabled)
+                        } else {
+                            onSelectRiskVictoryMode(updated.victoryMode)
+                            onSelectRiskSetupStyle(updated.setupStyle)
+                            onSelectRiskRevisedStaticSetup(updated.revisedStaticSetup)
+                            onSelectRiskTroopLimitMode(updated.troopLimitMode)
+                            onSelectRiskBotDifficulty(updated.botDifficulty)
+                            onUpdateOnlineRiskOptions(updated)
+                        }
+                    },
+                    showPreparationToggle = true,
+                    prepSwitchTestTag = "online_prep_toggle_switch",
+                    tagMode = RiskOptionsTagMode.ONLINE_LOUNGE,
+                )
+            }
+
+            if (room.gameId == GameCatalog.SHELEM_ID && isHost) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_shelem_options_panel"),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = if (strings.isPersian) "حالت بازی ریسک" else "Risk Game Mode",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
+                            text = if (strings.isPersian) "تنظیمات میز شلم" else "Shelem Table Rules",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            RiskVictoryMode.entries.forEach { mode ->
-                                val selected = mode == riskVictoryMode
-                                val label = when (mode) {
-                                    RiskVictoryMode.WORLD_DOMINATION -> if (strings.isPersian) "فتح جهان" else "Classic"
-                                    RiskVictoryMode.SECRET_MISSIONS -> if (strings.isPersian) "مأموریت" else "Missions"
-                                    RiskVictoryMode.REVISED_COMMAND_ROOM -> if (strings.isPersian) "ویرایش ۲۰۰۸" else "Revised 2008"
-                                }
-                                val accent = when (mode) {
-                                    RiskVictoryMode.WORLD_DOMINATION -> LacquerRed
-                                    RiskVictoryMode.SECRET_MISSIONS -> ImperialJade
-                                    RiskVictoryMode.REVISED_COMMAND_ROOM -> BurnishedGold
-                                }
-                                Surface(
+                            com.example.games.shelem.model.ShelemDeckVariant.entries.forEach { variant ->
+                                val selected = shelemDeckVariant == variant
+                                FilterChip(
+                                    selected = selected,
                                     onClick = {
                                         haptics.cardTap()
-                                        onSelectRiskVictoryMode(mode)
+                                        onSelectShelemDeckVariant(variant)
                                     },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (selected) accent else MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("risk_online_victory_mode_${mode.name}"),
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                    ) {
+                                    label = {
                                         Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
+                                            text = if (variant == com.example.games.shelem.model.ShelemDeckVariant.CLASSIC) {
+                                                if (strings.isPersian) "کلاسیک" else "Classic"
+                                            } else {
+                                                if (strings.isPersian) "جوکردار" else "Jokers+"
+                                            },
                                         )
-                                    }
-                                }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
-
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            com.example.games.shelem.model.ShelemRules.DEFAULT.recommendedTargetScores.forEach { preset ->
+                                FilterChip(
+                                    selected = shelemTargetScore == preset,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectShelemTargetScore(preset)
+                                    },
+                                    label = { Text(strings.digits(preset)) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "منفی دوبرابر (یاسا)" else "Double-Negative (Yassa)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = shelemDoubleNegativeEnabled,
+                                onCheckedChange = onSetShelemDoubleNegative,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "انتخاب شریک در ۵نفره" else "5-Player Partner Call",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = shelemFivePlayerPartnerEnabled,
+                                onCheckedChange = onSetShelemFivePlayerPartner,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "قانون فریز (هدف − ۲۰۰)" else "Freezing Rule (Goal − 200)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = shelemFreezeRuleEnabled,
+                                onCheckedChange = onSetShelemFreezeRule,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "پایان با اختلاف امتیاز (> هدف)" else "Score-Spread Early Win (> Goal)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = shelemScoreSpreadWinEnabled,
+                                onCheckedChange = onSetShelemScoreSpreadWin,
+                            )
+                        }
                         Text(
-                            text = if (strings.isPersian) "هوش ربات جایگزین (در صورت خروج)" else "Replacement Bot Difficulty",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
+                            text = if (strings.isPersian) "رنگ ماهوت میز (برای همه بازیکنان)" else "Table Felt Color (All Players)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            RiskBotDifficulty.entries.forEach { diff ->
-                                val selected = diff == riskBotDifficulty
-                                val accent = when (diff) {
-                                    RiskBotDifficulty.EASY -> ImperialJade
-                                    RiskBotDifficulty.MEDIUM -> BurnishedGold
-                                    RiskBotDifficulty.HARD -> LacquerRed
-                                }
+                            com.example.games.shelem.ui.theme.ShelemTableTheme.entries.forEach { theme ->
+                                val chosen = theme == shelemTableTheme
                                 Surface(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onSelectRiskBotDifficulty(diff)
-                                    },
+                                    onClick = { onSelectShelemTableTheme(theme) },
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (selected) accent else MaterialTheme.colorScheme.surface,
+                                    color = theme.feltMid,
                                     border = BorderStroke(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
+                                        width = if (chosen) 2.dp else 1.dp,
+                                        color = if (chosen) BurnishedGold else MaterialTheme.colorScheme.outline,
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .testTag("risk_online_bot_difficulty_${diff.name}"),
+                                        .heightIn(min = 48.dp)
+                                        .testTag("online_shelem_felt_${theme.storageKey}"),
                                 ) {
                                     Box(
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
                                     ) {
                                         Text(
-                                            text = diff.title(strings.isPersian),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
+                                            text = theme.title(strings.isPersian),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (chosen) FontWeight.Black else FontWeight.SemiBold,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = com.example.core.theme.ShelemPalette.CardIvoryTop,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
                                         )
                                     }
                                 }
@@ -1271,6 +1444,8 @@ private fun OnlineWaitingRoomCard(
                     val startLabel = when (room.gameId) {
                         GameCatalog.RISK_ID -> if (strings.isPersian) "آغاز نبرد جهانی" else "Launch Global Conquest"
                         GameCatalog.MARS_ID -> if (strings.isPersian) "آغاز زمینی‌سازی مریخ" else "Launch Terraforming Mars"
+                        GameCatalog.DEAD_OF_WINTER_ID -> if (strings.isPersian) "آغاز بقای کلونی" else "Launch Colony Survival"
+                        GameCatalog.SHELEM_ID -> if (strings.isPersian) "پخش دست اول شلم" else "Deal First Shelem Hand"
                         else -> strings.dealYear1Label
                     }
                     Text(

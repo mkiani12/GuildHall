@@ -40,6 +40,7 @@ import com.example.core.multiplayer.firebase.PostInviteJoinDestination
 import com.example.core.multiplayer.firebase.PlayerProfileRecord
 import com.example.core.multiplayer.firebase.RoomChatMessage
 import com.example.core.multiplayer.firebase.RoomInviteRecord
+import com.example.core.multiplayer.model.OnlineUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionsManager
 import com.example.core.multiplayer.nearby.NearbyRole
@@ -74,13 +75,16 @@ import com.example.core.theme.AppThemeMode
 import com.example.core.voice.DirectCallLogic
 import com.example.core.voice.WalkieUiState
 import com.example.games.chinatown.engine.ChinatownBoardLayout
+import com.example.games.chinatown.engine.ChinatownDisconnectSupport
 import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.engine.ChinatownSmartBotEngine
 import com.example.games.chinatown.engine.ChinatownStateCodec
 import com.example.games.chinatown.model.ActionTypes
 import com.example.games.chinatown.model.BusinessType
+import com.example.games.chinatown.model.ChinatownBotDifficulty
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.GamePhase
+import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.PlayerAction
@@ -107,13 +111,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-sealed interface OnlineUiState<out T> {
-    data object Idle : OnlineUiState<Nothing>
-    data object Loading : OnlineUiState<Nothing>
-    data class Success<T>(val data: T) : OnlineUiState<T>
-    data class Error(val message: String) : OnlineUiState<Nothing>
-}
-
 data class TradeDraft(
     val partnerId: String = "",
     val offeredCash: Int = 0,
@@ -134,14 +131,7 @@ data class FriendsUiSnapshot(
     val statusMessage: String? = null,
 )
 
-data class RoomChatUiState(
-    val roomCode: String? = null,
-    val messagesState: OnlineUiState<List<RoomChatMessage>> = OnlineUiState.Idle,
-    val isSending: Boolean = false,
-    val errorMessage: String? = null,
-    val unreadCount: Int = 0,
-    val isChatOpen: Boolean = false,
-)
+typealias RoomChatUiState = com.example.core.multiplayer.model.RoomChatUiState
 
 data class InspectedProfileState(
     val targetUid: String? = null,
@@ -208,6 +198,7 @@ data class SessionUiState(
     val isGoogleSignedIn: Boolean = false,
     val signedInUid: String? = null,
     // Pass-and-play setup
+    val chinatownBotDifficulty: ChinatownBotDifficulty = ChinatownBotDifficulty.MEDIUM,
     val passAndPlaySeats: List<LobbySeat> = listOf(
         LobbySeat("p1", "Mei Lin", 0, ready = true, host = true, avatarId = 0),
         LobbySeat("p2", "Raymond", 1, ready = true, avatarId = 7),
@@ -349,7 +340,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private var historyJob: Job? = null
     private var activeRoomJob: Job? = null
     private var roomActionsJob: Job? = null
+    private var onlineHeartbeatJob: Job? = null
+    private var onlineDisconnectWatchdogJob: Job? = null
     private var roomChatJob: Job? = null
+    private val onlinePlayerLastSeenMs = mutableMapOf<String, Long>()
     private var friendshipsJob: Job? = null
     private var friendProfilesJob: Job? = null
     private var roomInvitesJob: Job? = null
@@ -521,10 +515,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         currentOnlineUser()?.uid?.takeIf { it.isNotBlank() }?.let { signedInUid ->
             startOnlineObserversForSignedInUser(signedInUid)
         }
-        // Automatically check GitHub latest release in the background on startup
-        viewModelScope.launch {
-            delay(1_200L)
-            checkForAppUpdates(manual = false)
+        // Automatically check GitHub latest release in the background on startup (disabled in dev mode)
+        if (!BuildConfig.DEBUG) {
+            viewModelScope.launch {
+                delay(1_200L)
+                checkForAppUpdates(manual = false)
+            }
         }
     }
 
@@ -571,11 +567,15 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     if (popupQueue.isNotEmpty()) {
                         soundManager.play(BoardSfx.MILESTONE_FANFARE)
                     }
+                    if (game.modeEnum() == GameMode.ONLINE) {
+                        stopChinatownOnlineLifecycleJobs()
+                    }
 
                     // Update Daily Missions for MatchFinished (Win, Play Match, Monopolies)
-                    val topCash = game.players.maxOfOrNull { it.cash } ?: 0
+                    val rankedPlayers = ChinatownEngine.rankPlayers(game)
+                    val winner = rankedPlayers.firstOrNull()
                     val humanTargets = game.players.filter { it.id in targetIds && !it.isBot }
-                    val didWin = humanTargets.any { it.cash == topCash }
+                    val didWin = winner != null && humanTargets.any { it.id == winner.id }
                     val chains = ChinatownEngine.computeAllBusinessChains(game.boardLots)
                     val completedMonopolies = humanTargets.sumOf { p ->
                         chains.count { it.ownerId == p.id && it.complete }
@@ -589,8 +589,6 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     )
 
                     // Persist match record & updated career totals offline in Room SQLite
-                    val rankedPlayers = game.players.sortedByDescending { it.cash }
-                    val winner = rankedPlayers.firstOrNull()
                     val trackedPlayer = when (game.modeEnum()) {
                         GameMode.PASS_AND_PLAY -> rankedPlayers.firstOrNull { !it.isBot } ?: winner
                         GameMode.NEARBY_LOCAL -> game.playerById(snapshot.viewingPlayerId ?: snapshot.localPlayerId)
@@ -648,9 +646,9 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     for (p in targetHumans) {
                         val oldP = prev.playerById(p.id) ?: continue
                         if (!oldP.lotSelectionDone && p.lotSelectionDone) {
-                            val oldOwned = prev.boardLots.values.count { it.ownerId == p.id }
-                            val newOwned = current.boardLots.values.count { it.ownerId == p.id }
-                            lotsClaimedDelta += (newOwned - oldOwned).coerceAtLeast(1)
+                            val oldTotal = prev.boardLots.values.count { it.ownerId == p.id } + oldP.pendingKeptLotIds.size
+                            val newTotal = current.boardLots.values.count { it.ownerId == p.id } + p.pendingKeptLotIds.size
+                            lotsClaimedDelta += (newTotal - oldTotal).coerceAtLeast(1)
                         }
                     }
                     if (lotsClaimedDelta > 0) {
@@ -740,6 +738,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { state ->
             state.copy(
                 achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
                 lastMatchEarnedAwards = evaluated.newlyUnlocked,
             )
         }
@@ -790,6 +789,139 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordDowMatchCompletion(summary: com.example.games.deadofwinter.viewmodel.DowMatchCompletionSummary) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateDowMatchEnd(
+            playerName = summary.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = summary.won,
+            wasBetrayer = summary.wasBetrayer,
+            morale = summary.morale,
+            zombiesKilled = summary.zombiesKilled,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        recordMissionEvent(
+            MissionEvent.MatchFinished(
+                gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                won = summary.won,
+                completedMonopolies = 0,
+                dealsClosed = summary.searches,
+                cashSpent = summary.zombiesKilled * 500,
+            )
+        )
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (summary.mode) {
+                "ONLINE" -> GameMode.ONLINE.name
+                "NEARBY_LOCAL" -> GameMode.NEARBY_LOCAL.name
+                else -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "dow_${summary.sessionId}",
+                gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                mode = storageMode,
+                playerName = summary.localPlayerName,
+                winnerName = summary.winnerNames.joinToString(", "),
+                finalCash = (summary.zombiesKilled * 500 + summary.morale * 1000).coerceAtMost(50_000_000),
+                rank = summary.localRank.coerceIn(1, 5),
+                playerCount = summary.playerCount.coerceIn(1, 5),
+                completedBusinesses = summary.zombiesKilled.coerceIn(0, 42),
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                        mode = storageMode,
+                        playerName = summary.localPlayerName,
+                        winnerName = summary.winnerNames.joinToString(", "),
+                        finalCash = (summary.zombiesKilled * 500 + summary.morale * 1000).coerceAtMost(50_000_000),
+                        rank = summary.localRank.coerceIn(1, 5),
+                        playerCount = summary.playerCount.coerceIn(1, 5),
+                        completedBusinesses = summary.zombiesKilled.coerceIn(0, 42),
+                    )
+                )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = summary.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                            won = summary.won,
+                            playerCount = summary.playerCount,
+                            rank = summary.localRank,
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: summary.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun recordShelemMatchCompletion(completion: com.example.games.shelem.viewmodel.ShelemMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateShelemMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = completion.wonMatch,
+            playerCount = completion.playerCount,
+            madeGrandSlam = completion.madeGrandSlam,
+            forcedDoubleNegative = completion.forcedDoubleNegative,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.games.shelem.model.ShelemPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.games.shelem.model.ShelemPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
+                com.example.games.shelem.model.ShelemPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "shelem_${completion.sessionId}",
+                gameId = GameCatalog.SHELEM_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.finalScore.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, 5),
+                playerCount = completion.playerCount.coerceIn(3, 5),
+                completedBusinesses = 0,
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.SHELEM_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.finalScore.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, 5),
+                        playerCount = completion.playerCount.coerceIn(3, 5),
+                        completedBusinesses = 0,
+                    ),
+                )
+            }
+        }
+    }
+
     fun recordMarsMatchCompletion(summary: com.example.games.mars.viewmodel.MarsMatchCompletionSummary) {
         val currentAch = _uiState.value.achievementState
         val evaluated = AchievementEvaluator.evaluateMarsMatchEnd(
@@ -804,6 +936,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { state ->
             state.copy(
                 achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
                 lastMatchEarnedAwards = evaluated.newlyUnlocked,
             )
         }
@@ -1314,7 +1447,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             val result = updateManager.checkForUpdates(currentVersion)
             _uiState.update { cur ->
-                val shouldPrompt = result is UpdateCheckState.UpdateAvailable &&
+                val shouldPrompt = !BuildConfig.DEBUG &&
+                    result is UpdateCheckState.UpdateAvailable &&
                     (manual || cur.skippedUpdateTag != result.release.tagName)
                 cur.copy(
                     updateCheckState = result,
@@ -1325,6 +1459,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun openUpdateDialogIfAvailable() {
+        if (BuildConfig.DEBUG) return
         val state = _uiState.value.updateCheckState
         if (state is UpdateCheckState.UpdateAvailable) {
             _uiState.update { it.copy(showUpdateDialog = true) }
@@ -1435,9 +1570,43 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             // Always keep at least 1 human player at the table
             val humanCount = state.passAndPlaySeats.count { !it.isBot }
             if (!target.isBot && humanCount <= 1) return@update state
+            val nextIsBot = !target.isBot
             state.copy(
                 passAndPlaySeats = state.passAndPlaySeats.map {
-                    if (it.id == seatId) it.copy(isBot = !it.isBot) else it
+                    if (it.id == seatId) {
+                        it.copy(
+                            isBot = nextIsBot,
+                            botDifficulty = if (nextIsBot) state.chinatownBotDifficulty.name else null,
+                        )
+                    } else {
+                        it
+                    }
+                }
+            )
+        }
+    }
+
+    fun setChinatownBotDifficulty(difficulty: ChinatownBotDifficulty) {
+        _uiState.update { state ->
+            state.copy(
+                chinatownBotDifficulty = difficulty,
+                passAndPlaySeats = state.passAndPlaySeats.map { seat ->
+                    if (seat.isBot) seat.copy(botDifficulty = difficulty.name) else seat
+                },
+            )
+        }
+    }
+
+    fun cyclePassAndPlaySeatBotDifficulty(seatId: String) {
+        _uiState.update { state ->
+            state.copy(
+                passAndPlaySeats = state.passAndPlaySeats.map { seat ->
+                    if (seat.id == seatId && seat.isBot) {
+                        val nextDiff = ChinatownBotDifficulty.fromNameSafe(seat.botDifficulty).next()
+                        seat.copy(botDifficulty = nextDiff.name)
+                    } else {
+                        seat
+                    }
                 }
             )
         }
@@ -2031,6 +2200,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 } else {
                     // Still in lobby: remove disconnected guest from waiting roster
+                    val hadPrep = _uiState.value.activePreparation != null
                     nearbyRawSeats.removeAll { it.id == pid && !it.host }
                     val dedupRoster = ChinatownEngine.deduplicateSeatNames(nearbyRawSeats)
                     _uiState.update { it.copy(nearbyRoster = dedupRoster, activePreparation = null) }
@@ -2039,7 +2209,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
                         prepEnabled = _uiState.value.preparationStageEnabled,
                     )
-                    if (_uiState.value.activePreparation != null) {
+                    if (hadPrep) {
                         nearbyManager.broadcastPreparationState(
                             gameId = GameCatalog.CHINATOWN_ID,
                             prepStateJson = null,
@@ -2090,7 +2260,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             bannerMessage = "${target.name} replaced by Smart Bot.",
                         )
                     }
-                    nearbyManager.broadcastGameState(updated)
+                    nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                 }
             }
             GameMode.ONLINE -> {
@@ -2202,7 +2372,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     GameMode.NEARBY_LOCAL -> {
                         _uiState.update { it.copy(gameState = updated) }
-                        nearbyManager.broadcastGameState(updated)
+                        nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                     }
                     GameMode.ONLINE -> {
                         _uiState.update { it.copy(gameState = updated) }
@@ -2382,6 +2552,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         historyJob?.cancel()
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
+        stopChinatownOnlineLifecycleJobs()
         roomChatJob?.cancel()
         emptyRoomSweeperJob?.cancel()
         blockedUsersJob?.cancel()
@@ -2851,6 +3022,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         gameId: String,
         recipients: List<Pair<String, String>>,
         preparationStageEnabled: Boolean = false,
+        initialExtraBoardState: Map<String, Any> = emptyMap(),
         onRoomReady: (gameId: String, roomCode: String) -> Unit = { _, _ -> },
     ) {
         if (gameId !in GameCatalog.registeredGameIds) {
@@ -2899,6 +3071,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     avatarId = snap.localAvatarId,
                     gameId = gameId,
                     preparationStageEnabled = preparationStageEnabled,
+                    initialExtraBoardState = initialExtraBoardState,
                 ).onSuccess { roomCode ->
                     val initialSummary = onlineRepo.buildInitialHostRoomSummary(
                         roomCode = roomCode,
@@ -2907,6 +3080,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         avatarId = snap.localAvatarId,
                         gameId = gameId,
                         preparationStageEnabled = preparationStageEnabled,
+                        initialExtraBoardState = initialExtraBoardState,
                     )
                     openOnlineRoom(roomCode, preloadedRoom = initialSummary)
                     var sentCount = 0
@@ -3797,6 +3971,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val roomCode = _uiState.value.activeOnlineRoom?.roomCode ?: _uiState.value.activeOnlineRoomCode
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
+        stopChinatownOnlineLifecycleJobs()
         roomChatJob?.cancel()
         activeRoomJob = null
         roomActionsJob = null
@@ -3831,6 +4006,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val room = _uiState.value.activeOnlineRoom ?: return
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
+        stopChinatownOnlineLifecycleJobs()
         roomChatJob?.cancel()
         activeRoomJob = null
         roomActionsJob = null
@@ -3869,6 +4045,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun createOnlineRoom(
         gameId: String = GameCatalog.CHINATOWN_ID,
         preparationStageEnabled: Boolean = false,
+        initialExtraBoardState: Map<String, Any> = emptyMap(),
         onCreated: (String) -> Unit = {},
     ) {
         if (gameId !in GameCatalog.registeredGameIds) {
@@ -3896,6 +4073,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     avatarId = avatarId,
                     gameId = gameId,
                     preparationStageEnabled = preparationStageEnabled,
+                    initialExtraBoardState = initialExtraBoardState,
                 )
                     .onSuccess { code ->
                         val initialSummary = repo.buildInitialHostRoomSummary(
@@ -3905,6 +4083,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             avatarId = avatarId,
                             gameId = gameId,
                             preparationStageEnabled = preparationStageEnabled,
+                            initialExtraBoardState = initialExtraBoardState,
                         )
                         _uiState.update { it.copy(isOnlineBusy = false) }
                         openOnlineRoom(code, preloadedRoom = initialSummary)
@@ -4008,6 +4187,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
+        stopChinatownOnlineLifecycleJobs()
         roomChatJob?.cancel()
         processedOnlineActionIds.clear()
         seenChatMessageIds.clear()
@@ -4105,8 +4285,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     if (room.hostUid == uid && room.status == "LOBBY") {
                         processHostOnlinePreparationRequests(room)
                     }
-                    if (isChinatownRoom && room.hostUid == uid && room.status == "IN_PROGRESS" && roomActionsJob?.isActive != true) {
-                        startHostOnlineActionProcessor(normalizedCode)
+                    if (isChinatownRoom && room.status == "IN_PROGRESS" && room.gameState?.phaseEnum() != GamePhase.GAME_OVER) {
+                        ensureChinatownOnlineHeartbeatRunning(normalizedCode)
+                        if (room.hostUid == uid) {
+                            if (roomActionsJob?.isActive != true) {
+                                startHostOnlineActionProcessor(normalizedCode)
+                            }
+                            ensureChinatownOnlineDisconnectWatchdogRunning(normalizedCode)
+                        }
+                    } else if (!isChinatownRoom || room.status != "IN_PROGRESS") {
+                        stopChinatownOnlineLifecycleJobs()
                     }
                     if (isChinatownRoom && room.status == "FINISHED" && room.gameState != null) {
                         maybeArchiveOnlineMatch(room.gameState, uid)
@@ -4241,6 +4429,141 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    private fun stopChinatownOnlineLifecycleJobs() {
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = null
+        onlineDisconnectWatchdogJob?.cancel()
+        onlineDisconnectWatchdogJob = null
+        onlinePlayerLastSeenMs.clear()
+    }
+
+    private fun ensureChinatownOnlineHeartbeatRunning(roomCode: String) {
+        val repo = getFirestoreRepo() ?: return
+        val uid = currentOnlineUser()?.uid ?: return
+        if (onlineHeartbeatJob?.isActive == true) return
+        onlineHeartbeatJob = viewModelScope.launch {
+            while (true) {
+                val snap = _uiState.value
+                val room = snap.activeOnlineRoom
+                val state = snap.gameState
+                if (room == null ||
+                    room.roomCode != roomCode ||
+                    room.gameId != GameCatalog.CHINATOWN_ID ||
+                    room.status != "IN_PROGRESS" ||
+                    state?.phaseEnum() == GamePhase.GAME_OVER
+                ) {
+                    break
+                }
+                repo.submitPlayerAction(
+                    room = room,
+                    action = PlayerAction(
+                        actionId = UUID.randomUUID().toString(),
+                        senderId = uid,
+                        actionType = ActionTypes.CHINATOWN_HEARTBEAT,
+                    ),
+                )
+                delay(20_000L)
+            }
+        }
+    }
+
+    private fun ensureChinatownOnlineDisconnectWatchdogRunning(roomCode: String) {
+        val repo = getFirestoreRepo() ?: return
+        val uid = currentOnlineUser()?.uid ?: return
+        if (onlineDisconnectWatchdogJob?.isActive == true) return
+        onlineDisconnectWatchdogJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                val snap = _uiState.value
+                val room = snap.activeOnlineRoom
+                val current = room?.gameState ?: snap.gameState
+                if (room == null ||
+                    room.roomCode != roomCode ||
+                    room.hostUid != uid ||
+                    room.gameId != GameCatalog.CHINATOWN_ID ||
+                    room.status != "IN_PROGRESS" ||
+                    current == null ||
+                    current.phaseEnum() == GamePhase.GAME_OVER
+                ) {
+                    break
+                }
+                val nowMs = System.currentTimeMillis()
+                var working: GameState = current
+                for (player in current.players) {
+                    if (player.id == uid || player.isBot || player.disconnectedAtEpochMs != null) continue
+                    val lastSeen = onlinePlayerLastSeenMs[player.id]
+                    if (lastSeen != null && (nowMs - lastSeen) >= 35_000L) {
+                        working = ChinatownDisconnectSupport.markPlayerDisconnected(working, player.id, nowMs)
+                    }
+                }
+                working = ChinatownDisconnectSupport.processExpiredDisconnects(
+                    state = working,
+                    nowMs = nowMs,
+                    gracePeriodMs = 90_000L,
+                )
+                if (working.revision != current.revision) {
+                    _uiState.update { it.copy(gameState = working) }
+                    repo.publishHostGameState(roomCode, working)
+                }
+            }
+        }
+    }
+
+    fun reclaimOnlineChinatownSeat() {
+        val repo = getFirestoreRepo() ?: return
+        val uid = currentOnlineUser()?.uid ?: return
+        val room = _uiState.value.activeOnlineRoom ?: return
+        val current = _uiState.value.gameState ?: return
+        if (current.modeEnum() != GameMode.ONLINE || current.phaseEnum() == GamePhase.GAME_OVER) return
+        if (room.hostUid == uid) {
+            val restored = if (current.playerById(uid)?.let { it.isBot || it.replacedByBotFromHuman } == true) {
+                ChinatownEngine.restoreHumanPlayer(current, uid)
+            } else {
+                ChinatownDisconnectSupport.markPlayerReconnected(current, uid)
+            }
+            if (restored.revision != current.revision) {
+                _uiState.update { it.copy(gameState = restored) }
+                viewModelScope.launch {
+                    repo.publishHostGameState(room.roomCode, restored)
+                }
+            }
+        } else {
+            viewModelScope.launch {
+                repo.submitPlayerAction(
+                    room = room,
+                    action = PlayerAction(
+                        actionId = UUID.randomUUID().toString(),
+                        senderId = uid,
+                        actionType = ActionTypes.CHINATOWN_RECLAIM_SEAT,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun onAppForegrounded() {
+        val snap = _uiState.value
+        val room = snap.activeOnlineRoom ?: return
+        val uid = currentOnlineUser()?.uid ?: return
+        val state = snap.gameState
+        if (room.gameId == GameCatalog.CHINATOWN_ID &&
+            room.status == "IN_PROGRESS" &&
+            state?.phaseEnum() != GamePhase.GAME_OVER
+        ) {
+            ensureChinatownOnlineHeartbeatRunning(room.roomCode)
+            if (room.hostUid == uid) {
+                if (roomActionsJob?.isActive != true) {
+                    startHostOnlineActionProcessor(room.roomCode)
+                }
+                ensureChinatownOnlineDisconnectWatchdogRunning(room.roomCode)
+            }
+            val mySeat = state?.playerById(uid)
+            if (mySeat != null && ((mySeat.isBot && mySeat.replacedByBotFromHuman) || mySeat.disconnectedAtEpochMs != null)) {
+                reclaimOnlineChinatownSeat()
+            }
+        }
+    }
+
     private suspend fun processPendingOnlineActions(
         roomCode: String,
         envelopes: List<OnlineActionEnvelope>,
@@ -4250,14 +4573,67 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (pending.isEmpty()) return
         var latestState = _uiState.value.activeOnlineRoom?.gameState ?: _uiState.value.gameState ?: return
 
+        val nowMs = System.currentTimeMillis()
         var mutated = false
         for (env in pending) {
             processedOnlineActionIds.add(env.actionId)
-            ChinatownEngine.applyAction(latestState, env.action)
-                .onSuccess { updated ->
-                    latestState = updated
-                    mutated = true
+            val actorUid = env.senderUid.ifBlank { env.action.senderId }
+            onlinePlayerLastSeenMs[actorUid] = nowMs
+            when (env.action.actionType) {
+                ActionTypes.CHINATOWN_HEARTBEAT -> {
+                    val seat = latestState.playerById(actorUid)
+                    val updated = if (seat != null && seat.isBot && seat.replacedByBotFromHuman) {
+                        ChinatownEngine.restoreHumanPlayer(latestState, actorUid)
+                    } else {
+                        ChinatownDisconnectSupport.markPlayerReconnected(latestState, actorUid)
+                    }
+                    if (updated.revision != latestState.revision) {
+                        latestState = updated
+                        mutated = true
+                    }
                 }
+                ActionTypes.CHINATOWN_DISCONNECT -> {
+                    onlinePlayerLastSeenMs.remove(actorUid)
+                    val updated = ChinatownDisconnectSupport.markPlayerDisconnected(latestState, actorUid, nowMs)
+                    if (updated.revision != latestState.revision) {
+                        latestState = updated
+                        mutated = true
+                    }
+                }
+                ActionTypes.CHINATOWN_RECLAIM_SEAT -> {
+                    val seat = latestState.playerById(actorUid)
+                    val updated = if (seat != null && (seat.isBot || seat.replacedByBotFromHuman)) {
+                        ChinatownEngine.restoreHumanPlayer(latestState, actorUid)
+                    } else {
+                        ChinatownDisconnectSupport.markPlayerReconnected(latestState, actorUid)
+                    }
+                    if (updated.revision != latestState.revision) {
+                        latestState = updated
+                        mutated = true
+                    }
+                }
+                else -> {
+                    val seat = latestState.playerById(env.action.senderId)
+                    if (seat != null && env.action.senderId == actorUid) {
+                        val restored = when {
+                            seat.isBot && seat.replacedByBotFromHuman ->
+                                ChinatownEngine.restoreHumanPlayer(latestState, actorUid)
+                            seat.disconnectedAtEpochMs != null ->
+                                ChinatownDisconnectSupport.markPlayerReconnected(latestState, actorUid)
+                            else -> latestState
+                        }
+                        if (restored.revision != latestState.revision) {
+                            latestState = restored
+                            mutated = true
+                        }
+                    }
+                    ChinatownEngine.applyAction(latestState, env.action)
+                        .onSuccess { updated ->
+                            latestState = updated
+                            mutated = true
+                        }
+                }
+            }
             repo.markActionProcessed(roomCode, env.actionId)
         }
         if (mutated) {
@@ -4268,11 +4644,37 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     // ==================== ONLINE PREPARATION STAGE (SHARED ALL 3 GAMES) ====================
 
+    private fun preservedLobbyBoardEntries(room: OnlineRoomSummary): Map<String, Any> =
+        room.rawBoardState.mapNotNull { (k, v) ->
+            if (v != null && k != "prepEnabled" && k != "prepJson") k to v else null
+        }.toMap()
+
+    fun updateOnlineRiskMatchOptions(options: RiskMatchOptions) {
+        val repo = getFirestoreRepo() ?: return
+        val uid = currentOnlineUser()?.uid ?: return
+        val room = _uiState.value.activeOnlineRoom ?: return
+        if (room.hostUid != uid || room.status != "LOBBY" || room.gameId != GameCatalog.RISK_ID) return
+        val safe = options.normalized()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isOnlineBusy = true) }
+            repo.publishHostLobbyBoardOptions(
+                roomCode = room.roomCode,
+                roomRevision = room.revision,
+                currentBoardState = room.rawBoardState,
+                optionsEntries = safe.toBoardStateEntries(),
+            ).onFailure { err ->
+                postBanner(err.message ?: "Could not update Risk match options.")
+            }
+            _uiState.update { it.copy(isOnlineBusy = false) }
+        }
+    }
+
     fun setOnlinePreparationEnabled(enabled: Boolean) {
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         val room = _uiState.value.activeOnlineRoom ?: return
         if (room.hostUid != uid || room.status != "LOBBY") return
+        val preserved = preservedLobbyBoardEntries(room)
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
             repo.publishHostLobbyPreparation(
@@ -4280,6 +4682,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 roomRevision = room.revision,
                 prepEnabled = enabled,
                 prepState = null,
+                preservedBoardEntries = preserved,
             ).onFailure { err ->
                 postBanner(err.message ?: "Could not update preparation setting.")
             }
@@ -4304,6 +4707,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 seats = room.roster,
             ),
         )
+        val preserved = preservedLobbyBoardEntries(room)
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
             repo.publishHostLobbyPreparation(
@@ -4312,6 +4716,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 prepEnabled = true,
                 prepState = initial,
                 updatedRoster = room.roster,
+                preservedBoardEntries = preserved,
             ).onFailure { err ->
                 postBanner(err.message ?: "Failed to start preparation stage.")
             }
@@ -4324,6 +4729,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val uid = currentOnlineUser()?.uid ?: return
         val room = _uiState.value.activeOnlineRoom ?: return
         if (room.hostUid != uid || room.status != "LOBBY") return
+        val preserved = preservedLobbyBoardEntries(room)
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
             repo.publishHostLobbyPreparation(
@@ -4332,6 +4738,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 prepEnabled = room.isPreparationEnabled,
                 prepState = null,
                 updatedRoster = room.roster,
+                preservedBoardEntries = preserved,
             )
             _uiState.update { it.copy(isOnlineBusy = false) }
         }
@@ -4355,12 +4762,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 .map { GamePreparationEngine.autoAdvanceBots(it) }
                 .onSuccess { updated ->
                     soundManager.play(BoardSfx.DICE_ROLL)
+                    val preserved = preservedLobbyBoardEntries(room)
                     viewModelScope.launch {
                         repo.publishHostLobbyPreparation(
                             roomCode = room.roomCode,
                             roomRevision = room.revision,
                             prepEnabled = true,
                             prepState = updated,
+                            preservedBoardEntries = preserved,
                         )
                     }
                 }
@@ -4395,12 +4804,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 .map { GamePreparationEngine.autoAdvanceBots(it) }
                 .onSuccess { updated ->
                     soundManager.play(BoardSfx.BUTTON_CLICK)
+                    val preserved = preservedLobbyBoardEntries(room)
                     viewModelScope.launch {
                         repo.publishHostLobbyPreparation(
                             roomCode = room.roomCode,
                             roomRevision = room.revision,
                             prepEnabled = true,
                             prepState = updated,
+                            preservedBoardEntries = preserved,
                         )
                     }
                 }
@@ -4424,6 +4835,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val prepSeatIds = prep.seats.map { it.seatId }.toSet()
         val rosterIds = room.roster.map { it.id }.toSet()
         if (prepSeatIds != rosterIds) {
+            val preserved = preservedLobbyBoardEntries(room)
             viewModelScope.launch {
                 repo.publishHostLobbyPreparation(
                     roomCode = room.roomCode,
@@ -4431,6 +4843,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     prepEnabled = room.isPreparationEnabled,
                     prepState = null,
                     updatedRoster = room.roster,
+                    preservedBoardEntries = preserved,
                 )
             }
             return
@@ -4459,12 +4872,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 }
         }
         if (mutated) {
+            val preserved = preservedLobbyBoardEntries(room)
             viewModelScope.launch {
                 repo.publishHostLobbyPreparation(
                     roomCode = room.roomCode,
                     roomRevision = room.revision,
                     prepEnabled = true,
                     prepState = latestPrep,
+                    preservedBoardEntries = preserved,
                 )
             }
         }
@@ -4481,15 +4896,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         if (!onlineOperationGate.tryBeginMatchStart()) return
+        val deduplicatedSeats = ChinatownEngine.deduplicateSeatNames(seats)
         val state = ChinatownEngine.createNewGame(
             sessionId = room.roomCode,
             mode = GameMode.ONLINE,
-            seats = seats,
+            seats = deduplicatedSeats,
         )
         viewModelScope.launch {
             try {
                 _uiState.update { it.copy(isOnlineBusy = true) }
-                repo.publishHostGameState(room.roomCode, state, status = "IN_PROGRESS", updatedRoster = seats)
+                repo.publishHostGameState(room.roomCode, state, status = "IN_PROGRESS", updatedRoster = deduplicatedSeats)
                     .onSuccess {
                         _uiState.update {
                             it.copy(
@@ -4500,6 +4916,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             )
                         }
                         startHostOnlineActionProcessor(room.roomCode)
+                        ensureChinatownOnlineHeartbeatRunning(room.roomCode)
+                        ensureChinatownOnlineDisconnectWatchdogRunning(room.roomCode)
                         nudgeChinatownBotIfNeeded()
                     }
                     .onFailure { err ->
@@ -4514,9 +4932,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun leaveActiveOnlineLobby(terminateIfHost: Boolean = true) {
         val room = _uiState.value.activeOnlineRoom
+        val prevState = _uiState.value.gameState
         room?.roomCode?.let { matchStore.clearActiveOnlineSession(expectedRoomCode = it) }
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
+        stopChinatownOnlineLifecycleJobs()
         roomChatJob?.cancel()
         activeRoomJob = null
         roomActionsJob = null
@@ -4550,6 +4970,22 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             } else if (isHost && terminateIfHost) {
                 repo?.terminateOnlineRoomAsHost(room)
             } else {
+                if (room.gameId == GameCatalog.CHINATOWN_ID &&
+                    room.status == "IN_PROGRESS" &&
+                    prevState?.phaseEnum() != GamePhase.GAME_OVER &&
+                    uid != null
+                ) {
+                    runCatching {
+                        repo?.submitPlayerAction(
+                            room = room,
+                            action = PlayerAction(
+                                actionId = UUID.randomUUID().toString(),
+                                senderId = uid,
+                                actionType = ActionTypes.CHINATOWN_DISCONNECT,
+                            ),
+                        )
+                    }
+                }
                 val becameEmpty = repo?.markPresenceLeft(room.roomCode)?.getOrDefault(false) == true
                 if (becameEmpty) {
                     scheduleEmptyRoomDestroyCheck(room.roomCode)
@@ -4562,7 +4998,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val repo = getFirestoreRepo() ?: return
         if (state.sessionId in _uiState.value.archivedMatchSessionIds) return
         val me = state.playerById(uid) ?: return
-        val sorted = state.players.sortedByDescending { it.cash }
+        val sorted = ChinatownEngine.rankPlayers(state)
         val rank = (sorted.indexOfFirst { it.id == uid } + 1).coerceIn(1, 5)
         val winnerName = sorted.firstOrNull()?.name ?: me.name
         val completedCount = ChinatownEngine.computeAllBusinessChains(state.boardLots)
@@ -4764,13 +5200,6 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             postBanner("Select a trading partner first.")
             return
         }
-        // If countering an existing pending offer, decline it first so the desk stays tidy
-        draft.counteringOfferId?.let { originalId ->
-            val orig = state.tradeOffers.firstOrNull { it.offerId == originalId && it.status == TradeStatus.PENDING.name }
-            if (orig != null && orig.toPlayerId == activeId) {
-                respondToTradeOffer(originalId, accept = false)
-            }
-        }
         val offer = TradeOffer(
             offerId = UUID.randomUUID().toString(),
             fromPlayerId = activeId,
@@ -4782,6 +5211,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             requestedLots = draft.requestedLots.sorted(),
             requestedShops = draft.requestedShops,
             createdYear = state.year,
+            counteringOfferId = draft.counteringOfferId,
         )
         dispatchAction(
             PlayerAction(
@@ -4881,7 +5311,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                                     bannerMessage = null,
                                 )
                             }
-                            nearbyManager.broadcastGameState(updated)
+                            nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                         }
                         .onFailure { err ->
                             postBanner(err.message ?: "Invalid move.")
@@ -4901,7 +5331,15 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 val uid = currentOnlineUser()?.uid ?: return
                 val room = _uiState.value.activeOnlineRoom ?: return
                 if (room.hostUid == uid) {
-                    ChinatownEngine.applyAction(current, action)
+                    val selfSeat = current.playerById(uid)
+                    val readyState = when {
+                        selfSeat != null && selfSeat.isBot && selfSeat.replacedByBotFromHuman ->
+                            ChinatownEngine.restoreHumanPlayer(current, uid)
+                        selfSeat != null && selfSeat.disconnectedAtEpochMs != null ->
+                            ChinatownDisconnectSupport.markPlayerReconnected(current, uid)
+                        else -> current
+                    }
+                    ChinatownEngine.applyAction(readyState, action)
                         .onSuccess { updated ->
                             _uiState.update {
                                 it.copy(
@@ -4998,6 +5436,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
+        stopChinatownOnlineLifecycleJobs()
         roomChatJob?.cancel()
         activeRoomJob = null
         roomActionsJob = null
@@ -5028,6 +5467,23 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 if (terminateOnlineIfHost && activeRoom != null && uid != null && activeRoom.hostUid == uid) {
                     getFirestoreRepo()?.terminateOnlineRoomAsHost(activeRoom)
                 } else {
+                    if (activeRoom != null &&
+                        activeRoom.gameId == GameCatalog.CHINATOWN_ID &&
+                        activeRoom.status == "IN_PROGRESS" &&
+                        currentState.phaseEnum() != GamePhase.GAME_OVER &&
+                        uid != null
+                    ) {
+                        runCatching {
+                            getFirestoreRepo()?.submitPlayerAction(
+                                room = activeRoom,
+                                action = PlayerAction(
+                                    actionId = UUID.randomUUID().toString(),
+                                    senderId = uid,
+                                    actionType = ActionTypes.CHINATOWN_DISCONNECT,
+                                ),
+                            )
+                        }
+                    }
                     val becameEmpty = getFirestoreRepo()?.markPresenceLeft(activeRoomCode)?.getOrDefault(false) == true
                     if (becameEmpty) {
                         scheduleEmptyRoomDestroyCheck(activeRoomCode)
@@ -5161,6 +5617,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         super.onCleared()
         botTurnJob?.cancel()
         prepBotJob?.cancel()
+        stopChinatownOnlineLifecycleJobs()
         soundManager.release()
         nearbyManager.stopAll()
         stopFriendsObservers()

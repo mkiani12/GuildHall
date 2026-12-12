@@ -2,30 +2,33 @@
 
 **GuildHall** is a modular, vintage-lacquer Android multiplayer game bundle built with Kotlin, Jetpack Compose, Material 3, Google Nearby Connections, and Firebase Firestore.
 
-Inspired by social game halls like Plato, GuildHall gives every game in the bundle a unified player identity, consistent tactile aesthetic, bilingual English/Persian (RTL) experience, and three standardized ways to play together.
+Inspired by social game halls, GuildHall gives every game a unified player identity, adaptive Light & Dark tabletop aesthetics, a bilingual English/Persian (RTL) experience with a 1-tap Home Hub switcher, and three standardized ways to play together.
 
 ---
 
 ## Core Platform Highlights
 
-- **Curated Categories with Auto-Hide**: Four built-in categories — **Board Games**, **Cards**, **Shooter**, and **Others** — each with its own custom emblem. Empty categories are automatically hidden from the Home Hub via `GameCatalog.nonEmptyCategories()` until a game is registered in them.
+- **Curated Categories with Auto-Hide**: Four built-in categories — **Board Games**, **Cards**, **Shooter**, and **Others** — each with its own emblem. Empty categories are automatically hidden from the Home Hub via `GameCatalog.nonEmptyCategories()` until a game is registered in them.
 - **Universal 3 Play Modes**: Every game launched from GuildHall supports:
-  1. **Local Wi-Fi & Bluetooth (Nearby Connections)** — host or join nearby tables without internet.
-  2. **Pass-and-Play (Single Device)** — hotseat play with privacy hand-off and configurable seats.
-  3. **Live Online Rooms (Firebase Firestore)** — Google Sign-In authenticated rooms with 6-character invite codes, real-time state sync, game-tagged room lists, and a persistent Career Ledger.
-- **Global Identity & 30 Pixel-Art Avatars**: One display name and a 32×32 procedural pixel-art avatar portrait shared across every game, lobby, scoreboard, and online room. Duplicate player names in any lobby automatically receive sequential numbers (`Ali 1`, `Ali 2`) via `PlayerNameUtils`.
-- **Unified GuildHall Aesthetic**: Warm lacquer vermilion, imperial jade, forged brass gold, aged parchment, and deep mahogany typography (`Playfair Display`, `Plus Jakarta Sans`, `JetBrains Mono`, and `Vazirmatn` for Persian RTL).
-- **Global Trophy Hall**: Aggregated career stats across the entire bundle with per-game filter chips and game-tagged achievement medallions.
-- **Smart Bot Replacement**: Mid-match disconnect resilience — when a player drops, a game-specific smart bot can step in seamlessly until the human reconnects.
-- **Bilingual EN / FA (RTL) & Audio/Haptics**: Main-menu locale switcher, synthesized sound effects (`GuildSoundManager`), and tactile haptics (`BoardHaptics`), all respecting edge-to-edge system insets.
+  1. **Local Wi-Fi & Bluetooth (Nearby Connections)** — host or join nearby tables without internet, with host voice policy and live reconnect seat-reclaim.
+  2. **Pass-and-Play (Single Device)** — hotseat play with privacy hand-off, configurable seats, and Smart Bot fill-ins.
+  3. **Live Online Rooms (Firebase Firestore)** — Google Sign-In authenticated rooms with 6-character invite codes, real-time state sync, in-room text chat (`RoomChatModalSheet`), push-to-talk Walkie-Talkie voice, and 90-second disconnect countdown with automatic Smart Bot takeover and human seat reclamation.
+- **Game Preparation Dice-Roll Stage**: Optional pre-match preparation phase (`GamePreparationOverlay`) where players roll initiative dice (re-rolling ties) to pick faction colors in descending roll order and play in reverse pick order.
+- **Match Resume / Restart Recovery**: Active local and online matches persist checkpoints via DataStore/Firestore so players can resume mid-game cleanly or start fresh (`MatchRecoveryOverlay`).
+- **Global Identity & 30 Pixel-Art Avatars**: One display name and a 32×32 procedural pixel-art avatar portrait shared across every game, lobby, scoreboard, leaderboard, and online room. Duplicate player names in any lobby automatically receive sequential numbers (`Ali 1`, `Ali 2`) via `PlayerNameUtils`.
+- **Unified GuildHall Light & Dark Theme**: Adaptive Light (Rice Paper & Parchment) and Dark (Mahogany Obsidian) themes (`GuildHallTheme` with `LocalIsDarkTheme`), centralized palettes (`Color.kt`, `HubPalette.kt`, `ChinatownPalette.kt`, `RiskPalette.kt`, `MarsPalette.kt`), and shared typography (`Playfair Display`, `Plus Jakarta Sans`, `JetBrains Mono`, `Changa`, `Baloo Bhaijaan 2`).
+- **Global Trophy Hall & Daily Missions**: Cross-game career ledger and filterable `AchievementTrophyCaseDialog` (with Chinatown, Risk, and Terraforming Mars badges), daily coin check-in, quests, friends hub, and direct voice calls.
+- **Bilingual EN / FA (RTL), Audio & Haptics**: 1-tap EN/FA language switcher pill on `GuildHallHomeScreen` (plus Settings selector), synthesized sound effects (`GuildSoundManager`), tactile haptics (`BoardHaptics`), `>= 48.dp` touch targets, and full edge-to-edge / landscape cutout inset handling (`GameImmersiveFullscreenEffect`).
 
 ---
 
 ## Included Games
 
-| Game | Category | Players | Modes | Highlights |
-| :--- | :--- | :--- | :--- | :--- |
-| **Chinatown 1965** (`chinatown_1965`) | Board Games | 3–5 | Nearby, Pass-and-Play, Online | 85-lot Mott Street map across 6 blocks, 90 shop tiles, atomic cash/lot/shop trading, interactive tutorial, rules aid, and active-trading Smart Bot |
+| Game | ID | Category | Players | Modes | Highlights |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Chinatown 1965** | `chinatown_1965` | Board Games | 3–5 | Nearby, Pass-and-Play, Online | 85-lot Mott Street map across 6 blocks, 90 shop tiles, 6-year trading & building cycle, interactive tutorial, rules aid, canonical tie-breaker ranking, and Smart Bot replacement |
+| **Risk: Global Conquest** | `risk_world` | Board Games | 2–6 | Nearby, Pass-and-Play, Online | 42 territories across 6 continents, **Classic** (Secret Missions + progressive card sets) & **Revised** (Capitals, Cities, Airfields, Objectives) editions, 3D tumbling battle dice & blitz overlay, tactical drill academy, and Easy/Medium/Hard AI commanders |
+| **Terraforming Mars** | `terraforming_mars` | Board Games | 1–5 | Nearby, Pass-and-Play, Online (including 1P Solo) | 61-hex Tharsis globe + orbital docks, Corporate Era, **Prelude Expansion** (`MARS_PRELUDE`), **Bonus Expansions**, Temperature/Oxygen/Ocean bonus-step trackers, live & endgame VP breakdown, played-cards & tag intel during draft/research, and Smart Bots |
 
 ---
 
@@ -33,53 +36,46 @@ Inspired by social game halls like Plato, GuildHall gives every game in the bund
 
 ```text
 app/src/main/java/com/example/
-├── MainActivity.kt                    # GuildHall entry point & Navigation Compose router
-├── core/                              # Shared platform services used by ALL games
-│   ├── registry/
-│   │   └── GameCatalog.kt             # GameCategory, GuildPlayMode, GameDescriptor, auto-hide registry
-│   ├── theme/
-│   │   ├── Color.kt                   # Global lacquer, jade, gold, parchment palette
-│   │   ├── Type.kt                    # Playfair Display, Plus Jakarta Sans, JetBrains Mono, Vazirmatn
-│   │   └── Theme.kt                   # GuildHallTheme (and ChinatownTheme alias)
-│   ├── profile/
-│   │   ├── UserPreferencesStore.kt    # DataStore for global name, avatarId, locale, sound, trophies
-│   │   ├── PlayerNameUtils.kt         # Global duplicate-name sequential numbering
-│   │   ├── PixelAvatarArtwork.kt      # 30 procedural 32x32 pixel-art avatars
-│   │   └── PixelAvatarView.kt         # Composable avatar renderer & picker sheet
-│   ├── i18n/
-│   │   └── AppLocalization.kt         # Bilingual EN / FA string registry & RTL layout helper
-│   ├── audio/
-│   │   ├── GuildSoundManager.kt       # Shared procedural sound effects engine
-│   │   └── BoardHaptics.kt            # Shared tactile feedback helpers
-│   ├── achievements/
-│   │   ├── AchievementTracker.kt      # Game-tagged AchievementSpec & LocalAchievementState
-│   │   └── AchievementComponents.kt   # Global Trophy Hall sheet with game filter chips & banners
-│   └── multiplayer/
-│       ├── nearby/
-│       │   └── NearbyConnectionsManager.kt  # Game-scoped Wi-Fi & Bluetooth Nearby transport
-│       └── firebase/
-│           ├── GoogleAuthHelper.kt          # Credential Manager Google Sign-In
-│           ├── FirestoreOnlineRepository.kt # Game-tagged onlineRooms & matchHistory repository
-│           └── FirestoreErrorHandler.kt     # User-friendly Firestore error mapping
-├── hub/                               # Bundle-level screens
-│   ├── GuildHallHomeScreen.kt         # Main Hub: Hero, Profile Card, Trophy/Lounge, Category Shelves
-│   ├── GameLauncherScreen.kt          # Per-game launcher: banner, rules/tutorial, 3 play modes
-│   └── OnlineLoungeScreen.kt          # Game-tagged Online Rooms, Room Creation & Career Ledger
-└── games/                             # Self-contained game modules
-    └── chinatown/
-        ├── model/                     # ChinatownModels.kt
-        ├── engine/                    # ChinatownBoardLayout, ChinatownEngine, ChinatownSmartBotEngine
-        ├── viewmodel/                 # GameSessionViewModel.kt
-        └── ui/
-            ├── screens/               # ChinatownLobbyScreens, MatchWorkspaceScreen, InteractiveTutorialScreen
-            └── components/            # Board canvas, Trade Desk, Phase Action Bar, Victory Overlay, etc.
+├── MainActivity.kt                           # GuildHall entry point & Compose router
+├── core/                                     # Shared platform services used by all games
+│   ├── achievements/                         # AchievementTracker (Chinatown/Risk/Mars), Trophy Hall & popups
+│   ├── audio/                                # GuildSoundManager, BoardHaptics
+│   ├── i18n/                                 # AppLocalization (EN / FA RTL strings)
+│   ├── missions/                             # Daily missions & celebration overlays
+│   ├── multiplayer/
+│   │   ├── model/SharedMultiplayerModels.kt  # Shared GameMode, LobbySeat, OnlineUiState, RoomChatUiState
+│   │   ├── nearby/                           # NearbyConnectionsManager, NearbySeatReconciler, protocol
+│   │   └── firebase/                         # GoogleAuthHelper, FirestoreOnlineRepository, error mapping
+│   ├── preparation/                          # Optional dice-roll initiative & reverse turn-order draft
+│   ├── profile/                              # UserPreferencesStore, PlayerNameUtils, 30 Pixel Avatars
+│   ├── registry/                             # GameCatalog (GameCategory, GuildPlayMode, auto-hide helpers)
+│   ├── storage/                              # Active match persistence & local history checkpoints
+│   ├── theme/                                # Color, Type, Theme, Hub/Chinatown/Risk/Mars Palettes
+│   ├── ui/                                   # GuildHallComponents, Fullscreen insets, MatchResumeComponents
+│   ├── update/                               # GitHub release update checker
+│   └── voice/                                # WalkieTalkie voice manager/overlays & DirectFriendCall UI
+├── hub/                                      # Bundle-level hub screens
+│   ├── GuildHallHomeScreen.kt                # Hero with 1-tap EN/FA switcher, Profile, Trophy/Leaderboard, Shelves
+│   ├── GameLauncherScreen.kt                 # Game launcher, rules/tutorial shortcuts, mode picker & resume
+│   ├── OnlineLoungeScreen.kt                 # Game-tagged rooms, matchmaking, career ledger
+│   ├── FriendsHubScreen.kt                   # Friends, room invites, direct voice call triggers
+│   ├── GlobalLeaderboardScreen.kt            # Global & game-filtered leaderboard
+│   ├── PlayerProfileScreen.kt                # Profile inspector & Career Ledger
+│   ├── GuildHallSettingsScreen.kt            # Theme mode, sound, language, update & privacy settings
+│   ├── AdvanceCreateRoomDialog.kt            # Game-aware online room creation dialog
+│   ├── RecentMatchesComponents.kt            # Game-aware match history rows & theme cards
+│   └── RoomChatComponents.kt                 # Real-time online room chat drawer & quick callouts
+└── games/                                    # Self-contained game modules
+    ├── chinatown/                            # model, engine (+ DisconnectSupport, SmartBot), viewmodel, ui
+    ├── risk/                                 # model, engine (+ SmartBot, MapGeometry), viewmodel, ui
+    └── mars/                                 # data, model, engine (+ DisconnectManager, SmartBot), ui, viewmodel
 ```
 
 Root configuration files:
-- `firebase-blueprint.json` — Firestore data schema (`onlineRooms`, `users/{uid}/matchHistory`, `users/{uid}/profile`).
-- `firestore.rules` — Zero-trust Firestore security rules validating `gameId`, auth, and room membership.
-- `firestore.test.js` — Node test suite validating Firestore security rules against the local emulator.
-- `CONTRIBUTING.md` — Step-by-step developer guide for adding new games to GuildHall.
+- `firebase-blueprint.json` — Firestore schema covering `onlineRooms/{roomId}` (`actions`, `messages`, `voicePackets`), `users/{userId}` (`matchHistory`, `blockedUsers`, `dailyMissions`, `missionRewards`, `dailyCoinClaims`, `coinTransactions`, `onlineMatchReceipts`, `callPrivacy`, `callExceptions`), `playerProfiles/{profileUid}`, `leaderboard/{profileUid}`, `friendships/{friendshipId}`, `roomInvites/{inviteId}`, and `directCalls/{callId}` (`voicePackets`).
+- `firestore.rules` — Zero-trust Firestore security rules validating `gameId`, auth UIDs, action schemas (`CHINATOWN_*`, `RISK_*`, `MARS_*`), and room membership.
+- `firestore.test.js` — Node syntax/emulator test suite validating Firestore security rules across Chinatown, Risk, and Terraforming Mars.
+- `CONTRIBUTING.md` — Step-by-step developer guide and platform standards checklist for GuildHall.
 
 ---
 
@@ -87,16 +83,20 @@ Root configuration files:
 
 ### Build Debug APK
 ```bash
-gradle :app:assembleDebug
+./gradlew :app:assembleDebug --console=plain
 ```
 
 ### Run Unit & Robolectric Tests
 ```bash
-gradle :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest --rerun --console=plain
 ```
 
-### Run Firestore Security Rules Tests
-Start the local Firestore emulator on port `8085` and run the Node test suite:
+### Validate Firestore Security Rules Tests
+Syntax check:
+```bash
+node --check firestore.test.js
+```
+With local Firestore emulator on port `8085`:
 ```bash
 firebase emulators:start --only firestore --project demo-no-project
 FIRESTORE_EMULATOR_HOST="127.0.0.1:8085" node --test firestore.test.js

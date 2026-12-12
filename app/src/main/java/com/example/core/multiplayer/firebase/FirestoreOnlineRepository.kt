@@ -3,19 +3,21 @@ package com.example.core.multiplayer.firebase
 import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.profile.PlayerNameUtils
 import com.example.core.preparation.GamePreparationCodec
 import com.example.core.preparation.GamePreparationState
 import com.example.core.registry.GameCatalog
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LedgerEvent
-import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.LotState
 import com.example.games.chinatown.model.PlayerAction
 import com.example.games.chinatown.model.PlayerState
 import com.example.games.chinatown.model.StagedBuildPlacement
 import com.example.games.chinatown.model.TradeOffer
 import com.example.games.chinatown.model.TradeStatus
+import com.example.games.risk.model.RiskMatchOptions
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
@@ -71,6 +73,18 @@ data class OnlineRoomSummary(
 ) {
     val isPreparationEnabled: Boolean
         get() = (rawBoardState["prepEnabled"] as? Boolean) == true
+
+    fun hasExplicitRiskOptions(): Boolean =
+        rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_VICTORY_KEY) ||
+            rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_SETUP_KEY) ||
+            rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_STATIC_SETUP_KEY) ||
+            rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_TROOP_LIMIT_KEY) ||
+            rawBoardState.containsKey(RiskMatchOptions.BOARD_STATE_BOT_DIFFICULTY_KEY)
+
+    fun riskMatchOptions(): RiskMatchOptions =
+        RiskMatchOptions.fromBoardState(
+            rawBoardState.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+        )
 
     fun decodedPreparationState(): GamePreparationState? =
         (rawBoardState["prepJson"] as? String)
@@ -189,9 +203,21 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         return (1..6).map { alphabet.random() }.joinToString("")
     }
 
+    companion object {
+        fun deduplicateLobbyRoster(roster: List<LobbySeat>): List<LobbySeat> =
+            PlayerNameUtils.deduplicateNames(
+                items = roster,
+                nameSelector = { it.name },
+                fallbackPrefix = "Player",
+                updater = { seat, finalName -> seat.copy(name = finalName) },
+            )
+    }
+
     private fun initialPhaseForGame(gameId: String): String = when (gameId) {
         GameCatalog.RISK_ID -> "REINFORCE"
         GameCatalog.MARS_ID -> "MARS_CORP_SELECT"
+        GameCatalog.DEAD_OF_WINTER_ID -> "PLAYER_TURNS"
+        GameCatalog.SHELEM_ID -> "BIDDING"
         else -> GamePhase.DEAL_LOTS.name
     }
 
@@ -207,6 +233,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         colorIndex: Int = 0,
         gameId: String = GameCatalog.CHINATOWN_ID,
         preparationStageEnabled: Boolean = false,
+        initialExtraBoardState: Map<String, Any> = emptyMap(),
     ): OnlineRoomSummary {
         val code = roomCode.trim().uppercase()
         val resolvedGameId = if (gameId in GameCatalog.registeredGameIds) gameId else GameCatalog.CHINATOWN_ID
@@ -220,6 +247,14 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             ready = true,
             host = true,
         )
+        val initialBoardState: Map<String, Any> = buildMap {
+            putAll(initialExtraBoardState)
+            if (preparationStageEnabled) {
+                put("prepEnabled", true)
+            } else {
+                remove("prepEnabled")
+            }
+        }
         return OnlineRoomSummary(
             id = code,
             gameId = resolvedGameId,
@@ -234,7 +269,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             revision = 0,
             roster = listOf(hostSeat),
             gameState = null,
-            rawBoardState = if (preparationStageEnabled) mapOf("prepEnabled" to true) else emptyMap(),
+            rawBoardState = initialBoardState,
         )
     }
 
@@ -244,6 +279,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         avatarId: Int = 0,
         gameId: String = GameCatalog.CHINATOWN_ID,
         preparationStageEnabled: Boolean = false,
+        initialExtraBoardState: Map<String, Any> = emptyMap(),
     ): Result<String> {
         val code = generateRoomCode()
         val path = "onlineRooms/$code"
@@ -260,10 +296,13 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "ready" to true,
             )
             val initialPhase = initialPhaseForGame(resolvedGameId)
-            val initialBoardState: Map<String, Any> = if (preparationStageEnabled) {
-                mapOf("prepEnabled" to true)
-            } else {
-                emptyMap()
+            val initialBoardState: Map<String, Any> = buildMap {
+                putAll(initialExtraBoardState)
+                if (preparationStageEnabled) {
+                    put("prepEnabled", true)
+                } else {
+                    remove("prepEnabled")
+                }
             }
             val payload = mapOf<String, Any?>(
                 "gameId" to resolvedGameId,
@@ -365,7 +404,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                     ready = true,
                     host = false,
                 )
-                val newRoster = room.roster + newSeat
+                val newRoster = deduplicateLobbyRoster(room.roster + newSeat)
                 val newRosterMaps = newRoster.map { seat ->
                     mapOf(
                         "uid" to seat.id,
@@ -648,15 +687,17 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         prepEnabled: Boolean,
         prepState: GamePreparationState?,
         updatedRoster: List<LobbySeat>? = null,
+        preservedBoardEntries: Map<String, Any> = emptyMap(),
     ): Result<Unit> {
         val path = "onlineRooms/$roomCode"
         return try {
             requireUserId()
-            val boardMap = mutableMapOf<String, Any>(
-                "prepEnabled" to prepEnabled,
-            )
+            val boardMap = preservedBoardEntries.toMutableMap()
+            boardMap["prepEnabled"] = prepEnabled
             if (prepState != null) {
                 boardMap["prepJson"] = GamePreparationCodec.encodeState(prepState)
+            } else {
+                boardMap.remove("prepJson")
             }
             val updates = mutableMapOf<String, Any>(
                 "revision" to (roomRevision + 1),
@@ -676,6 +717,34 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 }
             }
             db.collection("onlineRooms").document(roomCode).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun publishHostLobbyBoardOptions(
+        roomCode: String,
+        roomRevision: Int,
+        currentBoardState: Map<String, Any?>,
+        optionsEntries: Map<String, Any>,
+    ): Result<Unit> {
+        val path = "onlineRooms/$roomCode"
+        return try {
+            requireUserId()
+            val nextBoard = mutableMapOf<String, Any>()
+            currentBoardState.forEach { (k, v) -> if (v != null) nextBoard[k] = v }
+            nextBoard.putAll(optionsEntries)
+            db.collection("onlineRooms").document(roomCode).update(
+                mapOf(
+                    "revision" to (roomRevision + 1),
+                    "boardState" to nextBoard,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1165,7 +1234,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
 
         val rosterRaw = data["roster"] as? List<*> ?: emptyList<Any>()
         val prepRequests = mutableMapOf<String, OnlinePrepSeatRequest>()
-        val roster = rosterRaw.mapNotNull { entry ->
+        val rawRoster = rosterRaw.mapNotNull { entry ->
             val m = entry as? Map<String, Any?> ?: return@mapNotNull null
             val uid = m["uid"] as? String ?: return@mapNotNull null
             val reqNonce = m["prepReqNonce"] as? String
@@ -1189,6 +1258,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 host = uid == hostUid,
             )
         }
+        val roster = deduplicateLobbyRoster(rawRoster)
 
         val boardStateMap = data["boardState"] as? Map<String, Any?>
         val parsedGameState = if (
@@ -1276,23 +1346,29 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
 
     private fun encodeGameStateToMap(state: GameState): Map<String, Any> {
         val playersList = state.players.map { p ->
-            mapOf(
-                "id" to p.id,
-                "name" to p.name,
-                "colorIndex" to p.colorIndex,
-                "avatarId" to p.avatarId,
-                "isBot" to p.isBot,
-                "cash" to p.cash,
-                "dealtLotIds" to p.dealtLotIds,
-                "lotSelectionDone" to p.lotSelectionDone,
-                "shopsDrawnThisYear" to p.shopsDrawnThisYear,
-                "shopHand" to p.shopHand,
-                "doneTrading" to p.doneTrading,
-                "doneBuilding" to p.doneBuilding,
-                "lastRoundIncome" to p.lastRoundIncome,
-                "dealsClosed" to p.dealsClosed,
-                "cashSpentInTrades" to p.cashSpentInTrades,
-            )
+            buildMap<String, Any> {
+                put("id", p.id)
+                put("name", p.name)
+                put("colorIndex", p.colorIndex)
+                put("avatarId", p.avatarId)
+                put("isBot", p.isBot)
+                p.botDifficulty?.let { put("botDifficulty", it) }
+                p.botPersona?.let { put("botPersona", it) }
+                if (p.diplomacyTrust.isNotEmpty()) put("diplomacyTrust", p.diplomacyTrust)
+                put("replacedByBotFromHuman", p.replacedByBotFromHuman)
+                p.disconnectedAtEpochMs?.let { put("disconnectedAtEpochMs", it) }
+                put("cash", p.cash)
+                put("dealtLotIds", p.dealtLotIds)
+                put("pendingKeptLotIds", p.pendingKeptLotIds)
+                put("lotSelectionDone", p.lotSelectionDone)
+                put("shopsDrawnThisYear", p.shopsDrawnThisYear)
+                put("shopHand", p.shopHand)
+                put("doneTrading", p.doneTrading)
+                put("doneBuilding", p.doneBuilding)
+                put("lastRoundIncome", p.lastRoundIncome)
+                put("dealsClosed", p.dealsClosed)
+                put("cashSpentInTrades", p.cashSpentInTrades)
+            }
         }
         val lotsMap = state.boardLots.entries
             .filter { it.value.ownerId != null || it.value.businessType != null }
@@ -1350,8 +1426,18 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 colorIndex = (m["colorIndex"] as? Number)?.toInt() ?: 0,
                 avatarId = (m["avatarId"] as? Number)?.toInt() ?: 0,
                 isBot = m["isBot"] as? Boolean ?: false,
+                botDifficulty = m["botDifficulty"] as? String,
+                botPersona = m["botPersona"] as? String,
+                diplomacyTrust = (m["diplomacyTrust"] as? Map<*, *>)?.mapNotNull { (k, v) ->
+                    val key = k as? String ?: return@mapNotNull null
+                    val score = (v as? Number)?.toInt() ?: return@mapNotNull null
+                    key to score
+                }?.toMap() ?: emptyMap(),
+                disconnectedAtEpochMs = (m["disconnectedAtEpochMs"] as? Number)?.toLong(),
+                replacedByBotFromHuman = m["replacedByBotFromHuman"] as? Boolean ?: false,
                 cash = (m["cash"] as? Number)?.toInt() ?: 50_000,
                 dealtLotIds = (m["dealtLotIds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
+                pendingKeptLotIds = (m["pendingKeptLotIds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
                 lotSelectionDone = m["lotSelectionDone"] as? Boolean ?: false,
                 shopsDrawnThisYear = m["shopsDrawnThisYear"] as? Boolean ?: false,
                 shopHand = (m["shopHand"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
@@ -1428,7 +1514,9 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         "requestedShops" to offer.requestedShops,
         "status" to offer.status,
         "createdYear" to offer.createdYear,
-    )
+        "offerIntent" to offer.offerIntent,
+        "counteringOfferId" to offer.counteringOfferId,
+    ).filterValues { it != null }.mapValues { it.value!! }
 
     private fun decodeTradeOffer(m: Map<String, Any?>): TradeOffer? {
         val offerId = m["offerId"] as? String ?: return null
@@ -1446,6 +1534,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             requestedShops = (m["requestedShops"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
             status = m["status"] as? String ?: TradeStatus.PENDING.name,
             createdYear = (m["createdYear"] as? Number)?.toInt() ?: 1,
+            offerIntent = m["offerIntent"] as? String,
+            counteringOfferId = m["counteringOfferId"] as? String,
         )
     }
 }

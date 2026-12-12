@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.screens
 
+import com.example.core.theme.RiskPalette
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -86,6 +87,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,6 +114,10 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
+import com.example.core.ui.GuildLobbyBottomBar
+import com.example.core.ui.GuildLobbyScaffold
+import com.example.core.ui.GuildLobbySettingsSummaryCard
+import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.LiveBeaconDot
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.ResumeOrRestartMatchDialog
@@ -120,27 +127,21 @@ import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.core.multiplayer.nearby.NearbyRadioHelper
 import com.example.core.preparation.GamePreparationOverlay
 import com.example.core.preparation.GamePreparationState
-import com.example.core.preparation.GamePreparationToggleCard
-import com.example.games.chinatown.model.LobbySeat
+import com.example.core.multiplayer.model.LobbySeat
 import com.example.games.risk.engine.RiskWorldAtlas
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskContinent
+import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
 import com.example.games.risk.ui.RiskStringBundle
+import com.example.games.risk.ui.components.RiskMatchOptionsPanel
 import com.example.games.risk.ui.riskFactionColor
 import com.example.games.risk.ui.riskFactionName
 
 private fun riskRequiredNearbyPermissions(): Array<String> =
     NearbyRadioHelper.requiredPermissionsForSdk(Build.VERSION.SDK_INT).toTypedArray()
-
-private data class RiskOptionVisual<T>(
-    val value: T,
-    val title: String,
-    val description: String,
-    val icon: ImageVector,
-    val badge: String? = null,
-)
 
 @Composable
 private fun RiskWarRoomHeader(
@@ -163,9 +164,9 @@ private fun RiskWarRoomHeader(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF1F110E),
-                        Color(0xFF391412),
-                        Color(0xFF1A0E0C),
+                        RiskPalette.Mahogany_FF1F110E,
+                        RiskPalette.Mahogany_FF391412,
+                        RiskPalette.Mahogany_FF1A0E0C,
                     )
                 )
             )
@@ -261,7 +262,7 @@ private fun RiskWarRoomHeader(
 
             TranslucentObsidianChip(
                 borderColor = BurnishedGoldBright.copy(alpha = 0.72f),
-                backgroundColor = Color(0xCC120908),
+                backgroundColor = RiskPalette.AlphaCCMahogany_CC120908,
             ) {
                 Icon(
                     imageVector = Icons.Default.Groups,
@@ -330,10 +331,14 @@ fun RiskPassAndPlayLobbyScreen(
     seats: List<LobbySeat>,
     victoryMode: RiskVictoryMode,
     setupStyle: RiskSetupStyle,
+    revisedStaticSetup: Boolean = false,
+    troopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
     botDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     bannerMessage: String?,
     onSelectVictoryMode: (RiskVictoryMode) -> Unit,
     onSelectSetupStyle: (RiskSetupStyle) -> Unit,
+    onSelectRevisedStaticSetup: (Boolean) -> Unit = {},
+    onSelectTroopLimitMode: (RiskTroopLimitMode) -> Unit = {},
     onSelectBotDifficulty: (RiskBotDifficulty) -> Unit = {},
     onUpdateSeatName: (String, String) -> Unit,
     onCycleSeatColor: (String) -> Unit,
@@ -358,347 +363,221 @@ fun RiskPassAndPlayLobbyScreen(
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { RiskStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
-    val isDark = LocalIsDarkTheme.current
     var editingAvatarSeat by remember { mutableStateOf<LobbySeat?>(null) }
     var showResumeDialog by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+
+    BackHandler(onBack = onBack)
 
     val botCount = seats.count { it.isBot }
     val humanCount = seats.size - botCount
+    val summaryPills = buildList {
+        add(strings.victoryModeTitle(victoryMode))
+        add(
+            if (setupStyle == RiskSetupStyle.MANUAL_DRAFT) {
+                if (strings.isPersian) "چینش دستی" else "Manual Draft"
+            } else {
+                if (strings.isPersian) "توزیع سریع" else "Auto Deal"
+            },
+        )
+        add(
+            if (strings.isPersian) "ربات: ${botDifficulty.title(true)}"
+            else "Bot AI: ${botDifficulty.title(false)}",
+        )
+        if (troopLimitMode != RiskTroopLimitMode.UNLIMITED) {
+            add(if (strings.isPersian) "سقف نیرو فعال" else "Troop Cap")
+        }
+        if (preparationStageEnabled) {
+            add(if (strings.isPersian) "آماده‌سازی روشن" else "Prep Stage On")
+        }
+    }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    GuildLobbyScaffold(
+        title = strings.passAndPlayTitle,
+        subtitle = if (strings.isPersian) "اتاق جنگ کمپین · ریسک" else "CAMPAIGN WAR ROOM · RISK",
+        leadingIcon = Icons.Default.MilitaryTech,
+        backTestTag = "risk_pnp_back_btn",
+        onBack = onBack,
+        badgeText = "${strings.digits(seats.size)}/6",
+        onOpenSettings = { showSettingsSheet = true },
+        settingsTestTag = "risk_pnp_settings_btn",
+        rootTestTag = "risk_pnp_lobby",
         bottomBar = {
-            Surface(
-                color = if (isDark) Color(0xF5180E0C) else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                shadowElevation = 14.dp,
-                border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.55f)),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+            GuildLobbyBottomBar(
+                leftSummary = strings.victoryModeTitle(victoryMode),
+                rightSummary = if (strings.isPersian) {
+                    "${strings.digits(humanCount)} بازیکن · ${strings.digits(botCount)} ربات"
+                } else {
+                    "$humanCount Human · $botCount Bot"
+                },
+                ctaLabel = strings.startConquest,
+                ctaIcon = Icons.Default.PlayArrow,
+                ctaEnabled = seats.size in 2..6,
+                ctaTestTag = "risk_start_pnp_match_btn",
+                onCtaClick = {
+                    if (savedLocalMatch != null) {
+                        showResumeDialog = true
+                    } else {
+                        onStartMatch()
+                    }
+                },
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (bannerMessage != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    border = BorderStroke(1.2.dp, BurnishedGold),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 580.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = strings.victoryModeTitle(victoryMode),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (strings.isPersian) {
-                                "${strings.digits(humanCount)} بازیکن · ${strings.digits(botCount)} ربات"
-                            } else {
-                                "$humanCount Human · $botCount Bot"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-
-                    BeveledLacquerCtaButton(
-                        onClick = {
-                            haptics.cardTap()
-                            if (savedLocalMatch != null) {
-                                showResumeDialog = true
-                            } else {
-                                onStartMatch()
-                            }
-                        },
-                        enabled = seats.size in 2..6,
-                        cornerRadius = 16.dp,
-                        contentPaddingVertical = 12.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 580.dp)
-                            .heightIn(min = 54.dp)
-                            .testTag("risk_start_pnp_match_btn"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = IvoryCardSurface,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Text(
-                            text = strings.startConquest,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
-                            ),
-                            color = IvoryCardSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = bannerMessage,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(14.dp),
+                    )
                 }
             }
-        },
-    ) { padding ->
-        TabletopAtmosphereBackground {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = padding.calculateBottomPadding()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                RiskWarRoomHeader(
-                    title = strings.passAndPlayTitle,
-                    subtitle = if (strings.isPersian) "اتاق جنگ کمپین · ریسک" else "CAMPAIGN WAR ROOM · RISK",
-                    badgeText = "${strings.digits(seats.size)}/6",
-                    leadingIcon = Icons.Default.MilitaryTech,
-                    backTestTag = "risk_pnp_back_btn",
-                    onBack = onBack,
-                )
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .widthIn(max = 620.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    if (bannerMessage != null) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            border = BorderStroke(1.2.dp, BurnishedGold),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = bannerMessage,
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(14.dp),
-                            )
-                        }
-                    }
+            // Uncluttered Match Configuration Summary Card (opens Match Settings Sheet)
+            GuildLobbySettingsSummaryCard(
+                title = if (strings.isPersian) "تنظیمات نبرد و قوانین" else "Campaign Rules & Options",
+                subtitle = if (strings.isPersian) "حالت پیروزی، چینش نقشه، سقف نیرو و ربات" else "Victory mode, territory setup, troop cap & Bot AI",
+                summaryPills = summaryPills,
+                customizeLabel = if (strings.isPersian) "سفارشی‌سازی" else "Customize",
+                summaryTestTag = "risk_pnp_settings_summary",
+                onClick = { showSettingsSheet = true },
+            )
 
-                    // 1. Victory Mode Selector
-                    RiskModeOptionSection(
-                        header = strings.victoryModeHeader,
-                        headerIcon = Icons.Default.EmojiEvents,
-                        options = listOf(
-                            RiskOptionVisual(
-                                value = RiskVictoryMode.WORLD_DOMINATION,
-                                title = strings.victoryModeTitle(RiskVictoryMode.WORLD_DOMINATION),
-                                description = strings.victoryModeDesc(RiskVictoryMode.WORLD_DOMINATION),
-                                icon = Icons.Default.Public,
-                                badge = if (strings.isPersian) "کلاسیک" else "CLASSIC",
-                            ),
-                            RiskOptionVisual(
-                                value = RiskVictoryMode.SECRET_MISSIONS,
-                                title = strings.victoryModeTitle(RiskVictoryMode.SECRET_MISSIONS),
-                                description = strings.victoryModeDesc(RiskVictoryMode.SECRET_MISSIONS),
-                                icon = Icons.Default.Visibility,
-                                badge = if (strings.isPersian) "محرمانه" else "COVERT",
-                            ),
-                            RiskOptionVisual(
-                                value = RiskVictoryMode.REVISED_COMMAND_ROOM,
-                                title = strings.victoryModeTitle(RiskVictoryMode.REVISED_COMMAND_ROOM),
-                                description = strings.victoryModeDesc(RiskVictoryMode.REVISED_COMMAND_ROOM),
-                                icon = Icons.Default.MilitaryTech,
-                                badge = if (strings.isPersian) "پایتخت‌ها" else "CAPITALS",
-                            ),
-                        ),
-                        selected = victoryMode,
-                        onSelect = {
-                            haptics.cardTap()
-                            onSelectVictoryMode(it)
-                        },
-                        tagPrefix = "risk_victory_mode",
-                    )
+            BrassOrnamentDivider()
 
-                    // 2. Setup Style Selector OR Revised Edition Briefing
-                    if (victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isDark) Color(0xFF281912) else BurnishedGold.copy(alpha = 0.14f),
-                            border = BorderStroke(1.3.dp, BurnishedGoldBright.copy(alpha = 0.85f)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+            // Commanders Roster (2..6)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                RiskSectionHeading(
+                    title = "${strings.commandersHeader} (${strings.digits(seats.size)}/6)",
+                    icon = Icons.Default.Groups,
+                    isPersian = strings.isPersian,
+                    trailing = if (seats.size < 6) {
+                        {
+                            Surface(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onAddSeat()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = LacquerRed.copy(alpha = 0.14f),
+                                border = BorderStroke(1.2.dp, BurnishedGold),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("risk_add_commander_btn"),
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = BurnishedGold.copy(alpha = 0.22f),
-                                    border = BorderStroke(1.dp, BurnishedGoldBright),
-                                    modifier = Modifier.size(38.dp),
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Shield,
-                                            contentDescription = null,
-                                            tint = BurnishedGoldBright,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = strings.addCommander,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                                Text(
-                                    text = strings.revisedSetupNote,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.Medium,
-                                        lineHeight = 19.sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
                             }
                         }
                     } else {
-                        RiskModeOptionSection(
-                            header = strings.setupStyleHeader,
-                            headerIcon = Icons.Default.Map,
-                            options = listOf(
-                                RiskOptionVisual(
-                                    value = RiskSetupStyle.AUTO_DEAL,
-                                    title = strings.setupStyleTitle(RiskSetupStyle.AUTO_DEAL),
-                                    description = strings.setupStyleDesc(RiskSetupStyle.AUTO_DEAL),
-                                    icon = Icons.Default.AutoAwesome,
-                                ),
-                                RiskOptionVisual(
-                                    value = RiskSetupStyle.MANUAL_DRAFT,
-                                    title = strings.setupStyleTitle(RiskSetupStyle.MANUAL_DRAFT),
-                                    description = strings.setupStyleDesc(RiskSetupStyle.MANUAL_DRAFT),
-                                    icon = Icons.Default.Map,
-                                ),
-                            ),
-                            selected = setupStyle,
-                            onSelect = {
+                        null
+                    },
+                )
+
+                Text(
+                    text = strings.fillWithBotsHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    seats.forEachIndexed { idx, seat ->
+                        RiskCommanderSeatCard(
+                            seat = seat,
+                            index = idx,
+                            defaultBotDifficulty = botDifficulty,
+                            canRemove = seats.size > 2,
+                            strings = strings,
+                            onUpdateName = { onUpdateSeatName(seat.id, it) },
+                            onCycleColor = {
                                 haptics.cardTap()
-                                onSelectSetupStyle(it)
+                                onCycleSeatColor(seat.id)
                             },
-                            tagPrefix = "risk_setup_style",
-                        )
-                    }
-
-                    // 3. Global Bot Intelligence Selector (Easy / Medium / Hard)
-                    RiskBotDifficultySelectorSection(
-                        header = strings.botDifficultyHeader,
-                        selected = botDifficulty,
-                        isPersian = strings.isPersian,
-                        onSelect = {
-                            haptics.cardTap()
-                            onSelectBotDifficulty(it)
-                        },
-                        tagPrefix = "risk_bot_difficulty",
-                    )
-
-                    BrassOrnamentDivider()
-
-                    // 4. Commanders Roster (2..6)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RiskSectionHeading(
-                            title = "${strings.commandersHeader} (${strings.digits(seats.size)}/6)",
-                            icon = Icons.Default.Groups,
-                            isPersian = strings.isPersian,
-                            trailing = if (seats.size < 6) {
-                                {
-                                    Surface(
-                                        onClick = {
-                                            haptics.cardTap()
-                                            onAddSeat()
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = LacquerRed.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.2.dp, BurnishedGold),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("risk_add_commander_btn"),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Add,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            Text(
-                                                text = strings.addCommander,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                null
+                            onEditAvatar = { editingAvatarSeat = seat },
+                            onToggleBot = {
+                                haptics.cardTap()
+                                onToggleSeatBot(seat.id)
+                            },
+                            onCycleBotDifficulty = {
+                                haptics.cardTap()
+                                onCycleSeatBotDifficulty(seat.id)
+                            },
+                            onRemove = {
+                                haptics.cardTap()
+                                onRemoveSeat(seat.id)
                             },
                         )
-
-                        Text(
-                            text = strings.fillWithBotsHint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            seats.forEachIndexed { idx, seat ->
-                                RiskCommanderSeatCard(
-                                    seat = seat,
-                                    index = idx,
-                                    defaultBotDifficulty = botDifficulty,
-                                    canRemove = seats.size > 2,
-                                    strings = strings,
-                                    onUpdateName = { onUpdateSeatName(seat.id, it) },
-                                    onCycleColor = {
-                                        haptics.cardTap()
-                                        onCycleSeatColor(seat.id)
-                                    },
-                                    onEditAvatar = { editingAvatarSeat = seat },
-                                    onToggleBot = {
-                                        haptics.cardTap()
-                                        onToggleSeatBot(seat.id)
-                                    },
-                                    onCycleBotDifficulty = {
-                                        haptics.cardTap()
-                                        onCycleSeatBotDifficulty(seat.id)
-                                    },
-                                    onRemove = {
-                                        haptics.cardTap()
-                                        onRemoveSeat(seat.id)
-                                    },
-                                )
-                            }
-                        }
                     }
-
-                    GamePreparationToggleCard(
-                        enabled = preparationStageEnabled,
-                        canEdit = true,
-                        isPersian = strings.isPersian,
-                        onToggle = onTogglePreparationStage,
-                        switchTestTag = "risk_prep_toggle_switch",
-                    )
-
-                    Spacer(Modifier.height(10.dp))
                 }
             }
+
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+
+    if (showSettingsSheet) {
+        GuildMatchSettingsSheet(
+            title = if (strings.isPersian) "تنظیمات مسابقه ریسک" else "Risk Match Settings",
+            subtitle = if (strings.isPersian) "تمام قوانین، حالت پیروزی، سقف نیرو و هوش مصنوعی" else "Victory mode, setup style, troop limit, Bot AI & preparation",
+            onDismiss = { showSettingsSheet = false },
+            sheetTestTag = "risk_match_settings_sheet",
+        ) {
+            RiskMatchOptionsPanel(
+                options = RiskMatchOptions(
+                    victoryMode = victoryMode,
+                    setupStyle = setupStyle,
+                    revisedStaticSetup = revisedStaticSetup,
+                    troopLimitMode = troopLimitMode,
+                    botDifficulty = botDifficulty,
+                    preparationStageEnabled = preparationStageEnabled,
+                ),
+                playerCount = seats.size,
+                strings = strings,
+                isHostEditable = true,
+                onOptionsChanged = { updated ->
+                    if (updated.victoryMode != victoryMode) onSelectVictoryMode(updated.victoryMode)
+                    if (updated.setupStyle != setupStyle) onSelectSetupStyle(updated.setupStyle)
+                    if (updated.revisedStaticSetup != revisedStaticSetup) onSelectRevisedStaticSetup(updated.revisedStaticSetup)
+                    if (updated.troopLimitMode != troopLimitMode) onSelectTroopLimitMode(updated.troopLimitMode)
+                    if (updated.botDifficulty != botDifficulty) onSelectBotDifficulty(updated.botDifficulty)
+                    if (updated.preparationStageEnabled != preparationStageEnabled) {
+                        onTogglePreparationStage(updated.preparationStageEnabled)
+                    }
+                },
+                showPreparationToggle = true,
+                prepSwitchTestTag = "risk_prep_toggle_switch",
+            )
         }
     }
 
@@ -751,421 +630,6 @@ fun RiskPassAndPlayLobbyScreen(
     }
 }
 
-@Composable
-private fun <T> RiskModeOptionSection(
-    header: String,
-    headerIcon: ImageVector,
-    options: List<RiskOptionVisual<T>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    tagPrefix: String,
-) {
-    val isPersian = LocalAppStrings.current.isPersian
-    val isDark = LocalIsDarkTheme.current
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RiskSectionHeading(
-            title = header,
-            icon = headerIcon,
-            isPersian = isPersian,
-        )
-
-        if (options.size <= 2) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                options.forEachIndexed { idx, option ->
-                    val isSelected = option.value == selected
-                    val containerColor = when {
-                        isSelected && isDark -> Color(0xFF311914)
-                        isSelected -> Color(0xFFFBF3E4)
-                        isDark -> Color(0xFF1D1311)
-                        else -> MaterialTheme.colorScheme.surface
-                    }
-                    val borderBrush = if (isSelected) {
-                        Brush.linearGradient(listOf(BurnishedGoldBright, BurnishedGold, BurnishedGoldBright))
-                    } else {
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-                            )
-                        )
-                    }
-
-                    PressableTabletopCard(
-                        onClick = { onSelect(option.value) },
-                        shape = RoundedCornerShape(18.dp),
-                        containerColor = containerColor,
-                        borderBrush = borderBrush,
-                        borderWidth = if (isSelected) 2.dp else 1.dp,
-                        elevation = if (isSelected) 8.dp else 3.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("${tagPrefix}_$idx"),
-                    ) {
-                        if (isSelected) {
-                            GildedCornerOrnamentCanvas(
-                                modifier = Modifier.matchParentSize(),
-                                color = BurnishedGoldBright.copy(alpha = 0.5f),
-                                inset = 7.dp,
-                                armLength = 10.dp,
-                                strokeWidth = 1.2.dp,
-                            )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (isSelected) LacquerRed else MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isSelected) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                                    ),
-                                    modifier = Modifier.size(38.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = option.icon,
-                                            contentDescription = null,
-                                            tint = if (isSelected) IvoryCardSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                                if (isSelected) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = BurnishedGoldBright,
-                                        modifier = Modifier.size(24.dp),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = MahoganyInk,
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = option.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = option.description,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                options.forEachIndexed { idx, option ->
-                    val isSelected = option.value == selected
-                    val containerColor = when {
-                        isSelected && isDark -> Color(0xFF311914)
-                        isSelected -> Color(0xFFFBF3E4)
-                        isDark -> Color(0xFF1D1311)
-                        else -> MaterialTheme.colorScheme.surface
-                    }
-                    val borderBrush = if (isSelected) {
-                        Brush.linearGradient(listOf(BurnishedGoldBright, BurnishedGold, BurnishedGoldBright))
-                    } else {
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-                            )
-                        )
-                    }
-
-                    PressableTabletopCard(
-                        onClick = { onSelect(option.value) },
-                        shape = RoundedCornerShape(18.dp),
-                        containerColor = containerColor,
-                        borderBrush = borderBrush,
-                        borderWidth = if (isSelected) 2.dp else 1.dp,
-                        elevation = if (isSelected) 8.dp else 3.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("${tagPrefix}_$idx"),
-                    ) {
-                        if (isSelected) {
-                            GildedCornerOrnamentCanvas(
-                                modifier = Modifier.matchParentSize(),
-                                color = BurnishedGoldBright.copy(alpha = 0.45f),
-                                inset = 7.dp,
-                                armLength = 10.dp,
-                                strokeWidth = 1.2.dp,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) LacquerRed else MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(
-                                    1.2.dp,
-                                    if (isSelected) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                                ),
-                                modifier = Modifier.size(46.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = option.icon,
-                                        contentDescription = null,
-                                        tint = if (isSelected) IvoryCardSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = option.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 15.sp,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    if (option.badge != null) {
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (isSelected) {
-                                                BurnishedGold.copy(alpha = 0.22f)
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceVariant
-                                            },
-                                            border = BorderStroke(
-                                                0.8.dp,
-                                                if (isSelected) BurnishedGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                            ),
-                                        ) {
-                                            Text(
-                                                text = option.badge,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    letterSpacing = if (isPersian) 0.sp else 0.7.sp,
-                                                ),
-                                                color = if (isSelected) BurnishedGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = option.description,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isSelected) BurnishedGoldBright else Color.Transparent
-                                    )
-                                    .border(
-                                        width = 1.5.dp,
-                                        color = if (isSelected) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
-                                        shape = CircleShape,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = MahoganyInk,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RiskBotDifficultySelectorSection(
-    header: String,
-    selected: RiskBotDifficulty,
-    isPersian: Boolean,
-    onSelect: (RiskBotDifficulty) -> Unit,
-    tagPrefix: String,
-) {
-    val isDark = LocalIsDarkTheme.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RiskSectionHeading(
-            title = header,
-            icon = Icons.Default.SmartToy,
-            isPersian = isPersian,
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            RiskBotDifficulty.entries.forEachIndexed { idx, diff ->
-                val isSelected = diff == selected
-                val accent = when (diff) {
-                    RiskBotDifficulty.EASY -> ImperialJade
-                    RiskBotDifficulty.MEDIUM -> BurnishedGold
-                    RiskBotDifficulty.HARD -> LacquerRed
-                }
-                val tierDots = idx + 1
-                val containerColor = when {
-                    isSelected && isDark -> accent.copy(alpha = 0.22f)
-                    isSelected -> accent.copy(alpha = 0.12f)
-                    isDark -> Color(0xFF1D1311)
-                    else -> MaterialTheme.colorScheme.surface
-                }
-                val borderBrush = if (isSelected) {
-                    Brush.linearGradient(listOf(accent, BurnishedGoldBright, accent))
-                } else {
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                        )
-                    )
-                }
-
-                PressableTabletopCard(
-                    onClick = { onSelect(diff) },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = containerColor,
-                    borderBrush = borderBrush,
-                    borderWidth = if (isSelected) 2.dp else 1.dp,
-                    elevation = if (isSelected) 7.dp else 2.dp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .testTag("${tagPrefix}_$idx"),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .background(if (isSelected) accent else accent.copy(alpha = 0.35f)),
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 10.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    repeat(3) { dotIdx ->
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (dotIdx < tierDots) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                                                ),
-                                        )
-                                    }
-                                }
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = accent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = diff.title(isPersian),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = diff.description(isPersian),
-                                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 15.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RiskCommanderSeatCard(
@@ -1186,7 +650,7 @@ private fun RiskCommanderSeatCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (isDark) Color(0xFF1F1412) else MaterialTheme.colorScheme.surface,
+        color = if (isDark) RiskPalette.Mahogany_FF1F1412 else MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.3.dp, factionColor.copy(alpha = 0.65f)),
         shadowElevation = 4.dp,
         modifier = Modifier.fillMaxWidth(),
@@ -1213,11 +677,14 @@ private fun RiskCommanderSeatCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val avatarChangeDesc = if (strings.isPersian) "تغییر آواتار" else "Change Avatar"
                     Box(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .clickable { onEditAvatar() },
+                            .semantics { contentDescription = avatarChangeDesc }
+                            .clickable { onEditAvatar() }
+                            .testTag("risk_seat_avatar_$index"),
                         contentAlignment = Alignment.Center,
                     ) {
                         PixelAvatarMedallion(
@@ -1264,7 +731,7 @@ private fun RiskCommanderSeatCard(
                         color = factionColor,
                         border = BorderStroke(1.dp, BurnishedGoldBright),
                         modifier = Modifier
-                            .height(38.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("risk_seat_color_$index"),
                     ) {
                         Box(
@@ -1287,7 +754,7 @@ private fun RiskCommanderSeatCard(
                         color = if (seat.isBot) ImperialJade.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(1.dp, if (seat.isBot) ImperialJade else MaterialTheme.colorScheme.outline),
                         modifier = Modifier
-                            .height(38.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("risk_seat_bot_toggle_$index"),
                     ) {
                         Row(
@@ -1333,7 +800,7 @@ private fun RiskCommanderSeatCard(
                                 color = if (overrideDiff != null) diffAccent else MaterialTheme.colorScheme.outline,
                             ),
                             modifier = Modifier
-                                .height(38.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("risk_seat_bot_diff_$index"),
                         ) {
                             Box(
@@ -1366,11 +833,15 @@ fun RiskNearbyLobbyScreen(
     roster: List<LobbySeat>,
     victoryMode: RiskVictoryMode,
     setupStyle: RiskSetupStyle,
+    revisedStaticSetup: Boolean = false,
+    troopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
     botDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     voiceChatEnabled: Boolean = true,
     onToggleVoiceChat: (Boolean) -> Unit = {},
     onSelectVictoryMode: (RiskVictoryMode) -> Unit,
     onSelectSetupStyle: (RiskSetupStyle) -> Unit,
+    onSelectRevisedStaticSetup: (Boolean) -> Unit = {},
+    onSelectTroopLimitMode: (RiskTroopLimitMode) -> Unit = {},
     onSelectBotDifficulty: (RiskBotDifficulty) -> Unit = {},
     onStartHosting: () -> Unit,
     onStartScanning: () -> Unit,
@@ -1393,6 +864,7 @@ fun RiskNearbyLobbyScreen(
     val isDark = LocalIsDarkTheme.current
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var permissionDeniedNote by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -1418,422 +890,194 @@ fun RiskNearbyLobbyScreen(
 
     BackHandler(onBack = onStopAndBack)
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { _ ->
-        TabletopAtmosphereBackground {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                RiskWarRoomHeader(
-                    title = strings.nearbyLobbyTitle,
-                    subtitle = if (strings.isPersian) "میز نزدیک · بلوتوث و وای‌فای" else "NEARBY WAR TABLE · LAN / BT",
-                    badgeText = "${strings.digits(roster.size)}/6",
-                    leadingIcon = Icons.Default.BluetoothConnected,
-                    backTestTag = "risk_nearby_back_btn",
-                    onBack = onStopAndBack,
+    val isHost = nearbyState.role == NearbyRole.HOST
+    val summaryPills = buildList {
+        add(strings.victoryModeTitle(victoryMode))
+        add(
+            if (voiceChatEnabled) {
+                if (strings.isPersian) "چت صوتی روشن" else "Voice On"
+            } else {
+                if (strings.isPersian) "چت صوتی خاموش" else "Voice Off"
+            },
+        )
+        if (preparationStageEnabled) {
+            add(if (strings.isPersian) "آماده‌سازی روشن" else "Prep Stage On")
+        }
+    }
+
+    GuildLobbyScaffold(
+        title = strings.nearbyLobbyTitle,
+        subtitle = if (strings.isPersian) "میز نزدیک · بلوتوث و وای‌فای" else "NEARBY WAR TABLE · LAN / BT",
+        leadingIcon = Icons.Default.BluetoothConnected,
+        backTestTag = "risk_nearby_back_btn",
+        onBack = onStopAndBack,
+        badgeText = "${strings.digits(roster.size)}/6",
+        onOpenSettings = { showSettingsSheet = true },
+        settingsTestTag = "risk_nearby_settings_btn",
+        rootTestTag = "risk_nearby_lobby",
+        bottomBar = {
+            if (isHost) {
+                GuildLobbyBottomBar(
+                    leftSummary = strings.victoryModeTitle(victoryMode),
+                    rightSummary = "${strings.digits(roster.size)}/6",
+                    ctaLabel = "${strings.startConquest} (${strings.digits(roster.size)}/6)",
+                    ctaIcon = Icons.Default.PlayArrow,
+                    ctaEnabled = roster.size in 2..6,
+                    ctaTestTag = "risk_nearby_start_match_btn",
+                    onCtaClick = onStartMatchAsHost,
                 )
-
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Surface(
+                color = if (isDark) RiskPalette.Mahogany_FF1F1412 else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.4.dp, BurnishedGold),
+                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .widthIn(max = 620.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                        .navigationBarsPadding(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Surface(
-                        color = if (isDark) Color(0xFF1F1412) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.4.dp, BurnishedGold),
-                        shape = RoundedCornerShape(20.dp),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier.fillMaxWidth(),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                LiveBeaconDot(
-                                    color = if (nearbyState.role == NearbyRole.IDLE) BurnishedGold else ImperialJadeLight,
-                                    size = 8.dp,
-                                )
-                                Text(
-                                    text = nearbyState.statusMessage,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (permissionDeniedNote) {
-                                Text(
-                                    text = if (strings.isPersian) "دسترسی بلوتوث و دستگاه‌های نزدیک وای‌فای برای یافتن میزهای محلی لازم است." else "Bluetooth & Nearby Wi-Fi permissions are required to host or discover local tables.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                    data = Uri.fromParts("package", context.packageName, null)
-                                                }
-                                            )
+                        LiveBeaconDot(
+                            color = if (nearbyState.role == NearbyRole.IDLE) BurnishedGold else ImperialJadeLight,
+                            size = 8.dp,
+                        )
+                        Text(
+                            text = nearbyState.statusMessage,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (permissionDeniedNote) {
+                        Text(
+                            text = if (strings.isPersian) "دسترسی بلوتوث و دستگاه‌های نزدیک وای‌فای برای یافتن میزهای محلی لازم است." else "Bluetooth & Nearby Wi-Fi permissions are required to host or discover local tables.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.fromParts("package", context.packageName, null)
                                         }
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.testTag("risk_nearby_open_app_settings_btn"),
-                                ) {
-                                    Text(if (strings.isPersian) "باز کردن تنظیمات برنامه" else "Open App Permissions")
-                                }
-                            }
-                            if (nearbyState.errorMessage != null) {
-                                Text(
-                                    text = nearbyState.errorMessage,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("risk_nearby_open_bluetooth_settings_btn"),
-                                    ) {
-                                        Text(if (strings.isPersian) "تنظیمات بلوتوث" else "Bluetooth")
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("risk_nearby_open_wifi_settings_btn"),
-                                    ) {
-                                        Text(if (strings.isPersian) "تنظیمات وای‌فای" else "Wi-Fi")
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                BeveledLacquerCtaButton(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        runWithPerms(onStartHosting)
-                                    },
-                                    shimmer = false,
-                                    cornerRadius = 14.dp,
-                                    contentPaddingHorizontal = 10.dp,
-                                    contentPaddingVertical = 10.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("risk_nearby_host_btn"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.WifiTethering,
-                                        contentDescription = null,
-                                        tint = IvoryCardSurface,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = if (strings.isPersian) "میزبانی میز" else "Host Table",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = IvoryCardSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                BeveledLacquerCtaButton(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        runWithPerms(onStartScanning)
-                                    },
-                                    shimmer = false,
-                                    accentStart = ImperialJadeLight,
-                                    accentEnd = ImperialJade,
-                                    bevelBottomColor = Color(0xFF0A3323),
-                                    cornerRadius = 14.dp,
-                                    contentPaddingHorizontal = 10.dp,
-                                    contentPaddingVertical = 10.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("risk_nearby_scan_btn"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Search,
-                                        contentDescription = null,
-                                        tint = IvoryCardSurface,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = if (strings.isPersian) "جستجوی میز" else "Join Table",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = IvoryCardSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Host-configurable Local Voice Chat policy (Nearby lobby only before match launch)
-                    NearbyHostVoicePolicyCard(
-                        isHost = nearbyState.role == NearbyRole.HOST,
-                        isConnectedToHost = nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId != null,
-                        voiceChatEnabled = voiceChatEnabled,
-                        isPersian = strings.isPersian,
-                        onToggleVoiceChat = onToggleVoiceChat,
-                    )
-
-                    if (nearbyState.role == NearbyRole.HOST || nearbyState.role == NearbyRole.GUEST) {
-                        GamePreparationToggleCard(
-                            enabled = preparationStageEnabled,
-                            canEdit = nearbyState.role == NearbyRole.HOST,
-                            isPersian = strings.isPersian,
-                            onToggle = onTogglePreparationStage,
-                            switchTestTag = "risk_nearby_prep_toggle_switch",
-                        )
-                    }
-
-                    if (nearbyState.role == NearbyRole.HOST) {
-                        RiskModeOptionSection(
-                            header = strings.victoryModeHeader,
-                            headerIcon = Icons.Default.EmojiEvents,
-                            options = listOf(
-                                RiskOptionVisual(
-                                    RiskVictoryMode.WORLD_DOMINATION,
-                                    strings.victoryModeTitle(RiskVictoryMode.WORLD_DOMINATION),
-                                    strings.victoryModeDesc(RiskVictoryMode.WORLD_DOMINATION),
-                                    Icons.Default.Public,
-                                    if (strings.isPersian) "کلاسیک" else "CLASSIC",
-                                ),
-                                RiskOptionVisual(
-                                    RiskVictoryMode.SECRET_MISSIONS,
-                                    strings.victoryModeTitle(RiskVictoryMode.SECRET_MISSIONS),
-                                    strings.victoryModeDesc(RiskVictoryMode.SECRET_MISSIONS),
-                                    Icons.Default.Visibility,
-                                    if (strings.isPersian) "محرمانه" else "COVERT",
-                                ),
-                                RiskOptionVisual(
-                                    RiskVictoryMode.REVISED_COMMAND_ROOM,
-                                    strings.victoryModeTitle(RiskVictoryMode.REVISED_COMMAND_ROOM),
-                                    strings.victoryModeDesc(RiskVictoryMode.REVISED_COMMAND_ROOM),
-                                    Icons.Default.MilitaryTech,
-                                    if (strings.isPersian) "پایتخت‌ها" else "CAPITALS",
-                                ),
-                            ),
-                            selected = victoryMode,
-                            onSelect = onSelectVictoryMode,
-                            tagPrefix = "risk_nearby_victory",
-                        )
-                        if (victoryMode == RiskVictoryMode.REVISED_COMMAND_ROOM) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isDark) Color(0xFF281912) else BurnishedGold.copy(alpha = 0.14f),
-                                border = BorderStroke(1.2.dp, BurnishedGold),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = strings.revisedSetupNote,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(14.dp),
-                                )
-                            }
-                        } else {
-                            RiskModeOptionSection(
-                                header = strings.setupStyleHeader,
-                                headerIcon = Icons.Default.Map,
-                                options = listOf(
-                                    RiskOptionVisual(
-                                        RiskSetupStyle.AUTO_DEAL,
-                                        strings.setupStyleTitle(RiskSetupStyle.AUTO_DEAL),
-                                        strings.setupStyleDesc(RiskSetupStyle.AUTO_DEAL),
-                                        Icons.Default.AutoAwesome,
-                                    ),
-                                    RiskOptionVisual(
-                                        RiskSetupStyle.MANUAL_DRAFT,
-                                        strings.setupStyleTitle(RiskSetupStyle.MANUAL_DRAFT),
-                                        strings.setupStyleDesc(RiskSetupStyle.MANUAL_DRAFT),
-                                        Icons.Default.Map,
-                                    ),
-                                ),
-                                selected = setupStyle,
-                                onSelect = onSelectSetupStyle,
-                                tagPrefix = "risk_nearby_setup",
-                            )
-                        }
-                        RiskBotDifficultySelectorSection(
-                            header = strings.botDifficultyHeader,
-                            selected = botDifficulty,
-                            isPersian = strings.isPersian,
-                            onSelect = {
-                                haptics.cardTap()
-                                onSelectBotDifficulty(it)
                             },
-                            tagPrefix = "risk_nearby_bot_difficulty",
-                        )
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.testTag("risk_nearby_open_app_settings_btn"),
+                        ) {
+                            Text(if (strings.isPersian) "باز کردن تنظیمات برنامه" else "Open App Permissions")
+                        }
                     }
-
-                    if (nearbyState.discoveredTables.isNotEmpty()) {
-                        RiskSectionHeading(
-                            title = if (strings.isPersian) "میزهای نبرد یافت‌شده" else "Discovered War Tables",
-                            icon = Icons.Default.Search,
-                            isPersian = strings.isPersian,
+                    if (nearbyState.errorMessage != null) {
+                        Text(
+                            text = nearbyState.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
                         )
-                        nearbyState.discoveredTables.forEach { table ->
-                            val accent = if (table.inMatch) BurnishedGold else ImperialJade
-                            PressableTabletopCard(
-                                onClick = { onConnectToTable(table.endpointId, table.tableName) },
-                                shape = RoundedCornerShape(16.dp),
-                                containerColor = if (isDark) Color(0xFF1F1412) else MaterialTheme.colorScheme.surface,
-                                borderBrush = Brush.linearGradient(listOf(accent, BurnishedGoldBright)),
-                                borderWidth = 1.4.dp,
-                                elevation = 5.dp,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("risk_nearby_table_${table.endpointId}"),
+                                    .weight(1f)
+                                    .testTag("risk_nearby_open_bluetooth_settings_btn"),
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = table.tableName,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = if (table.inMatch) {
-                                                if (strings.isPersian) "نبرد در جریان · اتصال مجدد به صندلی شما" else "Match in progress · Reclaim your seat"
-                                            } else {
-                                                if (strings.isPersian) "لابی باز · آماده ورود" else "Open lobby · Tap to join"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = accent,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                Text(if (strings.isPersian) "تنظیمات بلوتوث" else "Bluetooth")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                                     }
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = accent.copy(alpha = 0.16f),
-                                        border = BorderStroke(1.dp, accent),
-                                    ) {
-                                        Text(
-                                            text = if (table.inMatch) {
-                                                if (strings.isPersian) "اتصال مجدد" else "Reconnect"
-                                            } else {
-                                                if (strings.isPersian) "اتصال" else "Connect"
-                                            },
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = accent,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        )
-                                    }
-                                }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("risk_nearby_open_wifi_settings_btn"),
+                            ) {
+                                Text(if (strings.isPersian) "تنظیمات وای‌فای" else "Wi-Fi")
                             }
                         }
                     }
-
-                    if (roster.isNotEmpty()) {
-                        RiskSectionHeading(
-                            title = "${strings.commandersHeader} (${strings.digits(roster.size)}/6)",
-                            icon = Icons.Default.Groups,
-                            isPersian = strings.isPersian,
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            roster.forEach { seat ->
-                                val color = riskFactionColor(seat.colorIndex)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (isDark) Color(0xFF1F1412) else MaterialTheme.colorScheme.surface)
-                                        .border(1.2.dp, color.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    PixelAvatarMedallion(
-                                        avatarId = seat.avatarId,
-                                        ringColor = color,
-                                        size = 38.dp,
-                                    )
-                                    Text(
-                                        text = seat.name,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = color.copy(alpha = 0.18f),
-                                        border = BorderStroke(1.dp, color),
-                                    ) {
-                                        Text(
-                                            text = riskFactionName(seat.colorIndex, strings.isPersian),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = color,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (nearbyState.role == NearbyRole.HOST) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                         BeveledLacquerCtaButton(
                             onClick = {
                                 haptics.cardTap()
-                                onStartMatchAsHost()
+                                runWithPerms(onStartHosting)
                             },
-                            enabled = roster.size in 2..6,
-                            cornerRadius = 16.dp,
-                            contentPaddingVertical = 12.dp,
+                            shimmer = false,
+                            cornerRadius = 14.dp,
+                            contentPaddingHorizontal = 10.dp,
+                            contentPaddingVertical = 10.dp,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 54.dp)
-                                .testTag("risk_nearby_start_match_btn"),
+                                .weight(1f)
+                                .testTag("risk_nearby_host_btn"),
                         ) {
                             Icon(
-                                imageVector = Icons.Default.PlayArrow,
+                                imageVector = Icons.Default.WifiTethering,
                                 contentDescription = null,
                                 tint = IvoryCardSurface,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = "${strings.startConquest} (${strings.digits(roster.size)}/6)",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                text = if (strings.isPersian) "میزبانی میز" else "Host Table",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BeveledLacquerCtaButton(
+                            onClick = {
+                                haptics.cardTap()
+                                runWithPerms(onStartScanning)
+                            },
+                            shimmer = false,
+                            accentStart = ImperialJadeLight,
+                            accentEnd = ImperialJade,
+                            bevelBottomColor = RiskPalette.Jade_FF0A3323,
+                            cornerRadius = 14.dp,
+                            contentPaddingHorizontal = 10.dp,
+                            contentPaddingVertical = 10.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("risk_nearby_scan_btn"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = IvoryCardSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = if (strings.isPersian) "جستجوی میز" else "Join Table",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = IvoryCardSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1842,6 +1086,177 @@ fun RiskNearbyLobbyScreen(
                     }
                 }
             }
+
+            // Compact Match Settings & Voice Policy Summary Card
+            GuildLobbySettingsSummaryCard(
+                title = if (strings.isPersian) "تنظیمات میز و گفتگو" else "Table Settings & Voice Policy",
+                subtitle = if (strings.isPersian) "حالت پیروزی، قوانین نبرد و چت صوتی محلی" else "Victory mode, rules, voice chat & preparation",
+                summaryPills = summaryPills,
+                customizeLabel = if (isHost) {
+                    if (strings.isPersian) "سفارشی‌سازی" else "Customize"
+                } else {
+                    if (strings.isPersian) "مشاهده" else "View"
+                },
+                summaryTestTag = "risk_nearby_settings_summary",
+                onClick = { showSettingsSheet = true },
+            )
+
+            if (nearbyState.discoveredTables.isNotEmpty()) {
+                RiskSectionHeading(
+                    title = if (strings.isPersian) "میزهای نبرد یافت‌شده" else "Discovered War Tables",
+                    icon = Icons.Default.Search,
+                    isPersian = strings.isPersian,
+                )
+                nearbyState.discoveredTables.forEach { table ->
+                    val accent = if (table.inMatch) BurnishedGold else ImperialJade
+                    PressableTabletopCard(
+                        onClick = { onConnectToTable(table.endpointId, table.tableName) },
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = if (isDark) RiskPalette.Mahogany_FF1F1412 else MaterialTheme.colorScheme.surface,
+                        borderBrush = Brush.linearGradient(listOf(accent, BurnishedGoldBright)),
+                        borderWidth = 1.4.dp,
+                        elevation = 5.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("risk_nearby_table_${table.endpointId}"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = table.tableName,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (table.inMatch) {
+                                        if (strings.isPersian) "نبرد در جریان · اتصال مجدد به صندلی شما" else "Match in progress · Reclaim your seat"
+                                    } else {
+                                        if (strings.isPersian) "لابی باز · آماده ورود" else "Open lobby · Tap to join"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = accent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, accent),
+                            ) {
+                                Text(
+                                    text = if (table.inMatch) {
+                                        if (strings.isPersian) "اتصال مجدد" else "Reconnect"
+                                    } else {
+                                        if (strings.isPersian) "اتصال" else "Connect"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = accent,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (roster.isNotEmpty()) {
+                RiskSectionHeading(
+                    title = "${strings.commandersHeader} (${strings.digits(roster.size)}/6)",
+                    icon = Icons.Default.Groups,
+                    isPersian = strings.isPersian,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    roster.forEach { seat ->
+                        val color = riskFactionColor(seat.colorIndex)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isDark) RiskPalette.Mahogany_FF1F1412 else MaterialTheme.colorScheme.surface)
+                                .border(1.2.dp, color.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            PixelAvatarMedallion(
+                                avatarId = seat.avatarId,
+                                ringColor = color,
+                                size = 38.dp,
+                            )
+                            Text(
+                                text = seat.name,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = color.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, color),
+                            ) {
+                                Text(
+                                    text = riskFactionName(seat.colorIndex, strings.isPersian),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = color,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSettingsSheet) {
+        GuildMatchSettingsSheet(
+            title = if (strings.isPersian) "تنظیمات میز محلی ریسک" else "Nearby War Table Settings",
+            subtitle = if (strings.isPersian) "چت صوتی محلی، قوانین نبرد و مرحله آماده‌سازی" else "Voice policy, campaign rules & preparation stage",
+            onDismiss = { showSettingsSheet = false },
+            sheetTestTag = "risk_nearby_settings_sheet",
+        ) {
+            NearbyHostVoicePolicyCard(
+                isHost = isHost,
+                isConnectedToHost = nearbyState.role == NearbyRole.GUEST && nearbyState.hostEndpointId != null,
+                voiceChatEnabled = voiceChatEnabled,
+                isPersian = strings.isPersian,
+                onToggleVoiceChat = onToggleVoiceChat,
+            )
+            RiskMatchOptionsPanel(
+                options = RiskMatchOptions(
+                    victoryMode = victoryMode,
+                    setupStyle = setupStyle,
+                    revisedStaticSetup = revisedStaticSetup,
+                    troopLimitMode = troopLimitMode,
+                    botDifficulty = botDifficulty,
+                    preparationStageEnabled = preparationStageEnabled,
+                ),
+                playerCount = roster.size.coerceAtLeast(2),
+                strings = strings,
+                isHostEditable = isHost,
+                onOptionsChanged = { updated ->
+                    if (updated.victoryMode != victoryMode) onSelectVictoryMode(updated.victoryMode)
+                    if (updated.setupStyle != setupStyle) onSelectSetupStyle(updated.setupStyle)
+                    if (updated.revisedStaticSetup != revisedStaticSetup) onSelectRevisedStaticSetup(updated.revisedStaticSetup)
+                    if (updated.troopLimitMode != troopLimitMode) onSelectTroopLimitMode(updated.troopLimitMode)
+                    if (updated.botDifficulty != botDifficulty) onSelectBotDifficulty(updated.botDifficulty)
+                    if (updated.preparationStageEnabled != preparationStageEnabled) {
+                        onTogglePreparationStage(updated.preparationStageEnabled)
+                    }
+                },
+                showPreparationToggle = true,
+                prepSwitchTestTag = "risk_nearby_prep_toggle_switch",
+            )
         }
     }
 
@@ -1850,7 +1265,7 @@ fun RiskNearbyLobbyScreen(
             state = activePreparation,
             localSeatId = localPlayerId,
             isPassAndPlay = false,
-            isHostOrLocal = nearbyState.role == NearbyRole.HOST,
+            isHostOrLocal = isHost,
             isPersian = strings.isPersian,
             onRollDie = onRollPrepDie,
             onRollAllRemaining = null,

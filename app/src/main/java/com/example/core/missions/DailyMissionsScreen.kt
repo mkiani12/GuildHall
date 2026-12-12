@@ -1,5 +1,6 @@
 package com.example.core.missions
 
+import com.example.core.theme.HubPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -424,9 +425,9 @@ private fun DailyMissionsHeroHeader(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF1D1412),
-                            Color(0xFF331815),
-                            Color(0xFF471C17),
+                            HubPalette.Mahogany_FF1D1412,
+                            HubPalette.Mahogany_FF331815,
+                            HubPalette.Mahogany_FF471C17,
                         )
                     )
                 )
@@ -526,7 +527,7 @@ private fun DailyMissionsHeroHeader(
                             },
                             border = BorderStroke(
                                 1.dp,
-                                if (isCloudSynced) Color(0xFF4CD6A8) else Color.White.copy(alpha = 0.25f),
+                                if (isCloudSynced) HubPalette.Teal_FF4CD6A8 else Color.White.copy(alpha = 0.25f),
                             ),
                             modifier = Modifier.testTag("missions_cloud_sync_badge"),
                         ) {
@@ -538,7 +539,7 @@ private fun DailyMissionsHeroHeader(
                                 Icon(
                                     imageVector = if (isCloudSynced) Icons.Default.CloudDone else Icons.Default.CloudOff,
                                     contentDescription = null,
-                                    tint = if (isCloudSynced) Color(0xFF7AF0C5) else IvoryCardSurface.copy(alpha = 0.78f),
+                                    tint = if (isCloudSynced) HubPalette.Emerald_FF7AF0C5 else IvoryCardSurface.copy(alpha = 0.78f),
                                     modifier = Modifier.size(13.dp),
                                 )
                                 Text(
@@ -551,7 +552,7 @@ private fun DailyMissionsHeroHeader(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                     ),
-                                    color = if (isCloudSynced) Color(0xFFBFFAE4) else IvoryCardSurface.copy(alpha = 0.82f),
+                                    color = if (isCloudSynced) HubPalette.Emerald_FFBFFAE4 else IvoryCardSurface.copy(alpha = 0.82f),
                                 )
                             }
                         }
@@ -591,7 +592,7 @@ private fun DailyMissionsHeroHeader(
                             onClick = onRefreshFromCloud,
                             enabled = !isCloudLoading,
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF2B1C19),
+                            color = HubPalette.Mahogany_FF2B1C19,
                             border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.65f)),
                             modifier = Modifier.testTag("missions_sync_now_btn"),
                         ) {

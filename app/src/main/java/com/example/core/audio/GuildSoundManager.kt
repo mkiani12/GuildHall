@@ -40,6 +40,16 @@ enum class BoardSfx(val fileName: String, val defaultVolume: Float) {
     WALKIE_KEY_ON("sfx_walkie_squelch_on.wav", 0.62f),
     WALKIE_ROGER_BEEP("sfx_walkie_roger_beep.wav", 0.60f),
     WALKIE_CALL_RING("sfx_walkie_call_ring.wav", 0.78f),
+    TRICK_SWEEP("sfx_shelem_trick_sweep.wav", 0.56f),
+    CONTRACT_BROKEN("sfx_shelem_contract_broken.wav", 0.92f),
+    DOUBLE_PENALTY("sfx_shelem_double_penalty.wav", 0.96f),
+    DOW_MOVE("sfx_dow_snow_boot_step.wav", 0.58f),
+    DOW_FUEL("sfx_dow_fuel_slosh.wav", 0.66f),
+    DOW_WALK("sfx_dow_zombie_shuffle.wav", 0.62f),
+    DOW_DAMAGE("sfx_dow_wound_thud.wav", 0.72f),
+    DOW_FROSTBITE("sfx_dow_frostbite_crack.wav", 0.68f),
+    DOW_ZOMBIE_ADDED("sfx_dow_zombie_groan.wav", 0.70f),
+    DOW_CROSSROADS("sfx_dow_parchment_chime.wav", 0.74f),
 }
 
 /**
@@ -702,6 +712,245 @@ private object ChinatownSfxSynthesizer {
         BoardSfx.WALKIE_KEY_ON -> synthWalkieKeyOn()
         BoardSfx.WALKIE_ROGER_BEEP -> synthWalkieRogerBeep()
         BoardSfx.WALKIE_CALL_RING -> synthWalkieCallRing()
+        BoardSfx.TRICK_SWEEP -> synthTrickSweep()
+        BoardSfx.CONTRACT_BROKEN -> synthContractBroken()
+        BoardSfx.DOUBLE_PENALTY -> synthDoublePenalty()
+        BoardSfx.DOW_MOVE -> synthDowMove()
+        BoardSfx.DOW_FUEL -> synthDowFuel()
+        BoardSfx.DOW_WALK -> synthDowWalk()
+        BoardSfx.DOW_DAMAGE -> synthDowDamage()
+        BoardSfx.DOW_FROSTBITE -> synthDowFrostbite()
+        BoardSfx.DOW_ZOMBIE_ADDED -> synthDowZombieAdded()
+        BoardSfx.DOW_CROSSROADS -> synthDowCrossroads()
+    }
+
+    private fun synthDowMove(): ShortArray {
+        val len = (SR * 0.22).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(2101)
+        var lp = 0.0
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val progress = (t / 0.22).coerceIn(0.0, 1.0)
+            val white = rng.nextDouble() * 2.0 - 1.0
+            lp += 0.18 * (white - lp)
+            val crunch = lp * sin(PI * progress) * 0.65
+            val step = sin(TWO_PI * (118.0 - 42.0 * progress) * t) * exp(-t * 34.0) * 0.55
+            val boot = (rng.nextDouble() * 2.0 - 1.0) * exp(-t * 90.0) * 0.16
+            buf[i] = crunch + step + boot
+        }
+        return normalizeToPcm16(buf, peak = 0.58)
+    }
+
+    private fun synthDowFuel(): ShortArray {
+        val len = (SR * 0.34).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(2102)
+        var lp = 0.0
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val white = rng.nextDouble() * 2.0 - 1.0
+            lp += 0.12 * (white - lp)
+            val slosh = lp * sin(PI * (t / 0.34).coerceIn(0.0, 1.0)) * 0.55
+            val clink = if (t < 0.09) {
+                sin(TWO_PI * 1760.0 * t) * exp(-t * 110.0) * 0.42 +
+                    sin(TWO_PI * 2380.0 * t) * exp(-t * 160.0) * 0.24
+            } else 0.0
+            val cap = sin(TWO_PI * 540.0 * t) * exp(-t * 26.0) * 0.20
+            buf[i] = slosh + clink + cap
+        }
+        return normalizeToPcm16(buf, peak = 0.66)
+    }
+
+    private fun synthDowWalk(): ShortArray {
+        val len = (SR * 0.52).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(2103)
+        var lp = 0.0
+        val drags = listOf(0.00, 0.19, 0.36)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val white = rng.nextDouble() * 2.0 - 1.0
+            lp += 0.09 * (white - lp)
+            var s = lp * 0.32
+            for ((idx, start) in drags.withIndex()) {
+                val dt = t - start
+                if (dt >= 0.0 && dt < 0.13) {
+                    val env = min(1.0, dt / 0.01) * exp(-dt * 24.0)
+                    val low = sin(TWO_PI * (74.0 - idx * 6.0) * dt) * exp(-dt * 16.0) * 0.42
+                    s += env * low
+                }
+            }
+            val breath = sin(TWO_PI * 96.0 * t) * exp(-t * 5.0) * 0.15
+            buf[i] = s + breath
+        }
+        return normalizeToPcm16(buf, peak = 0.62)
+    }
+
+    private fun synthDowDamage(): ShortArray {
+        val len = (SR * 0.20).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(2104)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val thud = sin(TWO_PI * (120.0 - 44.0 * min(1.0, t / 0.08)) * t) * exp(-t * 22.0) * 0.85
+            val body = sin(TWO_PI * 238.0 * t) * exp(-t * 42.0) * 0.34
+            val grit = (rng.nextDouble() * 2.0 - 1.0) * exp(-t * 140.0) * 0.22
+            buf[i] = thud + body + grit
+        }
+        return normalizeToPcm16(buf, peak = 0.72)
+    }
+
+    private fun synthDowFrostbite(): ShortArray {
+        val len = (SR * 0.30).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(2105)
+        val cracks = listOf(0.00, 0.055, 0.145, 0.205)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            for ((idx, start) in cracks.withIndex()) {
+                val dt = t - start
+                if (dt >= 0.0 && dt < 0.06) {
+                    val amp = if (idx == 0) 0.75 else 0.45
+                    val edge = (rng.nextDouble() * 2.0 - 1.0) * exp(-dt * 180.0) * amp
+                    val ice = sin(TWO_PI * (3200.0 + idx * 420.0) * dt) * exp(-dt * 95.0) * amp * 0.45
+                    s += edge + ice
+                }
+            }
+            val shimmer = sin(TWO_PI * 1480.0 * t) * exp(-t * 9.0) * 0.12
+            buf[i] = s + shimmer
+        }
+        return normalizeToPcm16(buf, peak = 0.68)
+    }
+
+    private fun synthDowZombieAdded(): ShortArray {
+        val len = (SR * 0.58).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(2106)
+        var lp = 0.0
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val progress = (t / 0.58).coerceIn(0.0, 1.0)
+            val wobble = sin(TWO_PI * 2.7 * t) * 11.0
+            val groan = sin(TWO_PI * (68.0 + wobble) * t) * exp(-t * 2.3) * 0.62 +
+                sin(TWO_PI * 102.0 * t) * exp(-t * 3.4) * 0.24
+            val white = rng.nextDouble() * 2.0 - 1.0
+            lp += 0.05 * (white - lp)
+            val breath = lp * sin(PI * progress) * 0.45
+            val door = if (t < 0.12) sin(TWO_PI * 260.0 * t) * exp(-t * 55.0) * 0.22 else 0.0
+            buf[i] = groan + breath + door
+        }
+        return normalizeToPcm16(buf, peak = 0.70)
+    }
+
+    private fun synthDowCrossroads(): ShortArray {
+        val len = (SR * 0.46).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(2107)
+        var hp = 0.0
+        var lp = 0.0
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val white = rng.nextDouble() * 2.0 - 1.0
+            hp = white - lp
+            lp = lp * 0.82 + white * 0.18
+            val rustle = hp * sin(PI * (t / 0.30).coerceIn(0.0, 1.0)) * 0.22
+
+            val chimeDt = t - 0.10
+            val chime = if (chimeDt >= 0.0) {
+                val env = min(1.0, chimeDt / 0.008) * exp(-chimeDt * 6.8)
+                env * (
+                    sin(TWO_PI * 587.33 * chimeDt) * 0.52 +
+                        sin(TWO_PI * 880.00 * chimeDt) * 0.40 * exp(-chimeDt * 1.4) +
+                        sin(TWO_PI * 1174.66 * chimeDt) * 0.26 * exp(-chimeDt * 2.2)
+                    )
+            } else 0.0
+            buf[i] = rustle + chime
+        }
+        return normalizeToPcm16(buf, peak = 0.74)
+    }
+
+    private fun synthTrickSweep(): ShortArray {
+        val len = (SR * 0.28).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(404)
+        var lp = 0.0
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val progress = t / 0.28
+            // Soft silk/felt card-slide envelope rising then tapering
+            val env = sin(PI * progress) * exp(-t * 2.8)
+            val white = rng.nextDouble() * 2.0 - 1.0
+            // Sweeping low-pass friction noise simulating cards gliding across felt
+            val alpha = 0.08 + 0.16 * (1.0 - progress)
+            lp += alpha * (white - lp)
+            val snap = if (t > 0.19) {
+                val dt = t - 0.19
+                sin(TWO_PI * 760.0 * dt) * exp(-dt * 75.0) * 0.28
+            } else 0.0
+            buf[i] = lp * env * 1.15 + snap
+        }
+        return normalizeToPcm16(buf, peak = 0.68)
+    }
+
+    private fun synthContractBroken(): ShortArray {
+        val len = (SR * 0.78).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(505)
+        // Dramatic Persian tombak thump + descending minor brass triad (D4 -> Bb3 -> G3)
+        val notes = listOf(
+            Triple(0.00, 293.66, 0.80),
+            Triple(0.14, 233.08, 0.85),
+            Triple(0.28, 196.00, 0.95),
+        )
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            // Initial frame-drum impact
+            val drum = sin(TWO_PI * (128.0 - 52.0 * min(1.0, t / 0.12)) * t) * exp(-t * 14.0) * 0.85
+            val slap = (rng.nextDouble() * 2.0 - 1.0) * exp(-t * 65.0) * 0.22
+            s += drum + slap
+            for ((start, freq, amp) in notes) {
+                val dt = t - start
+                if (dt >= 0.0) {
+                    val env = min(1.0, dt / 0.012) * exp(-dt * 4.4)
+                    val horn = sin(TWO_PI * freq * dt) * 0.62 +
+                        sin(TWO_PI * freq * 2.0 * dt) * 0.26 * exp(-dt * 5.0) +
+                        sin(TWO_PI * freq * 3.0 * dt) * 0.12 * exp(-dt * 9.0)
+                    s += amp * env * horn
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.90)
+    }
+
+    private fun synthDoublePenalty(): ShortArray {
+        val len = (SR * 1.18).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(606)
+        // Escalated double-strike bronze gong + ominous tritone brass swell
+        val strikes = listOf(0.00 to 0.88, 0.24 to 1.00)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            for ((offset, amp) in strikes) {
+                val dt = t - offset
+                if (dt >= 0.0) {
+                    val attack = min(1.0, dt / 0.008)
+                    val sub = sin(TWO_PI * 98.0 * dt) * exp(-dt * 2.6) * 0.72
+                    val gong1 = sin(TWO_PI * 196.0 * dt) * exp(-dt * 3.1) * 0.56
+                    val tritone = sin(TWO_PI * 277.18 * dt) * exp(-dt * 3.8) * 0.42
+                    val bronze = sin(TWO_PI * 421.0 * dt) * exp(-dt * 5.5) * 0.28 +
+                        sin(TWO_PI * 613.0 * dt) * exp(-dt * 8.0) * 0.18
+                    val shimmer = (rng.nextDouble() * 2.0 - 1.0) * exp(-dt * 32.0) * 0.24
+                    s += amp * attack * (sub + gong1 + tritone + bronze + shimmer)
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.95)
     }
 
     private fun synthWalkieKeyOn(): ShortArray {

@@ -1,5 +1,6 @@
 package com.example.hub
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -92,6 +93,8 @@ import com.example.core.multiplayer.firebase.RoomInviteRecord
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.registry.GameCatalog
 import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -103,8 +106,8 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.ui.LiveBeaconDot
+import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
-import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -124,9 +127,14 @@ fun FriendsHubTabContent(
     activeOnlineRoom: OnlineRoomSummary?,
     isOnlineBusy: Boolean = false,
     riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    riskSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    riskRevisedStaticSetup: Boolean = false,
+    riskTroopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
     riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     marsCorporateEra: Boolean = true,
     marsDraftEnabled: Boolean = true,
+    marsPreludeEnabled: Boolean = false,
+    marsBonusExpansionsEnabled: Boolean = false,
     unfinishedOnlineRooms: List<OnlineRoomSummary> = emptyList(),
     roomChatUnreadCount: Int = 0,
     onSignedIn: (String) -> Unit,
@@ -308,7 +316,7 @@ fun FriendsHubTabContent(
                                 )
                                 IconButton(
                                     onClick = onClearStatusMessage,
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(48.dp),
                                 ) {
                                     Icon(
                                         Icons.Default.Close,
@@ -448,7 +456,7 @@ fun FriendsHubTabContent(
                                     modifier = Modifier.testTag("my_guild_friend_code"),
                                 )
                                 Text(
-                                    text = if (copiedFeedback) strings.codeCopiedNotice else "${displayName.ifBlank { "Guild Player" }} · ${strings.statusOnlineLabel}",
+                                    text = if (copiedFeedback) strings.codeCopiedNotice else "${displayName.ifBlank { strings.guildPlayerFallback }} · ${strings.statusOnlineLabel}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.secondary,
                                     maxLines = 1,
@@ -690,7 +698,7 @@ fun FriendsHubTabContent(
                                     val friendUid = friendship.otherUid(myUid)
                                     val liveProfile = friendsState.friendProfiles[friendUid]
                                     val friendName = liveProfile?.displayName?.ifBlank { null }
-                                        ?: friendship.otherName(myUid).ifBlank { "Guild Player" }
+                                        ?: friendship.otherName(myUid).ifBlank { strings.guildPlayerFallback }
                                     val friendAvatar = liveProfile?.avatarId ?: friendship.otherAvatarId(myUid)
                                     val isOnline = liveProfile?.isEffectivelyOnline() == true
                                     val statusSubtitle = if (isOnline) {
@@ -781,9 +789,14 @@ fun FriendsHubTabContent(
             initialGameId = null,
             preselectedFriendUids = advanceDialogPreselectedUids,
             initialRiskVictoryMode = riskVictoryMode,
+            initialRiskSetupStyle = riskSetupStyle,
+            initialRiskRevisedStaticSetup = riskRevisedStaticSetup,
+            initialRiskTroopLimitMode = riskTroopLimitMode,
             initialRiskBotDifficulty = riskBotDifficulty,
             initialMarsCorporateEra = marsCorporateEra,
             initialMarsDraftEnabled = marsDraftEnabled,
+            initialMarsPreludeEnabled = marsPreludeEnabled,
+            initialMarsBonusExpansionsEnabled = marsBonusExpansionsEnabled,
             isSubmitting = friendsState.isBusy || isOnlineBusy,
             onConfirm = { request ->
                 showAdvanceCreateDialog = false
@@ -925,9 +938,9 @@ private fun FriendsHubHeroHeader(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF1D1412),
-                        Color(0xFF331815),
-                        Color(0xFF471C17),
+                        HubPalette.Mahogany_FF1D1412,
+                        HubPalette.Mahogany_FF331815,
+                        HubPalette.Mahogany_FF471C17,
                     )
                 )
             )
@@ -1006,7 +1019,7 @@ private fun FriendsHubHeroHeader(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = "Sign out",
+                            contentDescription = strings.signOutLabel,
                             tint = BurnishedGoldBright,
                         )
                     }
@@ -1023,10 +1036,10 @@ private fun FriendsHubHeroHeader(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (hasOnline) ImperialJade.copy(alpha = 0.92f) else Color(0xFF281613),
+                        color = if (hasOnline) ImperialJade.copy(alpha = 0.92f) else HubPalette.Mahogany_FF281613,
                         border = BorderStroke(
                             1.dp,
-                            if (hasOnline) Color(0xFF8BF3CE) else BurnishedGold.copy(alpha = 0.45f),
+                            if (hasOnline) HubPalette.Emerald_FF8BF3CE else BurnishedGold.copy(alpha = 0.45f),
                         ),
                         modifier = Modifier.testTag("friends_online_status_pill"),
                     ) {
@@ -1036,7 +1049,7 @@ private fun FriendsHubHeroHeader(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (hasOnline) {
-                                LiveBeaconDot(color = Color(0xFFA7F3D0), size = 7.dp)
+                                LiveBeaconDot(color = HubPalette.Emerald_FFA7F3D0, size = 7.dp)
                             } else {
                                 Box(
                                     modifier = Modifier
@@ -1057,7 +1070,7 @@ private fun FriendsHubHeroHeader(
 
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF281613).copy(alpha = 0.85f),
+                        color = HubPalette.Mahogany_FF281613.copy(alpha = 0.85f),
                         border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.35f)),
                     ) {
                         Text(

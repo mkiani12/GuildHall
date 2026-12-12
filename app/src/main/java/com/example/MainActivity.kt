@@ -34,6 +34,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.core.achievements.EndGameAchievementPopupDialog
 import com.example.core.audio.LocalHapticsEnabled
 import com.example.core.audio.LocalSoundManager
 import com.example.core.i18n.AppLanguage
@@ -58,24 +59,40 @@ import com.example.core.voice.WalkieTalkieController
 import com.example.core.voice.WalkieTalkieFloatingOverlay
 import com.example.core.voice.WalkieVoiceSessionTarget
 import com.example.core.voice.formatCallPrivacySummary
-import com.example.games.chinatown.model.GameMode
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.ui.screens.InteractiveTutorialScreen
 import com.example.games.chinatown.ui.screens.MatchWorkspaceScreen
 import com.example.games.chinatown.ui.screens.NearbyLocalLobbyScreen
 import com.example.games.chinatown.ui.screens.PassAndPlayLobbyScreen
 import com.example.games.chinatown.viewmodel.GameSessionViewModel
-import com.example.games.chinatown.viewmodel.OnlineUiState
+import com.example.games.deadofwinter.model.DowPhase
+import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.ui.screens.DowMatchWorkspaceScreen
+import com.example.games.deadofwinter.ui.screens.DowNearbyLobbyScreen
+import com.example.games.deadofwinter.ui.screens.DowPassAndPlayLobbyScreen
+import com.example.games.deadofwinter.ui.screens.DowTutorialScreen
+import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.ui.screens.MarsInteractiveTutorialScreen
 import com.example.games.mars.ui.screens.MarsMatchWorkspaceScreen
 import com.example.games.mars.ui.screens.MarsNearbyLobbyScreen
 import com.example.games.mars.ui.screens.MarsPassAndPlaySetupScreen
 import com.example.games.mars.viewmodel.MarsSessionViewModel
+import com.example.games.risk.model.RiskMatchOptions
+import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.ui.screens.RiskInteractiveTutorialScreen
 import com.example.games.risk.ui.screens.RiskMatchWorkspaceScreen
 import com.example.games.risk.ui.screens.RiskNearbyLobbyScreen
 import com.example.games.risk.ui.screens.RiskPassAndPlayLobbyScreen
 import com.example.games.risk.viewmodel.RiskSessionViewModel
+import com.example.games.shelem.model.ShelemPhase
+import com.example.games.shelem.model.ShelemPlayMode
+import com.example.games.shelem.ui.screens.ShelemMatchWorkspaceScreen
+import com.example.games.shelem.ui.screens.ShelemNearbyLobbyScreen
+import com.example.games.shelem.ui.screens.ShelemPassAndPlayLobbyScreen
+import com.example.games.shelem.ui.screens.ShelemTutorialScreen
+import com.example.games.shelem.viewmodel.ShelemSessionViewModel
 import com.example.hub.GameLauncherScreen
 import com.example.hub.GuildHallHomeScreen
 import com.example.hub.OnlineLoungeScreen
@@ -106,6 +123,14 @@ object GuildHallRoutes {
     const val MARS_PASS_AND_PLAY = "mars_pass_and_play"
     const val MARS_NEARBY = "mars_nearby"
     const val MARS_MATCH = "mars_match"
+    const val DOW_TUTORIAL = "dow_tutorial"
+    const val DOW_PASS_AND_PLAY = "dow_pass_and_play"
+    const val DOW_NEARBY = "dow_nearby"
+    const val DOW_MATCH = "dow_match"
+    const val SHELEM_TUTORIAL = "shelem_tutorial"
+    const val SHELEM_PASS_AND_PLAY = "shelem_pass_and_play"
+    const val SHELEM_NEARBY = "shelem_nearby"
+    const val SHELEM_MATCH = "shelem_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
     fun playerProfile(uid: String? = null): String =
@@ -138,6 +163,8 @@ fun GuildHallApp(
     viewModel: GameSessionViewModel = viewModel(),
     riskViewModel: RiskSessionViewModel = viewModel(),
     marsViewModel: MarsSessionViewModel = viewModel(),
+    dowViewModel: DowSessionViewModel = viewModel(),
+    shelemViewModel: ShelemSessionViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -146,6 +173,10 @@ fun GuildHallApp(
     val riskNearbyState by riskViewModel.nearbyState.collectAsStateWithLifecycle()
     val marsUiState by marsViewModel.uiState.collectAsStateWithLifecycle()
     val marsNearbyState by marsViewModel.nearbyState.collectAsStateWithLifecycle()
+    val dowUiState by dowViewModel.uiState.collectAsStateWithLifecycle()
+    val dowNearbyState by dowViewModel.nearbyState.collectAsStateWithLifecycle()
+    val shelemUiState by shelemViewModel.uiState.collectAsStateWithLifecycle()
+    val shelemNearbyState by shelemViewModel.nearbyState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -222,6 +253,43 @@ fun GuildHallApp(
         }
     }
 
+    // Sync shared GuildHall sound, profile, online room & match statistics with DowSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        dowViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        dowViewModel.syncLocalProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        dowViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(dowViewModel) {
+        dowViewModel.matchCompletions.collect { summary ->
+            viewModel.recordDowMatchCompletion(summary)
+        }
+    }
+
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match statistics with ShelemSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        shelemViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        shelemViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        shelemViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(shelemViewModel) {
+        shelemViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(shelemViewModel) {
+        shelemViewModel.matchCompletions.collect { summary ->
+            viewModel.recordShelemMatchCompletion(summary)
+        }
+    }
+
     // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts a game
     LaunchedEffect(uiState.gameState?.sessionId) {
         if (uiState.gameState != null &&
@@ -246,6 +314,24 @@ fun GuildHallApp(
             navController.currentDestination?.route != GuildHallRoutes.MARS_MATCH
         ) {
             navController.navigate(GuildHallRoutes.MARS_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
+    LaunchedEffect(dowUiState.gameState?.sessionId) {
+        if (dowUiState.gameState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.DOW_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.DOW_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
+    LaunchedEffect(shelemUiState.matchState?.sessionId) {
+        if (shelemUiState.matchState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.SHELEM_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.SHELEM_MATCH) {
                 launchSingleTop = true
             }
         }
@@ -310,6 +396,8 @@ fun GuildHallApp(
             GuildHallRoutes.CHINATOWN_MATCH -> GameCatalog.CHINATOWN_ID
             GuildHallRoutes.RISK_MATCH -> GameCatalog.RISK_ID
             GuildHallRoutes.MARS_MATCH -> GameCatalog.MARS_ID
+            GuildHallRoutes.DOW_MATCH -> GameCatalog.DEAD_OF_WINTER_ID
+            GuildHallRoutes.SHELEM_MATCH -> GameCatalog.SHELEM_ID
             else -> ""
         }
         viewModel.setActiveMatchPresence(activeGame)
@@ -322,6 +410,8 @@ fun GuildHallApp(
         uiState.gameState == null,
         riskUiState.gameState == null,
         marsUiState.matchState == null,
+        dowUiState.gameState == null,
+        shelemUiState.matchState == null,
         uiState.activeOnlineRoom == null,
     ) {
         if (signedInUid == null || uiState.activeOnlineRoom != null) return@LaunchedEffect
@@ -329,6 +419,8 @@ fun GuildHallApp(
             currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState == null -> GameCatalog.CHINATOWN_ID
             currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState == null -> GameCatalog.RISK_ID
             currentRoute == GuildHallRoutes.MARS_MATCH && marsUiState.matchState == null -> GameCatalog.MARS_ID
+            currentRoute == GuildHallRoutes.DOW_MATCH && dowUiState.gameState == null -> GameCatalog.DEAD_OF_WINTER_ID
+            currentRoute == GuildHallRoutes.SHELEM_MATCH && shelemUiState.matchState == null -> GameCatalog.SHELEM_ID
             else -> null
         }
         if (recoveryGameId != null) {
@@ -346,11 +438,15 @@ fun GuildHallApp(
     val savedLocalMatches = remember(
         marsUiState.savedLocalMatch,
         riskUiState.savedLocalMatch,
+        dowUiState.savedLocalMatch,
+        shelemUiState.savedLocalMatch,
         uiState.savedLocalMatch,
     ) {
         listOfNotNull(
             marsUiState.savedLocalMatch,
             riskUiState.savedLocalMatch,
+            dowUiState.savedLocalMatch,
+            shelemUiState.savedLocalMatch,
             uiState.savedLocalMatch,
         ).sortedByDescending { it.savedAtEpochMs }
     }
@@ -369,6 +465,20 @@ fun GuildHallApp(
                     navController.navigate(GuildHallRoutes.RISK_MATCH) { launchSingleTop = true }
                 } else {
                     navController.navigate(GuildHallRoutes.RISK_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
+            GameCatalog.DEAD_OF_WINTER_ID -> {
+                if (dowViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.DOW_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.DOW_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
+            GameCatalog.SHELEM_ID -> {
+                if (shelemViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.SHELEM_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.SHELEM_PASS_AND_PLAY) { launchSingleTop = true }
                 }
             }
             else -> {
@@ -390,6 +500,14 @@ fun GuildHallApp(
             GameCatalog.RISK_ID -> {
                 riskViewModel.discardSavedLocalMatch()
                 navController.navigate(GuildHallRoutes.RISK_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.DEAD_OF_WINTER_ID -> {
+                dowViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.DOW_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.SHELEM_ID -> {
+                shelemViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.SHELEM_PASS_AND_PLAY) { launchSingleTop = true }
             }
             else -> {
                 viewModel.discardSavedLocalMatch()
@@ -454,7 +572,8 @@ fun GuildHallApp(
             ) ||
             (currentRoute == GuildHallRoutes.CHINATOWN_MATCH && uiState.gameState?.modeEnum() == GameMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.RISK_MATCH && riskUiState.gameState?.modeEnum() == GameMode.ONLINE) ||
-            (currentRoute == GuildHallRoutes.MARS_MATCH && marsUiState.matchState?.mode == MarsPlayMode.ONLINE)
+            (currentRoute == GuildHallRoutes.MARS_MATCH && marsUiState.matchState?.mode == MarsPlayMode.ONLINE) ||
+            (currentRoute == GuildHallRoutes.SHELEM_MATCH && shelemUiState.matchState?.mode == ShelemPlayMode.ONLINE)
 
         val chinatownLocalConnected = nearbyState.connectedEndpoints.isNotEmpty() &&
             nearbyState.activeGameId == GameCatalog.CHINATOWN_ID
@@ -747,20 +866,33 @@ fun GuildHallApp(
     }
 
     val handleCreateRoomRequest: (RoomCreationRequest, Boolean) -> Unit = { request, navigateToLounge ->
-        when (request.gameId) {
+        val extraBoardState: Map<String, Any> = when (request.gameId) {
             GameCatalog.RISK_ID -> {
-                riskViewModel.setVictoryMode(request.riskVictoryMode)
-                riskViewModel.setGlobalBotDifficulty(request.riskBotDifficulty)
+                val options = RiskMatchOptions(
+                    victoryMode = request.riskVictoryMode,
+                    setupStyle = request.riskSetupStyle,
+                    revisedStaticSetup = request.riskRevisedStaticSetup,
+                    troopLimitMode = request.riskTroopLimitMode,
+                    botDifficulty = request.riskBotDifficulty,
+                    preparationStageEnabled = request.preparationStageEnabled,
+                ).normalized()
+                riskViewModel.updateMatchOptions(options)
+                options.toBoardStateEntries()
             }
             GameCatalog.MARS_ID -> {
                 marsViewModel.setCorporateEra(request.marsCorporateEra)
                 marsViewModel.setDraftEnabled(request.marsDraftEnabled)
+                marsViewModel.setPreludeEnabled(request.marsPreludeEnabled)
+                marsViewModel.setBonusExpansionsEnabled(request.marsBonusExpansionsEnabled)
+                emptyMap()
             }
+            else -> emptyMap()
         }
         viewModel.createRoomAndInviteFriends(
             gameId = request.gameId,
             recipients = request.inviteeUidsAndNames,
             preparationStageEnabled = request.preparationStageEnabled,
+            initialExtraBoardState = extraBoardState,
         ) { targetGameId, roomCode ->
             if (navigateToLounge) {
                 navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
@@ -772,13 +904,15 @@ fun GuildHallApp(
 
     // Persist active local/online match state, pause background soundtrack, release mic, and sync presence on app background/foreground
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, viewModel, riskViewModel, marsViewModel, walkieController) {
+    DisposableEffect(lifecycleOwner, viewModel, riskViewModel, marsViewModel, dowViewModel, shelemViewModel, walkieController) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     viewModel.persistActiveMatchOnBackground()
                     riskViewModel.persistActiveMatchOnBackground()
                     marsViewModel.persistActiveMatchOnBackground()
+                    dowViewModel.persistActiveMatchOnBackground()
+                    shelemViewModel.persistActiveMatchOnBackground()
                     viewModel.soundManager.pauseMusic()
                     walkieController.pauseForLifecycleBackground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = false)
@@ -792,8 +926,10 @@ fun GuildHallApp(
                     walkieController.resumeFromLifecycleForeground(hasMic)
                     viewModel.refreshOnlinePresenceOnForeground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = true)
+                    viewModel.onAppForegrounded()
                     riskViewModel.onAppForegrounded()
                     marsViewModel.onAppForegrounded()
+                    dowViewModel.onAppForegrounded()
                 }
                 else -> Unit
             }
@@ -844,6 +980,7 @@ fun GuildHallApp(
                         roomChatUnreadCount = uiState.roomChatState.unreadCount,
                         hasUpdateAvailable = uiState.updateCheckState is UpdateCheckState.UpdateAvailable,
                         onSelectThemeMode = viewModel::setThemeMode,
+                        onSelectLanguage = viewModel::setAppLanguage,
                         onClearLocalMatchHistory = viewModel::clearLocalMatchHistory,
                         onSaveProfile = viewModel::updateProfile,
                         onOpenProfile = { targetUid ->
@@ -911,9 +1048,14 @@ fun GuildHallApp(
                         onCreateRoomWithRequest = { req -> handleCreateRoomRequest(req, true) },
                         isOnlineBusy = uiState.isOnlineBusy,
                         riskVictoryMode = riskUiState.selectedVictoryMode,
+                        riskSetupStyle = riskUiState.selectedSetupStyle,
+                        riskRevisedStaticSetup = riskUiState.revisedStaticSetup,
+                        riskTroopLimitMode = riskUiState.troopLimitMode,
                         riskBotDifficulty = riskUiState.selectedBotDifficulty,
                         marsCorporateEra = marsUiState.corporateEraEnabled,
                         marsDraftEnabled = marsUiState.draftEnabled,
+                        marsPreludeEnabled = marsUiState.preludeEnabled,
+                        marsBonusExpansionsEnabled = marsUiState.bonusExpansionsEnabled,
                         onAcceptRoomInvite = { invite ->
                             viewModel.acceptRoomInviteAndJoin(invite) { targetGameId, roomCode ->
                                 navController.navigate(GuildHallRoutes.onlineLounge(targetGameId, roomCode)) {
@@ -1000,6 +1142,8 @@ fun GuildHallApp(
                     val savedForGame = when (game.gameId) {
                         GameCatalog.MARS_ID -> marsUiState.savedLocalMatch
                         GameCatalog.RISK_ID -> riskUiState.savedLocalMatch
+                        GameCatalog.DEAD_OF_WINTER_ID -> dowUiState.savedLocalMatch
+                        GameCatalog.SHELEM_ID -> shelemUiState.savedLocalMatch
                         else -> uiState.savedLocalMatch
                     }
                     GameLauncherScreen(
@@ -1028,6 +1172,16 @@ fun GuildHallApp(
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.MARS_PASS_AND_PLAY)
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
+                                GameCatalog.DEAD_OF_WINTER_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.DOW_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.DOW_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
+                                GameCatalog.SHELEM_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.SHELEM_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.SHELEM_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
                         },
@@ -1040,6 +1194,12 @@ fun GuildHallApp(
                                     launchSingleTop = true
                                 }
                                 GameCatalog.MARS_ID -> navController.navigate(GuildHallRoutes.MARS_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.DEAD_OF_WINTER_ID -> navController.navigate(GuildHallRoutes.DOW_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.SHELEM_ID -> navController.navigate(GuildHallRoutes.SHELEM_TUTORIAL) {
                                     launchSingleTop = true
                                 }
                             }
@@ -1074,7 +1234,15 @@ fun GuildHallApp(
                             if (uid != null) viewModel.startOnlineObserversForSignedInUser(uid)
                         },
                         onBeforeSignOut = viewModel::markOfflineAndStopSocialObservers,
-                        onCreateRoom = { chosenGameId -> viewModel.createOnlineRoom(gameId = chosenGameId) },
+                        onCreateRoom = { chosenGameId ->
+                            val initialExtra = if (chosenGameId == GameCatalog.RISK_ID) {
+                                riskUiState.currentMatchOptions().toBoardStateEntries()
+                            } else emptyMap()
+                            viewModel.createOnlineRoom(
+                                gameId = chosenGameId,
+                                initialExtraBoardState = initialExtra,
+                            )
+                        },
                         onCreateRoomWithRequest = { req -> handleCreateRoomRequest(req, false) },
                         onJoinRoom = { code -> viewModel.joinOnlineRoom(code) },
                         onOpenRoom = viewModel::openOnlineRoom,
@@ -1086,6 +1254,8 @@ fun GuildHallApp(
                                 when (activeRoom?.gameId) {
                                     GameCatalog.RISK_ID -> riskViewModel.startOnlineRiskMatchAsHost(activeRoom)
                                     GameCatalog.MARS_ID -> marsViewModel.startOnlineMatchAsHost(activeRoom)
+                                    GameCatalog.DEAD_OF_WINTER_ID -> dowViewModel.startOnlineDowMatchAsHost(activeRoom)
+                                    GameCatalog.SHELEM_ID -> shelemViewModel.startOnlineMatchAsHost(activeRoom)
                                     else -> viewModel.startOnlineMatchAsHost()
                                 }
                             }
@@ -1097,6 +1267,12 @@ fun GuildHallApp(
                                 }
                                 GameCatalog.MARS_ID -> if (marsUiState.matchState != null) {
                                     navController.navigate(GuildHallRoutes.MARS_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.DEAD_OF_WINTER_ID -> if (dowUiState.gameState != null) {
+                                    navController.navigate(GuildHallRoutes.DOW_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.SHELEM_ID -> if (shelemUiState.matchState != null) {
+                                    navController.navigate(GuildHallRoutes.SHELEM_MATCH) { launchSingleTop = true }
                                 }
                                 else -> if (uiState.gameState != null) {
                                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -1124,6 +1300,14 @@ fun GuildHallApp(
                                         room = activeRoom,
                                         overrideSeats = finalSeats,
                                     )
+                                    GameCatalog.DEAD_OF_WINTER_ID -> dowViewModel.startOnlineDowMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.SHELEM_ID -> shelemViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
                                     else -> viewModel.startOnlineMatchAsHost(overrideSeats = finalSeats)
                                 }
                             }
@@ -1135,10 +1319,33 @@ fun GuildHallApp(
                         onClearRoomChatError = viewModel::clearRoomChatError,
                         riskVictoryMode = riskUiState.selectedVictoryMode,
                         onSelectRiskVictoryMode = riskViewModel::setVictoryMode,
+                        riskSetupStyle = riskUiState.selectedSetupStyle,
+                        onSelectRiskSetupStyle = riskViewModel::setSetupStyle,
+                        riskRevisedStaticSetup = riskUiState.revisedStaticSetup,
+                        onSelectRiskRevisedStaticSetup = riskViewModel::setRevisedStaticSetup,
+                        riskTroopLimitMode = riskUiState.troopLimitMode,
+                        onSelectRiskTroopLimitMode = riskViewModel::setTroopLimitMode,
                         riskBotDifficulty = riskUiState.selectedBotDifficulty,
                         onSelectRiskBotDifficulty = riskViewModel::setGlobalBotDifficulty,
+                        onUpdateOnlineRiskOptions = viewModel::updateOnlineRiskMatchOptions,
                         marsCorporateEra = marsUiState.corporateEraEnabled,
                         marsDraftEnabled = marsUiState.draftEnabled,
+                        marsPreludeEnabled = marsUiState.preludeEnabled,
+                        marsBonusExpansionsEnabled = marsUiState.bonusExpansionsEnabled,
+                        shelemDeckVariant = shelemUiState.selectedDeckVariant,
+                        onSelectShelemDeckVariant = shelemViewModel::setSelectedDeckVariant,
+                        shelemTargetScore = shelemUiState.selectedTargetScore,
+                        onSelectShelemTargetScore = shelemViewModel::setSelectedTargetScore,
+                        shelemDoubleNegativeEnabled = shelemUiState.doubleNegativeEnabled,
+                        onSetShelemDoubleNegative = shelemViewModel::setDoubleNegativeEnabled,
+                        shelemFivePlayerPartnerEnabled = shelemUiState.fivePlayerPartnerEnabled,
+                        onSetShelemFivePlayerPartner = shelemViewModel::setFivePlayerPartnerEnabled,
+                        shelemFreezeRuleEnabled = shelemUiState.freezeRuleEnabled,
+                        onSetShelemFreezeRule = shelemViewModel::setFreezeRuleEnabled,
+                        shelemScoreSpreadWinEnabled = shelemUiState.scoreSpreadWinEnabled,
+                        onSetShelemScoreSpreadWin = shelemViewModel::setScoreSpreadWinEnabled,
+                        shelemTableTheme = shelemUiState.tableTheme,
+                        onSelectShelemTableTheme = shelemViewModel::setTableTheme,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -1200,6 +1407,13 @@ fun GuildHallApp(
                         onPickPrepColor = viewModel::pickPreparationColor,
                         onLaunchPreparedMatch = viewModel::launchPreparedMatch,
                         onCancelPreparation = viewModel::cancelPreparation,
+                        botDifficulty = uiState.chinatownBotDifficulty,
+                        onSelectBotDifficulty = viewModel::setChinatownBotDifficulty,
+                        onCycleSeatBotDifficulty = { idx ->
+                            uiState.passAndPlaySeats.getOrNull(idx)?.let { seat ->
+                                viewModel.cyclePassAndPlaySeatBotDifficulty(seat.id)
+                            }
+                        },
                     )
                 }
 
@@ -1226,6 +1440,13 @@ fun GuildHallApp(
                         onPickPrepColor = viewModel::pickPreparationColor,
                         onLaunchPreparedMatch = viewModel::launchPreparedMatch,
                         onCancelPreparation = viewModel::cancelPreparation,
+                        botDifficulty = uiState.chinatownBotDifficulty,
+                        onSelectBotDifficulty = viewModel::setChinatownBotDifficulty,
+                        onCycleSeatBotDifficulty = { idx ->
+                            uiState.passAndPlaySeats.getOrNull(idx)?.let { seat ->
+                                viewModel.cyclePassAndPlaySeatBotDifficulty(seat.id)
+                            }
+                        },
                     )
                 }
 
@@ -1262,6 +1483,7 @@ fun GuildHallApp(
                         onClearRoomChatError = viewModel::clearRoomChatError,
                         nearbyState = nearbyState,
                         onReconnectNearby = viewModel::reconnectToNearbyMatch,
+                        onReclaimOnlineSeat = viewModel::reclaimOnlineChinatownSeat,
                         friendUids = friendUids,
                         pendingFriendUids = pendingFriendUids,
                         blockedUids = uiState.blockedUids,
@@ -1316,12 +1538,16 @@ fun GuildHallApp(
                         seats = riskUiState.passAndPlaySeats,
                         victoryMode = riskUiState.selectedVictoryMode,
                         setupStyle = riskUiState.selectedSetupStyle,
+                        revisedStaticSetup = riskUiState.revisedStaticSetup,
+                        troopLimitMode = riskUiState.troopLimitMode,
                         botDifficulty = riskUiState.selectedBotDifficulty,
                         bannerMessage = riskUiState.bannerMessage,
                         savedLocalMatch = riskUiState.savedLocalMatch,
                         onResumeSavedMatch = { resumeSavedLocalMatchAndOpen(GameCatalog.RISK_ID) },
                         onSelectVictoryMode = riskViewModel::setVictoryMode,
                         onSelectSetupStyle = riskViewModel::setSetupStyle,
+                        onSelectRevisedStaticSetup = riskViewModel::setRevisedStaticSetup,
+                        onSelectTroopLimitMode = riskViewModel::setTroopLimitMode,
                         onSelectBotDifficulty = riskViewModel::setGlobalBotDifficulty,
                         onUpdateSeatName = riskViewModel::updatePassAndPlaySeatName,
                         onCycleSeatColor = riskViewModel::cyclePassAndPlaySeatColor,
@@ -1357,11 +1583,15 @@ fun GuildHallApp(
                         roster = riskUiState.nearbyRoster,
                         victoryMode = riskUiState.selectedVictoryMode,
                         setupStyle = riskUiState.selectedSetupStyle,
+                        revisedStaticSetup = riskUiState.revisedStaticSetup,
+                        troopLimitMode = riskUiState.troopLimitMode,
                         botDifficulty = riskUiState.selectedBotDifficulty,
                         voiceChatEnabled = riskUiState.nearbyVoiceChatEnabled,
                         onToggleVoiceChat = riskViewModel::setNearbyVoiceChatEnabled,
                         onSelectVictoryMode = riskViewModel::setVictoryMode,
                         onSelectSetupStyle = riskViewModel::setSetupStyle,
+                        onSelectRevisedStaticSetup = riskViewModel::setRevisedStaticSetup,
+                        onSelectTroopLimitMode = riskViewModel::setTroopLimitMode,
                         onSelectBotDifficulty = riskViewModel::setGlobalBotDifficulty,
                         onStartHosting = riskViewModel::startNearbyHost,
                         onStartScanning = riskViewModel::startNearbyScan,
@@ -1477,6 +1707,12 @@ fun GuildHallApp(
                             )
                         }
                     }
+                    if (riskUiState.gameState?.phaseEnum() == RiskPhase.GAME_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+                        EndGameAchievementPopupDialog(
+                            awards = uiState.pendingEndGameAwards,
+                            onDismiss = viewModel::dismissEndGameAwards,
+                        )
+                    }
                 }
 
                 composable(GuildHallRoutes.MARS_TUTORIAL) {
@@ -1526,6 +1762,14 @@ fun GuildHallApp(
                         currentOnlineUid = currentUid,
                         savedLocalMatch = marsUiState.savedLocalMatch,
                         isReconnectingOnline = uiState.isReconnectingOnlineMatch,
+                        soundEnabled = uiState.soundEnabled,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        roomChatState = uiState.roomChatState,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onSetRoomChatOpen = viewModel::setRoomChatOpen,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
+                        pendingEndGameAwards = uiState.pendingEndGameAwards,
+                        onDismissEndGameAwards = viewModel::dismissEndGameAwards,
                         onResumeSavedMatch = { marsViewModel.resumeSavedLocalMatch() },
                         onRestartLocalMatch = { marsViewModel.restartLocalMatch() },
                         onExitToHub = {
@@ -1560,6 +1804,233 @@ fun GuildHallApp(
                             onPickColor = marsViewModel::pickPreparationColor,
                             onLaunchMatch = marsViewModel::launchPreparedMatch,
                             onCancel = marsViewModel::cancelPreparation,
+                        )
+                    }
+                }
+
+                composable(GuildHallRoutes.DOW_TUTORIAL) {
+                    val dowStrings = remember(isPersian) { DowStrings(isPersian) }
+                    DowTutorialScreen(
+                        strings = dowStrings,
+                        onFinishTutorial = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.DEAD_OF_WINTER_ID))
+                            navController.popBackStack()
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.DOW_PASS_AND_PLAY) {
+                    val dowStrings = remember(isPersian) { DowStrings(isPersian) }
+                    DowPassAndPlayLobbyScreen(
+                        uiState = dowUiState,
+                        strings = dowStrings,
+                        viewModel = dowViewModel,
+                        onBack = { navController.popBackStack() },
+                        onStartMatch = {
+                            navController.navigate(GuildHallRoutes.DOW_MATCH) { launchSingleTop = true }
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.DOW_NEARBY) {
+                    val dowStrings = remember(isPersian) { DowStrings(isPersian) }
+                    DowNearbyLobbyScreen(
+                        uiState = dowUiState,
+                        nearbyState = dowNearbyState,
+                        strings = dowStrings,
+                        viewModel = dowViewModel,
+                        onBack = { navController.popBackStack() },
+                        onStartMatch = {
+                            navController.navigate(GuildHallRoutes.DOW_MATCH) { launchSingleTop = true }
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.DOW_MATCH) {
+                    val dowStrings = remember(isPersian) { DowStrings(isPersian) }
+                    val dowRoom = uiState.activeOnlineRoom?.takeIf { it.gameId == GameCatalog.DEAD_OF_WINTER_ID }
+                    val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+                    DowMatchWorkspaceScreen(
+                        uiState = dowUiState,
+                        nearbyState = dowNearbyState,
+                        strings = dowStrings,
+                        viewModel = dowViewModel,
+                        activeOnlineHostUid = dowRoom?.hostUid,
+                        currentOnlineUid = currentUid,
+                        soundEnabled = uiState.soundEnabled,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        roomChatState = uiState.roomChatState,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onSetRoomChatOpen = viewModel::setRoomChatOpen,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
+                        onExitToHub = {
+                            dowViewModel.exitMatchToHub()
+                            viewModel.clearOnlineRecoveryPointer()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.DEAD_OF_WINTER_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                }
+                            }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onTerminateMatchAsHost = {
+                            dowViewModel.exitMatchToHub()
+                            viewModel.terminateActiveOnlineRoomAsHost()
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                    )
+                    dowUiState.activePreparation?.let { prep ->
+                        val isPassPlay = prep.mode == GameMode.PASS_AND_PLAY.name
+                        GamePreparationOverlay(
+                            state = prep,
+                            localSeatId = if (isPassPlay) null else dowUiState.localPlayerId,
+                            isPassAndPlay = isPassPlay,
+                            isHostOrLocal = isPassPlay || dowNearbyState.role == NearbyRole.HOST,
+                            isPersian = isPersian,
+                            onRollDie = dowViewModel::rollPreparationDie,
+                            onRollAllRemaining = if (isPassPlay) dowViewModel::rollAllPendingPreparationDice else null,
+                            onPickColor = dowViewModel::pickPreparationColor,
+                            onLaunchMatch = dowViewModel::launchPreparedMatch,
+                            onCancel = dowViewModel::cancelPreparation,
+                        )
+                    }
+                    if (dowUiState.gameState?.phaseEnum() == DowPhase.GAME_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+                        EndGameAchievementPopupDialog(
+                            awards = uiState.pendingEndGameAwards,
+                            onDismiss = viewModel::dismissEndGameAwards,
+                        )
+                    }
+                }
+
+                composable(GuildHallRoutes.SHELEM_TUTORIAL) {
+                    ShelemTutorialScreen(
+                        onBack = { navController.popBackStack() },
+                        onStartPracticeMatch = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.SHELEM_ID))
+                            shelemViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.SHELEM_MATCH) { launchSingleTop = true }
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.SHELEM_PASS_AND_PLAY) {
+                    ShelemPassAndPlayLobbyScreen(
+                        uiState = shelemUiState,
+                        onSelectPlayerCount = shelemViewModel::setSelectedPlayerCount,
+                        onSelectDeckVariant = shelemViewModel::setSelectedDeckVariant,
+                        onSelectTargetScore = shelemViewModel::setSelectedTargetScore,
+                        onSetDoubleNegative = shelemViewModel::setDoubleNegativeEnabled,
+                        onSetFivePlayerPartner = shelemViewModel::setFivePlayerPartnerEnabled,
+                        onSetFreezeRule = shelemViewModel::setFreezeRuleEnabled,
+                        onSetScoreSpreadWin = shelemViewModel::setScoreSpreadWinEnabled,
+                        onSetStartingBid = shelemViewModel::setStartingBid,
+                        onSelectTableTheme = shelemViewModel::setTableTheme,
+                        onSelectDeckSkin = shelemViewModel::setDeckSkin,
+                        onUpdateSeatName = shelemViewModel::updatePassAndPlaySeatName,
+                        onToggleSeatBot = shelemViewModel::togglePassAndPlaySeatBot,
+                        onSelectSeatDifficulty = shelemViewModel::setPassAndPlaySeatDifficulty,
+                        onStartMatch = {
+                            shelemViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.SHELEM_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.SHELEM_NEARBY) {
+                    ShelemNearbyLobbyScreen(
+                        uiState = shelemUiState,
+                        nearbyState = shelemNearbyState,
+                        onHostTable = shelemViewModel::hostNearbyTable,
+                        onScanTables = shelemViewModel::scanNearbyTables,
+                        onConnectToTable = shelemViewModel::connectToNearbyTable,
+                        onStopNearby = shelemViewModel::stopNearbySession,
+                        onAddBot = shelemViewModel::addNearbyBotSeat,
+                        onRemoveBot = shelemViewModel::removeNearbyBotSeat,
+                        onSelectDeckVariant = shelemViewModel::setSelectedDeckVariant,
+                        onSelectTargetScore = shelemViewModel::setSelectedTargetScore,
+                        onSetDoubleNegative = shelemViewModel::setDoubleNegativeEnabled,
+                        onSetFivePlayerPartner = shelemViewModel::setFivePlayerPartnerEnabled,
+                        onSetFreezeRule = shelemViewModel::setFreezeRuleEnabled,
+                        onSetScoreSpreadWin = shelemViewModel::setScoreSpreadWinEnabled,
+                        onSetStartingBid = shelemViewModel::setStartingBid,
+                        onSelectTableTheme = shelemViewModel::setTableTheme,
+                        onSelectDeckSkin = shelemViewModel::setDeckSkin,
+                        onToggleNearbyVoice = shelemViewModel::setNearbyVoiceChatEnabled,
+                        onStartMatchAsHost = {
+                            shelemViewModel.startNearbyMatchAsHost()
+                            navController.navigate(GuildHallRoutes.SHELEM_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = {
+                            shelemViewModel.stopNearbySession()
+                            navController.popBackStack()
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.SHELEM_MATCH) {
+                    val shelemRoom = uiState.activeOnlineRoom?.takeIf { it.gameId == GameCatalog.SHELEM_ID }
+                    val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
+                    val isHostOfShelem = when (shelemUiState.matchState?.mode) {
+                        ShelemPlayMode.PASS_AND_PLAY -> true
+                        ShelemPlayMode.NEARBY -> shelemNearbyState.role == NearbyRole.HOST
+                        ShelemPlayMode.ONLINE -> currentUid.isNotBlank() && shelemRoom?.hostUid == currentUid
+                        null -> false
+                    }
+                    ShelemMatchWorkspaceScreen(
+                        uiState = shelemUiState,
+                        soundEnabled = uiState.soundEnabled,
+                        isCurrentUserHost = isHostOfShelem,
+                        roomChatState = uiState.roomChatState,
+                        currentUid = currentUid,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        onDispatchAction = shelemViewModel::dispatchAction,
+                        onDismissPrivacyCurtain = shelemViewModel::dismissPrivacyCurtain,
+                        onSelectTableTheme = shelemViewModel::setTableTheme,
+                        onSelectDeckSkin = shelemViewModel::setDeckSkin,
+                        onClearError = shelemViewModel::clearError,
+                        onClearBanner = shelemViewModel::clearBanner,
+                        onClearDramaticCue = shelemViewModel::clearDramaticCue,
+                        onSendRoomChat = viewModel::sendRoomChatMessage,
+                        onClearRoomChatError = viewModel::clearRoomChatError,
+                        onMarkRoomChatRead = { viewModel.setRoomChatOpen(true) },
+                        onRestartLocalMatch = shelemViewModel::restartLocalMatch,
+                        onLeaveTable = {
+                            shelemViewModel.exitMatch()
+                            viewModel.clearOnlineRecoveryPointer()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.SHELEM_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                }
+                            }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onTerminateHostMatch = {
+                            shelemViewModel.exitMatch()
+                            viewModel.terminateActiveOnlineRoomAsHost()
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onLeaveKeepOpen = if (shelemUiState.matchState?.mode == ShelemPlayMode.ONLINE) {
+                            {
+                                shelemViewModel.exitMatch()
+                                viewModel.detachActiveOnlineRoomToBackground()
+                                navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                    if (shelemUiState.matchState?.phase == ShelemPhase.MATCH_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+                        EndGameAchievementPopupDialog(
+                            awards = uiState.pendingEndGameAwards,
+                            onDismiss = viewModel::dismissEndGameAwards,
                         )
                     }
                 }
@@ -1645,9 +2116,9 @@ fun GuildHallApp(
                 )
             }
 
-            // Global GitHub Release Update Notification Dialog (user explicitly decides whether to update)
+            // Global GitHub Release Update Notification Dialog (suppressed in dev/debug builds)
             val availableUpdate = (uiState.updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
-            if (uiState.showUpdateDialog && availableUpdate != null) {
+            if (!BuildConfig.DEBUG && uiState.showUpdateDialog && availableUpdate != null) {
                 UpdateAvailableDialog(
                     currentVersion = uiState.currentAppVersion,
                     release = availableUpdate,

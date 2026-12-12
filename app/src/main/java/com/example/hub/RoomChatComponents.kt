@@ -77,8 +77,8 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
-import com.example.games.chinatown.viewmodel.OnlineUiState
-import com.example.games.chinatown.viewmodel.RoomChatUiState
+import com.example.core.multiplayer.model.OnlineUiState
+import com.example.core.multiplayer.model.RoomChatUiState
 
 /**
  * Embedded real-time room chat panel displayed inside the Online Waiting Room lobby,
@@ -414,7 +414,7 @@ private fun RoomChatBody(
                 )
                 IconButton(
                     onClick = onClearError,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,

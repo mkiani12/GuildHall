@@ -678,10 +678,37 @@ object MarsCardCatalog {
     val allCards: List<MarsCardSpec> =
         MarsProjectDeckPart1.cards + MarsProjectDeckPart2.cards + MarsProjectDeckPart3.cards
 
-    val byId: Map<String, MarsCardSpec> = allCards.associateBy { it.id }
+    val preludeCards: List<MarsCardSpec> = MarsPreludeDeck.preludeCards
+
+    val preludeProjectCards: List<MarsCardSpec> = MarsPreludeDeck.preludeProjectCards
+
+    val expansionProjectCards: List<MarsCardSpec> = MarsExpansionsDeck.expansionProjectCards
+
+    val expansionPreludeCards: List<MarsCardSpec> = MarsExpansionsDeck.expansionPreludeCards
+
+    val allCardsIncludingPrelude: List<MarsCardSpec> =
+        allCards + preludeProjectCards + preludeCards
+
+    val allCatalogCards: List<MarsCardSpec> =
+        allCardsIncludingPrelude + expansionProjectCards + expansionPreludeCards
+
+    val byId: Map<String, MarsCardSpec> = allCatalogCards.associateBy { it.id }
 
     fun get(id: String): MarsCardSpec? = byId[id]
 
-    fun deckForRuleset(corporateEra: Boolean): List<MarsCardSpec> =
-        if (corporateEra) allCards else allCards.filterNot { it.corporateEra }
+    fun deckForRuleset(
+        corporateEra: Boolean,
+        preludeEnabled: Boolean = false,
+        bonusExpansionsEnabled: Boolean = false,
+    ): List<MarsCardSpec> {
+        val base = if (corporateEra) allCards else allCards.filterNot { it.corporateEra }
+        return buildList {
+            addAll(base)
+            if (preludeEnabled) addAll(preludeProjectCards)
+            if (bonusExpansionsEnabled) addAll(expansionProjectCards)
+        }
+    }
+
+    fun preludeDeckForRuleset(bonusExpansionsEnabled: Boolean = false): List<MarsCardSpec> =
+        if (bonusExpansionsEnabled) preludeCards + expansionPreludeCards else preludeCards
 }

@@ -1,5 +1,6 @@
 package com.example.hub
 
+import com.example.core.theme.HubPalette
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -135,9 +137,11 @@ import com.example.core.ui.LiveBeaconDot
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
+import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
-import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -178,6 +182,7 @@ fun GuildHallHomeScreen(
     roomChatUnreadCount: Int = 0,
     hasUpdateAvailable: Boolean = false,
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onClearLocalMatchHistory: () -> Unit = {},
     onSaveProfile: (name: String, avatarId: Int) -> Unit,
     onOpenProfile: (targetUid: String?) -> Unit = {},
@@ -210,9 +215,14 @@ fun GuildHallHomeScreen(
     },
     isOnlineBusy: Boolean = false,
     riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    riskSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    riskRevisedStaticSetup: Boolean = false,
+    riskTroopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
     riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     marsCorporateEra: Boolean = true,
     marsDraftEnabled: Boolean = true,
+    marsPreludeEnabled: Boolean = false,
+    marsBonusExpansionsEnabled: Boolean = false,
     onAcceptRoomInvite: (RoomInviteRecord) -> Unit,
     onDeclineRoomInvite: (String) -> Unit,
     callBannedUids: Set<String> = emptySet(),
@@ -340,9 +350,14 @@ fun GuildHallHomeScreen(
                             activeOnlineRoom = activeOnlineRoom,
                             isOnlineBusy = isOnlineBusy,
                             riskVictoryMode = riskVictoryMode,
+                            riskSetupStyle = riskSetupStyle,
+                            riskRevisedStaticSetup = riskRevisedStaticSetup,
+                            riskTroopLimitMode = riskTroopLimitMode,
                             riskBotDifficulty = riskBotDifficulty,
                             marsCorporateEra = marsCorporateEra,
                             marsDraftEnabled = marsDraftEnabled,
+                            marsPreludeEnabled = marsPreludeEnabled,
+                            marsBonusExpansionsEnabled = marsBonusExpansionsEnabled,
                             unfinishedOnlineRooms = unfinishedOnlineRooms,
                             roomChatUnreadCount = roomChatUnreadCount,
                             onSignedIn = onFriendsSignedIn,
@@ -412,6 +427,10 @@ fun GuildHallHomeScreen(
                                     onOpenSettings = {
                                         haptics.cardTap()
                                         onOpenSettings()
+                                    },
+                                    onToggleLanguage = {
+                                        haptics.cardTap()
+                                        onSelectLanguage(if (strings.isPersian) AppLanguage.ENGLISH else AppLanguage.PERSIAN)
                                     },
                                 )
 
@@ -616,8 +635,8 @@ private fun FloatingGuildBottomDock(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF281815),
-                        Color(0xFF170E0D),
+                        HubPalette.Mahogany_FF281815,
+                        HubPalette.Mahogany_FF170E0D,
                     )
                 )
             )
@@ -803,6 +822,7 @@ private fun GuildHallHeroBanner(
     onCoinsClick: () -> Unit,
     onStreakClick: () -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleLanguage: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val settingsLabel = if (strings.isPersian) "تنظیمات" else "Settings"
@@ -844,9 +864,9 @@ private fun GuildHallHeroBanner(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xC8150C0B),
-                            Color(0x9A21110F),
-                            Color(0xE8160C0B),
+                            HubPalette.AlphaC8Mahogany_C8150C0B,
+                            HubPalette.Alpha9AMahogany_9A21110F,
+                            HubPalette.AlphaE8Mahogany_E8160C0B,
                         )
                     )
                 )
@@ -858,8 +878,8 @@ private fun GuildHallHeroBanner(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            Color(0xA6140B0A),
-                            Color(0x33140B0A),
+                            HubPalette.AlphaA6Mahogany_A6140B0A,
+                            HubPalette.Alpha33Mahogany_33140B0A,
                             Color.Transparent,
                         )
                     )
@@ -895,7 +915,7 @@ private fun GuildHallHeroBanner(
                     Surface(
                         onClick = onProfileClick,
                         shape = CircleShape,
-                        color = Color(0xFF281916),
+                        color = HubPalette.Mahogany_FF281916,
                         border = BorderStroke(1.6.dp, BurnishedGoldBright),
                         modifier = Modifier
                             .size(48.dp)
@@ -925,6 +945,36 @@ private fun GuildHallHeroBanner(
                         state = dailyMissionsState,
                         onClick = onStreakClick,
                     )
+
+                    Surface(
+                        onClick = onToggleLanguage,
+                        shape = RoundedCornerShape(999.dp),
+                        color = MahoganyInk.copy(alpha = 0.78f),
+                        border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .widthIn(min = 48.dp)
+                            .testTag("home_language_toggle_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = strings.languageLabel,
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (strings.isPersian) "EN" else "FA",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
 
                     BadgedBox(
                         badge = {
@@ -1041,7 +1091,7 @@ private fun GuildHallHeroBanner(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = displayName.ifBlank { "Guild Player" },
+                                text = displayName.ifBlank { strings.guildPlayerFallback },
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = IvoryCardSurface,
                                 maxLines = 1,
@@ -1156,7 +1206,7 @@ private fun QuickActionMedallionRail(
             icon = Icons.Default.Person,
             label = profileLabel,
             badgeText = null,
-            accentColor = Color(0xFF7B3E8C),
+            accentColor = HubPalette.Plum_FF7B3E8C,
             onClick = onOpenProfile,
             modifier = Modifier
                 .weight(1f)
@@ -1175,7 +1225,7 @@ private fun QuickMedallionTile(
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
-    val surfaceBg = if (isDark) Color(0xFF261A17) else IvoryCardSurface
+    val surfaceBg = if (isDark) HubPalette.Mahogany_FF261A17 else IvoryCardSurface
 
     PressableTabletopCard(
         onClick = onClick,
@@ -1313,7 +1363,7 @@ private fun FilterGenreChip(
     val bgBrush = if (selected) {
         Brush.horizontalGradient(listOf(LacquerRed, LacquerRedDark))
     } else {
-        val neutral = if (isDark) Color(0xFF281B18) else IvoryCardSurface
+        val neutral = if (isDark) HubPalette.Mahogany_FF281B18 else IvoryCardSurface
         Brush.horizontalGradient(listOf(neutral, neutral))
     }
 
@@ -1387,7 +1437,7 @@ fun HomeResumeUnfinishedMatchesBanner(
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF2C1714), MahoganyInk)
+                    colors = listOf(HubPalette.Mahogany_FF2C1714, MahoganyInk)
                 )
             )
             .border(1.5.dp, BurnishedGoldBright, shape)
@@ -1476,7 +1526,7 @@ fun HomeResumeUnfinishedMatchesBanner(
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF2B1C19),
+                    color = HubPalette.Mahogany_FF2B1C19,
                     border = BorderStroke(
                         1.dp,
                         if (remainingEmptySec != null) LacquerRed else BurnishedGold.copy(alpha = 0.65f),
@@ -1518,14 +1568,14 @@ fun HomeResumeUnfinishedMatchesBanner(
                                     Icon(
                                         imageVector = Icons.Default.Timer,
                                         contentDescription = null,
-                                        tint = Color(0xFFFF8A80),
+                                        tint = HubPalette.Crimson_FFFF8A80,
                                         modifier = Modifier.size(13.dp),
                                     )
                                 }
                                 Text(
                                     text = statusSubtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (remainingEmptySec != null) Color(0xFFFFB4AB) else BurnishedGoldBright,
+                                    color = if (remainingEmptySec != null) HubPalette.Crimson_FFFFB4AB else BurnishedGoldBright,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1580,7 +1630,7 @@ fun HomeIncomingRoomInvitesBanner(
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF2D1916), MahoganyInk)
+                    colors = listOf(HubPalette.Mahogany_FF2D1916, MahoganyInk)
                 )
             )
             .border(1.5.dp, BurnishedGoldBright, shape)
@@ -1632,7 +1682,7 @@ fun HomeIncomingRoomInvitesBanner(
                 val gameDesc = GameCatalog.gameById(invite.gameId) ?: GameCatalog.defaultGame()
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF2B1C19),
+                    color = HubPalette.Mahogany_FF2B1C19,
                     border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1706,7 +1756,7 @@ fun HomeIncomingRoomInvitesBanner(
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = strings.declineButton,
-                                tint = Color(0xFFFF8A80),
+                                tint = HubPalette.Crimson_FFFF8A80,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -1847,10 +1897,10 @@ private fun CollectorGameShowcaseCard(
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x8E140B0A),
-                        0.30f to Color(0x36140B0A),
-                        0.58f to Color(0xCC160C0B),
-                        1.0f to Color(0xFA140A09),
+                        0.0f to HubPalette.Alpha8EMahogany_8E140B0A,
+                        0.30f to HubPalette.Alpha36Mahogany_36140B0A,
+                        0.58f to HubPalette.AlphaCCMahogany_CC160C0B,
+                        1.0f to HubPalette.AlphaFAMahogany_FA140A09,
                     )
                 )
         )
@@ -1980,12 +2030,12 @@ private fun CollectorGameShowcaseCard(
                 game.supportedModes.forEach { mode ->
                     val (label, icon, tint) = when (mode) {
                         GuildPlayMode.ONLINE -> Triple(strings.modeChipOnline, Icons.Default.Public, BurnishedGoldBright)
-                        GuildPlayMode.NEARBY_LOCAL -> Triple(strings.modeChipNearby, Icons.Default.BluetoothConnected, Color(0xFF6CE5BE))
-                        GuildPlayMode.PASS_AND_PLAY -> Triple(strings.modeChipPass, Icons.Default.Smartphone, Color(0xFFFFCF70))
+                        GuildPlayMode.NEARBY_LOCAL -> Triple(strings.modeChipNearby, Icons.Default.BluetoothConnected, HubPalette.Teal_FF6CE5BE)
+                        GuildPlayMode.PASS_AND_PLAY -> Triple(strings.modeChipPass, Icons.Default.Smartphone, HubPalette.Amber_FFFFCF70)
                     }
                     TranslucentObsidianChip(
                         borderColor = tint.copy(alpha = 0.58f),
-                        backgroundColor = Color(0xC4180E0C),
+                        backgroundColor = HubPalette.AlphaC4Mahogany_C4180E0C,
                     ) {
                         Icon(
                             imageVector = icon,

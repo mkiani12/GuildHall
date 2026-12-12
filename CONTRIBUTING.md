@@ -29,6 +29,25 @@ Before writing a new game module, make sure your design follows every GuildHall 
    - Keep all interactive touch targets at least `48.dp` with meaningful `contentDescription` and `Modifier.testTag(...)` labels.
 7. **Audio & Haptics**:
    - Trigger feedback through `GuildSoundManager` and `BoardHaptics` so the user's global sound toggle controls every game uniformly.
+8. **Strict Unified Menu & HUD UI/UX Standard (All 4 Games)**:
+   Every game (`Chinatown`, `Risk`, `Terraforming Mars`, `Dead of Winter`, and any future game) **MUST** present the exact same pre-game lobby and in-game menu structure using the shared GuildHall Menu UI Kit in `com.example.core.ui.GuildMenuComponents`:
+   - **Pre-Game Lobbies (Pass-and-Play & Nearby P2P)**:
+     - Wrap the screen in `GuildLobbyScaffold` (which provides `TabletopAtmosphereBackground`, `GuildLobbyHeader`, centered `maxWidth = 620.dp` body, and sticky `GuildLobbyBottomBar` with `BeveledLacquerCtaButton`).
+     - **De-Crowd Rule**: Never render long inline walls of rules toggles, expansion chips, variant pickers, AI difficulty selectors, or voice policy switches directly on the main lobby screen. Keep the main lobby focused on:
+       1. Primary mode/table controls (e.g., Solo vs Multi or Host/Scan for Nearby),
+       2. One compact `GuildLobbySettingsSummaryCard` displaying active rules as gilded pills with a **Customize** trigger, and
+       3. The player roster / seats.
+     - **Match Settings Sheet (Zero Option Removal)**: Place **every** game-specific option (editions, scenarios, expansions, variants, bot difficulty, preparation stage, and Nearby voice policy) inside `GuildMatchSettingsSheet`, reachable from both `GuildLobbySettingsSummaryCard` and the header settings gear (`onOpenSettings`). **No existing option may ever be removed**—only organized cleanly inside `GuildMatchSettingsSheet`.
+   - **In-Game Top HUD & Unified Match Menu**:
+     - Keep the top HUD concise: Back button, turn/match telemetry, at most 1–2 essential live game counters (plus optional online Room Chat icon with unread badge), and the standardized `GuildTopHudMenuButton` (`testTag = "guild_match_menu_btn"`).
+     - Tapping `GuildTopHudMenuButton` **MUST** open `GuildInGameMenuSheet` with the canonical 4-part layout:
+       1. **Match Status Header** (game title, round/year/generation badge, play mode badge, close button),
+       2. **Table Controls** (Sound & Haptics toggle, Rules Reference, and Online Room Chat when applicable),
+       3. **Game Tools** (`GuildMenuActionItem` rows preserving 100% of game-specific overlays, decks, logs, panels, and toggles), and
+       4. **Leave Table** action wired to the shared leave/host-terminate confirmation dialog.
+   - **Visual & Accessibility Consistency**:
+     - Zero hardcoded hex colors (`Color(0x...)`) in Composables; always use `MaterialTheme.colorScheme` and shared GuildHall theme tokens.
+     - Minimum `48.dp` touch targets, `statusBarsPadding()` / `navigationBarsPadding()`, full EN/FA bilingual parity, and deterministic `Modifier.testTag(...)` on primary controls.
 
 ---
 

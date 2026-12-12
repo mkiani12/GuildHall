@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.components
 
+import com.example.core.theme.RiskPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.WifiOff
@@ -104,6 +107,7 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.LacquerRedDark
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.GuildTopHudMenuButton
 import com.example.core.ui.LiveBeaconDot
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskWorldAtlas
@@ -149,11 +153,14 @@ fun RiskTopWarHud(
     onOpenObjectives: () -> Unit = {},
     showOtherPlayersDiceRolls: Boolean = true,
     onToggleOtherPlayersDiceRolls: () -> Unit = {},
+    onOpenMatchMenu: () -> Unit = onOpenRules,
 ) {
     val active = state.activePlayer()
     val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
-    val myCardsCount = viewingPlayer?.cards?.size ?: active?.cards?.size ?: 0
-    val mustTradeCards = !state.isRevisedMode() && myCardsCount >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+    val cardSubject = viewingPlayer ?: active
+    val myCardsCount = cardSubject?.cards?.size ?: 0
+    val mustTradeCards = cardSubject != null && RiskEngine.mustForceCardTrade(state, cardSubject)
+    val supplySubject = viewingPlayer ?: active
     val reconnectingCount = state.players.count { !it.isEliminated && !it.isBot && it.disconnectedAtEpochMs != null }
     val claimableObjCount = if (state.isRevisedMode() && viewingPlayer != null && active?.id == viewingPlayer.id && !viewingPlayer.isBot) {
         RiskEngine.claimableObjectivesFor(state, viewingPlayer.id).size
@@ -183,7 +190,7 @@ fun RiskTopWarHud(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Exit",
+                        contentDescription = strings.exitActionDesc,
                         tint = IvoryCardSurface,
                     )
                 }
@@ -248,6 +255,18 @@ fun RiskTopWarHud(
                         onClick = onOpenCards,
                         testTag = "risk_hud_cards_btn",
                     )
+                    if (state.hasTroopSupplyLimit() && supplySubject != null) {
+                        val deployedCount = state.totalDeployedTroops(supplySubject.id)
+                        val atSupplyCap = state.remainingTroopSupplyOnBoard(supplySubject.id) <= 0
+                        HudPillChip(
+                            icon = Icons.Default.Shield,
+                            label = strings.supplyPillLabel(deployedCount, state.troopLimitPerPlayer),
+                            highlighted = atSupplyCap,
+                            accent = if (atSupplyCap) LacquerRed else BurnishedGoldBright,
+                            onClick = onOpenCommanders,
+                            testTag = "risk_hud_supply_chip",
+                        )
+                    }
                     if (state.isRevisedMode()) {
                         HudPillChip(
                             icon = Icons.Default.EmojiEvents,
@@ -271,34 +290,6 @@ fun RiskTopWarHud(
                             testTag = "risk_hud_mission_btn",
                         )
                     }
-                    HudPillChip(
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        label = strings.continentsLabel,
-                        highlighted = false,
-                        accent = ImperialJade,
-                        onClick = onOpenRules,
-                        testTag = "risk_hud_rules_btn",
-                    )
-                    HudPillChip(
-                        icon = Icons.Default.Groups,
-                        label = if (reconnectingCount > 0) {
-                            "${strings.commandersRosterBtn} (${strings.digits(reconnectingCount)}!)"
-                        } else {
-                            "${strings.commandersRosterBtn} (${strings.digits(state.players.count { !it.isEliminated })})"
-                        },
-                        highlighted = reconnectingCount > 0,
-                        accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
-                        onClick = onOpenCommanders,
-                        testTag = "risk_hud_commanders_btn",
-                    )
-                    HudPillChip(
-                        icon = Icons.Default.History,
-                        label = "${strings.battleLogLabel} (${strings.digits(state.battleLog.size)})",
-                        highlighted = isBattleLogExpanded,
-                        accent = if (isBattleLogExpanded) BurnishedGoldBright else Color(0xFFB5A38F),
-                        onClick = onOpenBattleLog,
-                        testTag = "risk_hud_log_btn",
-                    )
                 }
 
                 if (isOnlineMatch) {
@@ -309,19 +300,14 @@ fun RiskTopWarHud(
                     )
                 }
 
-                IconButton(
-                    onClick = onToggleSound,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("risk_sound_toggle_btn"),
-                ) {
-                    Icon(
-                        imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = "Sound",
-                        tint = IvoryCardSurface.copy(alpha = 0.88f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                GuildTopHudMenuButton(
+                    onClick = onOpenMatchMenu,
+                    size = 44.dp,
+                    badgeCount = if (reconnectingCount > 0) reconnectingCount else if (isOnlineMatch) unreadChatCount else 0,
+                    tint = BurnishedGoldBright,
+                    containerColor = MahoganyInk.copy(alpha = 0.85f),
+                    testTag = "guild_match_menu_btn",
+                )
             }
         } else {
             // Two-row portrait fallback layout
@@ -345,7 +331,7 @@ fun RiskTopWarHud(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Exit",
+                            contentDescription = strings.exitActionDesc,
                             tint = IvoryCardSurface,
                         )
                     }
@@ -402,19 +388,14 @@ fun RiskTopWarHud(
                         )
                     }
 
-                    IconButton(
-                        onClick = onToggleSound,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("risk_sound_toggle_btn"),
-                    ) {
-                        Icon(
-                            imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = "Sound",
-                            tint = IvoryCardSurface.copy(alpha = 0.85f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    GuildTopHudMenuButton(
+                        onClick = onOpenMatchMenu,
+                        size = 44.dp,
+                        badgeCount = if (reconnectingCount > 0) reconnectingCount else if (isOnlineMatch) unreadChatCount else 0,
+                        tint = BurnishedGoldBright,
+                        containerColor = MahoganyInk.copy(alpha = 0.85f),
+                        testTag = "guild_match_menu_btn",
+                    )
                 }
 
                 Row(
@@ -432,6 +413,18 @@ fun RiskTopWarHud(
                         onClick = onOpenCards,
                         testTag = "risk_hud_cards_btn",
                     )
+                    if (state.hasTroopSupplyLimit() && supplySubject != null) {
+                        val deployedCount = state.totalDeployedTroops(supplySubject.id)
+                        val atSupplyCap = state.remainingTroopSupplyOnBoard(supplySubject.id) <= 0
+                        HudPillChip(
+                            icon = Icons.Default.Shield,
+                            label = strings.supplyPillLabel(deployedCount, state.troopLimitPerPlayer),
+                            highlighted = atSupplyCap,
+                            accent = if (atSupplyCap) LacquerRed else BurnishedGoldBright,
+                            onClick = onOpenCommanders,
+                            testTag = "risk_hud_supply_chip",
+                        )
+                    }
                     if (state.isRevisedMode()) {
                         HudPillChip(
                             icon = Icons.Default.EmojiEvents,
@@ -451,30 +444,6 @@ fun RiskTopWarHud(
                             testTag = "risk_hud_mission_btn",
                         )
                     }
-                    HudPillChip(
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        label = strings.continentsLabel,
-                        highlighted = false,
-                        accent = ImperialJade,
-                        onClick = onOpenRules,
-                        testTag = "risk_hud_rules_btn",
-                    )
-                    HudPillChip(
-                        icon = Icons.Default.Groups,
-                        label = strings.commandersRosterBtn,
-                        highlighted = reconnectingCount > 0,
-                        accent = if (reconnectingCount > 0) BurnishedGoldBright else Color(0xFFD2B48C),
-                        onClick = onOpenCommanders,
-                        testTag = "risk_hud_commanders_btn",
-                    )
-                    HudPillChip(
-                        icon = Icons.Default.History,
-                        label = strings.battleLogLabel,
-                        highlighted = isBattleLogExpanded,
-                        accent = Color(0xFF9E8D7B),
-                        onClick = onOpenBattleLog,
-                        testTag = "risk_hud_log_btn",
-                    )
                 }
             }
         }
@@ -496,7 +465,7 @@ private fun OnlineChatHudButton(
         ) {
             Icon(
                 imageVector = Icons.Default.Forum,
-                contentDescription = "Room Chat",
+                contentDescription = strings.roomChatActionDesc,
                 tint = BurnishedGoldBright,
                 modifier = Modifier.size(20.dp),
             )
@@ -535,7 +504,7 @@ private fun HudPillChip(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
-        color = if (highlighted) LacquerRed else Color(0xFF2D211D),
+        color = if (highlighted) LacquerRed else RiskPalette.Mahogany_FF2D211D,
         border = BorderStroke(1.dp, if (highlighted) BurnishedGoldBright else accent.copy(alpha = 0.65f)),
         modifier = Modifier.testTag(testTag),
     ) {
@@ -605,7 +574,10 @@ fun RiskSideCommandDock(
             .testTag("risk_bottom_command_dock"),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+                .navigationBarsPadding(),
         ) {
             // Sleek Dock Header with Phase Pill & Collapse Chevron
             Row(
@@ -780,9 +752,9 @@ private fun RiskPhaseStepperAndMicroHint(
 ) {
     val phase = state.phaseEnum()
     val active = state.activePlayer()
-    val mustTrade = !state.isRevisedMode() &&
+    val mustTrade = active != null &&
         phase == RiskPhase.REINFORCE &&
-        (active?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+        RiskEngine.mustForceCardTrade(state, active)
     val activeStepIndex = when (phase) {
         RiskPhase.REINFORCE, RiskPhase.STARTING_MANEUVER -> 0
         RiskPhase.ATTACK, RiskPhase.OCCUPY, RiskPhase.PLACE_AIRFIELD -> 1
@@ -899,13 +871,13 @@ private fun RiskPhaseStepperAndMicroHint(
         Surface(
             shape = RoundedCornerShape(11.dp),
             color = if (mustTrade) {
-                Color(0xFF451212)
+                RiskPalette.Mahogany_FF451212
             } else {
                 MahoganyInk.copy(alpha = 0.92f)
             },
             border = BorderStroke(
                 1.dp,
-                if (mustTrade) Color(0xFFFF8A80) else BurnishedGoldBright.copy(alpha = 0.58f),
+                if (mustTrade) RiskPalette.Crimson_FFFF8A80 else BurnishedGoldBright.copy(alpha = 0.58f),
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -917,7 +889,7 @@ private fun RiskPhaseStepperAndMicroHint(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 LiveBeaconDot(
-                    color = if (mustTrade) Color(0xFFFF8A80) else BurnishedGoldBright,
+                    color = if (mustTrade) RiskPalette.Crimson_FFFF8A80 else BurnishedGoldBright,
                     size = 6.dp,
                 )
                 Text(
@@ -926,7 +898,7 @@ private fun RiskPhaseStepperAndMicroHint(
                         fontWeight = FontWeight.Bold,
                         lineHeight = 14.sp,
                     ),
-                    color = if (mustTrade) Color(0xFFFFD6D1) else IvoryCardSurface,
+                    color = if (mustTrade) RiskPalette.Crimson_FFFFD6D1 else IvoryCardSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -988,7 +960,7 @@ private fun RiskCommandPhaseBody(
         ) {
             Text(
                 text = if (active?.isBot == true || uiState.isBotThinking) {
-                    "${active?.name ?: "Bot"} — ${strings.botThinkingLabel}"
+                    "${active?.name ?: strings.botLabel} — ${strings.botThinkingLabel}"
                 } else {
                     "${strings.waitingForCommander} (${active?.name ?: ""})"
                 },
@@ -1090,8 +1062,8 @@ private fun RiskCommandPhaseBody(
             val isMajor = state.pendingAirfieldIsMajor == true
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = (if (isMajor) LacquerRed else Color(0xFF1A5276)).copy(alpha = 0.16f),
-                border = BorderStroke(1.5.dp, if (isMajor) BurnishedGoldBright else Color(0xFF4FC3F7)),
+                color = (if (isMajor) LacquerRed else RiskPalette.Cobalt_FF1A5276).copy(alpha = 0.16f),
+                border = BorderStroke(1.5.dp, if (isMajor) BurnishedGoldBright else RiskPalette.Teal_FF4FC3F7),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -1105,7 +1077,8 @@ private fun RiskCommandPhaseBody(
 
         RiskPhase.REINFORCE -> {
             val left = active?.reinforcementsRemaining ?: 0
-            val mustTrade = !state.isRevisedMode() && (active?.cards?.size ?: 0) >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE
+            val mustTrade = active != null && RiskEngine.mustForceCardTrade(state, active)
+            val supplyLeft = active?.let { state.remainingTroopSupplyForDraft(it.id) } ?: Int.MAX_VALUE
             val breakdown = active?.let { RiskEngine.calculateTurnReinforcements(state, it.id) }
             val stagedCount = state.turnReinforcements.size
             val totalStarsHeld = active?.cards?.sumOf { it.stars } ?: 0
@@ -1151,6 +1124,25 @@ private fun RiskCommandPhaseBody(
                             text = "${strings.continentsLabel}: +${strings.digits(breakdown.continentTotal)} (${breakdown.continentBonuses.keys.joinToString { it.title(strings.isPersian) }})",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (state.hasTroopSupplyLimit() && active != null) {
+                        Text(
+                            text = if (supplyLeft <= 0) {
+                                strings.supplyAtLimitWarning(state.troopLimitPerPlayer)
+                            } else {
+                                strings.supplyRemainingLabel(supplyLeft, state.troopLimitPerPlayer)
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (supplyLeft <= 0) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (supplyLeft <= 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1775,7 +1767,7 @@ private fun DiePipBox(
 ) {
     Surface(
         shape = RoundedCornerShape(if (boxSize <= 18.dp) 5.dp else 6.dp),
-        color = if (isAttacker) LacquerRed else Color(0xFF1D4E89),
+        color = if (isAttacker) LacquerRed else RiskPalette.Cobalt_FF1D4E89,
         border = BorderStroke(
             width = if (isBoosted) 1.4.dp else 1.dp,
             color = when {
@@ -1830,11 +1822,14 @@ fun RiskWarCardsSheet(
     } else {
         RiskEngine.isValidCardSet(chosenCards)
     }
+    val supplyLeft = state.remainingTroopSupplyForDraft(player.id)
+    val isAtSupplyCap = state.hasTroopSupplyLimit() && supplyLeft <= 0
     val nextBonus = if (isRevised) {
         RiskEngine.revisedStarTradeBonus(selectedStars)
     } else {
         RiskEngine.nextCardSetBonus(state.setsTradedCount)
     }
+    val effectiveBonus = if (state.hasTroopSupplyLimit()) nextBonus.coerceAtMost(supplyLeft) else nextBonus
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1878,6 +1873,7 @@ fun RiskWarCardsSheet(
                 if (canTradeNow && ((isRevised && totalHandStars >= 2) || (!isRevised && player.cards.size >= 3))) {
                     OutlinedButton(
                         onClick = onAutoPickSet,
+                        enabled = !isAtSupplyCap,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier.testTag("risk_auto_pick_cards_btn"),
                     ) {
@@ -1925,10 +1921,28 @@ fun RiskWarCardsSheet(
                 }
             }
 
+            if (canTradeNow && isAtSupplyCap) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("risk_cards_supply_cap_warning"),
+                ) {
+                    Text(
+                        text = strings.supplyAtLimitWarning(state.troopLimitPerPlayer),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
             if (canTradeNow) {
                 Button(
                     onClick = onConfirmTrade,
-                    enabled = isValidSelection,
+                    enabled = isValidSelection && !isAtSupplyCap,
                     colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -1938,12 +1952,12 @@ fun RiskWarCardsSheet(
                 ) {
                     val ctaLabel = if (isRevised) {
                         if (isValidSelection) {
-                            strings.tradeStarsCta(selectedStars, nextBonus)
+                            strings.tradeStarsCta(selectedStars, effectiveBonus)
                         } else {
-                            "${strings.confirmTrade} (2★–10★)"
+                            "${strings.confirmTrade} (${strings.digits(2)}★–${strings.digits(10)}★)"
                         }
                     } else {
-                        "${strings.confirmTrade} (+${strings.digits(nextBonus)})"
+                        "${strings.confirmTrade} (+${strings.digits(effectiveBonus)})"
                     }
                     Text(ctaLabel, fontWeight = FontWeight.Bold)
                 }
@@ -2022,7 +2036,7 @@ private fun WarCardTile(
                     color = ImperialJade,
                 ) {
                     Text(
-                        text = "+2 ★",
+                        text = "+${strings.digits(2)} ★",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = IvoryCardSurface,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -2186,7 +2200,7 @@ fun RiskBattleLogSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "T${strings.digits(entry.turn)}",
+                                text = strings.turnPrefix(entry.turn),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -2215,7 +2229,7 @@ fun RiskPrivacyCurtainOverlay(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xF5191210), Color(0xFA120C0A))
+                    listOf(RiskPalette.AlphaF5Mahogany_F5191210, RiskPalette.AlphaFAMahogany_FA120C0A)
                 )
             )
             .padding(18.dp),
@@ -2291,7 +2305,7 @@ fun RiskVictoryCeremonyOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xDD150E0C))
+            .background(RiskPalette.AlphaDDMahogany_DD150E0C)
             .padding(16.dp),
         contentAlignment = Alignment.Center,
     ) {

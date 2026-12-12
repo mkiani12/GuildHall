@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.screens
 
+import com.example.core.theme.ChinatownPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -79,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.achievements.EndGameAchievementPopupDialog
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import com.example.core.achievements.UnlockedBadgeAward
@@ -104,6 +107,9 @@ import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.RicePaperBackground
 import com.example.core.theme.clanColor
 import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GuildInGameMenuSheet
+import com.example.core.ui.GuildMenuActionItem
+import com.example.core.ui.GuildTopHudMenuButton
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.MatchRecoveryOverlay
@@ -161,6 +167,7 @@ fun MatchWorkspaceScreen(
     onClearRoomChatError: () -> Unit = {},
     nearbyState: NearbyConnectionUiState = NearbyConnectionUiState(),
     onReconnectNearby: () -> Unit = {},
+    onReclaimOnlineSeat: () -> Unit = {},
     friendUids: Set<String> = emptySet(),
     pendingFriendUids: Set<String> = emptySet(),
     blockedUids: Set<String> = emptySet(),
@@ -204,6 +211,7 @@ fun MatchWorkspaceScreen(
     var consoleDetent by rememberSaveable { mutableStateOf(ConsoleDetent.SPLIT) }
     var lastSeenLedgerSize by remember(gameState.sessionId) { mutableIntStateOf(gameState.ledger.size) }
     var showTradeDeskModal by remember { mutableStateOf(false) }
+    var showMatchMenu by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
     var showRoomChat by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
@@ -434,6 +442,10 @@ fun MatchWorkspaceScreen(
                                 haptics.cardTap()
                                 showRules = true
                             },
+                            onOpenMatchMenu = {
+                                haptics.cardTap()
+                                showMatchMenu = true
+                            },
                             onRequestExit = {
                                 haptics.cardTap()
                                 showExitConfirm = true
@@ -644,22 +656,18 @@ fun MatchWorkspaceScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.WifiOff,
-                                    contentDescription = if (strings.isPersian) "اتصال به میزبان قطع شد" else "Connection to host lost",
+                                    contentDescription = strings.nearbyLostConnectionTitle,
                                     tint = BurnishedGoldBright,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (strings.isPersian) "اتصال به میزبان قطع شد" else "Connection to Host Lost",
+                                        text = strings.nearbyLostConnectionTitle,
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                         color = IvoryCardSurface,
                                     )
                                     Text(
-                                        text = if (nearbyState.reconnecting) {
-                                            if (strings.isPersian) "در حال یافتن میزبان..." else "Searching for host..."
-                                        } else {
-                                            if (strings.isPersian) "برای بازپس‌گیری صندلی خود دوباره متصل شوید" else "Tap to rejoin your exact seat"
-                                        },
+                                        text = if (nearbyState.reconnecting) strings.searchingHostHint else strings.tapRejoinSeatHint,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = BurnishedGoldBright,
                                     )
@@ -685,14 +693,67 @@ fun MatchWorkspaceScreen(
                                     } else {
                                         Icon(
                                             imageVector = Icons.Default.Refresh,
-                                            contentDescription = if (strings.isPersian) "اتصال مجدد" else "Reconnect",
+                                            contentDescription = strings.nearbyReconnectBtn,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Text(
-                                            text = if (strings.isPersian) " اتصال مجدد" else " Reconnect",
+                                            text = " ${strings.nearbyReconnectBtn}",
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    val isOnlineBotReplaced = gameState.modeEnum() == GameMode.ONLINE &&
+                        viewingPlayer.isBot &&
+                        viewingPlayer.replacedByBotFromHuman &&
+                        phase != GamePhase.GAME_OVER
+                    if (isOnlineBotReplaced) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MahoganyInk.copy(alpha = 0.95f),
+                            border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 12.dp, vertical = 62.dp)
+                                .widthIn(max = 460.dp)
+                                .testTag("chinatown_reclaim_seat_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SmartToy,
+                                    contentDescription = strings.smartBotControlLabel,
+                                    tint = BurnishedGoldBright,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = strings.botPilotingFamilyBody,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = IvoryCardSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onReclaimOnlineSeat()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BurnishedGold,
+                                        contentColor = MahoganyInk,
+                                    ),
+                                    modifier = Modifier.testTag("chinatown_reclaim_seat_btn"),
+                                ) {
+                                    Text(
+                                        text = strings.reclaimSeatLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    )
                                 }
                             }
                         }
@@ -741,6 +802,45 @@ fun MatchWorkspaceScreen(
             onToggleDoneTrading = onToggleDoneTrading,
             onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
             onDismiss = { showTradeDeskModal = false },
+        )
+    }
+
+    if (showMatchMenu) {
+        val chinatownTitle = remember(strings.isPersian) {
+            GameCatalog.gameById(GameCatalog.CHINATOWN_ID)?.title(strings.isPersian) ?: "Chinatown 1965"
+        }
+        val modeLabel = when (gameState.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> strings.modeLabelPassAndPlay
+            GameMode.NEARBY_LOCAL -> strings.modeLabelNearbyLocal
+            GameMode.ONLINE -> strings.modeLabelOnline
+        }
+        val chinatownTools = buildList {
+            if (phase == GamePhase.TRADE) {
+                add(
+                    GuildMenuActionItem(
+                        id = "chinatown_trade_desk",
+                        title = if (strings.isPersian) "میز مذاکره و معامله" else "Open Trade Desk",
+                        subtitle = if (strings.isPersian) "ساخت یا بررسی پیشنهادهای مبادله" else "Create or review active trade offers",
+                        icon = Icons.Default.SwapHoriz,
+                        accent = BurnishedGold,
+                        onClick = { showTradeDeskModal = true },
+                    ),
+                )
+            }
+        }
+        GuildInGameMenuSheet(
+            gameTitle = chinatownTitle,
+            statusLabel = "${strings.yearBadge(gameState.year)} · ${strings.phaseTitle(phase)}",
+            modeLabel = modeLabel,
+            soundEnabled = soundEnabled,
+            onToggleSound = onToggleSound,
+            onOpenRules = { showRules = true },
+            onLeaveTable = { showExitConfirm = true },
+            onDismiss = { showMatchMenu = false },
+            showRoomChat = hasOnlineRoomChat,
+            unreadChatCount = uiState.roomChatState.unreadCount,
+            onOpenRoomChat = { showRoomChat = true },
+            gameActions = chinatownTools,
         )
     }
 
@@ -806,11 +906,7 @@ fun MatchWorkspaceScreen(
                 LeaveTableConfirmDialog(
                     title = strings.leaveTableTitle,
                     body = if (isLocalResumable) {
-                        if (strings.isPersian) {
-                            "پیشرفت فعلی شما به‌صورت خودکار ذخیره می‌شود تا بعداً بتوانید بازی را ادامه دهید."
-                        } else {
-                            "Your current local match progress is saved automatically so you can resume anytime."
-                        }
+                        strings.leaveTableLocalResumableBody
                     } else {
                         strings.leaveTableBody
                     },
@@ -821,9 +917,7 @@ fun MatchWorkspaceScreen(
                         onExitToHub()
                     },
                     onStay = { showExitConfirm = false },
-                    restartLabel = if (isLocalResumable) {
-                        if (strings.isPersian) "شروع مجدد بازی" else "Restart Match"
-                    } else null,
+                    restartLabel = if (isLocalResumable) strings.restartMatchLabel else null,
                     onRestart = if (isLocalResumable) {
                         {
                             showExitConfirm = false
@@ -854,6 +948,7 @@ private fun MatchTopHud(
     onSendFriendRequest: (uid: String, name: String, avatarId: Int) -> Unit = { _, _, _ -> },
     onViewPlayerProfile: (String) -> Unit = {},
     onShowRules: () -> Unit,
+    onOpenMatchMenu: () -> Unit = onShowRules,
     onRequestExit: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -895,13 +990,13 @@ private fun MatchTopHud(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showChatButton) {
                         IconButton(
                             onClick = onOpenChat,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(44.dp)
                                 .testTag("match_room_chat_button"),
                         ) {
                             BadgedBox(
@@ -925,45 +1020,14 @@ private fun MatchTopHud(
                             }
                         }
                     }
-                    IconButton(
-                        onClick = onToggleSound,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("match_sound_toggle_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = if (soundEnabled) strings.soundOnLabel else strings.soundOffLabel,
-                            tint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.55f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onShowRules,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("match_rules_button"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = strings.rulesButton,
-                            tint = IvoryCardSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onRequestExit,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("match_exit_button"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = strings.leaveButton,
-                            tint = IvoryCardSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    GuildTopHudMenuButton(
+                        onClick = onOpenMatchMenu,
+                        size = 42.dp,
+                        badgeCount = if (showChatButton) unreadChatCount else 0,
+                        tint = BurnishedGoldBright,
+                        containerColor = MahoganyInk.copy(alpha = 0.85f),
+                        testTag = "guild_match_menu_btn",
+                    )
                 }
             }
 
@@ -995,7 +1059,7 @@ private fun PrivacyCurtainOverlay(
 ) {
     val strings = LocalAppStrings.current
     val isDark = LocalIsDarkTheme.current
-    val cardBg = if (isDark) Color(0xFF231815) else IvoryCardSurface
+    val cardBg = if (isDark) ChinatownPalette.Mahogany_FF231815 else IvoryCardSurface
     val accent = if (isDark) BurnishedGoldBright else LacquerRed
     Box(
         modifier = Modifier
@@ -1067,11 +1131,11 @@ private fun YearEndIncomeOverlay(
 ) {
     val strings = LocalAppStrings.current
     val isDark = LocalIsDarkTheme.current
-    val cardBg = if (isDark) Color(0xFF211714) else IvoryCardSurface
-    val rowBg = if (isDark) Color(0xFF2D201B) else ParchmentSurface
+    val cardBg = if (isDark) ChinatownPalette.Mahogany_FF211714 else IvoryCardSurface
+    val rowBg = if (isDark) ChinatownPalette.Mahogany_FF2D201B else ParchmentSurface
     val rowBorder = if (isDark) BurnishedGold.copy(alpha = 0.28f) else HairlineSepia
     val accent = if (isDark) BurnishedGoldBright else LacquerRed
-    val jadeAccent = if (isDark) Color(0xFF7BE0B8) else ImperialJade
+    val jadeAccent = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade
     val goldAccent = if (isDark) BurnishedGoldBright else BurnishedGold
 
     val chains = remember(gameState.boardLots) {

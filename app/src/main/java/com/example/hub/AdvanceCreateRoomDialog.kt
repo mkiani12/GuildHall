@@ -1,5 +1,6 @@
 package com.example.hub
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -74,10 +76,16 @@ import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
+import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
-import com.example.games.chinatown.viewmodel.OnlineUiState
 import com.example.games.risk.model.RiskBotDifficulty
+import com.example.games.risk.model.RiskMatchOptions
+import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
+import com.example.games.risk.ui.RiskStringBundle
+import com.example.games.risk.ui.components.RiskMatchOptionsPanel
+import com.example.games.risk.ui.components.RiskOptionsTagMode
 
 /**
  * Friend candidate shown in the advance room creation & invite modal.
@@ -96,9 +104,14 @@ data class RoomCreationRequest(
     val gameId: String,
     val inviteeUidsAndNames: List<Pair<String, String>>,
     val riskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    val riskSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    val riskRevisedStaticSetup: Boolean = false,
+    val riskTroopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
     val riskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     val marsCorporateEra: Boolean = true,
     val marsDraftEnabled: Boolean = true,
+    val marsPreludeEnabled: Boolean = false,
+    val marsBonusExpansionsEnabled: Boolean = false,
     val preparationStageEnabled: Boolean = false,
 )
 
@@ -149,9 +162,14 @@ fun AdvanceCreateRoomDialog(
     initialGameId: String? = null,
     preselectedFriendUids: Set<String> = emptySet(),
     initialRiskVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
+    initialRiskSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    initialRiskRevisedStaticSetup: Boolean = false,
+    initialRiskTroopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
     initialRiskBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     initialMarsCorporateEra: Boolean = true,
     initialMarsDraftEnabled: Boolean = true,
+    initialMarsPreludeEnabled: Boolean = false,
+    initialMarsBonusExpansionsEnabled: Boolean = false,
     initialPreparationStageEnabled: Boolean = false,
     isSubmitting: Boolean = false,
     onConfirm: (RoomCreationRequest) -> Unit,
@@ -174,9 +192,14 @@ fun AdvanceCreateRoomDialog(
         )
     }
     var riskVictoryMode by remember(initialRiskVictoryMode) { mutableStateOf(initialRiskVictoryMode) }
+    var riskSetupStyle by remember(initialRiskSetupStyle) { mutableStateOf(initialRiskSetupStyle) }
+    var riskRevisedStaticSetup by remember(initialRiskRevisedStaticSetup) { mutableStateOf(initialRiskRevisedStaticSetup) }
+    var riskTroopLimitMode by remember(initialRiskTroopLimitMode) { mutableStateOf(initialRiskTroopLimitMode) }
     var riskBotDifficulty by remember(initialRiskBotDifficulty) { mutableStateOf(initialRiskBotDifficulty) }
     var marsCorporateEra by remember(initialMarsCorporateEra) { mutableStateOf(initialMarsCorporateEra) }
     var marsDraftEnabled by remember(initialMarsDraftEnabled) { mutableStateOf(initialMarsDraftEnabled) }
+    var marsPreludeEnabled by remember(initialMarsPreludeEnabled) { mutableStateOf(initialMarsPreludeEnabled) }
+    var marsBonusExpansionsEnabled by remember(initialMarsBonusExpansionsEnabled) { mutableStateOf(initialMarsBonusExpansionsEnabled) }
     var preparationStageEnabled by remember(initialPreparationStageEnabled) { mutableStateOf(initialPreparationStageEnabled) }
     var hasSubmitted by remember { mutableStateOf(false) }
 
@@ -194,9 +217,8 @@ fun AdvanceCreateRoomDialog(
         )
     }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = { if (!isSubmitting && !hasSubmitted) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -217,7 +239,7 @@ fun AdvanceCreateRoomDialog(
                         .fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF2D1916), MahoganyInk)
+                                colors = listOf(HubPalette.Mahogany_FF2D1916, MahoganyInk)
                             )
                         )
                         .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
@@ -400,24 +422,37 @@ fun AdvanceCreateRoomDialog(
                     // Advance Room Configuration Card tailored to the chosen Game Type
                     when (selectedGameId) {
                         GameCatalog.RISK_ID -> {
-                            AdvanceRiskOptionsPanel(
-                                selectedVictoryMode = riskVictoryMode,
-                                selectedBotDifficulty = riskBotDifficulty,
-                                enabled = !isSubmitting && !hasSubmitted,
-                                onSelectVictoryMode = {
-                                    haptics.cardTap()
-                                    riskVictoryMode = it
+                            val riskStrings = remember(fa) { RiskStringBundle(fa) }
+                            RiskMatchOptionsPanel(
+                                options = RiskMatchOptions(
+                                    victoryMode = riskVictoryMode,
+                                    setupStyle = riskSetupStyle,
+                                    revisedStaticSetup = riskRevisedStaticSetup,
+                                    troopLimitMode = riskTroopLimitMode,
+                                    botDifficulty = riskBotDifficulty,
+                                    preparationStageEnabled = preparationStageEnabled,
+                                ),
+                                playerCount = (selectedFriendUids.size + 1).coerceIn(2, 6),
+                                strings = riskStrings,
+                                isHostEditable = !isSubmitting && !hasSubmitted,
+                                onOptionsChanged = { updated ->
+                                    riskVictoryMode = updated.victoryMode
+                                    riskSetupStyle = updated.setupStyle
+                                    riskRevisedStaticSetup = updated.revisedStaticSetup
+                                    riskTroopLimitMode = updated.troopLimitMode
+                                    riskBotDifficulty = updated.botDifficulty
                                 },
-                                onSelectBotDifficulty = {
-                                    haptics.cardTap()
-                                    riskBotDifficulty = it
-                                },
+                                showPreparationToggle = false,
+                                tagMode = RiskOptionsTagMode.ADVANCE_DIALOG,
+                                modifier = Modifier.testTag("advance_risk_options_card"),
                             )
                         }
                         GameCatalog.MARS_ID -> {
                             AdvanceMarsOptionsPanel(
                                 corporateEra = marsCorporateEra,
                                 draftEnabled = marsDraftEnabled,
+                                preludeEnabled = marsPreludeEnabled,
+                                bonusExpansionsEnabled = marsBonusExpansionsEnabled,
                                 enabled = !isSubmitting && !hasSubmitted,
                                 onToggleCorporateEra = {
                                     haptics.cardTap()
@@ -426,6 +461,14 @@ fun AdvanceCreateRoomDialog(
                                 onToggleDraftEnabled = {
                                     haptics.cardTap()
                                     marsDraftEnabled = it
+                                },
+                                onTogglePreludeEnabled = {
+                                    haptics.cardTap()
+                                    marsPreludeEnabled = it
+                                },
+                                onToggleBonusExpansionsEnabled = {
+                                    haptics.cardTap()
+                                    marsBonusExpansionsEnabled = it
                                 },
                             )
                         }
@@ -633,9 +676,14 @@ fun AdvanceCreateRoomDialog(
                                         gameId = chosenGame,
                                         inviteeUidsAndNames = pickedPairs,
                                         riskVictoryMode = riskVictoryMode,
+                                        riskSetupStyle = riskSetupStyle,
+                                        riskRevisedStaticSetup = riskRevisedStaticSetup,
+                                        riskTroopLimitMode = riskTroopLimitMode,
                                         riskBotDifficulty = riskBotDifficulty,
                                         marsCorporateEra = marsCorporateEra,
                                         marsDraftEnabled = marsDraftEnabled,
+                                        marsPreludeEnabled = marsPreludeEnabled,
+                                        marsBonusExpansionsEnabled = marsBonusExpansionsEnabled,
                                         preparationStageEnabled = preparationStageEnabled,
                                     )
                                 )
@@ -686,131 +734,16 @@ fun AdvanceCreateRoomDialog(
 }
 
 @Composable
-private fun AdvanceRiskOptionsPanel(
-    selectedVictoryMode: RiskVictoryMode,
-    selectedBotDifficulty: RiskBotDifficulty,
-    enabled: Boolean,
-    onSelectVictoryMode: (RiskVictoryMode) -> Unit,
-    onSelectBotDifficulty: (RiskBotDifficulty) -> Unit,
-) {
-    val strings = LocalAppStrings.current
-    val fa = strings.isPersian
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("advance_risk_options_card"),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = if (fa) "حالت بازی ریسک" else "Risk Game Mode",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                RiskVictoryMode.entries.forEach { mode ->
-                    val selected = mode == selectedVictoryMode
-                    val label = when (mode) {
-                        RiskVictoryMode.WORLD_DOMINATION -> if (fa) "فتح جهان" else "Classic"
-                        RiskVictoryMode.SECRET_MISSIONS -> if (fa) "مأموریت" else "Missions"
-                        RiskVictoryMode.REVISED_COMMAND_ROOM -> if (fa) "ویرایش ۲۰۰۸" else "Revised 2008"
-                    }
-                    val accent = when (mode) {
-                        RiskVictoryMode.WORLD_DOMINATION -> LacquerRed
-                        RiskVictoryMode.SECRET_MISSIONS -> ImperialJade
-                        RiskVictoryMode.REVISED_COMMAND_ROOM -> BurnishedGold
-                    }
-                    Surface(
-                        onClick = { if (enabled) onSelectVictoryMode(mode) },
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (selected) accent else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            width = if (selected) 1.6.dp else 1.dp,
-                            color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("advance_risk_mode_${mode.name}"),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Text(
-                text = if (fa) "هوش ربات جایگزین" else "Replacement Bot Difficulty",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                RiskBotDifficulty.entries.forEach { diff ->
-                    val selected = diff == selectedBotDifficulty
-                    val accent = when (diff) {
-                        RiskBotDifficulty.EASY -> ImperialJade
-                        RiskBotDifficulty.MEDIUM -> BurnishedGold
-                        RiskBotDifficulty.HARD -> LacquerRed
-                    }
-                    Surface(
-                        onClick = { if (enabled) onSelectBotDifficulty(diff) },
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (selected) accent else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            width = if (selected) 1.6.dp else 1.dp,
-                            color = if (selected) BurnishedGold else MaterialTheme.colorScheme.outline,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("advance_risk_bot_${diff.name}"),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                        ) {
-                            Text(
-                                text = diff.title(fa),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun AdvanceMarsOptionsPanel(
     corporateEra: Boolean,
     draftEnabled: Boolean,
+    preludeEnabled: Boolean,
+    bonusExpansionsEnabled: Boolean,
     enabled: Boolean,
     onToggleCorporateEra: (Boolean) -> Unit,
     onToggleDraftEnabled: (Boolean) -> Unit,
+    onTogglePreludeEnabled: (Boolean) -> Unit,
+    onToggleBonusExpansionsEnabled: (Boolean) -> Unit,
 ) {
     val fa = LocalAppStrings.current.isPersian
     Surface(
@@ -874,6 +807,56 @@ private fun AdvanceMarsOptionsPanel(
                     enabled = enabled,
                     onCheckedChange = onToggleDraftEnabled,
                     modifier = Modifier.testTag("advance_mars_draft_switch"),
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (fa) "بسته الحاقی پیش‌درآمد (Prelude)" else "Prelude Expansion (+35 Preludes, +5 Corps)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (fa) "انتخاب ۲ پیش‌درآمد در شروع · ۵ شرکت و ۷ کارت جدید" else "Pick 2 free Prelude cards at setup · 5 Corps & 7 Projects",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = preludeEnabled,
+                    enabled = enabled,
+                    onCheckedChange = onTogglePreludeEnabled,
+                    modifier = Modifier.testTag("advance_mars_prelude_switch"),
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (fa) "کارت‌های تبلیغاتی و الحاقی (+۵۵ کارت، +۷ شرکت)" else "Promo & Expansion Cards (+55 Cards, +7 Corps)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (fa) "کارت‌های Promo، مستعمرات، تورمویل، ونوس و ۵ پیش‌درآمد اضافی" else "Promos, Colonies, Venus Next, Turmoil corps & 5 bonus Preludes",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = bonusExpansionsEnabled,
+                    enabled = enabled,
+                    onCheckedChange = onToggleBonusExpansionsEnabled,
+                    modifier = Modifier.testTag("advance_mars_expansions_switch"),
                 )
             }
         }

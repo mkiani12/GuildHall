@@ -15,8 +15,8 @@ import com.example.core.voice.VoiceSignalPacket
 import com.example.core.voice.VoiceSignalType
 import com.example.core.voice.WalkieTalkieCodec
 import com.example.core.voice.WalkieVoiceFrame
+import com.example.core.multiplayer.model.LobbySeat
 import com.example.games.chinatown.model.GameState
-import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.PlayerAction
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.nearby.Nearby
@@ -74,11 +74,16 @@ data class NearbyWirePacket(
     val riskActionJson: String? = null,
     val marsStateJson: String? = null,
     val marsActionJson: String? = null,
+    val dowStateJson: String? = null,
+    val dowActionJson: String? = null,
+    val stateJson: String? = null,
+    val actionJson: String? = null,
     val voiceSignal: VoiceSignalPacket? = null,
     val voiceChatEnabled: Boolean? = null,
     val prepEnabled: Boolean? = null,
     val prepStateJson: String? = null,
     val prepActionJson: String? = null,
+    val riskOptionsJson: String? = null,
 )
 
 data class DiscoveredTable(
@@ -1256,6 +1261,7 @@ class NearbyConnectionsManager(context: Context) {
         roster: List<LobbySeat>,
         voiceChatEnabled: Boolean = true,
         prepEnabled: Boolean? = null,
+        riskOptionsJson: String? = null,
     ) {
         val endpoints = _state.value.connectedEndpoints.keys.toList()
         if (endpoints.isEmpty()) return
@@ -1267,6 +1273,7 @@ class NearbyConnectionsManager(context: Context) {
                 roster = roster,
                 voiceChatEnabled = voiceChatEnabled,
                 prepEnabled = prepEnabled,
+                riskOptionsJson = riskOptionsJson,
             ),
         )
     }
@@ -1437,6 +1444,83 @@ class NearbyConnectionsManager(context: Context) {
         sendPacket(
             hostId,
             NearbyWirePacket(type = "PLAYER_ACTION", gameId = GameCatalog.MARS_ID, marsActionJson = marsActionJson),
+        )
+    }
+
+    fun broadcastDowState(dowStateJson: String, voiceChatEnabled: Boolean? = null) {
+        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        sendPacketToMany(
+            endpoints,
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                dowStateJson = dowStateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    fun sendDowStateToEndpoint(endpointId: String, dowStateJson: String, voiceChatEnabled: Boolean? = null) {
+        sendPacket(
+            endpointId,
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                dowStateJson = dowStateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    fun sendDowActionToHost(dowActionJson: String) {
+        val hostId = _state.value.hostEndpointId ?: return
+        sendPacket(
+            hostId,
+            NearbyWirePacket(type = "PLAYER_ACTION", gameId = GameCatalog.DEAD_OF_WINTER_ID, dowActionJson = dowActionJson),
+        )
+    }
+
+    fun broadcastGameStateJson(gameId: String, stateJson: String, voiceChatEnabled: Boolean? = null) {
+        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        sendPacketToMany(
+            endpoints,
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = gameId,
+                stateJson = stateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    fun sendGameStateJsonToEndpoint(
+        endpointId: String,
+        gameId: String,
+        stateJson: String,
+        voiceChatEnabled: Boolean? = null,
+    ) {
+        sendPacket(
+            endpointId,
+            NearbyWirePacket(
+                type = "STATE_SYNC",
+                gameId = gameId,
+                stateJson = stateJson,
+                voiceChatEnabled = voiceChatEnabled,
+            ),
+        )
+    }
+
+    fun sendGameActionJsonToHost(gameId: String, actionJson: String) {
+        val hostId = _state.value.hostEndpointId ?: return
+        sendPacket(
+            hostId,
+            NearbyWirePacket(
+                type = "PLAYER_ACTION",
+                gameId = gameId,
+                actionJson = actionJson,
+            ),
         )
     }
 

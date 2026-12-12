@@ -1,5 +1,6 @@
 package com.example.hub
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -93,10 +94,15 @@ import com.example.core.ui.SavedLocalMatchBannerCard
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
 import com.example.games.chinatown.ui.components.RulesReferenceBottomSheet
+import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.ui.components.DowArchiveDialog
+import com.example.games.deadofwinter.ui.components.DowArchiveTab
 import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.screens.MarsRulesCodexDialog
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
+import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.games.shelem.ui.components.ShelemRulesCodexDialog
 
 /**
  * Collector's Edition Game Launcher for every title in [GameCatalog]:
@@ -183,10 +189,10 @@ fun GameLauncherScreen(
                                 .matchParentSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        0.0f to Color(0xBA140B0A),
-                                        0.38f to Color(0x45140B0A),
-                                        0.72f to Color(0xD8150B0A),
-                                        1.0f to Color(0xFA140A09),
+                                        0.0f to HubPalette.AlphaBAMahogany_BA140B0A,
+                                        0.38f to HubPalette.Alpha45Mahogany_45140B0A,
+                                        0.72f to HubPalette.AlphaD8Mahogany_D8150B0A,
+                                        1.0f to HubPalette.AlphaFAMahogany_FA140A09,
                                     )
                                 )
                         )
@@ -369,7 +375,7 @@ fun GameLauncherScreen(
                             showProfileDialog = true
                         },
                         shape = RoundedCornerShape(18.dp),
-                        containerColor = if (isDark) Color(0xFF261A17) else IvoryCardSurface,
+                        containerColor = if (isDark) HubPalette.Mahogany_FF261A17 else IvoryCardSurface,
                         elevation = 6.dp,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -394,7 +400,7 @@ fun GameLauncherScreen(
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Text(
-                                    text = displayName.ifBlank { "Guild Player" },
+                                    text = displayName.ifBlank { LocalAppStrings.current.guildPlayerFallback },
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -526,9 +532,9 @@ fun GameLauncherScreen(
                                         title = strings.modeNearbyTitle,
                                         subtitle = strings.modeNearbySubtitle,
                                         icon = Icons.Default.BluetoothConnected,
-                                        gradientStart = Color(0xFF175542),
-                                        gradientEnd = Color(0xFF0E2B22),
-                                        accentGlow = Color(0xFF6CE5BE),
+                                        gradientStart = HubPalette.Teal_FF175542,
+                                        gradientEnd = HubPalette.Teal_FF0E2B22,
+                                        accentGlow = HubPalette.Teal_FF6CE5BE,
                                         isPersian = strings.isPersian,
                                         onClick = {
                                             haptics.cardTap()
@@ -546,8 +552,8 @@ fun GameLauncherScreen(
                                         title = strings.modePassTitle,
                                         subtitle = strings.modePassSubtitle,
                                         icon = Icons.Default.Smartphone,
-                                        gradientStart = Color(0xFF4A3114),
-                                        gradientEnd = Color(0xFF23160B),
+                                        gradientStart = HubPalette.Amber_FF4A3114,
+                                        gradientEnd = HubPalette.Amber_FF23160B,
                                         accentGlow = BurnishedGoldBright,
                                         isPersian = strings.isPersian,
                                         onClick = {
@@ -598,8 +604,8 @@ fun GameLauncherScreen(
                                         .background(
                                             Brush.horizontalGradient(
                                                 colors = listOf(
-                                                    Color(0xFF2B1A16),
-                                                    Color(0xFF1C1210),
+                                                    HubPalette.Mahogany_FF2B1A16,
+                                                    HubPalette.Mahogany_FF1C1210,
                                                 )
                                             )
                                         ),
@@ -697,6 +703,15 @@ fun GameLauncherScreen(
                 strings = remember(strings.isPersian) { MarsStringBundle(strings.isPersian) },
                 onDismiss = { showRulesSheet = false },
             )
+            GameCatalog.DEAD_OF_WINTER_ID -> DowArchiveDialog(
+                strings = remember(strings.isPersian) { DowStrings(strings.isPersian) },
+                initialTab = DowArchiveTab.RULES,
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.SHELEM_ID -> ShelemRulesCodexDialog(
+                strings = remember(strings.isPersian) { ShelemStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
         }
     }
 
@@ -764,9 +779,9 @@ private fun HeroOnlinePlayModeCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFFA81D1A),
-                            Color(0xFF6B1111),
-                            Color(0xFF280D0C),
+                            HubPalette.Crimson_FFA81D1A,
+                            HubPalette.Mahogany_FF6B1111,
+                            HubPalette.Mahogany_FF280D0C,
                         )
                     )
                 ),

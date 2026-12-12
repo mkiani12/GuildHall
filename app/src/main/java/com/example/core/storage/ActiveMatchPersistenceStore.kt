@@ -4,11 +4,15 @@ import android.content.Context
 import com.example.core.registry.GameCatalog
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
+import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsPhase
 import com.example.games.mars.model.MarsPlayMode
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
+import com.example.games.shelem.model.ShelemMatchState
+import com.example.games.shelem.model.ShelemPhase
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.io.File
@@ -164,6 +168,8 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         GameCatalog.CHINATOWN_ID -> File(storageDir, "chinatown_local.json")
         GameCatalog.RISK_ID -> File(storageDir, "risk_local.json")
         GameCatalog.MARS_ID -> File(storageDir, "mars_local.json")
+        GameCatalog.DEAD_OF_WINTER_ID -> File(storageDir, "dead_of_winter_local.json")
+        GameCatalog.SHELEM_ID -> File(storageDir, "shelem_local.json")
         else -> null
     }
 
@@ -194,6 +200,8 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         private val SUPPORTED_GAME_IDS = listOf(
             GameCatalog.MARS_ID,
             GameCatalog.RISK_ID,
+            GameCatalog.DEAD_OF_WINTER_ID,
+            GameCatalog.SHELEM_ID,
             GameCatalog.CHINATOWN_ID,
         )
 
@@ -263,12 +271,21 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         ): SavedLocalMatchSummary {
             val (phaseEn, phaseFa) = when (state.phase) {
                 MarsPhase.MARS_CORP_SELECT -> "Corp Setup" to "انتخاب شرکت"
+                MarsPhase.MARS_PRELUDE -> "Prelude" to "پیش‌درآمد"
                 MarsPhase.MARS_RESEARCH_DRAFT -> "Draft" to "درفت کارت"
                 MarsPhase.MARS_RESEARCH_BUY -> "Research" to "خرید پروژه"
                 MarsPhase.MARS_ACTION -> "Actions" to "اقدامات"
                 MarsPhase.MARS_PRODUCTION -> "Production" to "تولید"
                 MarsPhase.MARS_FINAL_GREENERY -> "Final Greenery" to "فضای سبز پایانی"
                 MarsPhase.MARS_GAME_OVER -> "Final Standings" to "پایان ماموریت"
+            }
+            val preludeSuffixEn = buildString {
+                if (state.preludeEnabled) append(" · Prelude")
+                if (state.bonusExpansionsEnabled) append(" · Expansions")
+            }
+            val preludeSuffixFa = buildString {
+                if (state.preludeEnabled) append(" · پیش‌درآمد")
+                if (state.bonusExpansionsEnabled) append(" · الحاقی")
             }
             val soloSuffixEn = if (state.mode == MarsPlayMode.SOLO_14_GEN) " · Solo" else ""
             val soloSuffixFa = if (state.mode == MarsPlayMode.SOLO_14_GEN) " · تک‌نفره" else ""
@@ -279,8 +296,71 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
                 viewingPlayerId = viewingPlayerId,
                 playerNames = state.players.map { it.name },
                 playerCount = state.players.size,
-                progressEn = "Gen ${state.generation} · $phaseEn$soloSuffixEn",
-                progressFa = "نسل ${toPersianDigits(state.generation)} · $phaseFa$soloSuffixFa",
+                progressEn = "Gen ${state.generation} · $phaseEn$preludeSuffixEn$soloSuffixEn",
+                progressFa = "نسل ${toPersianDigits(state.generation)} · $phaseFa$preludeSuffixFa$soloSuffixFa",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildDowSummary(
+            state: DowGameState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val (phaseEn, phaseFa) = when (state.phaseEnum()) {
+                DowPhase.PLAYER_TURNS -> "Player Turns" to "نوبت بازیکنان"
+                DowPhase.COLONY_PHASE -> "Colony Phase" to "مرحله کلنی"
+                DowPhase.GAME_OVER -> "Victory" to "پایان داستان"
+            }
+            val morale = state.colony.morale
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.DEAD_OF_WINTER_ID,
+                sessionId = state.sessionId,
+                playMode = state.mode,
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Round ${state.round}/${state.maxRounds} · Morale $morale · $phaseEn",
+                progressFa = "دور ${toPersianDigits(state.round)}/${toPersianDigits(state.maxRounds)} · روحیه ${toPersianDigits(morale)} · $phaseFa",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildShelemSummary(
+            state: ShelemMatchState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val (phaseEn, phaseFa) = when (state.phase) {
+                ShelemPhase.BIDDING -> "Bidding" to "حراج"
+                ShelemPhase.PARTNER_SELECTION -> "Partner Call" to "انتخاب شریک"
+                ShelemPhase.PARTNER_RESPONSE -> "Partner Reply" to "پاسخ شریک"
+                ShelemPhase.WIDOW_DISCARD -> "Widow Bury" to "دفن زمین"
+                ShelemPhase.SOLO_TRUMP -> "Solo Trump" to "حکم تنها"
+                ShelemPhase.PLAYING -> "Playing" to "در حال بازی"
+                ShelemPhase.HAND_SCORING -> "Hand Scored" to "امتیاز دست"
+                ShelemPhase.MATCH_OVER -> "Match Over" to "پایان مسابقه"
+            }
+            val individual = state.usesIndividualScores()
+            val scoreEn = if (individual) {
+                "Leader ${state.seatScores.maxOrNull() ?: 0}"
+            } else {
+                "${state.teamScores.getOrElse(0) { 0 }}–${state.teamScores.getOrElse(1) { 0 }}"
+            }
+            val scoreFa = if (individual) {
+                "صدر ${toPersianDigits(state.seatScores.maxOrNull() ?: 0)}"
+            } else {
+                "${toPersianDigits(state.teamScores.getOrElse(0) { 0 })}–${toPersianDigits(state.teamScores.getOrElse(1) { 0 })}"
+            }
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.SHELEM_ID,
+                sessionId = state.sessionId,
+                playMode = state.mode.name,
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Hand ${state.roundNumber} · $phaseEn · $scoreEn",
+                progressFa = "دست ${toPersianDigits(state.roundNumber)} · $phaseFa · $scoreFa",
                 savedAtEpochMs = savedAtEpochMs,
             )
         }

@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -50,12 +51,12 @@ fun RulesReferenceBottomSheet(
 ) {
     val strings = LocalAppStrings.current
     val isDark = LocalIsDarkTheme.current
-    val sheetBg = if (isDark) Color(0xFF1E1512) else IvoryCardSurface
-    val cardBg = if (isDark) Color(0xFF2B1E1A) else ParchmentSurface
+    val sheetBg = if (isDark) ChinatownPalette.Mahogany_FF1E1512 else IvoryCardSurface
+    val cardBg = if (isDark) ChinatownPalette.Mahogany_FF2B1E1A else ParchmentSurface
     val cardBorder = if (isDark) BurnishedGold.copy(alpha = 0.30f) else HairlineSepia
-    val goldCardBg = if (isDark) Color(0xFF332419) else BurnishedGoldContainer.copy(alpha = 0.45f)
+    val goldCardBg = if (isDark) ChinatownPalette.Amber_FF332419 else BurnishedGoldContainer.copy(alpha = 0.45f)
     val accentTitle = if (isDark) BurnishedGoldBright else LacquerRed
-    val jadeAccent = if (isDark) Color(0xFF7BE0B8) else ImperialJade
+    val jadeAccent = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(

@@ -1,5 +1,6 @@
 package com.example.core.ui
 
+import com.example.core.theme.HubPalette
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -83,9 +84,9 @@ fun TabletopAtmosphereBackground(
 ) {
     val isDark = LocalIsDarkTheme.current
     val baseColor = if (isDark) DarkLacquerBg else RicePaperBackground
-    val warmGlow = if (isDark) Color(0xFF4A1B15) else Color(0xFFE7D3AF)
+    val warmGlow = if (isDark) HubPalette.Mahogany_FF4A1B15 else HubPalette.Sepia_FFE7D3AF
     val brassGlow = if (isDark) BurnishedGold.copy(alpha = 0.14f) else BurnishedGold.copy(alpha = 0.13f)
-    val vignetteEdge = if (isDark) Color(0xFF0A0605).copy(alpha = 0.72f) else Color(0xFFCBB692).copy(alpha = 0.28f)
+    val vignetteEdge = if (isDark) HubPalette.Mahogany_FF0A0605.copy(alpha = 0.72f) else HubPalette.Sepia_FFCBB692.copy(alpha = 0.28f)
     val gridTint = if (isDark) BurnishedGoldBright.copy(alpha = 0.045f) else BurnishedGold.copy(alpha = 0.075f)
 
     Box(
@@ -276,9 +277,9 @@ fun BeveledLacquerCtaButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shimmer: Boolean = true,
-    accentStart: Color = Color(0xFFC22723),
+    accentStart: Color = HubPalette.Crimson_FFC22723,
     accentEnd: Color = LacquerRedDark,
-    bevelBottomColor: Color = Color(0xFF4E0A0A),
+    bevelBottomColor: Color = HubPalette.Mahogany_FF4E0A0A,
     cornerRadius: Dp = 14.dp,
     contentPaddingHorizontal: Dp = 16.dp,
     contentPaddingVertical: Dp = 10.dp,

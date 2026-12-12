@@ -1,5 +1,6 @@
 package com.example.games.risk.ui.screens
 
+import com.example.core.theme.RiskPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -398,26 +399,34 @@ internal fun SpearheadReinforceDrill(
                             IconButton(
                                 onClick = onMinus,
                                 enabled = count > 1,
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
-                                Icon(Icons.Filled.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Filled.Remove,
+                                    contentDescription = if (isPersian) "کاهش" else "Decrease",
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
-                            Surface(
-                                shape = CircleShape,
-                                color = if (poolRemaining > 0) LacquerRed else MaterialTheme.colorScheme.surfaceVariant,
+                            IconButton(
+                                onClick = onPlus,
+                                enabled = poolRemaining > 0,
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = poolRemaining > 0, onClick = onPlus)
+                                    .size(48.dp)
                                     .testTag(testTagId),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Add,
-                                        contentDescription = null,
-                                        tint = if (poolRemaining > 0) IvoryCardSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (poolRemaining > 0) LacquerRed else MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Add,
+                                            contentDescription = if (isPersian) "افزایش" else "Increase",
+                                            tint = if (poolRemaining > 0) IvoryCardSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -641,7 +650,7 @@ internal fun DiceCombatLabDrill(
             }
 
             Text(
-                text = "VS",
+                text = strings.vsLabel,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                 color = BurnishedGold,
             )
@@ -867,7 +876,7 @@ private fun DieBadge(value: Int, isAttacker: Boolean, strings: RiskStringBundle)
             Text(
                 text = strings.digits(value),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                color = if (isAttacker) IvoryCardSurface else Color(0xFF1F1A17),
+                color = if (isAttacker) IvoryCardSurface else RiskPalette.Sepia_FF1F1A17,
             )
         }
     }

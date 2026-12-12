@@ -1,5 +1,6 @@
 package com.example.core.profile
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -132,12 +134,12 @@ fun PixelAvatarMedallion(
         if (isBot) {
             Surface(
                 shape = RoundedCornerShape(5.dp),
-                color = Color(0xFF1F3B4D),
+                color = HubPalette.Navy_FF1F3B4D,
                 border = BorderStroke(1.dp, BurnishedGoldBright),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 Text(
-                    text = "BOT",
+                    text = LocalAppStrings.current.botBadgeLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 7.sp,
                         lineHeight = 8.sp,
@@ -186,9 +188,8 @@ fun ProfileAvatarPickerDialog(
     var draftAvatarId by remember(currentAvatarId) { mutableIntStateOf(currentAvatarId) }
     val selectedSpec = PixelAvatarCatalog.specFor(draftAvatarId)
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -386,9 +387,8 @@ fun SeatAvatarPickerDialog(
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -481,7 +481,7 @@ fun SeatAvatarPickerDialog(
 fun BotChipTag(modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = Color(0xFF1F3B4D),
+        color = HubPalette.Navy_FF1F3B4D,
         border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
         modifier = modifier,
     ) {
@@ -497,7 +497,7 @@ fun BotChipTag(modifier: Modifier = Modifier) {
                 modifier = Modifier.size(11.dp),
             )
             Text(
-                text = "BOT",
+                text = LocalAppStrings.current.botBadgeLabel,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                 color = BurnishedGoldBright,
             )

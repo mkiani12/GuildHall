@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.components
 
+import com.example.core.theme.MarsPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -264,8 +265,22 @@ fun MarsCommandDeckPanel(
                         },
                     )
 
-                    // 3. Animated Tab Content (Grid in Full-Screen, Horizontal Carousel in Split)
-                    AnimatedContent(
+                    // 3. Animated Tab Content (Grid in Full-Screen, Horizontal Carousel in Split) or Prelude Launch Deck
+                    if (state.phase == MarsPhase.MARS_PRELUDE) {
+                        PreludePhaseLaunchDeck(
+                            player = player,
+                            isMyTurn = isMyTurn && state.pendingPrompt == null,
+                            strings = strings,
+                            onPlayPrelude = { cid ->
+                                haptics.cardTap()
+                                viewModel.playPreludeCard(player.id, cid)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    } else {
+                        AnimatedContent(
                         targetState = isFullScreen to uiState.selectedTab,
                         transitionSpec = {
                             val (prevFull, prevTab) = initialState
@@ -363,26 +378,29 @@ fun MarsCommandDeckPanel(
                             )
                         }
                     }
+                    }
 
-                    // 4. Bottom Action Pips + Turn Control Footer
-                    MarsTurnControlFooter(
-                        state = state,
-                        player = player,
-                        isMyTurn = isMyTurn,
-                        strings = strings,
-                        onEndTurn = {
-                            haptics.cardTap()
-                            viewModel.endTurn(player.id)
-                        },
-                        onPassGen = {
-                            haptics.cardTap()
-                            viewModel.passGeneration(player.id)
-                        },
-                        onFinishGreenery = {
-                            haptics.cardTap()
-                            viewModel.finishFinalGreenery(player.id)
-                        },
-                    )
+                    // 4. Bottom Action Pips + Turn Control Footer (suppressed on own Prelude turn since cards fill the deck)
+                    if (!(state.phase == MarsPhase.MARS_PRELUDE && isMyTurn)) {
+                        MarsTurnControlFooter(
+                            state = state,
+                            player = player,
+                            isMyTurn = isMyTurn,
+                            strings = strings,
+                            onEndTurn = {
+                                haptics.cardTap()
+                                viewModel.endTurn(player.id)
+                            },
+                            onPassGen = {
+                                haptics.cardTap()
+                                viewModel.passGeneration(player.id)
+                            },
+                            onFinishGreenery = {
+                                haptics.cardTap()
+                                viewModel.finishFinalGreenery(player.id)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -492,10 +510,10 @@ private fun MarsConsoleHeaderBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+                if (state.isSolo) {
                     Text(
                         text = if (strings.isPersian) "تک‌نفره" else "SOLO",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                         color = MarsTokens.uiAccentGold,
@@ -514,7 +532,7 @@ private fun MarsConsoleHeaderBar(
                     }
                     Text(
                         text = if (strings.isPersian) "$remaining اقدام" else "$remaining Left",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (remaining > 0 && isMyTurn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -533,7 +551,7 @@ private fun MarsConsoleHeaderBar(
                 MarsOfficialResourceCube(type = MarsResourceType.MC, size = 15.dp)
                 Text(
                     text = "${player.resources.mc} M€",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Black,
                     color = MarsTokens.uiAccentGold,
@@ -609,45 +627,47 @@ private fun MarsConsoleHeaderBar(
             }
         }
 
-        // Clean Segmented Console Tabs (always accessible even when collapsed to Peek)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val tabs = listOf(
-                MarsDeckTab.HAND to "${strings.tabHand} (${player.handCardIds.size})",
-                MarsDeckTab.TABLEAU to "${strings.tabTableau} (${player.playedCardIds.size + player.playedEventIds.size})",
-                MarsDeckTab.PROJECTS to strings.tabProjects,
-                MarsDeckTab.MILESTONES to strings.tabMilestones,
-            )
-            tabs.forEach { (tab, label) ->
-                val selected = selectedTab == tab
-                Surface(
-                    onClick = {
-                        haptics.cardTap()
-                        onSelectTab(tab)
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(
-                        width = if (selected) 1.4.dp else 1.dp,
-                        color = if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .testTag("mars_tab_${tab.name.lowercase()}"),
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
-                        Text(
-                            text = label,
-                            fontFamily = MarsTokens.bodyFont(strings.isPersian),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (selected) OnLacquerRed else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+        // Clean Segmented Console Tabs (hidden during Prelude play phase so launch deck gets full height)
+        if (state.phase != MarsPhase.MARS_PRELUDE) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val tabs = listOf(
+                    MarsDeckTab.HAND to "${strings.tabHand} (${player.handCardIds.size})",
+                    MarsDeckTab.TABLEAU to "${strings.tabTableau} (${player.playedCardIds.size + player.playedEventIds.size})",
+                    MarsDeckTab.PROJECTS to strings.tabProjects,
+                    MarsDeckTab.MILESTONES to strings.tabMilestones,
+                )
+                tabs.forEach { (tab, label) ->
+                    val selected = selectedTab == tab
+                    Surface(
+                        onClick = {
+                            haptics.cardTap()
+                            onSelectTab(tab)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            width = if (selected) 1.4.dp else 1.dp,
+                            color = if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .testTag("mars_tab_${tab.name.lowercase()}"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                            Text(
+                                text = label,
+                                fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (selected) OnLacquerRed else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -739,6 +759,9 @@ private fun TableauActionsTabBody(
 ) {
     val actionCardIds = buildList {
         if (player.corporationId == MarsCorpCatalog.UNMI) add(MarsCorpCatalog.UNMI)
+        if (player.corporationId == MarsCorpCatalog.ROBINSON_INDUSTRIES) add(MarsCorpCatalog.ROBINSON_INDUSTRIES)
+        if (player.corporationId == MarsCorpCatalog.FACTORUM) add(MarsCorpCatalog.FACTORUM)
+        if (player.corporationId == MarsCorpCatalog.VIRON) add(MarsCorpCatalog.VIRON)
         addAll(player.playedCardIds.filter { MarsCardCatalog.get(it)?.action != null })
     }
     val corp = MarsCorpCatalog.get(player.corporationId)
@@ -800,8 +823,9 @@ private fun TableauActionsTabBody(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            val corpStored = player.cardResources[corp.id] ?: 0
                             Text(
-                                text = corp.name(strings.isPersian),
+                                text = if (corpStored > 0) "${corp.name(strings.isPersian)} (● $corpStored)" else corp.name(strings.isPersian),
                                 fontFamily = MarsTokens.displayFont(strings.isPersian),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -869,16 +893,22 @@ private fun TableauActionsTabBody(
             val ready = isMyTurn && state.phase == MarsPhase.MARS_ACTION &&
                 MarsRulesEngine.canActivateCardAction(state, player, cid)
             val used = cid in player.usedActionCardIds
-            val title = if (cid == MarsCorpCatalog.UNMI) {
-                if (strings.isPersian) "ابتکار مریخ سازمان ملل (UNMI)" else "UN Mars Initiative"
-            } else {
-                MarsCardCatalog.get(cid)?.name(strings.isPersian) ?: cid
+            val title = when (cid) {
+                MarsCorpCatalog.UNMI -> if (strings.isPersian) "ابتکار مریخ سازمان ملل (UNMI)" else "UN Mars Initiative"
+                MarsCorpCatalog.ROBINSON_INDUSTRIES -> if (strings.isPersian) "صنایع رابینسون" else "Robinson Industries"
+                MarsCorpCatalog.FACTORUM -> if (strings.isPersian) "فکتوروم" else "Factorum"
+                MarsCorpCatalog.VIRON -> if (strings.isPersian) "ویرون" else "Viron"
+                else -> MarsCardCatalog.get(cid)?.name(strings.isPersian) ?: cid
             }
-            val desc = if (cid == MarsCorpCatalog.UNMI) {
-                if (strings.isPersian) "پرداخت ۳ M€ ← +۱ TR (اگر در این نسل TR بالا رفته)" else "Pay 3 M€ → +1 TR (if TR rose this gen)"
-            } else {
-                val sp = MarsCardCatalog.get(cid)
-                if (strings.isPersian) sp?.action?.labelFa.orEmpty() else sp?.action?.labelEn.orEmpty()
+            val desc = when (cid) {
+                MarsCorpCatalog.UNMI -> if (strings.isPersian) "پرداخت ۳ M€ ← +۱ TR (اگر در این نسل TR بالا رفته)" else "Pay 3 M€ → +1 TR (if TR rose this gen)"
+                MarsCorpCatalog.ROBINSON_INDUSTRIES -> if (strings.isPersian) "پرداخت ۴ M€ ← +۱ کمترین خط تولید" else "Pay 4 M€ → +1 lowest production track"
+                MarsCorpCatalog.FACTORUM -> if (strings.isPersian) "اگر بدون انرژی: +۱ تولید انرژی · یا ۳ M€ ← کارت ساختمان" else "If 0 Energy: +1 Energy prod · OR pay 3 M€ → Building card"
+                MarsCorpCatalog.VIRON -> if (strings.isPersian) "تکرار یک اقدام کارت آبی استفاده‌شده در این نسل" else "Repeat a used blue card action from this generation"
+                else -> {
+                    val sp = MarsCardCatalog.get(cid)
+                    if (strings.isPersian) sp?.action?.labelFa.orEmpty() else sp?.action?.labelEn.orEmpty()
+                }
             }
             val stored = player.cardResources[cid] ?: 0
 
@@ -921,7 +951,7 @@ private fun TableauActionsTabBody(
                                 ready -> if (strings.isPersian) "اجرا" else "USE"
                                 else -> if (strings.isPersian) "قفل" else "LOCKED"
                             },
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = when {
@@ -969,7 +999,7 @@ private fun TableauActionsTabBody(
                         ) {
                             Text(
                                 text = "${strings.tagLabel(selectedTag!!)} · ${strings.clearTagFilterLabel}",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MarsTokens.uiAccentGold,
@@ -1032,6 +1062,19 @@ private fun TableauActionsTabBody(
                                 if (selectedCategoryFilter == MarsCardCategory.EVENT_RED) null else MarsCardCategory.EVENT_RED
                         },
                     )
+                    val preludePlayedCount = snapshot.playedCardsHistory.count { it.spec.category == MarsCardCategory.PRELUDE_PINK }
+                    if (preludePlayedCount > 0) {
+                        SelfTableauFilterChip(
+                            label = "${strings.filterPreludePink} ($preludePlayedCount)",
+                            selected = selectedCategoryFilter == MarsCardCategory.PRELUDE_PINK,
+                            accent = MarsTokens.CardPreludePink,
+                            testTagName = "mars_self_filter_prelude",
+                            onClick = {
+                                selectedCategoryFilter =
+                                    if (selectedCategoryFilter == MarsCardCategory.PRELUDE_PINK) null else MarsCardCategory.PRELUDE_PINK
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -1093,7 +1136,7 @@ private fun SelfTableauFilterChip(
     ) {
         Text(
             text = label,
-            fontFamily = MarsTokens.TelemetryMono,
+            fontFamily = MarsTokens.telemetryMonoFont(),
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1196,7 +1239,7 @@ private fun StandardProjectsTabBody(
                         ) {
                             Text(
                                 text = "+1 M€",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Black,
                                 color = if (affordable) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1227,10 +1270,14 @@ private fun MilestonesAwardsTabBody(
     onFundAward: (MarsAward) -> Unit,
     onUndoMilestoneOrAward: (MarsMilestone?, MarsAward?) -> Unit,
 ) {
-    if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+    if (state.isSolo) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = if (strings.isPersian) "در حالت تک‌نفره ۱۴ نسل، هدف شما تکمیل ۳ شاخص جهانی پیش از پایان نسل ۱۴ است." else "Solo 14-Gen Mode focuses purely on maxing Temp, Oxygen, and Oceans before Gen 14.",
+                text = if (strings.isPersian) {
+                    "در حالت تک‌نفره ${state.maxSoloGenerations} نسل، هدف شما تکمیل ۳ شاخص جهانی پیش از پایان نسل ${state.maxSoloGenerations} است."
+                } else {
+                    "Solo ${state.maxSoloGenerations}-Gen Mode focuses purely on maxing Temp, Oxygen, and Oceans before Gen ${state.maxSoloGenerations}."
+                },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
             )
@@ -1308,7 +1355,7 @@ private fun MilestonesAwardsTabBody(
                                 )
                                 Text(
                                     text = "${strings.undoAwardBtn} (+$latestRefundMc M€)",
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Black,
                                     color = MarsTokens.ParchmentEdgeHighlight,
@@ -1324,8 +1371,12 @@ private fun MilestonesAwardsTabBody(
 
         item {
             Text(
-                text = "MILESTONES · ${state.claimedMilestones.size}/3 CLAIMED (8 M€ → 5 VP)",
-                fontFamily = MarsTokens.TelemetryMono,
+                text = if (strings.isPersian) {
+                    "دستاوردها · ${state.claimedMilestones.size}/۳ ثبت‌شده (۸ M€ ← ۵ VP)"
+                } else {
+                    "MILESTONES · ${state.claimedMilestones.size}/3 CLAIMED (8 M€ → 5 VP)"
+                },
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = MarsTokens.uiAccentGold,
@@ -1379,8 +1430,10 @@ private fun MilestonesAwardsTabBody(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = ownerName?.let { "★ $it" } ?: if (claimable) "CLAIM 8 M€" else "$cur / $req",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            text = ownerName?.let { "★ $it" } ?: if (claimable) {
+                                if (strings.isPersian) "ثبت ۸ M€" else "CLAIM 8 M€"
+                            } else "$cur / $req",
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = when {
@@ -1417,8 +1470,12 @@ private fun MilestonesAwardsTabBody(
         item {
             val nextCost = MarsRulesEngine.nextAwardCost(state)
             Text(
-                text = "AWARDS · ${state.fundedAwards.size}/3 FUNDED (NEXT: ${nextCost?.let { "$it M€" } ?: "MAX"})",
-                fontFamily = MarsTokens.TelemetryMono,
+                text = if (strings.isPersian) {
+                    "جوایز · ${state.fundedAwards.size}/۳ تامین‌شده (بعدی: ${nextCost?.let { "$it M€" } ?: "تکمیل"})"
+                } else {
+                    "AWARDS · ${state.fundedAwards.size}/3 FUNDED (NEXT: ${nextCost?.let { "$it M€" } ?: "MAX"})"
+                },
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = MarsTokens.uiAccentGold,
@@ -1471,10 +1528,10 @@ private fun MilestonesAwardsTabBody(
                     Text(
                         text = when {
                             funded -> if (strings.isPersian) "تامین‌شده ($myVal)" else "FUNDED · You: $myVal"
-                            fundable && nextCost != null -> "FUND $nextCost M€ ($myVal)"
+                            fundable && nextCost != null -> if (strings.isPersian) "تامین $nextCost M€ ($myVal)" else "FUND $nextCost M€ ($myVal)"
                             else -> if (strings.isPersian) "امتیاز شما: $myVal" else "You: $myVal"
                         },
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (funded || fundable) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1520,7 +1577,7 @@ private fun AwardsInlineUndoChip(
             )
             Text(
                 text = label,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Black,
                 color = MarsTokens.ParchmentEdgeHighlight,
@@ -1546,12 +1603,43 @@ private fun MarsTurnControlFooter(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (state.phase == MarsPhase.MARS_PRELUDE) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MarsTokens.CardPreludePink.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, MarsTokens.CardPreludePink.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = if (isMyTurn) {
+                        if (strings.isPersian) {
+                            "${strings.preludePhaseBanner} (${player.pendingPreludeIds.size})"
+                        } else {
+                            "${strings.preludePhaseBanner} (${player.pendingPreludeIds.size} left)"
+                        }
+                    } else {
+                        if (strings.isPersian) {
+                            "در انتظار اجرای پیش‌درآمدهای ${state.activePlayer?.name.orEmpty()}"
+                        } else {
+                            "Waiting for ${state.activePlayer?.name.orEmpty()} to play Preludes"
+                        }
+                    },
+                    fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MarsTokens.CardPreludePink,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                )
+            }
+            return
+        }
+
         if (state.phase == MarsPhase.MARS_FINAL_GREENERY && isMyTurn) {
             BeveledLacquerCtaButton(
                 onClick = onFinishGreenery,
                 accentStart = ImperialJadeLight,
                 accentEnd = ImperialJade,
-                bevelBottomColor = Color(0xFF0E3D2E),
+                bevelBottomColor = MarsPalette.Teal_FF0E3D2E,
                 cornerRadius = 12.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1571,10 +1659,10 @@ private fun MarsTurnControlFooter(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (state.mode == MarsPlayMode.SOLO_14_GEN) {
+                if (state.isSolo) {
                     Text(
                         text = if (strings.isPersian) "تک‌نفره" else "SOLO",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MarsTokens.uiAccentGold,
@@ -1592,7 +1680,7 @@ private fun MarsTurnControlFooter(
                     }
                     Text(
                         text = if (strings.isPersian) "${remaining} اقدام" else "${remaining} Left",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (remaining > 0 && isMyTurn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1601,7 +1689,7 @@ private fun MarsTurnControlFooter(
             }
         }
 
-        if (state.mode != MarsPlayMode.SOLO_14_GEN) {
+        if (!state.isSolo) {
             val actionsExhausted = isMyTurn && state.phase == MarsPhase.MARS_ACTION &&
                 state.pendingPrompt == null && player.actionsTakenThisTurn >= 2
             OutlinedButton(
@@ -1641,6 +1729,124 @@ private fun MarsTurnControlFooter(
         ) {
             Icon(Icons.Default.SkipNext, contentDescription = null, tint = OnLacquerRed, modifier = Modifier.size(16.dp))
             Text(strings.passGenLabel, fontSize = 12.sp, color = OnLacquerRed, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun PreludePhaseLaunchDeck(
+    player: MarsPlayerState,
+    isMyTurn: Boolean,
+    strings: MarsStringBundle,
+    onPlayPrelude: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pending = player.pendingPreludeIds.mapNotNull { MarsCardCatalog.get(it) }
+    Column(
+        modifier = modifier.testTag("mars_prelude_play_panel"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = if (pending.isNotEmpty()) {
+                if (strings.isPersian) "${strings.preludePhaseBanner} (${pending.size})"
+                else "${strings.preludePhaseBanner} (${pending.size} left)"
+            } else {
+                strings.preludePhaseBanner
+            },
+            fontFamily = MarsTokens.displayFont(strings.isPersian),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MarsTokens.CardPreludePink,
+        )
+        if (pending.isEmpty()) {
+            Text(
+                text = if (strings.isPersian) "همه پیش‌درآمدهای شما بازی شدند." else "All your Prelude cards have been played.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("mars_prelude_play_list"),
+            ) {
+                items(pending, key = { it.id }) { card ->
+                    val canAfford = card.cost == 0 || MarsRulesEngine.maxBuyingPower(player, false, false) >= card.cost
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.3.dp, MarsTokens.CardPreludePink),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                MarsOfficialCostBadge(cost = card.cost, size = 26.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = card.name(strings.isPersian),
+                                        fontFamily = MarsTokens.displayFont(strings.isPersian),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${MarsTokens.cardNumberTag(card)} · ${MarsTokens.categoryLabel(card.category, strings.isPersian)}",
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MarsTokens.CardPreludePink,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    card.tags.forEach { tag ->
+                                        MarsOfficialTagMedallion(tag = tag, size = 20.dp)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = card.summary(strings.isPersian),
+                                fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            BeveledLacquerCtaButton(
+                                onClick = { onPlayPrelude(card.id) },
+                                enabled = isMyTurn,
+                                shimmer = isMyTurn,
+                                accentStart = if (canAfford) MarsTokens.CardPreludePink else BurnishedGold,
+                                accentEnd = if (canAfford) MarsPalette.Rose_FF8C205E else MarsPalette.Amber_FF8F6214,
+                                bevelBottomColor = MarsPalette.Rose_FF3E0E2A,
+                                cornerRadius = 10.dp,
+                                contentPaddingVertical = 8.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mars_play_prelude_${card.id}"),
+                            ) {
+                                Text(
+                                    text = if (canAfford) {
+                                        if (card.cost > 0) "${strings.playPreludeBtn} (${card.cost} M€)" else strings.playPreludeBtn
+                                    } else {
+                                        strings.discardPreludeFor15McBtn
+                                    },
+                                    color = IvoryCardSurface,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.5.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

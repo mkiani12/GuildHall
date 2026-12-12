@@ -26,13 +26,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,25 +50,30 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
+import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.OnLacquerRed
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.mars.data.MarsCorpCatalog
+import com.example.games.mars.engine.MarsDetailedVpBreakdown
 import com.example.games.mars.engine.MarsPlayedCardHistoryItem
 import com.example.games.mars.engine.MarsRulesEngine
 import com.example.games.mars.engine.MarsTableauIntelHelper
 import com.example.games.mars.model.MarsCardCategory
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsPhase
+import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.model.MarsPlayerState
 import com.example.games.mars.model.MarsResourceType
 import com.example.games.mars.model.MarsTag
@@ -109,6 +117,9 @@ fun MarsDraftRivalsIntelStrip(
     val passTargetId = remember(state.players, state.generation, viewingPlayer.id) {
         MarsRulesEngine.draftPassTargetPlayer(state, viewingPlayer.id)?.id
     }
+    val vpByPlayer = remember(state) {
+        MarsRulesEngine.calculateDetailedVpStandings(state).associateBy { it.summary.playerId }
+    }
 
     Surface(
         color = MarsTokens.uiCopperTrackBg,
@@ -134,9 +145,11 @@ fun MarsDraftRivalsIntelStrip(
                     MarsTableauIntelHelper.buildPlayerSnapshot(state, rival)
                 }
                 val isPassTarget = state.phase == MarsPhase.MARS_RESEARCH_DRAFT && rival.id == passTargetId
+                val liveVp = vpByPlayer[rival.id]?.summary?.totalVp ?: rival.tr
                 DraftRivalSummaryCard(
                     rival = rival,
                     tileCount = tileCount,
+                    liveVp = liveVp,
                     playedCount = snapshot.totalPlayedCards,
                     topTags = snapshot.nonZeroTags().take(4),
                     isPassTarget = isPassTarget,
@@ -158,6 +171,7 @@ fun MarsDraftRivalsIntelStrip(
 private fun DraftRivalSummaryCard(
     rival: MarsPlayerState,
     tileCount: Int,
+    liveVp: Int,
     playedCount: Int,
     topTags: List<Pair<MarsTag, Int>>,
     isPassTarget: Boolean,
@@ -214,7 +228,7 @@ private fun DraftRivalSummaryCard(
                     ) {
                         Text(
                             text = strings.draftPassToBadge,
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.uiAccentGold,
@@ -231,7 +245,24 @@ private fun DraftRivalSummaryCard(
                 ) {
                     Text(
                         text = "TR ${rival.tr}",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        color = MarsTokens.uiAccentGold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = BurnishedGold.copy(alpha = 0.22f),
+                    border = BorderStroke(0.8.dp, BurnishedGold),
+                    modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("mars_draft_rival_vp_${rival.id}"),
+                ) {
+                    Text(
+                        text = "$liveVp VP",
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Black,
                         color = MarsTokens.uiAccentGold,
@@ -258,7 +289,7 @@ private fun DraftRivalSummaryCard(
                 }
                 Text(
                     text = "${strings.draftHandShort} ${rival.handCardIds.size}",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -283,7 +314,7 @@ private fun DraftRivalSummaryCard(
                 }
                 Text(
                     text = "${strings.draftTilesShort} $tileCount",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -300,7 +331,7 @@ private fun DraftRivalSummaryCard(
             ) {
                 Text(
                     text = "${strings.draftPlayedShort} $playedCount",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Black,
                     color = MarsTokens.uiAccentGold,
@@ -330,7 +361,7 @@ private fun DraftRivalSummaryCard(
                                 MarsOfficialTagMedallion(tag = tag, size = 12.dp)
                                 Text(
                                     text = "×$count",
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -361,7 +392,7 @@ private fun CompactResourceReadout(
         MarsOfficialResourceCube(type = type, size = 13.dp)
         Text(
             text = "$amount${formatProductionDelta(prod)}",
-            fontFamily = MarsTokens.TelemetryMono,
+            fontFamily = MarsTokens.telemetryMonoFont(),
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -383,6 +414,8 @@ fun MarsRivalsDetailDialog(
     onDismiss: () -> Unit,
     initialFocusPlayerId: String? = null,
     initialSelectedTag: MarsTag? = null,
+    canHostKick: Boolean = false,
+    onKickPlayerToBot: (String) -> Unit = {},
 ) {
     val haptics = rememberBoardHaptics()
     val orderedPlayers = remember(state.players, state.generation, viewingPlayerId) {
@@ -392,6 +425,9 @@ fun MarsRivalsDetailDialog(
     }
     val passTargetId = remember(state.players, state.generation, viewingPlayerId) {
         MarsRulesEngine.draftPassTargetPlayer(state, viewingPlayerId)?.id
+    }
+    val vpByPlayer = remember(state) {
+        MarsRulesEngine.calculateDetailedVpStandings(state).associateBy { it.summary.playerId }
     }
 
     var focusedPlayerId by remember(initialFocusPlayerId, orderedPlayers) {
@@ -410,9 +446,8 @@ fun MarsRivalsDetailDialog(
             .map { it.key to it.value }
     }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -457,7 +492,7 @@ fun MarsRivalsDetailDialog(
                         )
                         Text(
                             text = "${strings.genShort} ${state.generation} · ${state.temperature}°C · ${state.oxygen}% O₂ · ${state.oceansPlaced}/9",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = MarsTokens.TrackCopperSheen,
@@ -466,9 +501,12 @@ fun MarsRivalsDetailDialog(
                         )
                     }
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = {
+                            haptics.cardTap()
+                            onDismiss()
+                        },
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("mars_rivals_close_btn"),
                     ) {
                         Icon(
@@ -529,7 +567,7 @@ fun MarsRivalsDetailDialog(
                     ) {
                         Text(
                             text = "${strings.tableTotalTagsLabel}:",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.uiAccentGold,
@@ -544,7 +582,7 @@ fun MarsRivalsDetailDialog(
                                 MarsOfficialTagMedallion(tag = tag, size = 13.dp)
                                 Text(
                                     text = "${strings.tagLabel(tag)} ×$count",
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -572,11 +610,14 @@ fun MarsRivalsDetailDialog(
                         RivalDetailCard(
                             state = state,
                             player = p,
+                            vpBreakdown = vpByPlayer[p.id],
                             isSelf = p.id == viewingPlayerId,
                             isPassTarget = state.phase == MarsPhase.MARS_RESEARCH_DRAFT && p.id == passTargetId,
                             isFocusedSinglePlayer = focusedPlayerId == p.id,
                             initialSelectedTag = cardInitialTag,
                             strings = strings,
+                            canHostKick = canHostKick,
+                            onKickPlayerToBot = onKickPlayerToBot,
                             onInspectCard = { item -> inspectingCardItem = p.name to item },
                         )
                     }
@@ -640,7 +681,7 @@ private fun PlayerFocusChip(
     ) {
         Text(
             text = label,
-            fontFamily = MarsTokens.TelemetryMono,
+            fontFamily = MarsTokens.telemetryMonoFont(),
             fontSize = 10.sp,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -655,11 +696,14 @@ private fun PlayerFocusChip(
 private fun RivalDetailCard(
     state: MarsMatchState,
     player: MarsPlayerState,
+    vpBreakdown: MarsDetailedVpBreakdown?,
     isSelf: Boolean,
     isPassTarget: Boolean,
     isFocusedSinglePlayer: Boolean,
     initialSelectedTag: MarsTag?,
     strings: MarsStringBundle,
+    canHostKick: Boolean = false,
+    onKickPlayerToBot: (String) -> Unit = {},
     onInspectCard: (MarsPlayedCardHistoryItem) -> Unit,
 ) {
     val haptics = rememberBoardHaptics()
@@ -730,17 +774,18 @@ private fun RivalDetailCard(
                     .padding(horizontal = 11.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                // Header: Name + Role/Pass badge + Draft Status + TR
+                // Header: Avatar + Name + Role/Pass badge + Disconnect/Kick + TR
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(playerColor),
+                    PixelAvatarMedallion(
+                        avatarId = player.avatarId,
+                        ringColor = playerColor,
+                        size = 30.dp,
+                        isActive = state.activePlayer?.id == player.id,
+                        isBot = player.isBot,
                     )
                     Text(
                         text = player.name,
@@ -763,6 +808,37 @@ private fun RivalDetailCard(
                             accent = if (isSelf) ImperialJade else playerColor,
                         )
                     }
+                    if (player.disconnectedAtEpochMs != null && !player.isBot) {
+                        RivalBadgePill(
+                            text = if (strings.isPersian) "قطع ارتباط" else "OFFLINE",
+                            accent = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (player.isBot && player.replacedByBotFromHuman) {
+                        RivalBadgePill(
+                            text = if (strings.isPersian) "ربات جایگزین" else "BOT TAKEOVER",
+                            accent = BurnishedGold,
+                        )
+                    }
+                    if (canHostKick && !isSelf && !player.isBot && state.phase != MarsPhase.MARS_GAME_OVER) {
+                        OutlinedButton(
+                            onClick = {
+                                haptics.cardTap()
+                                onKickPlayerToBot(player.id)
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .testTag("mars_kick_player_${player.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SmartToy,
+                                contentDescription = if (strings.isPersian) "سپردن به ربات" else "Replace with Bot",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
                     if (state.phase == MarsPhase.MARS_RESEARCH_DRAFT) {
                         val locked = player.draftSubmittedPickId != null || player.draftPackIds.isEmpty()
                         RivalBadgePill(
@@ -777,7 +853,7 @@ private fun RivalDetailCard(
                     ) {
                         Text(
                             text = "TR ${player.tr}",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.uiAccentGold,
@@ -785,6 +861,36 @@ private fun RivalDetailCard(
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
+                    }
+                    vpBreakdown?.let { vp ->
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = BurnishedGold.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, BurnishedGoldBright),
+                            modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("mars_player_vp_total_${player.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = MarsTokens.uiAccentGold,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = "#${vp.summary.rank} · ${vp.summary.totalVp} VP",
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = MarsTokens.uiAccentGold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -852,7 +958,7 @@ private fun RivalDetailCard(
                 // State Summary Counters (Hand / Played / Tiles)
                 Text(
                     text = "${strings.draftHandShort}: ${player.handCardIds.size} · ${strings.draftPlayedShort}: ${snapshot.totalPlayedCards} · ${strings.draftTilesShort}: $tileCount",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -892,7 +998,7 @@ private fun RivalDetailCard(
                     ) {
                         Text(
                             text = "${strings.playedCardsSectionTitle} (${filteredPlayedCards.size}/${snapshot.totalPlayedCards})",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.uiAccentGold,
@@ -952,7 +1058,7 @@ private fun RivalDetailCard(
                         if (selectedTag != null && snapshot.corporationProvidesTag(selectedTag!!)) {
                             Text(
                                 text = "${strings.corpTagSourceNote}: ${corp.name(strings.isPersian)}",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = ImperialJade,
@@ -979,6 +1085,22 @@ private fun RivalDetailCard(
                         }
                     }
                 }
+
+                // Live Current Victory Points Breakdown by Source (placed below Tags/Played Cards to keep intel above fold)
+                vpBreakdown?.let { vp ->
+                    HorizontalDivider(
+                        color = MarsTokens.uiGoldBorder.copy(alpha = 0.45f),
+                        thickness = 0.8.dp,
+                    )
+                    MarsVpBreakdownPanel(
+                        detailed = vp,
+                        strings = strings,
+                        isLiveMidGame = state.phase != MarsPhase.MARS_GAME_OVER,
+                        isSoloMode = state.isSolo,
+                        defaultSourcesExpanded = isFocusedSinglePlayer,
+                        modifier = Modifier.testTag("mars_player_vp_breakdown_${player.id}"),
+                    )
+                }
             }
         }
     }
@@ -996,7 +1118,7 @@ private fun RivalBadgePill(
     ) {
         Text(
             text = text,
-            fontFamily = MarsTokens.TelemetryMono,
+            fontFamily = MarsTokens.telemetryMonoFont(),
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Black,
             color = MaterialTheme.colorScheme.onSurface,
@@ -1029,7 +1151,7 @@ private fun DetailResourceCell(
             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 Text(
                     text = "$amount",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1038,7 +1160,7 @@ private fun DetailResourceCell(
                 )
                 Text(
                     text = formatProductionDelta(prod),
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = MarsTokens.uiAccentGold,

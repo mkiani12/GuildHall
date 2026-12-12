@@ -1,5 +1,6 @@
 package com.example.core.achievements
 
+import com.example.core.theme.HubPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -94,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -111,6 +113,7 @@ import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 fun achievementIcon(id: AchievementId): ImageVector = when (id) {
@@ -134,11 +137,21 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.MARS_SOLO_CONQUEROR -> Icons.Default.MilitaryTech
     AchievementId.MARS_MILESTONE_HUNTER -> Icons.Default.WorkspacePremium
     AchievementId.MARS_VP_CENTURY -> Icons.Default.EmojiEvents
+    AchievementId.DOW_FIRST_SURVIVAL -> Icons.Default.Flag
+    AchievementId.DOW_COLONY_GUARDIAN -> Icons.Default.WorkspacePremium
+    AchievementId.DOW_BETRAYER_VICTORY -> Icons.Default.Bolt
+    AchievementId.DOW_ZOMBIE_SLAYER -> Icons.Default.MilitaryTech
+    AchievementId.DOW_EXILE_JUSTICE -> Icons.Default.EmojiEvents
+    AchievementId.SHELEM_FIRST_VICTORY -> Icons.Default.Style
+    AchievementId.SHELEM_GRAND_SLAM -> Icons.Default.EmojiEvents
+    AchievementId.SHELEM_TRIPLE_THREAT -> Icons.Default.MilitaryTech
+    AchievementId.SHELEM_BARCODE_BARON -> Icons.Default.AutoAwesome
+    AchievementId.SHELEM_SHARK_DEFENDER -> Icons.Default.WorkspacePremium
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {
-    AchievementTier.BRONZE -> Color(0xFFB56B38)
-    AchievementTier.SILVER -> Color(0xFF4F6B88)
+    AchievementTier.BRONZE -> HubPalette.Amber_FFB56B38
+    AchievementTier.SILVER -> HubPalette.Cobalt_FF4F6B88
     AchievementTier.GOLD -> BurnishedGold
     AchievementTier.IMPERIAL -> LacquerRed
 }
@@ -154,14 +167,14 @@ fun AchievementBadgeSeal(
     val bgBrush = if (unlocked) {
         Brush.radialGradient(
             colors = listOf(
-                if (spec.tier == AchievementTier.IMPERIAL) Color(0xFFD93838) else BurnishedGoldBright,
+                if (spec.tier == AchievementTier.IMPERIAL) HubPalette.Crimson_FFD93838 else BurnishedGoldBright,
                 accent,
                 MahoganyInk,
             )
         )
     } else {
         Brush.radialGradient(
-            colors = listOf(Color(0xFFD9CFC1), Color(0xFFBBAFA0))
+            colors = listOf(HubPalette.Ivory_FFD9CFC1, HubPalette.Sepia_FFBBAFA0)
         )
     }
     Box(
@@ -241,9 +254,8 @@ fun EndGameAchievementPopupDialog(
         label = "sunburstAngle",
     )
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -266,7 +278,7 @@ fun EndGameAchievementPopupDialog(
                         Brush.verticalGradient(
                             colors = listOf(
                                 MahoganyInk,
-                                Color(0xFF3A1E1A),
+                                HubPalette.Mahogany_FF3A1E1A,
                                 MaterialTheme.colorScheme.surface,
                                 MaterialTheme.colorScheme.surface,
                             )
@@ -637,7 +649,7 @@ fun MatchMilestonesStrip(
                                             color = LacquerRed,
                                         ) {
                                             Text(
-                                                text = "NEW",
+                                                text = strings.newBadgeLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontSize = 9.sp,
                                                     fontWeight = FontWeight.ExtraBold,
@@ -683,9 +695,8 @@ fun AchievementTrophyCaseDialog(
         AchievementCatalog.all.map { it.gameId }.distinct().mapNotNull { GameCatalog.gameById(it) }
     }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -763,7 +774,7 @@ fun AchievementTrophyCaseDialog(
                     }
                 }
 
-                // Lifetime Stats Row
+                // Lifetime / Filter-Aware Stats Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -781,16 +792,30 @@ fun AchievementTrophyCaseDialog(
                         value = strings.digits(state.totalWins),
                         modifier = Modifier.weight(1f),
                     )
-                    StatMiniTile(
-                        label = strings.statsMonopoliesLabel,
-                        value = strings.digits(state.totalMonopoliesBuilt),
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatMiniTile(
-                        label = strings.statsDealsLabel,
-                        value = strings.digits(state.totalDealsClosed),
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (selectedGameId == GameCatalog.CHINATOWN_ID) {
+                        StatMiniTile(
+                            label = strings.statsMonopoliesLabel,
+                            value = strings.digits(state.totalMonopoliesBuilt),
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatMiniTile(
+                            label = strings.statsDealsLabel,
+                            value = strings.digits(state.totalDealsClosed),
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        val completionPct = (progress * 100f).roundToInt().coerceIn(0, 100)
+                        StatMiniTile(
+                            label = strings.statsBadgesLabel,
+                            value = "${strings.digits(unlockedCount)}/${strings.digits(totalCount)}",
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatMiniTile(
+                            label = strings.statsCompletionLabel,
+                            value = "${strings.digits(completionPct)}%",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
 
                 // Game filter rail

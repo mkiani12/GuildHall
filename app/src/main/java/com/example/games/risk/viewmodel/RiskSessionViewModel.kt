@@ -19,13 +19,14 @@ import com.example.core.preparation.GamePreparationEngine
 import com.example.core.preparation.GamePreparationState
 import com.example.core.preparation.PreparationActionTypes
 import com.example.core.preparation.PreparationPhase
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.profile.PlayerNameUtils
 import com.example.core.profile.UserPreferencesStore
 import com.example.core.registry.GameCatalog
 import com.example.core.storage.ActiveMatchPersistenceStore
 import com.example.core.storage.SavedLocalMatchRecord
 import com.example.core.storage.SavedLocalMatchSummary
-import com.example.games.chinatown.model.GameMode
-import com.example.games.chinatown.model.LobbySeat
 import com.example.games.risk.engine.RiskBotAi
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.engine.RiskStateCodec
@@ -35,9 +36,11 @@ import com.example.games.risk.model.RiskActionOutcome
 import com.example.games.risk.model.RiskActionTypes
 import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskGameState
+import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.risk.model.RiskObjectiveCard
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskSetupStyle
+import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
 import com.example.games.risk.ui.components.RiskBattleAnimationEvent
 import com.example.games.risk.ui.components.RiskTerritoryChargeDetector
@@ -94,6 +97,8 @@ data class RiskUiState(
     ),
     val selectedVictoryMode: RiskVictoryMode = RiskVictoryMode.WORLD_DOMINATION,
     val selectedSetupStyle: RiskSetupStyle = RiskSetupStyle.AUTO_DEAL,
+    val revisedStaticSetup: Boolean = false,
+    val troopLimitMode: RiskTroopLimitMode = RiskTroopLimitMode.UNLIMITED,
     val selectedBotDifficulty: RiskBotDifficulty = RiskBotDifficulty.MEDIUM,
     // Nearby Local Setup
     val nearbyRoster: List<LobbySeat> = emptyList(),
@@ -129,7 +134,16 @@ data class RiskUiState(
     val isBotThinking: Boolean = false,
     val bannerMessage: String? = null,
     val savedLocalMatch: SavedLocalMatchSummary? = null,
-)
+) {
+    fun currentMatchOptions(): RiskMatchOptions = RiskMatchOptions(
+        victoryMode = selectedVictoryMode,
+        setupStyle = selectedSetupStyle,
+        revisedStaticSetup = revisedStaticSetup,
+        troopLimitMode = troopLimitMode,
+        botDifficulty = selectedBotDifficulty,
+        preparationStageEnabled = preparationStageEnabled,
+    ).normalized()
+}
 
 class RiskSessionViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -226,25 +240,48 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     // ==================== PASS-AND-PLAY LOBBY ====================
 
-    fun setVictoryMode(mode: RiskVictoryMode) {
-        _uiState.update { it.copy(selectedVictoryMode = mode) }
-    }
-
-    fun setSetupStyle(style: RiskSetupStyle) {
-        _uiState.update { it.copy(selectedSetupStyle = style) }
-    }
-
-    fun setPreparationStageEnabled(enabled: Boolean) {
+    fun updateMatchOptions(options: RiskMatchOptions) {
+        val safe = options.normalized()
+        _uiState.update {
+            it.copy(
+                selectedVictoryMode = safe.victoryMode,
+                selectedSetupStyle = safe.setupStyle,
+                revisedStaticSetup = safe.revisedStaticSetup,
+                troopLimitMode = safe.troopLimitMode,
+                selectedBotDifficulty = safe.botDifficulty,
+                preparationStageEnabled = safe.preparationStageEnabled,
+            )
+        }
         val cur = _uiState.value
-        _uiState.update { it.copy(preparationStageEnabled = enabled) }
         if (nearbyState.value.role == NearbyRole.HOST && cur.gameState == null && cur.activePreparation == null) {
             val snapshot = nearbyRawSeats.toList().ifEmpty { cur.nearbyRoster }
             nearbyManager.broadcastRoster(
                 roster = snapshot,
                 voiceChatEnabled = cur.nearbyVoiceChatEnabled,
-                prepEnabled = enabled,
+                prepEnabled = safe.preparationStageEnabled,
+                riskOptionsJson = RiskStateCodec.optionsToJson(safe),
             )
         }
+    }
+
+    fun setVictoryMode(mode: RiskVictoryMode) {
+        updateMatchOptions(_uiState.value.currentMatchOptions().copy(victoryMode = mode))
+    }
+
+    fun setSetupStyle(style: RiskSetupStyle) {
+        updateMatchOptions(_uiState.value.currentMatchOptions().copy(setupStyle = style))
+    }
+
+    fun setRevisedStaticSetup(enabled: Boolean) {
+        updateMatchOptions(_uiState.value.currentMatchOptions().copy(revisedStaticSetup = enabled))
+    }
+
+    fun setTroopLimitMode(mode: RiskTroopLimitMode) {
+        updateMatchOptions(_uiState.value.currentMatchOptions().copy(troopLimitMode = mode))
+    }
+
+    fun setPreparationStageEnabled(enabled: Boolean) {
+        updateMatchOptions(_uiState.value.currentMatchOptions().copy(preparationStageEnabled = enabled))
     }
 
     private fun beginLocalPreparation(
@@ -525,7 +562,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setGlobalBotDifficulty(difficulty: RiskBotDifficulty) {
-        _uiState.update { it.copy(selectedBotDifficulty = difficulty) }
+        updateMatchOptions(_uiState.value.currentMatchOptions().copy(botDifficulty = difficulty))
     }
 
     fun cyclePassAndPlaySeatBotDifficulty(seatId: String) {
@@ -613,7 +650,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 colorIndex = color,
                 ready = true,
                 host = false,
-                avatarId = (nextIdx * 4 + 3) % 24,
+                avatarId = (nextIdx * 4 + 3) % 30,
                 isBot = true,
             )
             cur.copy(passAndPlaySeats = cur.passAndPlaySeats + seat)
@@ -647,12 +684,15 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             beginLocalPreparation(seats, GameMode.PASS_AND_PLAY, provisionalMatch = provisionalMatch)
             return
         }
+        val options = cur.currentMatchOptions()
         val match = RiskEngine.createNewMatch(
             seats = seats,
             mode = GameMode.PASS_AND_PLAY,
-            victoryMode = cur.selectedVictoryMode,
-            setupStyle = cur.selectedSetupStyle,
-            defaultBotDifficulty = cur.selectedBotDifficulty,
+            victoryMode = options.victoryMode,
+            setupStyle = options.setupStyle,
+            defaultBotDifficulty = options.botDifficulty,
+            revisedStaticSetup = options.revisedStaticSetup,
+            troopLimitPerPlayer = options.troopLimitPerPlayer,
         )
         val humanCount = match.players.count { !it.isBot }
         val firstPlayer = match.activePlayer()
@@ -769,6 +809,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             roster = snapshot,
             voiceChatEnabled = enabled,
             prepEnabled = _uiState.value.preparationStageEnabled,
+            riskOptionsJson = RiskStateCodec.optionsToJson(_uiState.value.currentMatchOptions()),
         )
     }
 
@@ -779,7 +820,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun startNearbyMatchAsHost(overrideSeats: List<LobbySeat>? = null) {
         val cur = _uiState.value
         if (nearbyState.value.role != NearbyRole.HOST) return
-        val seats = overrideSeats ?: cur.nearbyRoster.ifEmpty { nearbyRawSeats.toList() }
+        val deduplicatedSeats = PlayerNameUtils.deduplicateNames(
+            items = (overrideSeats ?: cur.nearbyRoster.ifEmpty { nearbyRawSeats.toList() }),
+            nameSelector = { it.name },
+            fallbackPrefix = "Commander",
+            updater = { seat, finalName -> seat.copy(name = finalName) },
+        )
+        val seats = deduplicatedSeats
         if (seats.size !in 2..6) {
             postBanner("Need 2 to 6 commanders connected to launch Risk.")
             return
@@ -796,12 +843,15 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             beginLocalPreparation(seats, GameMode.NEARBY_LOCAL, provisionalMatch = provisionalMatch)
             return
         }
+        val options = cur.currentMatchOptions()
         val state = RiskEngine.createNewMatch(
             seats = seats,
             mode = GameMode.NEARBY_LOCAL,
-            victoryMode = cur.selectedVictoryMode,
-            setupStyle = cur.selectedSetupStyle,
-            defaultBotDifficulty = cur.selectedBotDifficulty,
+            victoryMode = options.victoryMode,
+            setupStyle = options.setupStyle,
+            defaultBotDifficulty = options.botDifficulty,
+            revisedStaticSetup = options.revisedStaticSetup,
+            troopLimitPerPlayer = options.troopLimitPerPlayer,
         )
         playSfx(BoardSfx.MILESTONE_FANFARE)
         _uiState.update {
@@ -935,6 +985,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 roster = updatedSeats,
                                 voiceChatEnabled = voiceEnabled,
                                 prepEnabled = _uiState.value.preparationStageEnabled,
+                                riskOptionsJson = RiskStateCodec.optionsToJson(_uiState.value.currentMatchOptions()),
                             )
                             _uiState.value.activePreparation?.let { currentPrep ->
                                 val valid = currentPrep.seats.any { it.seatId == incomingPid }
@@ -967,11 +1018,21 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         stopNearbySession()
                     }
                     "ROSTER_SYNC" -> {
+                        val syncedOptions = packet.riskOptionsJson
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { RiskStateCodec.optionsFromJson(it) }
                         _uiState.update { current ->
                             current.copy(
                                 nearbyRoster = packet.roster ?: current.nearbyRoster,
                                 nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: current.nearbyVoiceChatEnabled,
-                                preparationStageEnabled = packet.prepEnabled ?: current.preparationStageEnabled,
+                                preparationStageEnabled = syncedOptions?.preparationStageEnabled
+                                    ?: packet.prepEnabled
+                                    ?: current.preparationStageEnabled,
+                                selectedVictoryMode = syncedOptions?.victoryMode ?: current.selectedVictoryMode,
+                                selectedSetupStyle = syncedOptions?.setupStyle ?: current.selectedSetupStyle,
+                                revisedStaticSetup = syncedOptions?.revisedStaticSetup ?: current.revisedStaticSetup,
+                                troopLimitMode = syncedOptions?.troopLimitMode ?: current.troopLimitMode,
+                                selectedBotDifficulty = syncedOptions?.botDifficulty ?: current.selectedBotDifficulty,
                             )
                         }
                     }
@@ -1081,6 +1142,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         roster = snapshot,
                         voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
                         prepEnabled = _uiState.value.preparationStageEnabled,
+                        riskOptionsJson = RiskStateCodec.optionsToJson(_uiState.value.currentMatchOptions()),
                     )
                     if (hadPrep) {
                         nearbyManager.broadcastPreparationState(
@@ -1178,19 +1240,31 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         if (room.hostUid != uid || room.gameId != GameCatalog.RISK_ID || room.status != "LOBBY") return
-        val seats = overrideSeats ?: room.roster
+        val seats = PlayerNameUtils.deduplicateNames(
+            items = overrideSeats ?: room.roster,
+            nameSelector = { it.name },
+            fallbackPrefix = "Commander",
+            updater = { seat, finalName -> seat.copy(name = finalName) },
+        )
         if (seats.size !in 2..6) {
             postBanner("Need 2 to 6 commanders in the online lobby to start Risk.")
             return
         }
         if (!isStartingOnlineMatch.compareAndSet(false, true)) return
+        val baseOptions = if (room.hasExplicitRiskOptions()) {
+            room.riskMatchOptions()
+        } else {
+            _uiState.value.currentMatchOptions().copy(victoryMode = victoryMode).normalized()
+        }
         val state = RiskEngine.createNewMatch(
             seats = seats,
             mode = GameMode.ONLINE,
-            victoryMode = victoryMode,
-            setupStyle = RiskSetupStyle.AUTO_DEAL,
-            defaultBotDifficulty = _uiState.value.selectedBotDifficulty,
+            victoryMode = baseOptions.victoryMode,
+            setupStyle = baseOptions.setupStyle,
+            defaultBotDifficulty = baseOptions.botDifficulty,
             sessionId = room.roomCode,
+            revisedStaticSetup = baseOptions.revisedStaticSetup,
+            troopLimitPerPlayer = baseOptions.troopLimitPerPlayer,
         )
         val rawMap = RiskStateCodec.encodeStateToFirestoreMap(state)
         latestOnlineRoom = room
@@ -1336,7 +1410,12 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             when (actionType) {
                 RiskActionTypes.HEARTBEAT -> {
                     onlineMemberLastSeenMs[env.senderUid] = nowMs
-                    val patched = RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    val seat = latest.playerById(env.senderUid)
+                    val patched = if (seat != null && seat.isBot && (seat.originalHumanSeat || seat.replacedByBotReason != null)) {
+                        RiskEngine.reclaimSeatFromBot(latest, env.senderUid)
+                    } else {
+                        RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    }
                     if (patched.revision != latest.revision) {
                         latest = patched
                         seatStateChanged = true
@@ -1360,7 +1439,12 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 else -> {
                     onlineMemberLastSeenMs[env.senderUid] = nowMs
-                    val reconnected = RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    val seat = latest.playerById(env.senderUid)
+                    val reconnected = if (seat != null && seat.isBot && (seat.originalHumanSeat || seat.replacedByBotReason != null)) {
+                        RiskEngine.reclaimSeatFromBot(latest, env.senderUid)
+                    } else {
+                        RiskEngine.markPlayerReconnected(latest, env.senderUid)
+                    }
                     if (reconnected.revision != latest.revision) {
                         latest = reconnected
                         seatStateChanged = true
@@ -1467,7 +1551,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
             RiskPhase.REINFORCE -> {
-                if (!state.isRevisedMode() && active.cards.size >= RiskEngine.MAX_HAND_BEFORE_FORCED_TRADE) {
+                if (RiskEngine.mustForceCardTrade(state, active)) {
                     _uiState.update { it.copy(showCardsSheet = true) }
                     postBanner("5+ War Cards held — trade a set first!")
                     return

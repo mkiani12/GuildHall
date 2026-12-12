@@ -1,0 +1,817 @@
+package com.example.games.deadofwinter.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.core.audio.rememberBoardHaptics
+import com.example.core.profile.PixelAvatarMedallion
+import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.DeadOfWinterPalette
+import com.example.core.theme.ImperialJade
+import com.example.core.theme.IvoryCardSurface
+import com.example.core.ui.BeveledLacquerCtaButton
+import com.example.core.ui.GuildTopHudMenuButton
+import com.example.core.ui.guildNavBarSafePadding
+import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.model.DowModule
+import com.example.games.deadofwinter.model.DowPhase
+import com.example.games.deadofwinter.model.DowPlayerState
+import com.example.games.deadofwinter.ui.DowStrings
+
+enum class DowDeckTab { SURVIVORS, HAND, OBJECTIVES, TABLE }
+
+/**
+ * Unified GuildHall Light/Dark top HUD bar displaying Colony telemetry, live Colony Morale Meter
+ * (with survivor health status and active crisis resolution delta), active turn badge,
+ * optional Online Room Chat button, and standardized [GuildTopHudMenuButton].
+ */
+@Composable
+fun DowTopTelemetryHud(
+    state: DowGameState,
+    strings: DowStrings,
+    soundEnabled: Boolean,
+    showChatButton: Boolean,
+    unreadChatCount: Int,
+    onBackPressed: () -> Unit,
+    onToggleSound: () -> Unit,
+    onOpenChat: () -> Unit,
+    onOpenArchive: () -> Unit,
+    onOpenMatchMenu: () -> Unit = onOpenArchive,
+    onTapCrisis: () -> Unit = {},
+    onOpenCrisisLog: () -> Unit = {},
+) {
+    val ledgerCount = state.crisisHistory.size + state.moraleHistory.size
+    val activePlayer = state.activePlayer()
+    val phaseLabel = when (state.phaseEnum()) {
+        DowPhase.PLAYER_TURNS -> activePlayer?.name ?: strings.turn
+        DowPhase.COLONY_PHASE -> strings.colonyPhase
+        DowPhase.GAME_OVER -> strings.gameOver
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+        shadowElevation = 6.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                IconButton(
+                    onClick = onBackPressed,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("dow_hud_back_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = strings.back,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${strings.roundsLeft(state.round, state.maxRounds)} · $phaseLabel",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                // Compact Food & Waste Pills right on the header row for zero vertical bloat
+                DowTokenPill(
+                    icon = Icons.Default.Restaurant,
+                    labelText = strings.food,
+                    valueText = strings.digit(state.colony.food),
+                    tint = DeadOfWinterPalette.SymbolFood,
+                    contentDescription = strings.food,
+                )
+                DowTokenPill(
+                    icon = Icons.Default.DeleteOutline,
+                    labelText = strings.waste,
+                    valueText = "${strings.digit(state.colony.waste.size)}/10",
+                    tint = if (state.colony.waste.size >= 8) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WasteMoss,
+                    contentDescription = strings.waste,
+                )
+
+                if (showChatButton) {
+                    IconButton(
+                        onClick = onOpenChat,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("dow_hud_chat_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChatBubbleOutline,
+                            contentDescription = "Chat",
+                            tint = if (unreadChatCount > 0) BurnishedGold else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                // Dedicated Crisis & Morale Resolution Log button
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    IconButton(
+                        onClick = onOpenCrisisLog,
+                        modifier = Modifier.testTag("dow_hud_crisis_log_btn"),
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (ledgerCount > 0) {
+                                    Badge(
+                                        containerColor = DeadOfWinterPalette.CrisisHeaderCrimson,
+                                        contentColor = IvoryCardSurface,
+                                    ) {
+                                        Text(strings.digit(ledgerCount.coerceAtMost(99)))
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = strings.t("Crisis Resolution Log", "دفترچه بحران و روحیه"),
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                }
+
+                GuildTopHudMenuButton(
+                    onClick = onOpenMatchMenu,
+                    badgeCount = if (showChatButton) unreadChatCount else 0,
+                    testTag = "guild_match_menu_btn",
+                )
+            }
+
+            // Visual Live Colony Morale Meter (Animated Fill + Pulse Glow + Floating Delta + Log Tap)
+            DowTopMoraleMeter(
+                state = state,
+                strings = strings,
+                onTapCrisis = onTapCrisis,
+                onTapMoraleLog = onOpenCrisisLog,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Tactile Survivor, Action Dice, Hand & Objectives Command Deck.
+ * Renders cleanly at the bottom on Compact phones or as a side panel on Medium/Expanded tablets.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DowCommandDeckPanel(
+    state: DowGameState,
+    viewer: DowPlayerState?,
+    isMyTurn: Boolean,
+    selectedSurvivorId: String?,
+    selectedDieIndex: Int,
+    selectedCardIds: List<String>,
+    canHostKick: Boolean,
+    strings: DowStrings,
+    onSelectDie: (Int) -> Unit,
+    onSelectSurvivor: (String) -> Unit,
+    onToggleCard: (String) -> Unit,
+    onAttackZombie: () -> Unit,
+    onSearch: (Int) -> Unit,
+    onBarricade: () -> Unit,
+    onCleanWaste: () -> Unit,
+    onUseAbility: (String) -> Unit,
+    onPlayItem: (String) -> Unit,
+    onAddSelectedToCrisis: () -> Unit,
+    onSpendFood: (Int, Int) -> Unit,
+    onBuildImprovement: () -> Unit,
+    onContainRaxxon: () -> Unit,
+    onVoteToExile: (String) -> Unit,
+    onKickPlayer: (String) -> Unit,
+    onEndTurn: () -> Unit,
+    onResolveColonyPhase: () -> Unit,
+    modifier: Modifier = Modifier,
+    externalTab: DowDeckTab? = null,
+    onTabSelected: ((DowDeckTab) -> Unit)? = null,
+    externalTrayExpanded: Boolean? = null,
+    onTrayExpandedChange: ((Boolean) -> Unit)? = null,
+    onOpenCrisisOverlay: () -> Unit = {},
+    onOpenBetrayerPanel: () -> Unit = {},
+) {
+    val haptics = rememberBoardHaptics()
+    var internalTab by remember { mutableStateOf(DowDeckTab.SURVIVORS) }
+    var internalTrayExpanded by remember { mutableStateOf(true) }
+    val trayExpanded = externalTrayExpanded ?: internalTrayExpanded
+    val setTrayExpanded: (Boolean) -> Unit = { expanded ->
+        internalTrayExpanded = expanded
+        onTrayExpandedChange?.invoke(expanded)
+    }
+    val activeTab = externalTab ?: internalTab
+    val setActiveTab: (DowDeckTab) -> Unit = { next ->
+        internalTab = next
+        setTrayExpanded(true)
+        onTabSelected?.invoke(next)
+    }
+    val selectedDieVal = viewer?.unusedDice?.getOrNull(selectedDieIndex)
+    val selectedSurvivor = viewer?.survivorById(selectedSurvivorId) ?: viewer?.livingSurvivors()?.firstOrNull()
+    val selectedDef = selectedSurvivor?.let { state.survivorCard(it.cardId) }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.5f)),
+        shadowElevation = 10.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .guildNavBarSafePadding()
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            // 1. ACTION DICE TRAY + END TURN / COLONY PHASE CTA
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.phaseEnum() == DowPhase.COLONY_PHASE) {
+                    BeveledLacquerCtaButton(
+                        onClick = {
+                            haptics.milestoneConfirm()
+                            onResolveColonyPhase()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("dow_resolve_colony_phase_btn"),
+                    ) {
+                        Text(
+                            text = strings.resolveColonyPhase,
+                            color = IvoryCardSurface,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                } else {
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                    ) {
+                        val unused = viewer?.unusedDice.orEmpty()
+                        if (unused.isEmpty()) {
+                            item {
+                                Text(
+                                    text = if (isMyTurn) strings.t("All Action Dice spent", "همه تاس‌های اقدام مصرف شدند")
+                                    else strings.t("Waiting for ${state.activePlayer()?.name ?: "turn"}...", "منتظر نوبت ${state.activePlayer()?.name ?: ""}..."),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            }
+                        } else {
+                            itemsIndexed(unused) { idx, dieValue ->
+                                DowPhysicalActionDie(
+                                    value = dieValue,
+                                    selected = idx == selectedDieIndex,
+                                    enabled = isMyTurn,
+                                    testTagName = "dow_action_die_$idx",
+                                    onClick = {
+                                        haptics.diceRoll()
+                                        onSelectDie(if (selectedDieIndex == idx) -1 else idx)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    BeveledLacquerCtaButton(
+                        onClick = {
+                            haptics.cardTap()
+                            onEndTurn()
+                        },
+                        enabled = isMyTurn,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("dow_end_turn_btn"),
+                        contentPaddingHorizontal = 12.dp,
+                    ) {
+                        Icon(Icons.Default.SkipNext, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = strings.endTurn,
+                            color = IvoryCardSurface,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            haptics.cardTap()
+                            setTrayExpanded(!trayExpanded)
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("dow_command_deck_toggle_btn"),
+                    ) {
+                        Icon(
+                            imageVector = if (trayExpanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                            contentDescription = if (trayExpanded) {
+                                strings.t("Collapse command tray", "بستن پنل دستور")
+                            } else {
+                                strings.t("Expand command tray", "باز کردن پنل دستور")
+                            },
+                            tint = BurnishedGold,
+                        )
+                    }
+                }
+            }
+
+            // 2. TAB SWITCHER
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilterChip(
+                    selected = trayExpanded && activeTab == DowDeckTab.SURVIVORS,
+                    onClick = { setActiveTab(DowDeckTab.SURVIVORS) },
+                    label = { Text(strings.survivors, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.weight(1f).testTag("dow_tab_survivors"),
+                )
+                FilterChip(
+                    selected = trayExpanded && activeTab == DowDeckTab.HAND,
+                    onClick = { setActiveTab(DowDeckTab.HAND) },
+                    label = {
+                        Text(
+                            "${strings.hand} (${strings.digit(viewer?.hand?.size ?: 0)})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    modifier = Modifier.weight(1f).testTag("dow_tab_hand"),
+                )
+                FilterChip(
+                    selected = trayExpanded && activeTab == DowDeckTab.OBJECTIVES,
+                    onClick = { setActiveTab(DowDeckTab.OBJECTIVES) },
+                    label = { Text(strings.crisis, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.weight(1f).testTag("dow_tab_objectives"),
+                )
+                FilterChip(
+                    selected = trayExpanded && activeTab == DowDeckTab.TABLE,
+                    onClick = { setActiveTab(DowDeckTab.TABLE) },
+                    label = { Text(strings.log, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.weight(1f).testTag("dow_tab_table"),
+                )
+                DowHelpTip(
+                    textEn = "Survivors shows your living roster and die actions; Hand holds item cards; Crisis opens the current crisis; Log is the shared table chronicle.",
+                    textFa = "بازمانده‌ها فهرست زنده و اقدام‌های تاس را نشان می‌دهد؛ دست کارت‌های کالا را دارد؛ بحران بحران فعلی را باز می‌کند؛ گزارش تاریخچه مشترک میز است.",
+                    strings = strings,
+                    testTag = "dow_footer_help_tip",
+                )
+            }
+
+            // 3. COLLAPSIBLE TAB CONTENT
+            AnimatedVisibility(
+                visible = trayExpanded,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            when (activeTab) {
+                DowDeckTab.SURVIVORS -> {
+                    val living = viewer?.livingSurvivors().orEmpty()
+                    if (living.isNotEmpty()) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                        ) {
+                            items(living, key = { it.instanceId }) { surv ->
+                                val def = state.survivorCard(surv.cardId) ?: return@items
+                                DowPhysicalSurvivorCard(
+                                    survivor = surv,
+                                    def = def,
+                                    playerColorIndex = viewer?.colorIndex ?: 0,
+                                    selected = surv.instanceId == selectedSurvivor?.instanceId,
+                                    selectedDieValue = selectedDieVal,
+                                    strings = strings,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectSurvivor(surv.instanceId)
+                                    },
+                                )
+                            }
+                        }
+
+                        // Direct Die-Driven Action Bar for the Selected Survivor
+                        if (selectedSurvivor != null && selectedDef != null && isMyTurn) {
+                            val hasDie = selectedDieVal != null
+                            val canAttack = hasDie && selectedDieVal >= selectedDef.attack
+                            val canSearch = hasDie && selectedDieVal >= selectedDef.search && selectedSurvivor.locationId != DowBoard.COLONY_ID
+                            val atColony = selectedSurvivor.locationId == DowBoard.COLONY_ID
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Button(
+                                    onClick = onAttackZombie,
+                                    enabled = canAttack,
+                                    colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.BiohazardCrimson),
+                                    modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_attack_btn"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Default.Gavel, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("${strings.attack} (${strings.digit(selectedDef.attack)}+)", maxLines = 1)
+                                }
+                                Button(
+                                    onClick = { onSearch(0) },
+                                    enabled = canSearch,
+                                    colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.GlacierIceDeep),
+                                    modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_search_btn"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Default.Search, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("${strings.search} (${strings.digit(selectedDef.search)}+)", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = onBarricade,
+                                    enabled = hasDie,
+                                    modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_barricade_btn"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Default.Build, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.barricade, maxLines = 1)
+                                }
+                                if (atColony && state.colony.waste.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = onCleanWaste,
+                                        enabled = hasDie,
+                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_clean_waste_btn"),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Default.CleaningServices, null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.cleanWaste, maxLines = 1)
+                                    }
+                                }
+                                if (!selectedDef.passive && !selectedSurvivor.abilityUsedThisRound && selectedDef.abilityText.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = { onUseAbility(selectedSurvivor.instanceId) },
+                                        enabled = selectedDef.abilityCost == 0 || hasDie,
+                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_ability_btn"),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Default.Star, null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.ability, maxLines = 1)
+                                    }
+                                }
+                                if (state.colony.food > 0 && selectedDieVal != null && selectedDieVal < 6) {
+                                    OutlinedButton(
+                                        onClick = { onSpendFood(1, selectedDieIndex) },
+                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_spend_food_btn"),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Default.Restaurant, null, tint = DeadOfWinterPalette.SymbolFood, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("${strings.spendFood} (+1)", maxLines = 1)
+                                    }
+                                }
+                                if (atColony && state.settings.hasModule(DowModule.IMPROVEMENTS) && state.colony.improvements.any { !it.completed }) {
+                                    OutlinedButton(
+                                        onClick = onBuildImprovement,
+                                        enabled = selectedDieVal != null && selectedDieVal >= 3,
+                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_build_imp_btn"),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Default.Build, null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.buildImprovement, maxLines = 1)
+                                    }
+                                }
+                                val raxxon = state.raxxon
+                                if (raxxon != null && selectedSurvivor.locationId == DowBoard.RAXXON && raxxon.placedDice.size < 2) {
+                                    OutlinedButton(
+                                        onClick = onContainRaxxon,
+                                        enabled = selectedDieVal != null && selectedDieVal in raxxon.containmentCode,
+                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_contain_raxxon_btn"),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Default.Lock, null, tint = DeadOfWinterPalette.DespairViolet, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.containRaxxon, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                DowDeckTab.HAND -> {
+                    val hand = viewer?.hand.orEmpty()
+                    val crisisSymbols = state.currentCrisis()?.preventSymbols.orEmpty()
+                    if (hand.isEmpty()) {
+                        Text(
+                            text = strings.t("Your hand is empty — search outer locations to find supplies.", "دست شما خالی است — مکان‌های بیرونی را جست‌وجو کنید."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    } else {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                        ) {
+                            itemsIndexed(hand) { idx, itemId ->
+                                val item = DowContent.itemById(itemId) ?: return@itemsIndexed
+                                val matches = item.symbols.any { it in crisisSymbols }
+                                DowPhysicalItemCard(
+                                    item = item,
+                                    selected = itemId in selectedCardIds,
+                                    matchesCrisis = matches,
+                                    strings = strings,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onToggleCard(itemId)
+                                    },
+                                )
+                            }
+                        }
+                        if (isMyTurn && selectedCardIds.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = { onPlayItem(selectedCardIds.first()) },
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("dow_play_item_btn"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
+                                ) {
+                                    Text(strings.playItem, maxLines = 1)
+                                }
+                                Button(
+                                    onClick = onAddSelectedToCrisis,
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("dow_add_crisis_btn"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.CrisisHeaderCrimson),
+                                ) {
+                                    Text("${strings.addToCrisis} (${strings.digit(selectedCardIds.size)})", maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                DowDeckTab.OBJECTIVES -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val mainEval = DowEngine.evaluateMainObjective(state)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "${strings.objective}: ${if (strings.isPersian) mainEval.objective.titleFa else mainEval.objective.titleEn} (${strings.ratio(mainEval.progress, mainEval.target)})",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = if (strings.isPersian) mainEval.objective.goal.descriptionFa else mainEval.objective.goal.descriptionEn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        state.currentCrisis()?.let { crisis ->
+                            DowPhysicalCrisisCard(
+                                crisis = crisis,
+                                contributedCount = state.crisisContributions.sumOf { it.itemIds.size },
+                                requiredCount = DowEngine.crisisNeeded(state),
+                                strings = strings,
+                            )
+                            OutlinedButton(
+                                onClick = onOpenCrisisOverlay,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
+                                    .testTag("dow_open_crisis_board_btn"),
+                                border = BorderStroke(1.2.dp, DeadOfWinterPalette.CrisisHeaderCrimson),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = DeadOfWinterPalette.CrisisHeaderCrimson,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = strings.t("Open Parchment Crisis Board", "گشودن تابلو بحران"),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        viewer?.let { p ->
+                            DowHiddenObjectiveFlipCard(
+                                state = state,
+                                viewer = p,
+                                strings = strings,
+                                onOpenBetrayerPanel = onOpenBetrayerPanel,
+                            )
+                        }
+                    }
+                }
+
+                DowDeckTab.TABLE -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 210.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        state.players.forEach { player ->
+                            val isActive = state.activePlayer()?.id == player.id
+                            val canExile = isMyTurn && viewer != null && player.id != viewer.id &&
+                                !player.isExiled && !player.isEliminated && !viewer.votedThisTurn && state.isBetrayalEnabled()
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                border = BorderStroke(
+                                    width = if (isActive) 1.5.dp else 1.dp,
+                                    color = if (isActive) BurnishedGold else MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    PixelAvatarMedallion(
+                                        avatarId = player.avatarId,
+                                        ringColor = DeadOfWinterPalette.standeeColor(player.colorIndex),
+                                        size = 34.dp,
+                                        isActive = isActive,
+                                        isBot = player.isBot,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = player.name + if (player.isExiled) " (${strings.exile})" else "",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${strings.survivors}: ${strings.digit(player.livingSurvivors().size)} · ${strings.hand}: ${strings.digit(player.hand.size)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (canExile) {
+                                        OutlinedButton(
+                                            onClick = { onVoteToExile(player.id) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.testTag("dow_exile_btn_${player.id}"),
+                                        ) {
+                                            Text(strings.exile, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    if (canHostKick && !player.isBot && player.disconnectedAtEpochMs != null) {
+                                        OutlinedButton(
+                                            onClick = { onKickPlayer(player.id) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(strings.t("Bot", "ربات"), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Recent Field Log Entries
+                        state.log.takeLast(5).reversed().forEach { entry ->
+                            if (entry.privateToPlayerId == null || entry.privateToPlayerId == viewer?.id) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Default.Warning, null, tint = BurnishedGold, modifier = Modifier.size(13.dp))
+                                    Text(
+                                        text = "R${strings.digit(entry.round)} · ${entry.summary}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+                }
+            }
+        }
+    }
+}

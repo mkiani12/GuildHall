@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -95,6 +96,7 @@ enum class MarsDeckCategoryFilter {
     ACTIVE_BLUE,
     AUTOMATED_GREEN,
     EVENT_RED,
+    PRELUDE_PINK,
 }
 
 /**
@@ -115,7 +117,11 @@ object MarsProjectDeckHelper {
                 if (state.deckIds.isNotEmpty()) {
                     state.deckIds.mapNotNull { MarsCardCatalog.get(it) }.sortedBy { it.number }
                 } else {
-                    MarsCardCatalog.deckForRuleset(state.corporateEra).sortedBy { it.number }
+                    MarsCardCatalog.deckForRuleset(
+                        state.corporateEra,
+                        state.preludeEnabled,
+                        state.bonusExpansionsEnabled,
+                    ).sortedBy { it.number }
                 }
             }
             MarsDeckPileSource.DISCARD_PILE -> {
@@ -132,6 +138,7 @@ object MarsProjectDeckHelper {
             MarsDeckCategoryFilter.ACTIVE_BLUE -> raw.filter { it.category == MarsCardCategory.ACTIVE_BLUE }
             MarsDeckCategoryFilter.AUTOMATED_GREEN -> raw.filter { it.category == MarsCardCategory.AUTOMATED_GREEN }
             MarsDeckCategoryFilter.EVENT_RED -> raw.filter { it.category == MarsCardCategory.EVENT_RED }
+            MarsDeckCategoryFilter.PRELUDE_PINK -> raw.filter { it.category == MarsCardCategory.PRELUDE_PINK }
         }
     }
 }
@@ -170,14 +177,17 @@ fun MarsProjectDeckDialog(
         viewingPlayer.playedCardIds,
         viewingPlayer.playedEventIds,
         state.corporateEra,
+        state.preludeEnabled,
+        state.bonusExpansionsEnabled,
         source,
         categoryFilter,
     ) {
         MarsProjectDeckHelper.resolveCards(state, viewingPlayer, source, categoryFilter)
     }
 
-    val drawCount = remember(state.deckIds, state.corporateEra) {
-        if (state.deckIds.isNotEmpty()) state.deckIds.size else MarsCardCatalog.deckForRuleset(state.corporateEra).size
+    val drawCount = remember(state.deckIds, state.corporateEra, state.preludeEnabled, state.bonusExpansionsEnabled) {
+        if (state.deckIds.isNotEmpty()) state.deckIds.size
+        else MarsCardCatalog.deckForRuleset(state.corporateEra, state.preludeEnabled, state.bonusExpansionsEnabled).size
     }
     val discardCount = state.discardIds.size
     val myCardsCount = remember(viewingPlayer.handCardIds, viewingPlayer.playedCardIds, viewingPlayer.playedEventIds) {
@@ -305,9 +315,8 @@ fun MarsProjectDeckDialog(
         }
     }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -352,7 +361,7 @@ fun MarsProjectDeckDialog(
                         if (source == MarsDeckPileSource.DRAW_DECK) {
                             Text(
                                 text = strings.deckOrderNote,
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.5.sp,
                                 color = MarsTokens.TrackCopperSheen,
                                 maxLines = 1,
@@ -368,7 +377,7 @@ fun MarsProjectDeckDialog(
                         val counterText = if (cards.isEmpty()) "0 / 0" else "${safeIndex + 1} / ${cards.size}"
                         Text(
                             text = counterText,
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.ParchmentEdgeHighlight,
@@ -380,9 +389,12 @@ fun MarsProjectDeckDialog(
                         )
                     }
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = {
+                            haptics.cardTap()
+                            onDismiss()
+                        },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(48.dp)
                             .testTag("mars_deck_close_btn"),
                     ) {
                         Icon(
@@ -431,7 +443,7 @@ fun MarsProjectDeckDialog(
                             ) {
                                 Text(
                                     text = label,
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (selected) MarsTokens.ParchmentEdgeHighlight else MaterialTheme.colorScheme.onSurface,
@@ -456,6 +468,7 @@ fun MarsProjectDeckDialog(
                             MarsDeckCategoryFilter.ACTIVE_BLUE to MarsTokens.categoryLabel(MarsCardCategory.ACTIVE_BLUE, strings.isPersian),
                             MarsDeckCategoryFilter.AUTOMATED_GREEN to MarsTokens.categoryLabel(MarsCardCategory.AUTOMATED_GREEN, strings.isPersian),
                             MarsDeckCategoryFilter.EVENT_RED to MarsTokens.categoryLabel(MarsCardCategory.EVENT_RED, strings.isPersian),
+                            MarsDeckCategoryFilter.PRELUDE_PINK to MarsTokens.categoryLabel(MarsCardCategory.PRELUDE_PINK, strings.isPersian),
                         )
                         filters.forEach { (filter, label) ->
                             val selected = categoryFilter == filter
@@ -464,6 +477,7 @@ fun MarsProjectDeckDialog(
                                 MarsDeckCategoryFilter.ACTIVE_BLUE -> MarsTokens.CardActiveBlue
                                 MarsDeckCategoryFilter.AUTOMATED_GREEN -> MarsTokens.CardAutomatedGreen
                                 MarsDeckCategoryFilter.EVENT_RED -> MarsTokens.CardEventRed
+                                MarsDeckCategoryFilter.PRELUDE_PINK -> MarsTokens.CardPreludePink
                             }
                             Surface(
                                 onClick = {
@@ -488,7 +502,7 @@ fun MarsProjectDeckDialog(
                                     )
                                     Text(
                                         text = label,
-                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,

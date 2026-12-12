@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -83,12 +84,12 @@ fun DrawScope.drawAmbientSteamVent(
 ) {
     // Subtle dark cast-iron street grate flush on the asphalt
     drawCircle(
-        color = Color(0x99232427),
+        color = ChinatownPalette.Alpha99Charcoal_99232427,
         radius = baseRadius * 0.42f,
         center = ventCenter,
     )
     drawCircle(
-        color = Color(0x668C857B),
+        color = ChinatownPalette.Alpha66Sepia_668C857B,
         radius = baseRadius * 0.42f,
         center = ventCenter,
         style = Stroke(width = (baseRadius * 0.065f).coerceAtLeast(0.8f)),
@@ -98,7 +99,7 @@ fun DrawScope.drawAmbientSteamVent(
     for (i in -1..1) {
         val yOff = i * baseRadius * 0.12f
         drawLine(
-            color = Color(0x88151517),
+            color = ChinatownPalette.Alpha88Charcoal_88151517,
             start = Offset(ventCenter.x - slitHalf, ventCenter.y + yOff),
             end = Offset(ventCenter.x + slitHalf, ventCenter.y + yOff),
             strokeWidth = (baseRadius * 0.055f).coerceAtLeast(0.7f),
@@ -127,8 +128,8 @@ fun DrawScope.drawAmbientSteamVent(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFFFF8EC).copy(alpha = alpha),
-                    Color(0xFFE7DFD0).copy(alpha = alpha * 0.50f),
+                    ChinatownPalette.Ivory_FFFFF8EC.copy(alpha = alpha),
+                    ChinatownPalette.Ivory_FFE7DFD0.copy(alpha = alpha * 0.50f),
                     Color.Transparent,
                 ),
                 center = puffCenter,
@@ -164,7 +165,7 @@ fun DrawScope.drawFlickeringLanternGarland(
     }
     drawPath(
         path = wirePath,
-        color = Color(0xB3261612),
+        color = ChinatownPalette.AlphaB3Mahogany_B3261612,
         style = Stroke(width = 1.25f),
     )
 
@@ -185,8 +186,8 @@ fun DrawScope.drawFlickeringLanternGarland(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFFFCA6B).copy(alpha = 0.52f * flicker),
-                    Color(0xFFFF7A3D).copy(alpha = 0.22f * flicker),
+                    ChinatownPalette.Amber_FFFFCA6B.copy(alpha = 0.52f * flicker),
+                    ChinatownPalette.Amber_FFFF7A3D.copy(alpha = 0.22f * flicker),
                     Color.Transparent,
                 ),
                 center = center,
@@ -209,7 +210,7 @@ fun DrawScope.drawFlickeringLanternGarland(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFE0342A),
+                    ChinatownPalette.Crimson_FFE0342A,
                     LacquerRed,
                 ),
                 center = Offset(center.x, center.y - lanternRadius * 0.15f),
@@ -243,7 +244,7 @@ fun DrawScope.drawFountainRipples(
         val alpha = (sin(life * PI.toFloat()) * 0.42f).coerceIn(0f, 0.42f)
         val radius = basinRadius * (0.24f + life * 0.72f)
         drawCircle(
-            color = Color(0xFFD9FFF9).copy(alpha = alpha),
+            color = ChinatownPalette.Teal_FFD9FFF9.copy(alpha = alpha),
             radius = radius,
             center = center,
             style = Stroke(width = (basinRadius * 0.075f).coerceAtLeast(0.9f)),
@@ -252,7 +253,7 @@ fun DrawScope.drawFountainRipples(
     // Subtle shimmering center spray glint
     val glintAlpha = 0.45f + 0.35f * sin(TAU * 4f * slowProgress)
     drawCircle(
-        color = Color(0xFFEFFFFD).copy(alpha = glintAlpha),
+        color = ChinatownPalette.Ivory_FFEFFFFD.copy(alpha = glintAlpha),
         radius = basinRadius * 0.18f,
         center = center,
     )
@@ -304,7 +305,7 @@ fun DrawScope.drawCruisingMiniTaxi(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFFFFE59A).copy(alpha = 0.28f * edgeAlpha * headShimmer),
+                ChinatownPalette.Gold_FFFFE59A.copy(alpha = 0.28f * edgeAlpha * headShimmer),
                 Color.Transparent,
             ),
             center = headCenter,
@@ -323,7 +324,7 @@ fun DrawScope.drawCruisingMiniTaxi(
     )
     // Yellow cab body
     drawRoundRect(
-        color = Color(0xFFF2BC38).copy(alpha = edgeAlpha),
+        color = ChinatownPalette.Gold_FFF2BC38.copy(alpha = edgeAlpha),
         topLeft = tl,
         size = Size(w, h),
         cornerRadius = cr,
@@ -332,13 +333,13 @@ fun DrawScope.drawCruisingMiniTaxi(
     val cabW = if (vertical) w * 0.72f else w * 0.46f
     val cabH = if (vertical) h * 0.46f else h * 0.72f
     drawRoundRect(
-        color = Color(0xFF39424A).copy(alpha = edgeAlpha),
+        color = ChinatownPalette.Navy_FF39424A.copy(alpha = edgeAlpha),
         topLeft = Offset(center.x - cabW / 2f, center.y - cabH / 2f),
         size = Size(cabW, cabH),
         cornerRadius = CornerRadius(2f, 2f),
     )
     drawRoundRect(
-        color = Color(0xFFDC9E1F).copy(alpha = edgeAlpha),
+        color = ChinatownPalette.Amber_FFDC9E1F.copy(alpha = edgeAlpha),
         topLeft = Offset(center.x - cabW * 0.32f, center.y - cabH * 0.32f),
         size = Size(cabW * 0.64f, cabH * 0.64f),
         cornerRadius = CornerRadius(1.5f, 1.5f),

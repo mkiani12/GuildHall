@@ -8,6 +8,7 @@ import com.example.games.chinatown.viewmodel.GameSessionViewModel
 import com.google.firebase.FirebaseApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -22,7 +23,12 @@ class ExampleRobolectricTest {
     fun `read string from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("GuildHall", appName)
+        val expectedName = if (BuildConfig.DEBUG) "GuildHall Dev" else "GuildHall"
+        assertEquals(expectedName, appName)
+        if (BuildConfig.DEBUG) {
+            assertTrue(BuildConfig.APPLICATION_ID.endsWith(".debug"))
+            assertTrue(BuildConfig.VERSION_NAME.endsWith("-dev"))
+        }
     }
 
     @Test

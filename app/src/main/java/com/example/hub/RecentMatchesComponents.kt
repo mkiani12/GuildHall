@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -358,9 +359,8 @@ fun RecentMatchesDialog(
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -618,7 +618,7 @@ fun LocalMatchHistoryRow(
                         )
                     }
                     Text(
-                        text = "${strings.digits(record.completedBusinesses)} ${strings.completedShopsUnit}",
+                        text = strings.matchHistorySubtext(record.gameId, record.completedBusinesses),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -633,7 +633,7 @@ fun LocalMatchHistoryRow(
             }
 
             Text(
-                text = strings.formatUsd(record.finalCash),
+                text = strings.matchHistoryScoreHeadline(record.gameId, record.completedBusinesses, record.finalCash),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.secondary,
             )

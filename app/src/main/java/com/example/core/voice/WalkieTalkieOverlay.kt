@@ -1,5 +1,6 @@
 package com.example.core.voice
 
+import com.example.core.theme.HubPalette
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,6 +24,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +68,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -368,7 +371,7 @@ fun WalkieTalkieFloatingOverlay(
                             fontWeight = FontWeight.ExtraBold,
                         ),
                         color = if (health.isStale || health.quality == WalkieSignalQuality.POOR) {
-                            Color(0xFFFFB4AB)
+                            HubPalette.Crimson_FFFFB4AB
                         } else {
                             IvoryCardSurface
                         },
@@ -517,24 +520,31 @@ fun WalkieTalkieFloatingOverlay(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.widthIn(max = 140.dp),
                             )
-                            Surface(
-                                onClick = {
-                                    haptics.cardTap()
-                                    onCancelOutgoingCall()
-                                },
-                                shape = CircleShape,
-                                color = LacquerRed,
+                            Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .semantics { contentDescription = strings.cancelLabel }
+                                    .clickable {
+                                        haptics.cardTap()
+                                        onCancelOutgoingCall()
+                                    }
                                     .testTag("walkie_cancel_ring_pill_button"),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = strings.cancelLabel,
-                                        tint = IvoryCardSurface,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = LacquerRed,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = strings.cancelLabel,
+                                            tint = IvoryCardSurface,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -598,24 +608,31 @@ fun WalkieTalkieFloatingOverlay(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = 136.dp),
                                 )
-                                Surface(
-                                    onClick = {
-                                        haptics.cardTap()
-                                        onHangUpPrivateCall()
-                                    },
-                                    shape = CircleShape,
-                                    color = LacquerRed,
+                                Box(
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .semantics { contentDescription = strings.hangUpShort }
+                                        .clickable {
+                                            haptics.cardTap()
+                                            onHangUpPrivateCall()
+                                        }
                                         .testTag("walkie_quick_hangup_button"),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.CallEnd,
-                                            contentDescription = strings.hangUpShort,
-                                            tint = IvoryCardSurface,
-                                            modifier = Modifier.size(16.dp),
-                                        )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = LacquerRed,
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.CallEnd,
+                                                contentDescription = strings.hangUpShort,
+                                                tint = IvoryCardSurface,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -734,7 +751,7 @@ fun WalkieTalkieFloatingOverlay(
             isRingingIn -> ImperialJade
             isRingingOut -> BurnishedGoldBright
             isPrivate -> ImperialJade
-            uiState.isDeafened -> Color(0xFF7B8591)
+            uiState.isDeafened -> HubPalette.Cobalt_FF7B8591
             uiState.activeSpeakers.isNotEmpty() -> BurnishedGoldBright
             else -> BurnishedGold
         }
@@ -903,7 +920,7 @@ fun WalkieTalkieFloatingOverlay(
                     .background(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                if (uiState.isTransmitting) Color(0xFF5D1914) else Color(0xFF3E261B),
+                                if (uiState.isTransmitting) HubPalette.Mahogany_FF5D1914 else HubPalette.Amber_FF3E261B,
                                 MahoganyInk,
                             ),
                         ),
@@ -947,8 +964,8 @@ fun WalkieTalkieFloatingOverlay(
                     tint = when {
                         uiState.isTransmitting -> IvoryCardSurface
                         isRingingIn -> BurnishedGoldBright
-                        isPrivate -> Color(0xFFA7F3D0)
-                        uiState.isDeafened -> Color(0xFFB0BEC5)
+                        isPrivate -> HubPalette.Emerald_FFA7F3D0
+                        uiState.isDeafened -> HubPalette.Stone_FFB0BEC5
                         else -> BurnishedGoldBright
                     },
                     modifier = Modifier

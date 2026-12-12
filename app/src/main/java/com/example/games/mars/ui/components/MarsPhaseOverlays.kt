@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.components
 
+import com.example.core.theme.MarsPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -52,10 +54,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.audio.rememberBoardHaptics
+import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.OnLacquerRed
@@ -87,15 +92,21 @@ import com.example.games.mars.ui.theme.MarsTokens
 fun MarsCorpSelectionOverlay(
     player: MarsPlayerState,
     strings: MarsStringBundle,
-    onConfirm: (corpId: String, keptCardIds: List<String>) -> Unit,
+    onConfirm: (corpId: String, keptCardIds: List<String>, preludeIds: List<String>) -> Unit,
 ) {
+    val haptics = rememberBoardHaptics()
     var selectedCorpId by remember(player.id) { mutableStateOf(player.offeredCorpIds.firstOrNull() ?: MarsCorpCatalog.BEGINNER) }
     var selectedCardIds by remember(player.id) { mutableStateOf(setOf<String>()) }
+    var selectedPreludeIds by remember(player.id) { mutableStateOf(setOf<String>()) }
 
     val corp = MarsCorpCatalog.get(selectedCorpId)
     val effectiveKept = if (corp.isBeginner) player.offeredCardIds.toSet() else selectedCardIds
     val totalCardCost = if (corp.isBeginner) 0 else effectiveKept.size * 3
     val remainingMc = corp.startingMc - totalCardCost
+    val hasPreludes = player.offeredPreludeIds.isNotEmpty()
+    val requiredPreludes = minOf(2, player.offeredPreludeIds.size)
+    val prelimReady = !hasPreludes || selectedPreludeIds.size == requiredPreludes
+    val canConfirm = remainingMc >= 0 && prelimReady
 
     TabletopAtmosphereBackground(
         modifier = Modifier
@@ -149,7 +160,7 @@ fun MarsCorpSelectionOverlay(
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = if (strings.isPersian) "بودجه شروع" else "START M€",
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 8.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -157,7 +168,7 @@ fun MarsCorpSelectionOverlay(
                                 )
                                 Text(
                                     text = "$remainingMc M€",
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Black,
                                     color = if (remainingMc >= 0) MarsTokens.uiAccentGold else MarsTokens.TempCoral,
@@ -174,7 +185,9 @@ fun MarsCorpSelectionOverlay(
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("mars_corp_select_list"),
             ) {
                 item {
                     SectionStepHeader(
@@ -193,7 +206,7 @@ fun MarsCorpSelectionOverlay(
                     Surface(
                         onClick = { selectedCorpId = cid },
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF1F222A),
+                        color = MarsPalette.Navy_FF1F222A,
                         border = BorderStroke(
                             width = if (isSel) 2.5.dp else 1.2.dp,
                             color = if (isSel) MarsTokens.CopperBright else accent.copy(alpha = 0.65f),
@@ -208,7 +221,7 @@ fun MarsCorpSelectionOverlay(
                                 .padding(3.dp)
                                 .clip(RoundedCornerShape(11.dp))
                                 .background(
-                                    Brush.verticalGradient(listOf(Color(0xFFF2ECE0), Color(0xFFDDD3C2))),
+                                    Brush.verticalGradient(listOf(MarsPalette.Ivory_FFF2ECE0, MarsPalette.Sepia_FFDDD3C2)),
                                 ),
                         ) {
                             // Corporation Gold/Faction Header Band
@@ -216,7 +229,7 @@ fun MarsCorpSelectionOverlay(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(
-                                        Brush.horizontalGradient(listOf(Color(0xFF1D222B), accent.copy(alpha = 0.85f))),
+                                        Brush.horizontalGradient(listOf(MarsPalette.Navy_FF1D222B, accent.copy(alpha = 0.85f))),
                                     )
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -237,7 +250,7 @@ fun MarsCorpSelectionOverlay(
                                         Icon(
                                             imageVector = if (isSel) Icons.Default.Check else Icons.Default.Business,
                                             contentDescription = null,
-                                            tint = if (isSel) Color(0xFF140B05) else Color.White,
+                                            tint = if (isSel) MarsPalette.Amber_FF140B05 else Color.White,
                                             modifier = Modifier.size(15.dp),
                                         )
                                     }
@@ -251,12 +264,17 @@ fun MarsCorpSelectionOverlay(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        val corpBadge = MarsTokens.corpExpansionBadge(c, strings.isPersian)
                                         Text(
-                                            text = if (strings.isPersian) "کارت شرکت" else "CORPORATION",
-                                            fontFamily = MarsTokens.TelemetryMono,
+                                            text = if (corpBadge != null) {
+                                                if (strings.isPersian) "شرکت $corpBadge" else "$corpBadge CORPORATION"
+                                            } else {
+                                                if (strings.isPersian) "کارت شرکت" else "CORPORATION"
+                                            },
+                                            fontFamily = MarsTokens.telemetryMonoFont(),
                                             fontSize = 8.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = MarsTokens.CopperBright,
+                                            color = if (corpBadge != null) MarsTokens.corpExpansionColor(c) else MarsTokens.CopperBright,
                                             maxLines = 1,
                                             softWrap = false,
                                         )
@@ -269,10 +287,10 @@ fun MarsCorpSelectionOverlay(
                                     ) {
                                         Text(
                                             text = if (strings.isPersian) "انتخاب شد" else "SELECTED",
-                                            fontFamily = MarsTokens.TelemetryMono,
+                                            fontFamily = MarsTokens.telemetryMonoFont(),
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Black,
-                                            color = Color(0xFF140B05),
+                                            color = MarsPalette.Amber_FF140B05,
                                             maxLines = 1,
                                             softWrap = false,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -292,17 +310,64 @@ fun MarsCorpSelectionOverlay(
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF1A1D22),
+                                    color = MarsPalette.Navy_FF1A1D22,
                                 )
                             }
                         }
                     }
                 }
 
+                if (hasPreludes) {
+                    item {
+                        Spacer(Modifier.height(6.dp))
+                        SectionStepHeader(
+                            stepNumber = "2",
+                            title = if (strings.isPersian) {
+                                "انتخاب ۲ کارت پیش‌درآمد (${selectedPreludeIds.size}/$requiredPreludes رایگان)"
+                            } else {
+                                "Choose $requiredPreludes Prelude Cards (${selectedPreludeIds.size}/$requiredPreludes Free)"
+                            },
+                            subtitle = if (strings.isPersian) {
+                                "۲ کارت از ۴ کارت پیش‌درآمد را رایگان برای شروع قوی‌تر انتخاب کنید"
+                            } else {
+                                "Pick $requiredPreludes of 4 Prelude cards for free — played right after setup"
+                            },
+                            isPersian = strings.isPersian,
+                        )
+                    }
+
+                    items(player.offeredPreludeIds, key = { "pre_$it" }) { pid ->
+                        val spec = MarsCardCatalog.get(pid) ?: return@items
+                        val isPicked = pid in selectedPreludeIds
+                        MarsWideSelectableCard(
+                            card = spec,
+                            effectiveCost = spec.cost,
+                            isSelected = isPicked,
+                            isPersian = strings.isPersian,
+                            strings = strings,
+                            badgeText = when {
+                                isPicked -> if (strings.isPersian) "انتخاب شد (پیش‌درآمد)" else "PRELUDE PICKED"
+                                else -> if (strings.isPersian) "لمس برای انتخاب پیش‌درآمد" else "TAP TO PICK PRELUDE"
+                            },
+                            onClick = {
+                                haptics.cardTap()
+                                selectedPreludeIds = if (isPicked) {
+                                    selectedPreludeIds - pid
+                                } else if (selectedPreludeIds.size < requiredPreludes) {
+                                    selectedPreludeIds + pid
+                                } else {
+                                    (selectedPreludeIds.drop(1) + pid).toSet()
+                                }
+                            },
+                            cardTestTag = "mars_prelude_option_$pid",
+                        )
+                    }
+                }
+
                 item {
                     Spacer(Modifier.height(6.dp))
                     SectionStepHeader(
-                        stepNumber = "2",
+                        stepNumber = if (hasPreludes) "3" else "2",
                         title = if (corp.isBeginner) {
                             if (strings.isPersian) "۱۰ کارت اولیه رایگان (شرکت آغازگر)" else "All 10 Starting Projects Included Free"
                         } else {
@@ -333,6 +398,7 @@ fun MarsCorpSelectionOverlay(
                         },
                         onClick = {
                             if (!corp.isBeginner) {
+                                haptics.cardTap()
                                 selectedCardIds = if (isKept) selectedCardIds - cid else selectedCardIds + cid
                             }
                         },
@@ -347,9 +413,12 @@ fun MarsCorpSelectionOverlay(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 BeveledLacquerCtaButton(
-                    onClick = { onConfirm(selectedCorpId, effectiveKept.toList()) },
-                    enabled = remainingMc >= 0,
-                    shimmer = remainingMc >= 0,
+                    onClick = {
+                        haptics.milestoneConfirm()
+                        onConfirm(selectedCorpId, effectiveKept.toList(), selectedPreludeIds.toList())
+                    },
+                    enabled = canConfirm,
+                    shimmer = canConfirm,
                     cornerRadius = 14.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -358,7 +427,15 @@ fun MarsCorpSelectionOverlay(
                 ) {
                     Icon(Icons.Default.RocketLaunch, contentDescription = null, tint = OnLacquerRed, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "${strings.confirmSelectionBtn} · $remainingMc M€",
+                        text = if (!prelimReady) {
+                            if (strings.isPersian) {
+                                "ابتدا $requiredPreludes پیش‌درآمد انتخاب کنید (${selectedPreludeIds.size}/$requiredPreludes)"
+                            } else {
+                                "Pick $requiredPreludes Preludes First (${selectedPreludeIds.size}/$requiredPreludes)"
+                            }
+                        } else {
+                            "${strings.confirmSelectionBtn} · $remainingMc M€"
+                        },
                         fontFamily = MarsTokens.displayFont(strings.isPersian),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -388,10 +465,22 @@ fun MarsResearchPhaseOverlay(
     onPickDraft: (String) -> Unit,
     onConfirmBuy: (List<String>) -> Unit,
     phaseOverrideStage: MarsTurnTrackerStage? = null,
+    onViewMap: (() -> Unit)? = null,
+    selectedDraftCardId: String? = null,
+    onSelectedDraftCardIdChange: ((String?) -> Unit)? = null,
+    selectedBuyCardIds: Set<String>? = null,
+    onSelectedBuyCardIdsChange: ((Set<String>) -> Unit)? = null,
 ) {
     val isDraft = state.phase == MarsPhase.MARS_RESEARCH_DRAFT
-    var pickedSingle by remember(player.id, player.draftPackIds) { mutableStateOf<String?>(null) }
-    var buySelection by remember(player.id, player.offeredCardIds) { mutableStateOf(setOf<String>()) }
+    var internalPickedSingle by remember(player.id, player.draftPackIds) { mutableStateOf<String?>(null) }
+    var internalBuySelection by remember(player.id, player.offeredCardIds) { mutableStateOf(setOf<String>()) }
+    val pickedSingle = if (onSelectedDraftCardIdChange != null) selectedDraftCardId else internalPickedSingle
+    val setPickedSingle: (String?) -> Unit = onSelectedDraftCardIdChange ?: { internalPickedSingle = it }
+    val buySelection = if (onSelectedBuyCardIdsChange != null) (selectedBuyCardIds ?: emptySet()) else internalBuySelection
+    val setBuySelection: (Set<String>) -> Unit = onSelectedBuyCardIdsChange ?: { internalBuySelection = it }
+    val selfDetailedVp = remember(state, player.id) {
+        MarsRulesEngine.calculateDetailedVpStandings(state).firstOrNull { it.summary.playerId == player.id }
+    }
     var isHandTrayExpanded by remember { mutableStateOf(true) }
     var selectedShelfTab by remember(player.id) { mutableIntStateOf(0) } // 0 = Hand & Draft, 1 = Played & Tags
     var inspectingCard by remember { mutableStateOf<MarsCardSpec?>(null) }
@@ -418,6 +507,7 @@ fun MarsResearchPhaseOverlay(
     var detailFocusPlayerId by remember { mutableStateOf<String?>(null) }
     var detailInitialTag by remember { mutableStateOf<MarsTag?>(null) }
     var showHistoryLogDialog by remember { mutableStateOf(false) }
+    val haptics = rememberBoardHaptics()
 
     val buyCost = buySelection.size * 3
     val canAffordBuy = MarsRulesEngine.maxBuyingPower(player, false, false) >= buyCost
@@ -507,6 +597,41 @@ fun MarsResearchPhaseOverlay(
                             )
                         }
 
+                        if (onViewMap != null) {
+                            Surface(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onViewMap()
+                                },
+                                shape = RoundedCornerShape(9.dp),
+                                color = BurnishedGold.copy(alpha = 0.18f),
+                                border = BorderStroke(1.2.dp, BurnishedGoldBright),
+                                modifier = Modifier.testTag("mars_research_view_map_btn"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Map,
+                                        contentDescription = strings.viewMapBtn,
+                                        tint = MarsTokens.uiAccentGold,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = strings.viewMapBtn,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = MarsTokens.uiAccentGold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+
                         // Official M€ Treasury Pill (Single-line non-wrapping badge)
                         Surface(
                             shape = RoundedCornerShape(9.dp),
@@ -521,7 +646,7 @@ fun MarsResearchPhaseOverlay(
                                 MarsOfficialResourceCube(type = MarsResourceType.MC, size = 17.dp)
                                 Text(
                                     text = "${player.resources.mc} M€",
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Black,
                                     color = MarsTokens.uiAccentGold,
@@ -556,6 +681,36 @@ fun MarsResearchPhaseOverlay(
                             icon = { MarsTrGlobeIcon(size = 13.dp) },
                             value = "TR ${player.tr}",
                         )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = BurnishedGold.copy(alpha = 0.20f),
+                            border = BorderStroke(0.9.dp, BurnishedGold),
+                            modifier = Modifier
+                                .semantics(mergeDescendants = true) {}
+                                .testTag("mars_draft_self_vp_badge"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = strings.vpSectionTitle,
+                                    tint = MarsTokens.uiAccentGold,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "${selfDetailedVp?.summary?.totalVp ?: player.tr} VP",
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = MarsTokens.uiAccentGold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                         if (rivals.isNotEmpty()) {
                             Surface(
                                 onClick = { isRivalsStripExpanded = !isRivalsStripExpanded },
@@ -580,7 +735,7 @@ fun MarsResearchPhaseOverlay(
                                     )
                                     Text(
                                         text = strings.draftRivalsBtn(rivals.size),
-                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = if (isRivalsStripExpanded) MarsTokens.ParchmentEdgeHighlight else MaterialTheme.colorScheme.onSurface,
@@ -622,7 +777,7 @@ fun MarsResearchPhaseOverlay(
                                 )
                                 Text(
                                     text = "${strings.cardsAndTagsBtn} (${selfSnapshot.totalPlayedCards})",
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -653,7 +808,7 @@ fun MarsResearchPhaseOverlay(
                                 )
                                 Text(
                                     text = strings.historyLogBtn,
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -733,7 +888,7 @@ fun MarsResearchPhaseOverlay(
                         } else {
                             if (strings.isPersian) "بسته پژوهشی (${cardsToShow.size} کارت · هرکدام ۳ M€)" else "RESEARCH PACK (${cardsToShow.size} CARDS · 3 M€ EACH)"
                         },
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                         color = MarsTokens.uiAccentGold,
@@ -748,7 +903,7 @@ fun MarsResearchPhaseOverlay(
                             } else {
                                 if (strings.isPersian) "۱ کارت انتخاب کنید" else "PICK 1"
                             },
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (pickedSingle != null) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -761,7 +916,9 @@ fun MarsResearchPhaseOverlay(
                 LazyColumn(
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("mars_research_cards_list"),
                 ) {
                     items(cardsToShow, key = { it }) { cid ->
                         val spec = MarsCardCatalog.get(cid) ?: return@items
@@ -780,9 +937,9 @@ fun MarsResearchPhaseOverlay(
                             },
                             onClick = {
                                 if (isDraft) {
-                                    pickedSingle = cid
+                                    setPickedSingle(cid)
                                 } else {
-                                    buySelection = if (cid in buySelection) buySelection - cid else buySelection + cid
+                                    setBuySelection(if (cid in buySelection) buySelection - cid else buySelection + cid)
                                 }
                             },
                         )
@@ -824,7 +981,7 @@ fun MarsResearchPhaseOverlay(
                         ) {
                             Text(
                                 text = if (strings.isPersian) "دست شما و درفت‌شده‌ها" else "YOUR HAND & DRAFTED",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Black,
                                 color = MarsTokens.uiAccentGold,
@@ -839,7 +996,7 @@ fun MarsResearchPhaseOverlay(
                             } else {
                                 "${player.handCardIds.size} Hand · ${player.draftPickedIds.size} Drafted"
                             },
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -857,7 +1014,7 @@ fun MarsResearchPhaseOverlay(
                             } else {
                                 if (strings.isPersian) "نمایش" else "Show"
                             },
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 9.sp,
                             color = MarsTokens.uiAccentGold,
                             maxLines = 1,
@@ -865,7 +1022,7 @@ fun MarsResearchPhaseOverlay(
                         )
                         Icon(
                             imageVector = if (isHandTrayExpanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                            contentDescription = "Toggle Hand Tray",
+                            contentDescription = strings.toggleHandTrayDesc,
                             tint = MarsTokens.uiAccentGold,
                             modifier = Modifier.size(16.dp),
                         )
@@ -901,7 +1058,7 @@ fun MarsResearchPhaseOverlay(
                                 ) {
                                     Text(
                                         text = "${strings.draftShelfHandTab} (${synergyCards.size})",
-                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Black,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -919,7 +1076,7 @@ fun MarsResearchPhaseOverlay(
                                 ) {
                                     Text(
                                         text = "${strings.draftShelfPlayedTab} (${selfSnapshot.totalPlayedCards})",
-                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Black,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -942,7 +1099,7 @@ fun MarsResearchPhaseOverlay(
                                 ) {
                                     Text(
                                         text = strings.allPlayersFilter,
-                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                         fontSize = 8.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MarsTokens.uiAccentGold,
@@ -1122,7 +1279,7 @@ private fun MiniDraftTelemetryBadge(
             icon()
             Text(
                 text = value,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1146,10 +1303,10 @@ private fun CompactDraftHandCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(9.dp),
-        color = Color(0xFF1F222A),
+        color = MarsPalette.Navy_FF1F222A,
         border = BorderStroke(
             width = if (isNewlyDrafted) 1.8.dp else 1.dp,
-            color = if (isNewlyDrafted) MarsTokens.CopperBright else Color(0xFF4A505E),
+            color = if (isNewlyDrafted) MarsTokens.CopperBright else MarsPalette.Navy_FF4A505E,
         ),
         modifier = Modifier
             .width(126.dp)
@@ -1160,7 +1317,7 @@ private fun CompactDraftHandCard(
                 .fillMaxSize()
                 .padding(2.dp)
                 .clip(RoundedCornerShape(7.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFFF0ECE3), Color(0xFFDCD4C6)))),
+                .background(Brush.verticalGradient(listOf(MarsPalette.Ivory_FFF0ECE3, MarsPalette.Ivory_FFDCD4C6))),
         ) {
             Row(
                 modifier = Modifier
@@ -1191,7 +1348,7 @@ private fun CompactDraftHandCard(
                     fontSize = 9.sp,
                     lineHeight = 11.sp,
                     fontWeight = FontWeight.Black,
-                    color = Color(0xFF181A1E),
+                    color = MarsPalette.Navy_FF181A1E,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1202,7 +1359,7 @@ private fun CompactDraftHandCard(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = if (isNewlyDrafted) MarsTokens.CopperPrimary else Color(0xFF2A303B),
+                        color = if (isNewlyDrafted) MarsTokens.CopperPrimary else MarsPalette.Navy_FF2A303B,
                     ) {
                         Text(
                             text = if (isNewlyDrafted) {
@@ -1210,10 +1367,10 @@ private fun CompactDraftHandCard(
                             } else {
                                 if (isPersian) "دست" else "IN HAND"
                             },
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 7.5.sp,
                             fontWeight = FontWeight.Black,
-                            color = if (isNewlyDrafted) Color(0xFF140B06) else Color.White,
+                            color = if (isNewlyDrafted) MarsPalette.Amber_FF140B06 else Color.White,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
@@ -1263,25 +1420,17 @@ fun MarsPrivacyCurtainOverlay(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(Color(nextPlayer.colorHex).copy(alpha = 0.22f))
-                            .border(2.dp, Color(nextPlayer.colorHex), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SwapHoriz,
-                            contentDescription = null,
-                            tint = Color(nextPlayer.colorHex),
-                            modifier = Modifier.size(34.dp),
-                        )
-                    }
+                    PixelAvatarMedallion(
+                        avatarId = nextPlayer.avatarId,
+                        ringColor = Color(nextPlayer.colorHex),
+                        size = 72.dp,
+                        isActive = true,
+                        isBot = nextPlayer.isBot,
+                    )
                     Spacer(Modifier.height(14.dp))
                     Text(
                         text = if (strings.isPersian) "دستگاه را تحویل دهید به" else "HAND CONSOLE TO",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MarsTokens.uiAccentGold,
@@ -1331,9 +1480,9 @@ fun MarsEndgameCeremonyOverlay(
     onPlayAgain: () -> Unit,
     onExitHub: () -> Unit,
 ) {
-    val standings = state.finalStandings.ifEmpty { MarsRulesEngine.calculateVpStandings(state) }
-    val headline = if (state.mode == MarsPlayMode.SOLO_14_GEN && state.soloVictory == false) {
-        strings.soloDefeatTitle
+    val detailedStandings = remember(state) { MarsRulesEngine.calculateDetailedVpStandings(state) }
+    val headline = if (state.isSolo && state.soloVictory == false) {
+        strings.soloDefeatTitle(state.maxSoloGenerations)
     } else strings.victoryTitle
 
     TabletopAtmosphereBackground(
@@ -1370,8 +1519,12 @@ fun MarsEndgameCeremonyOverlay(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Gen ${state.generation} · ${state.temperature}°C · ${state.oxygen}% O₂ · ${state.oceansPlaced}/9 Oceans",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        text = if (strings.isPersian) {
+                            "${strings.genShort} ${state.generation} · ${state.temperature}°C · ${state.oxygen}٪ O₂ · ${state.oceansPlaced}/۹ اقیانوس"
+                        } else {
+                            "Gen ${state.generation} · ${state.temperature}°C · ${state.oxygen}% O₂ · ${state.oceansPlaced}/9 Oceans"
+                        },
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 11.sp,
                         color = MarsTokens.uiAccentGold,
                     )
@@ -1382,7 +1535,8 @@ fun MarsEndgameCeremonyOverlay(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(standings) { row ->
+                items(detailedStandings, key = { it.summary.playerId }) { detailed ->
+                    val row = detailed.summary
                     val corp = MarsCorpCatalog.get(row.corporationId)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -1396,7 +1550,7 @@ fun MarsEndgameCeremonyOverlay(
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1408,6 +1562,7 @@ fun MarsEndgameCeremonyOverlay(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
+                                    val rowPlayer = state.playerById(row.playerId)
                                     Surface(
                                         shape = CircleShape,
                                         color = if (row.rank == 1) BurnishedGold else MaterialTheme.colorScheme.surfaceVariant,
@@ -1416,15 +1571,22 @@ fun MarsEndgameCeremonyOverlay(
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 text = "#${row.rank}",
-                                                fontFamily = MarsTokens.TelemetryMono,
+                                                fontFamily = MarsTokens.telemetryMonoFont(),
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = if (row.rank == 1) Color(0xFF140B06) else MaterialTheme.colorScheme.onSurface,
+                                                color = if (row.rank == 1) MarsPalette.Amber_FF140B06 else MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )
                                         }
                                     }
+                                    PixelAvatarMedallion(
+                                        avatarId = rowPlayer?.avatarId ?: 0,
+                                        ringColor = Color(row.colorHex),
+                                        size = 36.dp,
+                                        isActive = row.rank == 1,
+                                        isBot = rowPlayer?.isBot == true,
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = row.playerName,
@@ -1444,40 +1606,52 @@ fun MarsEndgameCeremonyOverlay(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = "${row.totalVp} VP",
-                                    fontFamily = MarsTokens.TelemetryMono,
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MarsTokens.uiAccentGold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "${row.totalVp} VP",
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MarsTokens.uiAccentGold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    Text(
+                                        text = strings.vpTieBreakerMc(row.tieBreakerMc),
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                VpBreakdownPill("TR", row.trVp, MarsTokens.uiAccentGold, Modifier.weight(1f))
-                                VpBreakdownPill("MS", row.milestoneVp, MarsTokens.uiJadeAccent, Modifier.weight(1f))
-                                VpBreakdownPill("AW", row.awardVp, BurnishedGold, Modifier.weight(1f))
-                                VpBreakdownPill("GR", row.greeneryVp, MarsTokens.ResPlants, Modifier.weight(1f))
-                                VpBreakdownPill("CT", row.cityVp, MarsTokens.ResTitanium, Modifier.weight(1f))
-                                VpBreakdownPill("CD", row.cardVp, MarsTokens.CardActiveBlue, Modifier.weight(1f))
-                            }
+                            MarsVpBreakdownPanel(
+                                detailed = detailed,
+                                strings = strings,
+                                isLiveMidGame = false,
+                                isSoloMode = state.isSolo,
+                                defaultSourcesExpanded = row.rank == 1,
+                                modifier = Modifier.testTag("mars_endgame_vp_breakdown_${row.playerId}"),
+                            )
                         }
                     }
                 }
             }
 
+            val endHaptics = rememberBoardHaptics()
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 OutlinedButton(
-                    onClick = onExitHub,
+                    onClick = {
+                        endHaptics.cardTap()
+                        onExitHub()
+                    },
                     border = BorderStroke(1.2.dp, BurnishedGold),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 50.dp),
@@ -1486,7 +1660,10 @@ fun MarsEndgameCeremonyOverlay(
                 }
                 if (state.mode == MarsPlayMode.SOLO_14_GEN || state.mode == MarsPlayMode.PASS_AND_PLAY) {
                     BeveledLacquerCtaButton(
-                        onClick = onPlayAgain,
+                        onClick = {
+                            endHaptics.milestoneConfirm()
+                            onPlayAgain()
+                        },
                         cornerRadius = 14.dp,
                         modifier = Modifier.weight(1f),
                     ) {
@@ -1494,24 +1671,6 @@ fun MarsEndgameCeremonyOverlay(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun VpBreakdownPill(label: String, value: Int, accent: Color, modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.50f)),
-        modifier = modifier,
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(label, fontFamily = MarsTokens.TelemetryMono, fontSize = 8.sp, color = accent)
-            Text("$value", fontFamily = MarsTokens.TelemetryMono, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -1537,7 +1696,7 @@ private fun SectionStepHeader(
         ) {
             Text(
                 text = stepNumber,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = OnLacquerRed,

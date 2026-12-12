@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.components
 
+import com.example.core.theme.MarsPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
@@ -136,9 +138,8 @@ fun MarsTelemetryLogDialog(
         )
     }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -183,7 +184,7 @@ fun MarsTelemetryLogDialog(
                         )
                         Text(
                             text = "${genChips.size} ${strings.genShort} · ${strings.logEventsCount(allEntries.size)} · ${strings.logCardsCount(totalCardsPlayed)}",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = MarsTokens.TrackCopperSheen,
@@ -192,9 +193,12 @@ fun MarsTelemetryLogDialog(
                         )
                     }
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = {
+                            haptics.cardTap()
+                            onDismiss()
+                        },
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("mars_log_close_btn"),
                     ) {
                         Icon(
@@ -311,7 +315,7 @@ fun MarsTelemetryLogDialog(
                             )
                             Text(
                                 text = if (newestFirstWithinGen) strings.logNewestFirst else strings.logOldestFirst,
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -446,9 +450,12 @@ fun MarsTelemetryLogDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         IconButton(
-                            onClick = { inspectedCardSpec = null },
+                            onClick = {
+                                haptics.cardTap()
+                                inspectedCardSpec = null
+                            },
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(48.dp)
                                 .testTag("mars_log_inspector_close_btn"),
                         ) {
                             Icon(
@@ -520,7 +527,7 @@ private fun MarsLogFilterChip(
     ) {
         Text(
             text = label,
-            fontFamily = MarsTokens.TelemetryMono,
+            fontFamily = MarsTokens.telemetryMonoFont(),
             fontSize = 10.5.sp,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -562,7 +569,7 @@ private fun MarsLogGenerationHeader(
             ) {
                 Text(
                     text = "${strings.genShort} ${group.generation}",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
                     color = MarsTokens.ParchmentEdgeHighlight,
@@ -589,7 +596,7 @@ private fun MarsLogGenerationHeader(
             ) {
                 Text(
                     text = strings.logEventsCount(group.totalEventsInGen),
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -607,7 +614,7 @@ private fun MarsLogGenerationHeader(
                 ) {
                     Text(
                         text = strings.logCardsCount(group.cardsPlayedInGen),
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -731,7 +738,7 @@ private fun MarsLogEntryCard(
                         ) {
                             Text(
                                 text = badgeLabel,
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Black,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -922,8 +929,8 @@ private fun MarsLogCompletePlayedCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "#${card.number.toString().padStart(3, '0')} · ${MarsTokens.categoryLabel(card.category, isPersian)}",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        text = "${MarsTokens.cardNumberTag(card)} · ${MarsTokens.categoryLabel(card.category, isPersian)}",
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Black,
                         color = MarsTokens.ParchmentEdgeHighlight,
@@ -933,10 +940,10 @@ private fun MarsLogCompletePlayedCard(
                     if (isDiscounted) {
                         Text(
                             text = "${card.cost} M€ → $displayCost M€",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFD5F9E0),
+                            color = MarsPalette.Emerald_FFD5F9E0,
                             maxLines = 1,
                         )
                     }
@@ -997,7 +1004,7 @@ private fun MarsLogCompletePlayedCard(
                             ) {
                                 Text(
                                     text = reqLabel,
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Black,
                                     color = MarsTokens.CardInkDark,
@@ -1047,7 +1054,7 @@ private fun MarsLogCompletePlayedCard(
                 if (paymentSummary.isNotBlank()) {
                     Text(
                         text = "${strings.logPaidLabel} $paymentSummary",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = MarsTokens.CardInkSepiaMuted,
@@ -1066,8 +1073,8 @@ private fun MarsLogCompletePlayedCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "${if (card.corporateEra) (if (isPersian) "عصر شرکت‌ها" else "CORPORATE") else (if (isPersian) "پایه" else "BASE")} · ${strings.logTapToInspectCard}",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    text = "${MarsTokens.expansionBadgeLabel(card, isPersian)} · ${strings.logTapToInspectCard}",
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = MarsTokens.CardInkSepiaMuted,
@@ -1135,7 +1142,7 @@ private fun LogMetadataBadge(
     ) {
         Text(
             text = text,
-            fontFamily = MarsTokens.TelemetryMono,
+            fontFamily = MarsTokens.telemetryMonoFont(),
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,

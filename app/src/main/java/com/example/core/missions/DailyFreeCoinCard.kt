@@ -1,5 +1,6 @@
 package com.example.core.missions
 
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -86,8 +87,8 @@ fun DailyFreeCoinCard(
 
     val cardBrush = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF281915),
-            Color(0xFF3A1C16),
+            HubPalette.Mahogany_FF281915,
+            HubPalette.Mahogany_FF3A1C16,
         )
     )
 
@@ -185,7 +186,7 @@ fun DailyFreeCoinCard(
                             modifier = Modifier.size(12.dp),
                         )
                         Text(
-                            text = "UTC",
+                            text = strings.utcBadgeLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -218,7 +219,7 @@ fun DailyFreeCoinCard(
                     }
                     val stepBorder = when {
                         isTodayStep -> IvoryCardSurface
-                        isClaimedStep -> Color(0xFF7AF0C5)
+                        isClaimedStep -> HubPalette.Emerald_FF7AF0C5
                         else -> BurnishedGold.copy(alpha = 0.35f)
                     }
                     val textColor = when {
@@ -286,7 +287,7 @@ fun DailyFreeCoinCard(
                 Text(
                     text = errorMessage,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFFFB4AB),
+                    color = HubPalette.Crimson_FFFFB4AB,
                 )
             }
 
@@ -370,7 +371,7 @@ fun DailyFreeCoinCard(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = ImperialJade.copy(alpha = 0.28f),
-                        border = BorderStroke(1.dp, Color(0xFF4CD6A8)),
+                        border = BorderStroke(1.dp, HubPalette.Teal_FF4CD6A8),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -386,7 +387,7 @@ fun DailyFreeCoinCard(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
-                                tint = Color(0xFF7AF0C5),
+                                tint = HubPalette.Emerald_FF7AF0C5,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(6.dp))
@@ -400,7 +401,7 @@ fun DailyFreeCoinCard(
                                     fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum",
                                 ),
-                                color = Color(0xFFBFFAE4),
+                                color = HubPalette.Emerald_FFBFFAE4,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

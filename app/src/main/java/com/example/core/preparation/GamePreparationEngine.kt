@@ -2,7 +2,7 @@ package com.example.core.preparation
 
 import com.example.core.profile.PlayerNameUtils
 import com.example.core.registry.GameCatalog
-import com.example.games.chinatown.model.LobbySeat
+import com.example.core.multiplayer.model.LobbySeat
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory

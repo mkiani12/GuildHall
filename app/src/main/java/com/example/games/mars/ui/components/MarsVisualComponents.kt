@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.components
 
+import com.example.core.theme.MarsPalette
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.ui.BeveledLacquerCtaButton
@@ -66,7 +68,7 @@ fun MarsTagBadge(
         MarsOfficialTagMedallion(tag = tag, size = 23.dp, modifier = modifier)
     } else {
         val bg = MarsTokens.tagColor(tag)
-        val contentTint = if (tag == MarsTag.SCIENCE) Color(0xFF101824) else Color.White
+        val contentTint = if (tag == MarsTag.SCIENCE) MarsPalette.Navy_FF101824 else Color.White
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = bg.copy(alpha = if (tag == MarsTag.SCIENCE) 0.92f else 0.85f),
@@ -104,7 +106,7 @@ fun formatRequirementLabel(req: MarsCardRequirement, isPersian: Boolean): String
         req.minOceans?.let { add(if (isPersian) "اقیانوس ≥ $it" else "Oceans ≥ $it") }
         req.maxOceans?.let { add(if (isPersian) "اقیانوس ≤ $it" else "Oceans ≤ $it") }
         req.requiredTags.forEach { (tag, count) ->
-            val tagName = tag.name.lowercase().replaceFirstChar { it.uppercase() }
+            val tagName = com.example.games.mars.ui.MarsStringBundle(isPersian).tagLabel(tag)
             add("$count× $tagName")
         }
         req.minProduction.forEach { (res, count) ->
@@ -149,7 +151,7 @@ fun MarsRequirementChip(
             )
             Text(
                 text = label,
-                fontFamily = MarsTokens.TelemetryMono,
+                fontFamily = MarsTokens.telemetryMonoFont(),
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 color = accent,
@@ -178,6 +180,7 @@ fun MarsResourceStrip(
     onShowLegend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberBoardHaptics()
     val pulseTransition = rememberInfiniteTransition(label = "convert_pulse")
     val convertPulse by pulseTransition.animateFloat(
         initialValue = 0.55f,
@@ -225,7 +228,10 @@ fun MarsResourceStrip(
                     .weight(1f)
                     .heightIn(min = 58.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .clickable { clickHandler() }
+                    .clickable {
+                        haptics.cardTap()
+                        clickHandler()
+                    }
                     .testTag("mars_res_${type.name.lowercase()}"),
             ) {
                 Column(
@@ -241,7 +247,7 @@ fun MarsResourceStrip(
                         MarsOfficialResourceCube(type = type, size = 16.dp)
                         Text(
                             text = "$stock",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Black,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -255,10 +261,10 @@ fun MarsResourceStrip(
                         ) {
                             Text(
                                 text = subHint,
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Black,
-                                color = Color(0xFF0E0905),
+                                color = MarsPalette.Amber_FF0E0905,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 maxLines = 1,
                             )
@@ -269,10 +275,10 @@ fun MarsResourceStrip(
                             val sign = if (prod >= 0) "+" else ""
                             Text(
                                 text = "$sign$prod",
-                                fontFamily = MarsTokens.TelemetryMono,
+                                fontFamily = MarsTokens.telemetryMonoFont(),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
-                                color = Color(0xFFFFE6A8),
+                                color = MarsPalette.Gold_FFFFE6A8,
                                 maxLines = 1,
                             )
                         }
@@ -335,10 +341,10 @@ private fun ResourceChipPill(
             ) {
                 Text(
                     text = text,
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
-                    color = Color(0xFFFFE6A8),
+                    color = MarsPalette.Gold_FFFFE6A8,
                 )
                 MarsOfficialResourceCube(type = type, size = 15.dp)
             }
@@ -357,7 +363,7 @@ private fun ResourceChipPill(
                 MarsOfficialResourceCube(type = type, size = 16.dp)
                 Text(
                     text = text,
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -467,8 +473,12 @@ fun MarsResourceLegendDialog(
                     }
                 }
 
+                val legendHaptics = rememberBoardHaptics()
                 BeveledLacquerCtaButton(
-                    onClick = onDismiss,
+                    onClick = {
+                        legendHaptics.cardTap()
+                        onDismiss()
+                    },
                     shimmer = false,
                     cornerRadius = 14.dp,
                     modifier = Modifier.fillMaxWidth(),

@@ -1,5 +1,6 @@
 package com.example.games.mars.ui.screens
 
+import com.example.core.theme.MarsPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,10 +42,16 @@ import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -72,23 +80,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
+import com.example.core.achievements.EndGameAchievementPopupDialog
+import com.example.core.achievements.UnlockedBadgeAward
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.registry.GameCatalog
 import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.BurnishedGold
+import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BeveledLacquerCtaButton
+import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GuildInGameMenuSheet
+import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.MatchRecoveryOverlay
 import com.example.core.ui.TabletopAtmosphereBackground
+import com.example.hub.RoomChatModalSheet
 import com.example.games.mars.data.MarsCardCatalog
+import com.example.games.mars.data.MarsPromptOptionCatalog
 import com.example.games.mars.engine.MarsRulesEngine
+import com.example.games.mars.model.MarsAward
 import com.example.games.mars.model.MarsHexSpace
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsPendingPrompt
@@ -102,6 +121,7 @@ import com.example.games.mars.ui.components.MarsCommandDeckPanel
 import com.example.games.mars.ui.components.MarsConsoleDetent
 import com.example.games.mars.ui.components.MarsCorpSelectionOverlay
 import com.example.games.mars.ui.components.MarsEndgameCeremonyOverlay
+import com.example.games.mars.ui.components.MarsGlobalParametersDialog
 import com.example.games.mars.ui.components.MarsHexInspectorCard
 import com.example.games.mars.ui.components.MarsPaymentAllocatorDialog
 import com.example.games.mars.ui.components.MarsPhaseTrackerDetailDialog
@@ -135,6 +155,14 @@ fun MarsMatchWorkspaceScreen(
     currentOnlineUid: String? = null,
     savedLocalMatch: SavedLocalMatchSummary? = uiState.savedLocalMatch,
     isReconnectingOnline: Boolean = false,
+    soundEnabled: Boolean = true,
+    onToggleSound: (() -> Unit)? = null,
+    roomChatState: RoomChatUiState = RoomChatUiState(),
+    onSendRoomChat: (String) -> Unit = {},
+    onSetRoomChatOpen: (Boolean) -> Unit = {},
+    onClearRoomChatError: () -> Unit = {},
+    pendingEndGameAwards: List<UnlockedBadgeAward> = emptyList(),
+    onDismissEndGameAwards: () -> Unit = {},
     onResumeSavedMatch: () -> Unit = { viewModel.resumeSavedLocalMatch() },
     onRestartLocalMatch: () -> Unit = { viewModel.restartLocalMatch() },
     onExitToHub: () -> Unit,
@@ -143,17 +171,25 @@ fun MarsMatchWorkspaceScreen(
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { MarsStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
+    GameImmersiveFullscreenEffect()
     val state = uiState.matchState
 
     var selectedHexInfo by remember { mutableStateOf<MarsHexSpace?>(null) }
     var showLeaveConfirm by remember { mutableStateOf(false) }
+    var showMatchMenu by remember { mutableStateOf(false) }
     var showResourceLegend by remember { mutableStateOf(false) }
     var showPhaseTrackerDialog by remember { mutableStateOf(false) }
     var showProjectDeckDialog by remember { mutableStateOf(false) }
+    var showGlobalTracksDialog by remember { mutableStateOf(false) }
     var consoleDetent by rememberSaveable { mutableStateOf(MarsConsoleDetent.SPLIT) }
     var detentBeforeHexPrompt by remember { mutableStateOf<MarsConsoleDetent?>(null) }
     var prevGeneration by remember { mutableIntStateOf(state?.generation ?: 1) }
     var phaseTransitionStage by remember { mutableStateOf<MarsTurnTrackerStage?>(null) }
+    var isPeekingMapInResearch by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state?.phase, state?.generation, uiState.viewingPlayerId) {
+        isPeekingMapInResearch = false
+    }
 
     LaunchedEffect(state?.generation) {
         val currentGen = state?.generation
@@ -178,6 +214,14 @@ fun MarsMatchWorkspaceScreen(
 
     BackHandler {
         when {
+            showMatchMenu -> {
+                haptics.cardTap()
+                showMatchMenu = false
+            }
+            isPeekingMapInResearch -> {
+                haptics.cardTap()
+                isPeekingMapInResearch = false
+            }
             state == null || state.phase == MarsPhase.MARS_GAME_OVER -> onExitToHub()
             consoleDetent == MarsConsoleDetent.EXPANDED -> {
                 haptics.cardTap()
@@ -212,6 +256,21 @@ fun MarsMatchWorkspaceScreen(
         ?: state.activePlayer
         ?: state.players.first()
     val isMyTurn = state.activePlayer?.id == viewingPlayer.id && !viewingPlayer.isBot
+    val isResearchOverlayEligible =
+        (state.phase == MarsPhase.MARS_RESEARCH_DRAFT &&
+            viewingPlayer.draftSubmittedPickId == null &&
+            viewingPlayer.draftPackIds.isNotEmpty() &&
+            !viewingPlayer.isBot) ||
+            (state.phase == MarsPhase.MARS_RESEARCH_BUY &&
+                !viewingPlayer.researchConfirmed &&
+                !viewingPlayer.isBot)
+    val activeResearchPeek = isResearchOverlayEligible && isPeekingMapInResearch
+    var hoistedDraftPickId by remember(viewingPlayer.id, state.generation, state.phase, viewingPlayer.draftPackIds) {
+        mutableStateOf<String?>(null)
+    }
+    var hoistedBuySelection by remember(viewingPlayer.id, state.generation, state.phase, viewingPlayer.offeredCardIds) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
     val activePrompt = state.pendingPrompt?.takeIf { it.playerId == viewingPlayer.id }
     val validHighlightHexes = remember(activePrompt) {
         if (activePrompt != null && activePrompt.kind in setOf(
@@ -247,6 +306,7 @@ fun MarsMatchWorkspaceScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .displayCutoutPadding()
                 .testTag("mars_match_workspace"),
         ) {
             MarsSpaceTabletopBackdrop(scrimAlpha = 0.34f)
@@ -261,6 +321,7 @@ fun MarsMatchWorkspaceScreen(
                     onOpenOpponents = { viewModel.setOpponentsSheetVisible(true) },
                     onOpenLog = { viewModel.setLogSheetVisible(true) },
                     onOpenRules = { viewModel.setRulesSheetVisible(true) },
+                    onOpenMenu = { showMatchMenu = true },
                     phaseOverrideStage = phaseTransitionStage,
                     onOpenPhaseTracker = {
                         haptics.cardTap()
@@ -270,8 +331,115 @@ fun MarsMatchWorkspaceScreen(
                         haptics.cardTap()
                         showProjectDeckDialog = true
                     },
+                    onOpenGlobalTracks = {
+                        haptics.cardTap()
+                        showGlobalTracksDialog = true
+                    },
+                    soundEnabled = soundEnabled,
+                    onToggleSound = onToggleSound,
+                    showRoomChat = state.mode == MarsPlayMode.ONLINE && uiState.activeOnlineRoomCode != null,
+                    unreadChatCount = roomChatState.unreadCount,
+                    onOpenRoomChat = { onSetRoomChatOpen(true) },
                     modifier = Modifier.zIndex(2f),
                 )
+
+                val showNearbyGuestReconnect = state.mode == MarsPlayMode.NEARBY_LOCAL &&
+                    nearbyState.role == NearbyRole.GUEST &&
+                    nearbyState.hostEndpointId == null &&
+                    state.phase != MarsPhase.MARS_GAME_OVER
+                if (showNearbyGuestReconnect) {
+                    Surface(
+                        color = MahoganyInk.copy(alpha = 0.94f),
+                        border = BorderStroke(1.2.dp, BurnishedGoldBright),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(2f)
+                            .testTag("mars_nearby_reconnect_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WifiOff,
+                                contentDescription = appStrings.nearbyLostConnectionTitle,
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = if (nearbyState.reconnecting) appStrings.nearbyReconnectingLabel else appStrings.nearbyLostConnectionTitle,
+                                color = IvoryCardSurface,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = {
+                                    haptics.cardTap()
+                                    viewModel.reconnectToNearbyMatch()
+                                },
+                                enabled = !nearbyState.reconnecting,
+                                colors = ButtonDefaults.buttonColors(containerColor = ImperialJade, contentColor = IvoryCardSurface),
+                                modifier = Modifier.testTag("mars_nearby_reconnect_btn"),
+                            ) {
+                                if (nearbyState.reconnecting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = IvoryCardSurface)
+                                } else {
+                                    Icon(Icons.Default.Refresh, contentDescription = appStrings.nearbyReconnectBtn, modifier = Modifier.size(15.dp))
+                                    Text(" ${appStrings.nearbyReconnectBtn}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val isNetworkBotReplaced = (state.mode == MarsPlayMode.ONLINE || state.mode == MarsPlayMode.NEARBY_LOCAL) &&
+                    viewingPlayer.isBot && viewingPlayer.replacedByBotFromHuman && state.phase != MarsPhase.MARS_GAME_OVER
+                if (isNetworkBotReplaced) {
+                    Surface(
+                        color = MahoganyInk.copy(alpha = 0.95f),
+                        border = BorderStroke(1.2.dp, BurnishedGoldBright),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(2f)
+                            .testTag("mars_reclaim_seat_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SmartToy,
+                                contentDescription = if (strings.isPersian) "کنترل ربات" else "Smart Bot Control",
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = if (strings.isPersian) "ربات هوشمند موقتاً هدایت شرکت شما را بر عهده دارد." else "Mars Smart Bot is temporarily piloting your corporation.",
+                                color = IvoryCardSurface,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = {
+                                    haptics.cardTap()
+                                    viewModel.reclaimLocalSeat()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = MahoganyInk),
+                                modifier = Modifier.testTag("mars_reclaim_seat_btn"),
+                            ) {
+                                Text(
+                                    text = if (strings.isPersian) "بازپس‌گیری کنترل" else "Reclaim Seat",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // 2. Contextual Action Guidance / Error / Hex Placement Strip
                 uiState.bannerMessage?.let { msg ->
@@ -303,26 +471,26 @@ fun MarsMatchWorkspaceScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Default.Place, contentDescription = null, tint = Color(0xFF140B06), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Place, contentDescription = null, tint = MarsPalette.Amber_FF140B06, modifier = Modifier.size(16.dp))
                             Text(
                                 text = if (strings.isPersian) activePrompt.titleFa else activePrompt.titleEn,
                                 fontFamily = MarsTokens.displayFont(strings.isPersian),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF140B06),
+                                color = MarsPalette.Amber_FF140B06,
                                 modifier = Modifier.weight(1f),
                             )
                             if (activePrompt.remainingCount > 1) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFF140B06).copy(alpha = 0.2f),
+                                    color = MarsPalette.Amber_FF140B06.copy(alpha = 0.2f),
                                 ) {
                                     Text(
                                         text = "×${activePrompt.remainingCount}",
-                                        fontFamily = MarsTokens.TelemetryMono,
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF140B06),
+                                        color = MarsPalette.Amber_FF140B06,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }
@@ -439,34 +607,36 @@ fun MarsMatchWorkspaceScreen(
                                 haptics.cardTap()
                                 showProjectDeckDialog = true
                             },
-                            modifier = (if (isWide) {
-                                Modifier
+                            modifier = (when {
+                                activeResearchPeek -> Modifier.fillMaxSize()
+                                isWide -> Modifier
                                     .align(Alignment.CenterStart)
                                     .width(splitBoardWidth)
                                     .fillMaxHeight()
-                            } else {
-                                Modifier
+                                else -> Modifier
                                     .align(Alignment.TopCenter)
                                     .fillMaxWidth()
                                     .height(animatedBoardHeight)
                             })
                                 .zIndex(0f)
                                 .graphicsLayer {
-                                    alpha = boardAlpha
-                                    scaleX = boardScale
-                                    scaleY = boardScale
+                                    alpha = if (activeResearchPeek) 1f else boardAlpha
+                                    scaleX = if (activeResearchPeek) 1f else boardScale
+                                    scaleY = if (activeResearchPeek) 1f else boardScale
                                     clip = true
                                     shape = boardShape
-                                    if (isWide) {
-                                        translationX = boardSlideOffset.toPx()
-                                    } else {
-                                        translationY = boardSlideOffset.toPx()
+                                    if (!activeResearchPeek) {
+                                        if (isWide) {
+                                            translationX = boardSlideOffset.toPx()
+                                        } else {
+                                            translationY = boardSlideOffset.toPx()
+                                        }
                                     }
                                 },
                         )
 
                         // Subtle scrim behind Full-Screen console
-                        if (fullScreenScrimAlpha > 0.01f) {
+                        if (!activeResearchPeek && fullScreenScrimAlpha > 0.01f) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -475,30 +645,32 @@ fun MarsMatchWorkspaceScreen(
                             )
                         }
 
-                        // Draggable 3-Detent Mars Command Deck Console
-                        MarsCommandDeckPanel(
-                            state = state,
-                            uiState = uiState,
-                            player = viewingPlayer,
-                            isMyTurn = isMyTurn,
-                            strings = strings,
-                            viewModel = viewModel,
-                            consoleDetent = consoleDetent,
-                            isWide = isWide,
-                            onChangeDetent = { nextDetent -> consoleDetent = nextDetent },
-                            onOpenResourceLegend = { showResourceLegend = true },
-                            modifier = (if (isWide) {
-                                Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .width(animatedConsoleWidth)
-                                    .fillMaxHeight()
-                            } else {
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(animatedConsoleHeight)
-                            }).zIndex(2f),
-                        )
+                        // Draggable 3-Detent Mars Command Deck Console (hidden while peeking map during Research)
+                        if (!activeResearchPeek) {
+                            MarsCommandDeckPanel(
+                                state = state,
+                                uiState = uiState,
+                                player = viewingPlayer,
+                                isMyTurn = isMyTurn,
+                                strings = strings,
+                                viewModel = viewModel,
+                                consoleDetent = consoleDetent,
+                                isWide = isWide,
+                                onChangeDetent = { nextDetent -> consoleDetent = nextDetent },
+                                onOpenResourceLegend = { showResourceLegend = true },
+                                modifier = (if (isWide) {
+                                    Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .width(animatedConsoleWidth)
+                                        .fillMaxHeight()
+                                } else {
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(animatedConsoleHeight)
+                                }).zIndex(2f),
+                            )
+                        }
                     }
                 }
             }
@@ -508,29 +680,93 @@ fun MarsMatchWorkspaceScreen(
                 MarsCorpSelectionOverlay(
                     player = viewingPlayer,
                     strings = strings,
-                    onConfirm = { corpId, kept ->
+                    onConfirm = { corpId, kept, preludes ->
                         haptics.cardTap()
-                        viewModel.confirmCorpSelection(viewingPlayer.id, corpId, kept)
+                        viewModel.confirmCorpSelection(viewingPlayer.id, corpId, kept, preludes)
                     },
                 )
-            } else if (
-                (state.phase == MarsPhase.MARS_RESEARCH_DRAFT && viewingPlayer.draftSubmittedPickId == null && viewingPlayer.draftPackIds.isNotEmpty() && !viewingPlayer.isBot) ||
-                (state.phase == MarsPhase.MARS_RESEARCH_BUY && !viewingPlayer.researchConfirmed && !viewingPlayer.isBot)
-            ) {
-                MarsResearchPhaseOverlay(
-                    state = state,
-                    player = viewingPlayer,
-                    strings = strings,
-                    onPickDraft = { cid ->
-                        haptics.cardTap()
-                        viewModel.pickDraftCard(viewingPlayer.id, cid)
-                    },
-                    onConfirmBuy = { cids ->
-                        haptics.cardTap()
-                        viewModel.confirmResearchBuy(viewingPlayer.id, cids)
-                    },
-                    phaseOverrideStage = phaseTransitionStage,
-                )
+            } else if (isResearchOverlayEligible) {
+                if (isPeekingMapInResearch) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                        shadowElevation = 10.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("mars_research_map_peek_bar"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = strings.peekingMapHint,
+                                fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            BeveledLacquerCtaButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    isPeekingMapInResearch = false
+                                },
+                                cornerRadius = 12.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mars_research_return_from_map_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Style,
+                                    contentDescription = null,
+                                    tint = IvoryCardSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (state.phase == MarsPhase.MARS_RESEARCH_DRAFT) {
+                                        strings.returnToResearchDraftBtn
+                                    } else {
+                                        strings.returnToResearchBuyBtn(hoistedBuySelection.size)
+                                    },
+                                    fontFamily = MarsTokens.displayFont(strings.isPersian),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = IvoryCardSurface,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    MarsResearchPhaseOverlay(
+                        state = state,
+                        player = viewingPlayer,
+                        strings = strings,
+                        onPickDraft = { cid ->
+                            haptics.cardTap()
+                            viewModel.pickDraftCard(viewingPlayer.id, cid)
+                        },
+                        onConfirmBuy = { cids ->
+                            haptics.cardTap()
+                            viewModel.confirmResearchBuy(viewingPlayer.id, cids)
+                        },
+                        phaseOverrideStage = phaseTransitionStage,
+                        onViewMap = {
+                            haptics.cardTap()
+                            selectedHexInfo = null
+                            isPeekingMapInResearch = true
+                        },
+                        selectedDraftCardId = hoistedDraftPickId,
+                        onSelectedDraftCardIdChange = { hoistedDraftPickId = it },
+                        selectedBuyCardIds = hoistedBuySelection,
+                        onSelectedBuyCardIdsChange = { hoistedBuySelection = it },
+                    )
+                }
             } else if (state.phase == MarsPhase.MARS_GAME_OVER) {
                 MarsEndgameCeremonyOverlay(
                     state = state,
@@ -594,6 +830,15 @@ fun MarsMatchWorkspaceScreen(
         )
     }
 
+    if (showGlobalTracksDialog) {
+        MarsGlobalParametersDialog(
+            state = state,
+            viewingPlayer = viewingPlayer,
+            strings = strings,
+            onDismiss = { showGlobalTracksDialog = false },
+        )
+    }
+
     if (uiState.showRulesSheet) {
         MarsRulesCodexDialog(
             strings = strings,
@@ -611,11 +856,33 @@ fun MarsMatchWorkspaceScreen(
     }
 
     if (uiState.showOpponentsSheet) {
+        val canHostKick = (state.mode == MarsPlayMode.NEARBY_LOCAL && nearbyState.role == NearbyRole.HOST) ||
+            (state.mode == MarsPlayMode.ONLINE && !activeOnlineHostUid.isNullOrBlank() && activeOnlineHostUid == currentOnlineUid)
         MarsRivalsDetailDialog(
             state = state,
             viewingPlayerId = viewingPlayer.id,
             strings = strings,
+            canHostKick = canHostKick,
+            onKickPlayerToBot = { pid -> viewModel.kickPlayerAndReplaceWithBot(pid) },
             onDismiss = { viewModel.setOpponentsSheetVisible(false) },
+        )
+    }
+
+    if (state.mode == MarsPlayMode.ONLINE && roomChatState.isChatOpen && uiState.activeOnlineRoomCode != null) {
+        RoomChatModalSheet(
+            roomCode = uiState.activeOnlineRoomCode,
+            currentUid = currentOnlineUid ?: viewingPlayer.id,
+            chatState = roomChatState,
+            onSendMessage = onSendRoomChat,
+            onClearError = onClearRoomChatError,
+            onDismiss = { onSetRoomChatOpen(false) },
+        )
+    }
+
+    if (state.phase == MarsPhase.MARS_GAME_OVER && pendingEndGameAwards.isNotEmpty()) {
+        EndGameAchievementPopupDialog(
+            awards = pendingEndGameAwards,
+            onDismiss = onDismissEndGameAwards,
         )
     }
 
@@ -636,6 +903,85 @@ fun MarsMatchWorkspaceScreen(
             strings = strings,
             onPlayFlipSound = { viewModel.playDeckFlipSound() },
             onDismiss = { showProjectDeckDialog = false },
+        )
+    }
+
+    if (showMatchMenu) {
+        val marsModeLabel = when (state.mode) {
+            MarsPlayMode.SOLO_14_GEN -> if (strings.isPersian) "تک‌نفره" else "Solo"
+            MarsPlayMode.PASS_AND_PLAY -> appStrings.modeLabelPassAndPlay
+            MarsPlayMode.NEARBY_LOCAL -> appStrings.modeLabelNearbyLocal
+            MarsPlayMode.ONLINE -> appStrings.modeLabelOnline
+        }
+        val genStatusLabel = if (strings.isPersian) {
+            "نسل ${appStrings.digits(state.generation)} · ${strings.phaseLabel(state.phase)}"
+        } else {
+            "Gen ${state.generation} · ${strings.phaseLabel(state.phase)}"
+        }
+        GuildInGameMenuSheet(
+            gameTitle = strings.title,
+            statusLabel = genStatusLabel,
+            modeLabel = marsModeLabel,
+            soundEnabled = soundEnabled,
+            onToggleSound = { onToggleSound?.invoke() },
+            onOpenRules = { viewModel.setRulesSheetVisible(true) },
+            onLeaveTable = { showLeaveConfirm = true },
+            onDismiss = { showMatchMenu = false },
+            showRoomChat = state.mode == MarsPlayMode.ONLINE && uiState.activeOnlineRoomCode != null,
+            unreadChatCount = roomChatState.unreadCount,
+            onOpenRoomChat = { onSetRoomChatOpen(true) },
+            gameActions = listOf(
+                GuildMenuActionItem(
+                    id = "mars_rivals",
+                    title = strings.rivalsTitle,
+                    subtitle = if (strings.isPersian) "رتبه‌بندی شرکت‌ها و جزئیات امتیاز VP" else "Corporation standings & live VP breakdown",
+                    icon = Icons.Default.Groups,
+                    badgeText = "${state.players.size}",
+                    accent = BurnishedGold,
+                    onClick = { viewModel.setOpponentsSheetVisible(true) },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_log",
+                    title = strings.logTitle,
+                    subtitle = if (strings.isPersian) "گزارش رخدادها و کارت‌های بازی‌شده" else "Telemetry chronicle & played projects",
+                    icon = Icons.Default.History,
+                    accent = MarsTokens.CopperPrimary,
+                    onClick = { viewModel.setLogSheetVisible(true) },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_project_deck",
+                    title = strings.deckTitle,
+                    subtitle = if (strings.isPersian) "مرور دسته کارت‌های پروژه و دیسکارد" else "Browse project draw deck & discard pile",
+                    icon = Icons.Default.Style,
+                    badgeText = "${state.deckIds.size}",
+                    accent = MarsTokens.TrackCopperLight,
+                    onClick = { showProjectDeckDialog = true },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_phase_tracker",
+                    title = if (strings.isPersian) "ردیاب چرخه نسل" else "Generation Phase Tracker",
+                    subtitle = if (strings.isPersian) "پژوهش، اقدام، تولید و مرحله خورشیدی" else "Research, Action, Production & Solar order",
+                    icon = Icons.Default.Air,
+                    accent = ImperialJade,
+                    onClick = { showPhaseTrackerDialog = true },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_global_tracks",
+                    title = if (strings.isPersian) "شاخص‌های جهانی مریخ" else "Global Terraforming Tracks",
+                    subtitle = "${state.temperature}°C · ${state.oxygen}% O₂ · ${state.oceansPlaced}/9",
+                    icon = Icons.Default.Thermostat,
+                    accent = MarsTokens.OceanCerulean,
+                    onClick = { showGlobalTracksDialog = true },
+                ),
+                GuildMenuActionItem(
+                    id = "mars_resource_legend",
+                    title = if (strings.isPersian) "راهنمای منابع و تبدیل‌ها" else "Resource & Conversion Guide",
+                    subtitle = if (strings.isPersian) "ارزش فولاد، تیتانیوم، گیاه و گرما" else "Steel, Titanium, Plant & Heat exchange rates",
+                    icon = Icons.Default.WaterDrop,
+                    accent = BurnishedGoldBright,
+                    onClick = { showResourceLegend = true },
+                ),
+            ),
         )
     }
 
@@ -773,6 +1119,9 @@ private fun MarsContextualTurnStrip(
 ) {
     val active = state.activePlayer
     val text = when {
+        state.phase == MarsPhase.MARS_PRELUDE && isMyTurn ->
+            if (isPersian) "فاز پیش‌درآمد: کارت‌های پیش‌درآمد خود را بازی کنید"
+            else "Prelude Phase — Play your selected Prelude cards below"
         state.phase == MarsPhase.MARS_FINAL_GREENERY && isMyTurn ->
             if (isPersian) "مرحله فضای سبز پایانی: گیاهان باقی‌مانده را تبدیل کنید یا پایان بزنید"
             else "Final Greenery Phase: Convert remaining Plants or tap Done Greenery"
@@ -946,6 +1295,219 @@ private fun MarsNonHexPromptDialog(
                                 modifier = Modifier.weight(1f).height(46.dp),
                             ) {
                                 Text("1 Steel → 7 M€", fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+
+                    MarsPromptKind.PLAY_CARD_FROM_PRELUDE,
+                    MarsPromptKind.CHOOSE_VALLEY_TRUST_PRELUDE -> {
+                        val isSponsor = prompt.sourceCardId == "p11_eccentric_sponsor"
+                        val isValleyTrust = prompt.kind == MarsPromptKind.CHOOSE_VALLEY_TRUST_PRELUDE
+                        LazyColumn(
+                            modifier = Modifier.height(260.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(prompt.candidateCardIds, key = { it }) { cid ->
+                                val spec = MarsCardCatalog.get(cid)
+                                val effCost = if (spec != null) {
+                                    if (isValleyTrust) spec.cost
+                                    else (MarsRulesEngine.effectiveCardCost(player, spec) - if (isSponsor) 25 else 0).coerceAtLeast(0)
+                                } else 0
+                                Surface(
+                                    onClick = { viewModel.selectCardForPrompt(player.id, cid) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.2.dp, BurnishedGold),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("mars_prelude_prompt_card_$cid"),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = spec?.name(strings.isPersian) ?: cid,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 13.sp,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "$effCost M€",
+                                                fontFamily = MarsTokens.telemetryMonoFont(),
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 12.sp,
+                                                color = MarsTokens.uiAccentGold,
+                                            )
+                                        }
+                                        if (spec != null) {
+                                            Text(
+                                                text = spec.summary(strings.isPersian),
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    MarsPromptKind.CHOOSE_FREE_AWARD -> {
+                        MarsAward.entries
+                            .filter { it !in state.fundedAwards }
+                            .forEach { award ->
+                                val metric = MarsRulesEngine.awardScoreForPlayer(state, player, award)
+                                OutlinedButton(
+                                    onClick = { viewModel.selectAwardForPrompt(player.id, award) },
+                                    border = BorderStroke(1.2.dp, MarsTokens.CardPreludePink),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("mars_vitor_award_${award.name.lowercase()}"),
+                                ) {
+                                    Text(
+                                        text = "${strings.awardTitle(award)} · ($metric) · 0 M€",
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                    }
+
+                    MarsPromptKind.CHOOSE_ROBINSON_PRODUCTION -> {
+                        MarsRulesEngine.lowestProductionTracks(player).forEach { track ->
+                            val curProd = player.production[track]
+                            OutlinedButton(
+                                onClick = { viewModel.selectProductionForPrompt(player.id, track) },
+                                border = BorderStroke(1.2.dp, BurnishedGold),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mars_robinson_track_${track.name.lowercase()}"),
+                            ) {
+                                Text(
+                                    text = "${MarsTokens.resourceShortLabel(track, strings.isPersian)}: $curProd → ${curProd + 1}",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+
+                    MarsPromptKind.CHOOSE_OPTION -> {
+                        prompt.candidateCardIds.forEach { optionKey ->
+                            val label = MarsPromptOptionCatalog.label(optionKey, strings.isPersian)
+                            OutlinedButton(
+                                onClick = { viewModel.resolveOptionPrompt(player.id, optionKey) },
+                                border = BorderStroke(1.2.dp, BurnishedGold),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mars_option_$optionKey"),
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+
+                    MarsPromptKind.CHOOSE_KEEP_CARDS -> {
+                        var picked by remember(prompt.candidateCardIds) { mutableStateOf<Set<String>>(emptySet()) }
+                        val targetCount = prompt.remainingCount.coerceAtMost(prompt.candidateCardIds.size)
+                        LazyColumn(
+                            modifier = Modifier.height(240.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(prompt.candidateCardIds, key = { it }) { cid ->
+                                val spec = MarsCardCatalog.get(cid)
+                                val isSel = cid in picked
+                                Surface(
+                                    onClick = {
+                                        picked = if (isSel) {
+                                            picked - cid
+                                        } else if (picked.size < targetCount) {
+                                            picked + cid
+                                        } else {
+                                            (picked.drop(1) + cid).toSet()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSel) BurnishedGold.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, if (isSel) BurnishedGold else MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Checkbox(checked = isSel, onCheckedChange = null)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = spec?.name(strings.isPersian) ?: cid,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (spec != null) {
+                                                Text(
+                                                    text = spec.summary(strings.isPersian),
+                                                    fontSize = 10.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        BeveledLacquerCtaButton(
+                            onClick = { viewModel.resolveKeepCardsPrompt(player.id, picked.toList()) },
+                            enabled = picked.size == targetCount,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "${strings.confirmSelectionBtn} (${picked.size}/$targetCount)",
+                                color = IvoryCardSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
+                    MarsPromptKind.CHOOSE_REFRESH_ACTION_CARD -> {
+                        prompt.candidateCardIds.forEach { cid ->
+                            val spec = MarsCardCatalog.get(cid)
+                            OutlinedButton(
+                                onClick = { viewModel.resolveRefreshActionPrompt(player.id, cid) },
+                                border = BorderStroke(1.2.dp, MarsTokens.CardActiveBlue),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mars_refresh_card_$cid"),
+                            ) {
+                                Text(
+                                    text = spec?.name(strings.isPersian) ?: cid,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
                         }
                     }

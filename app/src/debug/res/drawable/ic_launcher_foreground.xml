@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="52dp"
+        android:height="52dp"
+        android:bottom="12dp"
+        android:drawable="@drawable/img_guildhall_icon_1795945317116"
+        android:gravity="center" />
+    <item
+        android:width="108dp"
+        android:height="108dp"
+        android:drawable="@drawable/ic_launcher_dev_badge"
+        android:gravity="center" />
+</layer-list>

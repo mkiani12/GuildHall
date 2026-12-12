@@ -1,5 +1,6 @@
 package com.example.games.chinatown.ui.components
 
+import com.example.core.theme.ChinatownPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -19,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -57,47 +56,6 @@ import com.example.core.theme.ParchmentSurface
 import com.example.games.chinatown.engine.ChinatownBoardLayout
 import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.model.BusinessType
-
-/**
- * Gilded lacquer pill allowing instant 1-tap toggle between English (LTR) and Persian (RTL).
- */
-@Composable
-fun LanguageTogglePill(
-    currentLanguage: AppLanguage,
-    isCurrentlyPersian: Boolean,
-    onSelectLanguage: (AppLanguage) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = {
-            val next = if (isCurrentlyPersian) AppLanguage.ENGLISH else AppLanguage.PERSIAN
-            onSelectLanguage(next)
-        },
-        shape = RoundedCornerShape(20.dp),
-        color = MahoganyInk.copy(alpha = 0.92f),
-        border = BorderStroke(1.2.dp, BurnishedGold),
-        modifier = modifier.testTag("language_toggle_pill"),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Translate,
-                contentDescription = "Switch language",
-                tint = BurnishedGoldBright,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = if (isCurrentlyPersian) "EN" else "فارسی",
-                style = MaterialTheme.typography.labelMedium,
-                color = IvoryCardSurface,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
 
 /**
  * Tactile die-cut cardboard Shop Tile Token matching the physical Chinatown game tiles.
@@ -116,9 +74,9 @@ fun ShopTileToken(
     val baseColor = Color(businessType.colorHex)
     val maxPayout = ChinatownEngine.payoutFor(businessType, businessType.maxSize)
     val tileSurface = when {
-        selected && isDark -> Color(0xFF3E291D)
+        selected && isDark -> ChinatownPalette.Amber_FF3E291D
         selected -> BurnishedGoldContainer
-        isDark -> Color(0xFF2B1E1A)
+        isDark -> ChinatownPalette.Mahogany_FF2B1E1A
         else -> IvoryCardSurface
     }
 
@@ -231,10 +189,10 @@ fun BuildingDeedCard(
     val spec = ChinatownBoardLayout.lotById[lotId]
     val blockLetter = spec?.let { strings.blockLetter(it.blockId) } ?: ""
     val blockName = spec?.let { strings.blockName(it.blockId) } ?: ""
-    val unselectedBg = if (isDark) Color(0xFF2B1E1A) else IvoryCardSurface
+    val unselectedBg = if (isDark) ChinatownPalette.Mahogany_FF2B1E1A else IvoryCardSurface
     val unselectedBorder = if (isDark) BurnishedGold.copy(alpha = 0.42f) else HairlineSepia
     val unselectedInk = if (isDark) IvoryCardSurface else MahoganyInk
-    val unselectedSubInk = if (isDark) Color(0xFFD5C1AE) else Color(0xFF5D4837)
+    val unselectedSubInk = if (isDark) ChinatownPalette.Sepia_FFD5C1AE else ChinatownPalette.Sepia_FF5D4837
 
     Surface(
         onClick = onClick,
@@ -261,7 +219,7 @@ fun BuildingDeedCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = if (selected) BurnishedGoldBright else if (isDark) Color(0xFF3E2C25) else ParchmentSurface,
+                    color = if (selected) BurnishedGoldBright else if (isDark) ChinatownPalette.Mahogany_FF3E2C25 else ParchmentSurface,
                 ) {
                     Text(
                         text = blockLetter,

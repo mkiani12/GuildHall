@@ -181,7 +181,7 @@ fun MarsTabletopDeckStack(
                 ) {
                     Text(
                         text = "$deckCount ${strings.deckStackLabel}",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 7.5.sp,
                         fontWeight = FontWeight.Black,
                         color = MarsTokens.ParchmentEdgeHighlight,
@@ -205,7 +205,7 @@ fun MarsTabletopDeckStack(
             ) {
                 Text(
                     text = "↺$discardCount",
-                    fontFamily = MarsTokens.TelemetryMono,
+                    fontFamily = MarsTokens.telemetryMonoFont(),
                     fontSize = 7.5.sp,
                     fontWeight = FontWeight.Black,
                     color = MarsTokens.TrackCopperSheen,
@@ -378,10 +378,10 @@ fun MarsProjectCardBackFace(
                 ) {
                     Text(
                         text = if (isPersian) "کارت پروژه" else "PROJECT CARD",
-                        fontFamily = MarsTokens.TelemetryMono,
+                        fontFamily = MarsTokens.monoFont(isPersian),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 1.2.sp,
+                        letterSpacing = if (isPersian) 0.sp else 1.2.sp,
                         color = MarsTokens.ParchmentEdgeHighlight,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
@@ -402,7 +402,7 @@ fun MarsProjectCardBackFace(
                     if (!isPersian) {
                         Text(
                             text = "MARS",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 3.sp,
@@ -513,8 +513,8 @@ fun MarsParchmentDeckCardFace(
                     MarsOfficialCostBadge(cost = card.cost, size = 30.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "#${card.number.toString().padStart(3, '0')}",
-                            fontFamily = MarsTokens.TelemetryMono,
+                            text = MarsTokens.cardNumberTag(card),
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
                             color = MarsTokens.ParchmentEdgeHighlight,
@@ -522,7 +522,7 @@ fun MarsParchmentDeckCardFace(
                         )
                         Text(
                             text = MarsTokens.categoryLabel(card.category, isPersian),
-                            fontFamily = MarsTokens.TelemetryMono,
+                            fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold,
                             color = MarsTokens.ParchmentEdgeHighlight.copy(alpha = 0.88f),
@@ -582,7 +582,7 @@ fun MarsParchmentDeckCardFace(
                             ) {
                                 Text(
                                     text = reqText,
-                                    fontFamily = MarsTokens.TelemetryMono,
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Black,
                                     color = MarsTokens.CardInkDark,
@@ -646,12 +646,8 @@ fun MarsParchmentDeckCardFace(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = if (card.corporateEra) {
-                            if (isPersian) "عصر شرکت‌ها" else "CORPORATE ERA"
-                        } else {
-                            if (isPersian) "مجموعه پایه" else "BASE GAME"
-                        },
-                        fontFamily = MarsTokens.TelemetryMono,
+                        text = MarsTokens.expansionBadgeLabel(card, isPersian),
+                        fontFamily = MarsTokens.telemetryMonoFont(),
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MarsTokens.CardInkSepiaMuted,

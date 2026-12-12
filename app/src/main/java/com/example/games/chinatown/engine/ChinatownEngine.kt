@@ -5,6 +5,8 @@ import com.example.games.chinatown.model.ActionTypes
 import com.example.games.chinatown.model.BuildingPlacementState
 import com.example.games.chinatown.model.BusinessChainSummary
 import com.example.games.chinatown.model.BusinessType
+import com.example.games.chinatown.model.ChinatownBotDifficulty
+import com.example.games.chinatown.model.ChinatownBotPersona
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
@@ -75,15 +77,32 @@ object ChinatownEngine {
             updater = { seat, finalName -> seat.copy(name = finalName) },
         )
 
+    fun rankPlayers(state: GameState): List<PlayerState> = ChinatownDisconnectSupport.rankPlayers(state)
+
     fun replacePlayerWithBot(
         state: GameState,
         playerId: String,
         reason: String? = null,
+        difficulty: ChinatownBotDifficulty = ChinatownBotDifficulty.MEDIUM,
     ): GameState {
         val target = state.playerById(playerId) ?: return state
         if (target.isBot) return state
-        val updatedPlayers = state.players.map { p ->
-            if (p.id == playerId) p.copy(isBot = true) else p
+        val updatedPlayers = state.players.mapIndexed { idx, p ->
+            if (p.id == playerId) {
+                val persona = p.botPersona?.let { ChinatownBotPersona.fromNameSafe(it) }
+                    ?: ChinatownBotPersona.forSeat(idx, p.id)
+                val initialTrust = p.diplomacyTrust.ifEmpty {
+                    state.players.filter { it.id != p.id }.associate { it.id to persona.initialTrust }
+                }
+                p.copy(
+                    isBot = true,
+                    botDifficulty = difficulty.name,
+                    botPersona = persona.name,
+                    diplomacyTrust = initialTrust,
+                    disconnectedAtEpochMs = null,
+                    replacedByBotFromHuman = true,
+                )
+            } else p
         }
         val summary = reason ?: "${target.name} left the table — Smart Bot took over their empire."
         val event = LedgerEvent(
@@ -104,9 +123,16 @@ object ChinatownEngine {
         playerId: String,
     ): GameState {
         val target = state.playerById(playerId) ?: return state
-        if (!target.isBot) return state
+        val needsRestore = target.isBot || target.disconnectedAtEpochMs != null
+        if (!needsRestore) return state
         val updatedPlayers = state.players.map { p ->
-            if (p.id == playerId) p.copy(isBot = false) else p
+            if (p.id == playerId) {
+                p.copy(
+                    isBot = false,
+                    disconnectedAtEpochMs = null,
+                    replacedByBotFromHuman = false,
+                )
+            } else p
         }
         val event = LedgerEvent(
             id = UUID.randomUUID().toString(),
@@ -143,6 +169,12 @@ object ChinatownEngine {
         }
 
         val initialPlayers = normalizedSeats.mapIndexed { idx, seat ->
+            val persona = if (seat.isBot) ChinatownBotPersona.forSeat(idx, seat.id) else null
+            val initialTrust = if (persona != null) {
+                normalizedSeats.filter { it.id != seat.id }.associate { it.id to persona.initialTrust }
+            } else {
+                emptyMap()
+            }
             PlayerState(
                 id = seat.id,
                 name = seat.name,
@@ -150,6 +182,9 @@ object ChinatownEngine {
                 cash = STARTING_CASH,
                 avatarId = seat.avatarId.takeIf { it in 0..29 } ?: (idx % 30),
                 isBot = seat.isBot,
+                botDifficulty = if (seat.isBot) ChinatownBotDifficulty.fromNameSafe(seat.botDifficulty).name else null,
+                botPersona = persona?.name,
+                diplomacyTrust = initialTrust,
             )
         }
 
@@ -197,6 +232,7 @@ object ChinatownEngine {
             }
             player.copy(
                 dealtLotIds = dealt.sorted(),
+                pendingKeptLotIds = emptyList(),
                 lotSelectionDone = false,
                 shopsDrawnThisYear = false,
                 doneTrading = false,
@@ -266,41 +302,68 @@ object ChinatownEngine {
             return Result.failure(IllegalArgumentException("Select exactly $requiredKeep dealt lots to keep."))
         }
 
-        val discarded = player.dealtLotIds.filterNot { it in uniqueKept }
-        val updatedBoard = state.boardLots.toMutableMap()
-        uniqueKept.forEach { lotId ->
-            val current = updatedBoard[lotId.toString()] ?: LotState(lotId)
-            updatedBoard[lotId.toString()] = current.copy(ownerId = playerId)
-        }
+        val sortedKept = uniqueKept.sorted()
+        val discarded = player.dealtLotIds.filterNot { it in sortedKept }
 
-        val updatedPlayers = state.players.map { p ->
+        val stagedPlayers = state.players.map { p ->
             if (p.id == playerId) {
-                p.copy(dealtLotIds = emptyList(), lotSelectionDone = true)
+                p.copy(
+                    dealtLotIds = emptyList(),
+                    pendingKeptLotIds = sortedKept,
+                    lotSelectionDone = true,
+                )
             } else p
         }
 
-        val event = LedgerEvent(
-            id = UUID.randomUUID().toString(),
-            year = state.year,
-            summary = "${player.name} claimed plots ${uniqueKept.sorted().joinToString(", ") { "#$it" }}.",
-            category = "INFO",
-        )
-
-        val allDone = updatedPlayers.all { it.lotSelectionDone }
-        val nextIndex = updatedPlayers.indexOfFirst { !it.lotSelectionDone }.coerceAtLeast(0)
-
-        var nextState = state.copy(
-            players = updatedPlayers,
-            boardLots = updatedBoard,
-            discardLotDeck = state.discardLotDeck + discarded,
-            ledger = (state.ledger + event).takeLast(60),
-            activeTurnPlayerIndex = if (allDone) 0 else nextIndex,
-        )
-
-        if (allDone) {
-            nextState = nextState.copy(phase = GamePhase.DRAW_SHOPS.name)
+        val allDone = stagedPlayers.all { it.lotSelectionDone }
+        if (!allDone) {
+            val waitEvent = LedgerEvent(
+                id = UUID.randomUUID().toString(),
+                year = state.year,
+                summary = "${player.name} finalized their plot selection (hidden until all players confirm).",
+                category = "INFO",
+            )
+            val nextIndex = stagedPlayers.indexOfFirst { !it.lotSelectionDone }.coerceAtLeast(0)
+            return Result.success(
+                state.copy(
+                    players = stagedPlayers,
+                    discardLotDeck = state.discardLotDeck + discarded,
+                    ledger = (state.ledger + waitEvent).takeLast(60),
+                    activeTurnPlayerIndex = nextIndex,
+                )
+            )
         }
-        return Result.success(nextState)
+
+        // Simultaneous reveal once every player has finalized their plot selection
+        val updatedBoard = state.boardLots.toMutableMap()
+        val revealEvents = mutableListOf<LedgerEvent>()
+        val revealedPlayers = stagedPlayers.map { p ->
+            val picks = p.pendingKeptLotIds.sorted()
+            picks.forEach { lotId ->
+                val current = updatedBoard[lotId.toString()] ?: LotState(lotId)
+                updatedBoard[lotId.toString()] = current.copy(ownerId = p.id)
+            }
+            if (picks.isNotEmpty()) {
+                revealEvents += LedgerEvent(
+                    id = UUID.randomUUID().toString(),
+                    year = state.year,
+                    summary = "${p.name} claimed plots ${picks.joinToString(", ") { "#$it" }}.",
+                    category = "INFO",
+                )
+            }
+            p.copy(pendingKeptLotIds = emptyList())
+        }
+
+        return Result.success(
+            state.copy(
+                phase = GamePhase.DRAW_SHOPS.name,
+                players = revealedPlayers,
+                boardLots = updatedBoard,
+                discardLotDeck = state.discardLotDeck + discarded,
+                ledger = (state.ledger + revealEvents).takeLast(60),
+                activeTurnPlayerIndex = 0,
+            )
+        )
     }
 
     private fun handleDrawShops(state: GameState, playerId: String): Result<GameState> {
@@ -382,17 +445,38 @@ object ChinatownEngine {
             } else p
         }
 
+        // Atomically mark the countered incoming offer as COUNTERED when responding with a counter
+        var didCounterOriginal = false
+        val updatedExistingOffers = offer.counteringOfferId?.let { targetOfferId ->
+            state.tradeOffers.map { existing ->
+                if (existing.offerId == targetOfferId &&
+                    existing.status == TradeStatus.PENDING.name &&
+                    existing.toPlayerId == senderId
+                ) {
+                    didCounterOriginal = true
+                    existing.copy(status = TradeStatus.COUNTERED.name)
+                } else {
+                    existing
+                }
+            }
+        } ?: state.tradeOffers
+
+        val summary = if (didCounterOriginal) {
+            "${fromPlayer.name} countered ${toPlayer.name}'s offer."
+        } else {
+            "${fromPlayer.name} proposed a deal to ${toPlayer.name}."
+        }
         val event = LedgerEvent(
             id = UUID.randomUUID().toString(),
             year = state.year,
-            summary = "${fromPlayer.name} proposed a deal to ${toPlayer.name}.",
+            summary = summary,
             category = "TRADE",
         )
 
         return Result.success(
             state.copy(
                 players = updatedPlayers,
-                tradeOffers = state.tradeOffers + offer,
+                tradeOffers = updatedExistingOffers + offer,
                 ledger = (state.ledger + event).takeLast(60),
             )
         )
@@ -429,6 +513,7 @@ object ChinatownEngine {
             val updatedOffers = state.tradeOffers.map {
                 if (it.offerId == offerId) it.copy(status = TradeStatus.DECLINED.name) else it
             }
+            val updatedPlayers = ChinatownBotDiplomacy.applyTradeDeclinedTrust(state.players, offer)
             val toPlayer = state.playerById(offer.toPlayerId)?.name ?: "Player"
             val fromPlayer = state.playerById(offer.fromPlayerId)?.name ?: "Player"
             val event = LedgerEvent(
@@ -439,6 +524,7 @@ object ChinatownEngine {
             )
             return Result.success(
                 state.copy(
+                    players = updatedPlayers,
                     tradeOffers = updatedOffers,
                     ledger = (state.ledger + event).takeLast(60),
                 )
@@ -482,7 +568,12 @@ object ChinatownEngine {
             }
         }
 
-        val tempState = state.copy(players = updatedPlayers, boardLots = updatedBoard)
+        val trustedPlayers = ChinatownBotDiplomacy.applyTradeAcceptedTrust(
+            players = updatedPlayers,
+            fromId = offer.fromPlayerId,
+            toId = offer.toPlayerId,
+        )
+        val tempState = state.copy(players = trustedPlayers, boardLots = updatedBoard)
 
         // Mark this offer accepted and auto-cancel any conflicting pending offers whose assets moved
         val updatedOffers = state.tradeOffers.map { existing ->
@@ -775,7 +866,7 @@ object ChinatownEngine {
             return Result.failure(IllegalStateException("Not currently in Income phase."))
         }
         if (state.year >= TOTAL_YEARS) {
-            val winner = state.players.maxByOrNull { it.cash }
+            val winner = rankPlayers(state).firstOrNull()
             val event = LedgerEvent(
                 id = UUID.randomUUID().toString(),
                 year = state.year,
@@ -790,7 +881,8 @@ object ChinatownEngine {
             )
         }
 
-        val nextYearState = state.copy(year = state.year + 1)
+        val decayedPlayers = ChinatownBotDiplomacy.decayTrustAtYearEnd(state.players)
+        val nextYearState = state.copy(year = state.year + 1, players = decayedPlayers)
         return Result.success(dealLotsForYear(nextYearState))
     }
 

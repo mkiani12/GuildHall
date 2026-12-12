@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -101,7 +102,9 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BeveledLacquerCtaButton
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.core.ui.TabletopAtmosphereBackground
+import com.example.core.ui.guildNavBarSafePadding
 import com.example.games.risk.ui.components.Risk3DTumblingDie
 
 /**
@@ -238,13 +241,11 @@ fun GamePreparationOverlay(
     val phase = state.phaseEnum()
     val isDark = LocalIsDarkTheme.current
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = { if (isHostOrLocal && !isBusy) onCancel() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = isHostOrLocal && !isBusy,
-            dismissOnClickOutside = false,
-        ),
+        dismissOnBackPress = isHostOrLocal && !isBusy,
+        dismissOnClickOutside = false,
+        applySafeDrawingPadding = false,
     ) {
         TabletopAtmosphereBackground(
             modifier = Modifier
@@ -265,7 +266,7 @@ fun GamePreparationOverlay(
                                 .fillMaxWidth()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF281512), MahoganyInk, Color(0xFF22110E)),
+                                        colors = listOf(HubPalette.Mahogany_FF281512, MahoganyInk, HubPalette.Mahogany_FF22110E),
                                     ),
                                 )
                                 .border(
@@ -319,7 +320,7 @@ fun GamePreparationOverlay(
                                         },
                                         enabled = !isBusy,
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(48.dp)
                                             .testTag("prep_close_btn"),
                                     ) {
                                         Icon(
@@ -339,8 +340,7 @@ fun GamePreparationOverlay(
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .widthIn(max = 1040.dp)
-                                .displayCutoutPadding()
-                                .navigationBarsPadding()
+                                .guildNavBarSafePadding()
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                                 .testTag("prep_landscape_split"),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -573,7 +573,7 @@ fun GamePreparationOverlay(
                                 .fillMaxWidth()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF281512), MahoganyInk, Color(0xFF22110E)),
+                                        colors = listOf(HubPalette.Mahogany_FF281512, MahoganyInk, HubPalette.Mahogany_FF22110E),
                                     ),
                                 )
                                 .border(
@@ -746,21 +746,27 @@ fun GamePreparationOverlay(
                             }
                         }
 
-                        // Bottom Bar
+                        // Bottom Bar — guaranteed clearance above Android 3-button & gesture nav bars
                         Surface(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
                             border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
                             shadowElevation = 12.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("prep_bottom_bar"),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 620.dp)
-                                    .navigationBarsPadding()
-                                    .displayCutoutPadding()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
                             ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 620.dp)
+                                        .guildNavBarSafePadding()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                 when (phase) {
                                     PreparationPhase.DICE_ROLL_OFF -> {
                                         val pendingHumans = state.seats.count { !it.isBot && state.canSeatRoll(it.seatId) }
@@ -858,6 +864,7 @@ fun GamePreparationOverlay(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1618,7 +1625,7 @@ private fun PrepDiceRollSeatCard(
                     if (seat.isBot) {
                         Icon(
                             imageVector = Icons.Default.SmartToy,
-                            contentDescription = "Bot",
+                            contentDescription = if (isPersian) "ربات هوشمند" else "Smart Bot",
                             tint = BurnishedGold,
                             modifier = Modifier.size(14.dp),
                         )
@@ -1765,7 +1772,7 @@ private fun PrepColorPickerBoard(
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = if (compactLandscape) 42.dp else 44.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("prep_color_option_${opt.colorIndex}"),
                                 ) {
                                     Row(
@@ -2108,7 +2115,7 @@ private fun DicePipFace(
         } else {
             Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                 val r = this.size.minDimension * 0.11f
-                val pipColor = Color(0xFF1D1412)
+                val pipColor = HubPalette.Mahogany_FF1D1412
                 val w = this.size.width
                 val h = this.size.height
                 val left = w * 0.22f
