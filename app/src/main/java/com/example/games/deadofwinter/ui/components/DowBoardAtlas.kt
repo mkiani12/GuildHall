@@ -87,6 +87,7 @@ fun DowTabletopBoardAtlas(
     onSelectLocation: (String) -> Unit,
     onSelectSurvivor: (String) -> Unit,
     onOpenCrisis: () -> Unit,
+    highlightedLocationIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val activeOuterLocations = remember(state.settings) {
@@ -115,7 +116,7 @@ fun DowTabletopBoardAtlas(
             DowColonyBoardPanel(
                 state = state,
                 selectedSurvivorId = selectedSurvivorId,
-                isFocused = selectedLocationId == DowBoard.COLONY_ID,
+                isFocused = selectedLocationId == DowBoard.COLONY_ID || DowBoard.COLONY_ID in highlightedLocationIds,
                 strings = strings,
                 onTapColony = { onSelectLocation(DowBoard.COLONY_ID) },
                 onSelectSurvivor = onTapSurvivor,
@@ -163,7 +164,7 @@ fun DowTabletopBoardAtlas(
                         locState = locState,
                         state = state,
                         selectedSurvivorId = selectedSurvivorId,
-                        isFocused = selectedLocationId == locDef.id,
+                        isFocused = selectedLocationId == locDef.id || locDef.id in highlightedLocationIds,
                         strings = strings,
                         onTapLocation = { onSelectLocation(locDef.id) },
                         onSelectSurvivor = onTapSurvivor,

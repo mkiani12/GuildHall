@@ -667,6 +667,8 @@ data class ShelemMatchState(
     val widowPickedCardIds: Set<String> = emptySet(),
     val discard: List<ShelemCard> = emptyList(),
     val widowTaken: Boolean = false,
+    /** Card IDs currently held in the declarer's hand that came from the picked-up widow. */
+    val widowCardIds: List<String> = emptyList(),
     val trumpSuit: ShelemSuit? = null,
     val trumpEstablished: Boolean = false,
     val firstLeadPending: Boolean = false,

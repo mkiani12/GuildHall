@@ -42,17 +42,17 @@ class HeartsEngineTest {
 
     @Test
     fun fourRoundPassRotationAndAtomicCardSwapWorksAcrossAllDirections() {
-        assertEquals(HeartsPassDirection.LEFT, HeartsPassDirection.forRound(1))
-        assertEquals(HeartsPassDirection.RIGHT, HeartsPassDirection.forRound(2))
-        assertEquals(HeartsPassDirection.ACROSS, HeartsPassDirection.forRound(3))
-        assertEquals(HeartsPassDirection.HOLD, HeartsPassDirection.forRound(4))
-        assertEquals(HeartsPassDirection.LEFT, HeartsPassDirection.forRound(5))
+        assertEquals(HeartsPassDirection.RIGHT, HeartsPassDirection.forRound(1, seatCount = 4))
+        assertEquals(HeartsPassDirection.LEFT, HeartsPassDirection.forRound(2, seatCount = 4))
+        assertEquals(HeartsPassDirection.ACROSS, HeartsPassDirection.forRound(3, seatCount = 4))
+        assertEquals(HeartsPassDirection.HOLD, HeartsPassDirection.forRound(4, seatCount = 4))
+        assertEquals(HeartsPassDirection.RIGHT, HeartsPassDirection.forRound(5, seatCount = 4))
 
-        // Verify recipient seats around 0=South, 1=East, 2=North, 3=West
-        assertEquals(3, HeartsPassDirection.LEFT.recipientSeat(0))
-        assertEquals(1, HeartsPassDirection.RIGHT.recipientSeat(0))
-        assertEquals(2, HeartsPassDirection.ACROSS.recipientSeat(0))
-        assertEquals(0, HeartsPassDirection.HOLD.recipientSeat(0))
+        // Verify recipient seats around 0=South, 1=Right(East), 2=Across(North), 3=Left(West)
+        assertEquals(1, HeartsPassDirection.RIGHT.recipientSeat(0, seatCount = 4))
+        assertEquals(3, HeartsPassDirection.LEFT.recipientSeat(0, seatCount = 4))
+        assertEquals(2, HeartsPassDirection.ACROSS.recipientSeat(0, seatCount = 4))
+        assertEquals(0, HeartsPassDirection.HOLD.recipientSeat(0, seatCount = 4))
 
         var state = HeartsEngine.createMatch(
             config = HeartsLobbyConfig(rules = HeartsRules.DEFAULT, seats = sampleSeats()),
@@ -60,7 +60,7 @@ class HeartsEngineTest {
             random = Random(101L),
         )
         assertEquals(HeartsPhase.PASSING, state.phase)
-        assertEquals(HeartsPassDirection.LEFT, state.passDirection)
+        assertEquals(HeartsPassDirection.RIGHT, state.passDirection)
 
         val chosenBySeat = state.players.associate { p ->
             p.seat to p.hand.take(3).map { it.id }
@@ -80,10 +80,10 @@ class HeartsEngineTest {
         state = finalRes.state
         assertEquals(HeartsPhase.PLAYING, state.phase)
 
-        // Seat 0 passed LEFT to Seat 3 -> Seat 3 must now hold all 3 cards passed by Seat 0
-        val seat3Ids = state.playerAt(3)!!.hand.map { it.id }.toSet()
-        assertTrue(chosenBySeat.getValue(0).all { it in seat3Ids })
-        assertEquals(chosenBySeat.getValue(0).toSet(), state.playerAt(3)!!.receivedPassCardIds.toSet())
+        // Seat 0 passed RIGHT to Seat 1 -> Seat 1 must now hold all 3 cards passed by Seat 0
+        val seat1Ids = state.playerAt(1)!!.hand.map { it.id }.toSet()
+        assertTrue(chosenBySeat.getValue(0).all { it in seat1Ids })
+        assertEquals(chosenBySeat.getValue(0).toSet(), state.playerAt(1)!!.receivedPassCardIds.toSet())
 
         // Every seat still holds 13 unique cards totaling 52 distinct cards
         assertEquals(52, state.players.flatMap { it.hand }.map { it.id }.toSet().size)
@@ -428,9 +428,9 @@ class HeartsEngineTest {
 
     @Test
     fun threeAndFivePlayerHeartsRemoveCorrectCardsAndEnforceStrictUnbrokenHeartLock() {
-        // 3P: 51 cards (2♦ removed), 17 cards each, 2♣ opens Trick 1, L-R-Hold cycle
-        assertEquals(HeartsPassDirection.LEFT, HeartsPassDirection.forRound(1, seatCount = 3))
-        assertEquals(HeartsPassDirection.RIGHT, HeartsPassDirection.forRound(2, seatCount = 3))
+        // 3P: 51 cards (2♦ removed), 17 cards each -> 23% pass = 4 cards, 2♣ opens Trick 1, R-L-Hold cycle
+        assertEquals(HeartsPassDirection.RIGHT, HeartsPassDirection.forRound(1, seatCount = 3))
+        assertEquals(HeartsPassDirection.LEFT, HeartsPassDirection.forRound(2, seatCount = 3))
         assertEquals(HeartsPassDirection.HOLD, HeartsPassDirection.forRound(3, seatCount = 3))
 
         val seats3 = (0 until 3).map { HeartsSeatDraft("p$it", "P$it", isBot = true) }
@@ -440,6 +440,7 @@ class HeartsEngineTest {
             random = Random(303L),
         )
         assertEquals(3, state3.seatCount)
+        assertEquals(4, state3.passCardCount)
         assertTrue(state3.players.all { it.hand.size == 17 })
         assertEquals(51, state3.players.flatMap { it.hand }.map { it.id }.toSet().size)
         assertFalse(state3.players.flatMap { it.hand }.any { it.suit == HeartsSuit.DIAMONDS && it.rank == HeartsRank.TWO })
@@ -985,24 +986,34 @@ class HeartsEngineTest {
 
     @Test
     fun cancellingHeartsBalancedPassCountsValidationAndRedactionWork() {
-        // Classic Hearts always passes 3 cards (2–5P)
-        for (n in 2..5) {
-            assertEquals(3, HeartsMatchState.passCardCountFor(HeartsVariant.CLASSIC, n))
+        // Universal 23% half-up formula for Classic Hearts (2–5P)
+        val expectedClassicCounts = mapOf(
+            2 to 3, // 13 * 0.23 = 2.99 -> 3
+            3 to 4, // 17 * 0.23 = 3.91 -> 4
+            4 to 3, // 13 * 0.23 = 2.99 -> 3
+            5 to 2, // 10 * 0.23 = 2.30 -> 2
+        )
+        expectedClassicCounts.forEach { (players, expectedPass) ->
+            assertEquals(
+                "23% pass count mismatch for ${players}P Classic Hearts",
+                expectedPass,
+                HeartsMatchState.passCardCountFor(HeartsVariant.CLASSIC, players),
+            )
         }
 
-        // Cancelling Hearts scales proportionally with Classic 3/13 (~23%)
+        // Universal 23% half-up formula for Cancelling Hearts (4–10P)
         val expectedCancellingCounts = mapOf(
-            4 to 6,
-            5 to 5,
-            6 to 4,
-            7 to 3,
-            8 to 3,
-            9 to 3,
-            10 to 2,
+            4 to 6,  // 26 * 0.23 = 5.98 -> 6
+            5 to 5,  // 20 * 0.23 = 4.60 -> 5
+            6 to 4,  // 17 * 0.23 = 3.91 -> 4
+            7 to 3,  // 15 * 0.23 = 3.45 -> 3
+            8 to 3,  // 13 * 0.23 = 2.99 -> 3
+            9 to 3,  // 12 * 0.23 = 2.76 -> 3
+            10 to 2, // 10 * 0.23 = 2.30 -> 2
         )
         expectedCancellingCounts.forEach { (players, expectedPass) ->
             assertEquals(
-                "Balanced pass count mismatch for ${players}P Cancelling Hearts",
+                "23% pass count mismatch for ${players}P Cancelling Hearts",
                 expectedPass,
                 HeartsMatchState.passCardCountFor(HeartsVariant.CANCELLING, players),
             )
@@ -1019,7 +1030,7 @@ class HeartsEngineTest {
             random = Random(42),
         )
         assertEquals(HeartsPhase.PASSING, state.phase)
-        assertEquals(HeartsPassDirection.LEFT, state.passDirection)
+        assertEquals(HeartsPassDirection.RIGHT, state.passDirection)
         assertEquals(6, state.passCardCount)
 
         // Passing 3 cards must be rejected in 4P Cancelling Hearts
@@ -1039,7 +1050,7 @@ class HeartsEngineTest {
         assertEquals(6, redactedForSeat1.playerAt(0)!!.pendingPassCardIds.size)
         assertTrue(redactedForSeat1.playerAt(0)!!.pendingPassCardIds.all { it == "?" })
 
-        // Submit 6 cards for remaining seats -> transitions atomically to PLAYING and passes Left (seat 0 -> seat 1)
+        // Submit 6 cards for remaining seats -> transitions atomically to PLAYING and passes Right (seat 0 -> seat 1)
         val passedBySeat = mutableMapOf(0 to seat0Pass.toSet())
         for (seat in 1 until 4) {
             val pick = state.playerAt(seat)!!.hand.take(6).map { it.id }
@@ -1051,7 +1062,7 @@ class HeartsEngineTest {
 
         assertEquals(HeartsPhase.PLAYING, state.phase)
         for (seat in 0 until 4) {
-            val recipient = HeartsPassDirection.LEFT.recipientSeat(seat, 4)
+            val recipient = HeartsPassDirection.RIGHT.recipientSeat(seat, 4)
             val recipientHandIds = state.playerAt(recipient)!!.hand.map { it.id }.toSet()
             assertTrue(
                 "Seat $recipient should receive all 6 cards passed from Seat $seat",
@@ -1059,6 +1070,165 @@ class HeartsEngineTest {
             )
             assertEquals(26, state.playerAt(seat)!!.hand.size)
         }
+    }
+
+    @Test
+    fun generalizedNPlayerPassRotationVisitsEveryOtherSeatOnceBeforeHoldFor2To10Players() {
+        assertEquals(
+            listOf(HeartsPassDirection.ACROSS, HeartsPassDirection.HOLD),
+            HeartsPassDirection.cycleFor(2),
+        )
+        assertEquals(
+            listOf(HeartsPassDirection.RIGHT, HeartsPassDirection.LEFT, HeartsPassDirection.HOLD),
+            HeartsPassDirection.cycleFor(3),
+        )
+        assertEquals(
+            listOf(HeartsPassDirection.RIGHT, HeartsPassDirection.LEFT, HeartsPassDirection.ACROSS, HeartsPassDirection.HOLD),
+            HeartsPassDirection.cycleFor(4),
+        )
+        assertEquals(
+            listOf(
+                HeartsPassDirection.RIGHT,
+                HeartsPassDirection.LEFT,
+                HeartsPassDirection.RIGHT_2,
+                HeartsPassDirection.LEFT_2,
+                HeartsPassDirection.HOLD,
+            ),
+            HeartsPassDirection.cycleFor(5),
+        )
+        assertEquals(
+            listOf(
+                HeartsPassDirection.RIGHT,
+                HeartsPassDirection.LEFT,
+                HeartsPassDirection.RIGHT_2,
+                HeartsPassDirection.LEFT_2,
+                HeartsPassDirection.ACROSS,
+                HeartsPassDirection.HOLD,
+            ),
+            HeartsPassDirection.cycleFor(6),
+        )
+        assertEquals(
+            listOf(
+                HeartsPassDirection.RIGHT,
+                HeartsPassDirection.LEFT,
+                HeartsPassDirection.RIGHT_2,
+                HeartsPassDirection.LEFT_2,
+                HeartsPassDirection.RIGHT_3,
+                HeartsPassDirection.LEFT_3,
+                HeartsPassDirection.HOLD,
+            ),
+            HeartsPassDirection.cycleFor(7),
+        )
+        assertEquals(
+            listOf(
+                HeartsPassDirection.RIGHT,
+                HeartsPassDirection.LEFT,
+                HeartsPassDirection.RIGHT_2,
+                HeartsPassDirection.LEFT_2,
+                HeartsPassDirection.RIGHT_3,
+                HeartsPassDirection.LEFT_3,
+                HeartsPassDirection.ACROSS,
+                HeartsPassDirection.HOLD,
+            ),
+            HeartsPassDirection.cycleFor(8),
+        )
+        assertEquals(
+            listOf(
+                HeartsPassDirection.RIGHT,
+                HeartsPassDirection.LEFT,
+                HeartsPassDirection.RIGHT_2,
+                HeartsPassDirection.LEFT_2,
+                HeartsPassDirection.RIGHT_3,
+                HeartsPassDirection.LEFT_3,
+                HeartsPassDirection.RIGHT_4,
+                HeartsPassDirection.LEFT_4,
+                HeartsPassDirection.HOLD,
+            ),
+            HeartsPassDirection.cycleFor(9),
+        )
+        assertEquals(
+            listOf(
+                HeartsPassDirection.RIGHT,
+                HeartsPassDirection.LEFT,
+                HeartsPassDirection.RIGHT_2,
+                HeartsPassDirection.LEFT_2,
+                HeartsPassDirection.RIGHT_3,
+                HeartsPassDirection.LEFT_3,
+                HeartsPassDirection.RIGHT_4,
+                HeartsPassDirection.LEFT_4,
+                HeartsPassDirection.ACROSS,
+                HeartsPassDirection.HOLD,
+            ),
+            HeartsPassDirection.cycleFor(10),
+        )
+
+        // Bijection verification for EVERY table size 2..10:
+        // Across rounds 1..(N-1), seat 0 must pass to every seat 1..(N-1) exactly once, then HOLD on round N, then repeat!
+        for (n in 2..10) {
+            val cycle = HeartsPassDirection.cycleFor(n)
+            assertEquals("Cycle length must equal seat count for ${n}P", n, cycle.size)
+            assertEquals("Final round of cycle must be HOLD for ${n}P", HeartsPassDirection.HOLD, cycle.last())
+            val recipientsFromSeat0 = cycle.dropLast(1).map { it.recipientSeat(0, n) }
+            assertEquals(
+                "Seat 0 must pass to every other player 1..${n - 1} once in ${n}P",
+                (1 until n).toSet(),
+                recipientsFromSeat0.toSet(),
+            )
+            assertEquals(n - 1, recipientsFromSeat0.size)
+            // Verify wrap-around on round N+1
+            assertEquals(cycle.first(), HeartsPassDirection.forRound(n + 1, n))
+        }
+    }
+
+    @Test
+    fun receivedPassCardIdsPersistUntilEachIndividualPassedCardIsPlayed() {
+        val c2 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.TWO)
+        val c5 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.FIVE)
+        val c8 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.EIGHT)
+        val d4 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.FOUR)
+        val d9 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.NINE)
+        val s3 = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.THREE)
+        val s6 = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.SIX)
+        val s9 = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.NINE)
+
+        // Seat 0 holds 2♣ (original), 5♣ (passed), 4♦ (passed).
+        var state = HeartsMatchState(
+            sessionId = "hearts_passed_persist",
+            mode = HeartsPlayMode.PASS_AND_PLAY,
+            rules = HeartsRules.DEFAULT,
+            roundNumber = 1,
+            phase = HeartsPhase.PLAYING,
+            passDirection = HeartsPassDirection.RIGHT,
+            players = listOf(
+                HeartsPlayer(0, "p0", "Saba", hand = listOf(c2, c5, d4), receivedPassCardIds = listOf(c5.id, d4.id)),
+                HeartsPlayer(1, "p1", "Kian", hand = listOf(c8, d9, s3)),
+                HeartsPlayer(2, "p2", "Nima", hand = listOf(HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.SIX), s6, HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.TEN))),
+                HeartsPlayer(3, "p3", "Dorsa", hand = listOf(HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.SEVEN), s9, HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.KING))),
+            ),
+            currentSeat = 0,
+            currentTrick = HeartsTrick(index = 0, leaderSeat = 0),
+        )
+
+        // Playing non-passed card 2♣ must leave BOTH receivedPassCardIds (5♣, 4♦) highlighted!
+        state = HeartsEngine.playCard(state, 0, c2.id).state
+        assertEquals(listOf(c5.id, d4.id), state.playerAt(0)!!.receivedPassCardIds)
+
+        // Finish Trick 1 (Seat 1 wins with 8♣)
+        state = HeartsEngine.playCard(state, 1, c8.id).state
+        state = HeartsEngine.playCard(state, 2, HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.SIX).id).state
+        state = HeartsEngine.playCard(state, 3, HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.SEVEN).id).state
+
+        // Trick 2: Seat 1 leads 9♦ -> Seat 0 plays passed 4♦ -> ONLY 4♦ is removed; 5♣ remains highlighted!
+        state = HeartsEngine.playCard(state, 1, d9.id).state
+        state = HeartsEngine.playCard(state, 2, HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.TEN).id).state
+        state = HeartsEngine.playCard(state, 3, HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.KING).id).state
+        state = HeartsEngine.playCard(state, 0, d4.id).state
+        assertEquals(listOf(c5.id), state.playerAt(0)!!.receivedPassCardIds)
+
+        // Trick 3: Seat 3 leads 9♠ -> Seat 0 plays passed 5♣ -> now receivedPassCardIds becomes empty!
+        state = HeartsEngine.playCard(state, 3, s9.id).state
+        state = HeartsEngine.playCard(state, 0, c5.id).state
+        assertTrue(state.playerAt(0)!!.receivedPassCardIds.isEmpty())
     }
 }
 

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dangerous
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Shield
@@ -77,6 +78,7 @@ import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.games.deadofwinter.engine.DowColonyFlowEngine
 import com.example.games.deadofwinter.engine.DowExileSuspectSummary
 import com.example.games.deadofwinter.engine.DowMoraleTargetAlert
+import com.example.games.deadofwinter.engine.DowPacingDirector
 import com.example.games.deadofwinter.model.DowExileVerdict
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowPendingExile
@@ -450,6 +452,39 @@ private fun ActiveExileBallotBody(
         }
     }
 
+    val waitingOnHuman = DowPacingDirector.isWaitingOnHumanExileVote(state)
+    if (waitingOnHuman) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("dow_exile_paused_notice"),
+            shape = RoundedCornerShape(10.dp),
+            color = DeadOfWinterPalette.ExilePurple.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, DeadOfWinterPalette.ExilePurple.copy(alpha = 0.65f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = DeadOfWinterPalette.ExilePurple,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = strings.t(
+                        "Game paused — bot votes stay sealed until you cast your ballot.",
+                        "بازی متوقف است — رأی ربات‌ها تا زمان ثبت رأی شما محفوظ می‌ماند.",
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = DeadOfWinterPalette.WeatheredInk,
+                )
+            }
+        }
+    }
+
     // Per-Player Ballot Ledger
     FlowRow(
         modifier = Modifier
@@ -461,15 +496,18 @@ private fun ActiveExileBallotBody(
         val eligibleVoters = state.players.filter { !it.isEliminated && !it.isExiled }
         eligibleVoters.forEach { voter ->
             val vote = pendingExile.votes[voter.id]
-            val badgeColor = when (vote) {
-                true -> DeadOfWinterPalette.BiohazardCrimson
-                false -> ImperialJade
-                null -> DeadOfWinterPalette.NoiseAmber
+            val isSealedBot = vote == null && voter.isBot && waitingOnHuman
+            val badgeColor = when {
+                vote == true -> DeadOfWinterPalette.BiohazardCrimson
+                vote == false -> ImperialJade
+                isSealedBot -> DeadOfWinterPalette.ExilePurple
+                else -> DeadOfWinterPalette.NoiseAmber
             }
-            val icon = when (vote) {
-                true -> Icons.Default.Cancel
-                false -> Icons.Default.CheckCircle
-                null -> Icons.Default.HourglassEmpty
+            val icon = when {
+                vote == true -> Icons.Default.Cancel
+                vote == false -> Icons.Default.CheckCircle
+                isSealedBot -> Icons.Default.Lock
+                else -> Icons.Default.HourglassEmpty
             }
             Surface(
                 shape = RoundedCornerShape(999.dp),
@@ -483,10 +521,11 @@ private fun ActiveExileBallotBody(
                 ) {
                     Icon(icon, contentDescription = null, tint = badgeColor, modifier = Modifier.size(13.dp))
                     Text(
-                        text = "${voter.name}: " + when (vote) {
-                            true -> strings.t("Exile", "تبعید")
-                            false -> strings.t("Stay", "ماندن")
-                            null -> strings.t("Voting", "در حال رأی")
+                        text = "${voter.name}: " + when {
+                            vote == true -> strings.t("Exile", "تبعید")
+                            vote == false -> strings.t("Stay", "ماندن")
+                            isSealedBot -> strings.t("Sealed", "محفوظ")
+                            else -> strings.t("Voting", "در حال رأی")
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = DeadOfWinterPalette.WeatheredInk,

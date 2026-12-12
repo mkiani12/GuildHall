@@ -4,7 +4,7 @@ package com.example.games.deadofwinter.viewmodel
 object DowPresentationGate {
     fun blocksBots(ui: DowUiState): Boolean {
         val match = ui.gameState ?: return true
-        if (ui.presentationPaused || ui.privacyCurtainForPlayerId != null ||
+        if (ui.presentationPaused || ui.manualExileDialogOpen || ui.privacyCurtainForPlayerId != null ||
             ui.colonyReport != null || ui.starvationPenaltyReport != null ||
             ui.crisisBoardOverlayRound != null || ui.moraleTargetedExilePrompt != null ||
             ui.lastExileVerdict != null) return true

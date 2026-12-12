@@ -101,9 +101,13 @@ fun ShelemPlayingCard(
     isWidowPicked: Boolean = false,
     isDimmed: Boolean = false,
     compact: Boolean = false,
+    isOriginHighlighted: Boolean = false,
+    originBadgeLabel: String? = null,
+    originAccentColor: Color = ShelemPalette.FiligreeGoldBright,
 ) {
     val shape = RoundedCornerShape(if (compact) 8.dp else 11.dp)
     val isBoldPlayable = isHighlighted || isPlayableReady
+    val showOriginBadge = isOriginHighlighted && !originBadgeLabel.isNullOrBlank()
     val borderColor = when {
         isSelectedForBury -> ShelemPalette.SelectedLiftCyan
         isHighlighted -> ShelemPalette.LegalGlowGold
@@ -111,6 +115,7 @@ fun ShelemPlayingCard(
         // Widow cards use a non-gameplay rim: LegalGlowGold already means "legal to play",
         // so reusing it here would make one colour mean two things on the declarer's turn.
         isWidowPicked -> ShelemPalette.FiligreeGoldBright
+        isOriginHighlighted && !isDimmed -> originAccentColor
         card.isSpecial -> when (card.kind) {
             ShelemCardKind.BARCODE -> ShelemPalette.BarcodeAccent
             ShelemCardKind.JOKER_RED -> ShelemPalette.JokerRedAccent
@@ -126,6 +131,7 @@ fun ShelemPlayingCard(
         isPlayableReady -> 2.3.dp
         isSelectedForBury -> 2.2.dp
         isWidowPicked -> 1.7.dp
+        isOriginHighlighted && !isDimmed -> 1.8.dp
         card.isSpecial -> 1.8.dp
         isDimmed -> 0.9.dp
         else -> 1.1.dp
@@ -134,6 +140,7 @@ fun ShelemPlayingCard(
         isHighlighted -> 12.dp
         isPlayableReady -> 9.dp
         isSelectedForBury -> 8.dp
+        isOriginHighlighted && !isDimmed -> 6.dp
         isDimmed -> 2.dp
         else -> 4.dp
     }
@@ -178,6 +185,15 @@ fun ShelemPlayingCard(
                 isTrump = isTrump,
                 isPersian = isPersian,
                 compact = compact,
+                hasOriginBadge = showOriginBadge,
+            )
+        }
+
+        if (isOriginHighlighted) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(originAccentColor.copy(alpha = 0.08f)),
             )
         }
 
@@ -198,6 +214,30 @@ fun ShelemPlayingCard(
                         ),
                     ),
             )
+        }
+
+        if (showOriginBadge) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.90f),
+                border = BorderStroke(0.9.dp, originAccentColor),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = if (compact) 2.5.dp else 3.5.dp, end = if (compact) 2.5.dp else 3.5.dp)
+                    .testTag("card_origin_badge_${card.id}"),
+            ) {
+                Text(
+                    text = originBadgeLabel.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (compact) 6.5.sp else 7.5.sp,
+                        lineHeight = if (compact) 8.sp else 9.sp,
+                        fontWeight = FontWeight.Black,
+                    ),
+                    color = originAccentColor,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = if (compact) 3.dp else 4.dp, vertical = 1.dp),
+                )
+            }
         }
 
         if (isSelectedForBury) {
@@ -244,6 +284,7 @@ private fun BoxScope.StandardShelemCardContent(
     isTrump: Boolean,
     isPersian: Boolean,
     compact: Boolean,
+    hasOriginBadge: Boolean = false,
 ) {
     val suit = card.suit ?: ShelemSuit.SPADES
     val ink = if (suit.isRed) deckSkin.redSuitInk else deckSkin.blackSuitInk
@@ -387,12 +428,19 @@ private fun BoxScope.StandardShelemCardContent(
         }
     }
 
-    // Trump indicator dot on top-right
+    // Trump indicator dot on top-right (shifted down neatly if an origin badge occupies the top-right corner)
     if (isTrump) {
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 5.dp, end = 5.dp)
+                .padding(
+                    top = when {
+                        hasOriginBadge && compact -> 15.dp
+                        hasOriginBadge -> 18.dp
+                        else -> 5.dp
+                    },
+                    end = 5.dp,
+                )
                 .size(if (compact) 5.dp else 7.dp)
                 .clip(CircleShape)
                 .background(ShelemPalette.FiligreeGoldBright),
@@ -577,6 +625,9 @@ fun ShelemFannedHand(
     onToggleBuryCard: (String) -> Unit,
     modifier: Modifier = Modifier,
     widowPickedIds: Set<String> = emptySet(),
+    originHighlightedIds: Set<String> = emptySet(),
+    originBadgeLabel: String? = null,
+    originAccentColor: Color = ShelemPalette.FiligreeGoldBright,
 ) {
     val haptics = rememberBoardHaptics()
 
@@ -792,6 +843,9 @@ fun ShelemFannedHand(
                                 isWidowPicked = isWidowPicked,
                                 isDimmed = canInteract && !isLegal,
                                 compact = isTwoRows,
+                                isOriginHighlighted = card.id in originHighlightedIds,
+                                originBadgeLabel = originBadgeLabel,
+                                originAccentColor = originAccentColor,
                             )
 
                             if (isWidowPicked) {

@@ -81,6 +81,7 @@ object ShelemStateCodec {
                 emptySet()
             },
             discard = if (revealed || viewerSeat == state.declarerSeat) state.discard else emptyList(),
+            widowCardIds = if (viewerSeat == state.declarerSeat) state.widowCardIds else emptyList(),
         )
         return encodeJson(redacted)
     }

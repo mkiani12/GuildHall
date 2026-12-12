@@ -2,18 +2,19 @@ package com.example.games.hearts.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,14 +52,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
@@ -73,8 +80,10 @@ import com.example.games.hearts.model.HeartsRoundSummary
 import com.example.games.hearts.model.HeartsTrick
 import com.example.games.hearts.ui.HeartsStringBundle
 import com.example.games.shelem.ui.components.ShelemPlayingCard
+import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
 import com.example.games.shelem.ui.theme.ShelemCosmetics
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import kotlin.math.roundToInt
 
 enum class HeartsScoreboardTab {
     STANDINGS,
@@ -938,112 +947,376 @@ fun HeartsMatchOverDialog(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HeartsLastTrickDialog(
     state: HeartsMatchState,
     lastTrick: HeartsTrick,
+    viewerSeat: Int,
     deckSkin: ShelemDeckSkin,
     strings: HeartsStringBundle,
     onDismiss: () -> Unit,
 ) {
     val winnerName = state.playerAt(lastTrick.winnerSeat)?.name.orEmpty()
+    val leaderName = state.playerAt(lastTrick.leaderSeat)?.name.orEmpty()
     val cancelledIndices = remember(lastTrick, state.isCancelling) {
         lastTrick.cancelledIndices(state.isCancelling)
     }
     val allCancelledHeld = lastTrick.wasAllCancelled && lastTrick.winnerSeat == null
+    val seatCount = state.seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
+    val arenaHeight = when {
+        seatCount >= 8 -> 382.dp
+        seatCount >= 6 -> 342.dp
+        else -> 306.dp
+    }
+    val ledSuitText = lastTrick.leadSuit?.let { "${it.symbol} ${strings.suitName(it)}" }.orEmpty()
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.4.dp, BurnishedGold.copy(alpha = 0.6f)),
+            border = BorderStroke(1.5.dp, BurnishedGold.copy(alpha = 0.7f)),
+            tonalElevation = 12.dp,
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp)
                 .testTag("hearts_last_trick_dialog"),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
                         Icon(Icons.Default.History, contentDescription = null, tint = BurnishedGold)
-                        Text(
-                            text = if (strings.isPersian) "دست قبلی" else "Previous Trick",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                        )
+                        Column {
+                            Text(
+                                text = if (strings.isPersian) {
+                                    "دست قبلی (#${strings.digits(lastTrick.index + 1)})"
+                                } else {
+                                    "Previous Trick (#${lastTrick.index + 1})"
+                                },
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                            )
+                            Text(
+                                text = if (strings.isPersian) {
+                                    "میز ${strings.digits(seatCount)} نفره · شروع: $leaderName" +
+                                        (if (ledSuitText.isNotEmpty()) " ($ledSuitText)" else "")
+                                } else {
+                                    "$seatCount-player table · Led by $leaderName" +
+                                        (if (ledSuitText.isNotEmpty()) " ($ledSuitText)" else "")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hearts_last_trick_close_btn"),
+                    ) {
                         Icon(Icons.Default.Close, contentDescription = strings.close)
                     }
                 }
 
-                Text(
-                    text = when {
-                        allCancelledHeld -> strings.trickCancelled
-                        lastTrick.sweptKittyCount > 0 -> if (strings.isPersian) {
-                            "برنده دست: $winnerName (+${strings.digits(lastTrick.sweptKittyCount)} کارت بانک معوق)"
-                        } else {
-                            "Won by: $winnerName (+${lastTrick.sweptKittyCount} Kitty cards)"
-                        }
-                        else -> if (strings.isPersian) "برنده دست: $winnerName" else "Won by: $winnerName"
+                // Outcome Banner (Winner / Kitty Sweep / All-Cancelled Withheld)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (allCancelledHeld) {
+                        HeartsPalette.HeartsBrokenBg.copy(alpha = 0.85f)
+                    } else {
+                        BurnishedGold.copy(alpha = 0.14f)
                     },
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = if (allCancelledHeld) HeartsPalette.HeartsBrokenAccent else BurnishedGold,
-                )
-
-                FlowRow(
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (allCancelledHeld) HeartsPalette.HeartsBrokenAccent else BurnishedGold.copy(alpha = 0.65f),
+                    ),
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val cardW = if (lastTrick.plays.size > 5) 48.dp else 56.dp
-                    val cardH = if (lastTrick.plays.size > 5) 70.dp else 82.dp
-                    lastTrick.plays.forEachIndexed { idx, play ->
-                        val seatName = state.playerAt(play.seat)?.name.orEmpty()
-                        val isCancelled = idx in cancelledIndices
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                    Text(
+                        text = when {
+                            allCancelledHeld -> strings.trickCancelled
+                            lastTrick.sweptKittyCount > 0 -> if (strings.isPersian) {
+                                "★ برنده دست: $winnerName (+${strings.digits(lastTrick.sweptKittyCount)} کارت بانک معوق)"
+                            } else {
+                                "★ Won by $winnerName (+${lastTrick.sweptKittyCount} Kitty cards)"
+                            }
+                            else -> if (strings.isPersian) "★ برنده دست: $winnerName" else "★ Won by $winnerName"
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (allCancelledHeld) IvoryCardSurface else BurnishedGold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+
+                // Seat-Exact Ruby-Felt Mini-Tabletop Arena (2–10P, viewer anchored at South)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(arenaHeight)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    HeartsPalette.RubyCarpetGlow,
+                                    HeartsPalette.RubyCarpetBase,
+                                ),
+                            ),
+                        )
+                        .border(
+                            width = 1.5.dp,
+                            color = ShelemPalette.FiligreeGold.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(20.dp),
+                        )
+                        .testTag("hearts_last_trick_table_arena"),
+                ) {
+                    val density = LocalDensity.current
+                    val stageW = with(density) { maxWidth.toPx() }
+                    val stageH = with(density) { maxHeight.toPx() }
+
+                    val cardW = when {
+                        seatCount >= 8 -> 38.dp
+                        seatCount >= 6 -> 43.dp
+                        else -> 50.dp
+                    }
+                    val cardH = when {
+                        seatCount >= 8 -> 54.dp
+                        seatCount >= 6 -> 61.dp
+                        else -> 72.dp
+                    }
+                    val topPlaqueW = when {
+                        seatCount >= 8 -> 74.dp
+                        seatCount >= 6 -> 84.dp
+                        else -> 98.dp
+                    }
+                    val topPlaqueH = when {
+                        seatCount >= 8 -> 26.dp
+                        seatCount >= 6 -> 28.dp
+                        else -> 30.dp
+                    }
+                    val sidePlaqueW = when {
+                        seatCount >= 8 -> 70.dp
+                        seatCount >= 6 -> 78.dp
+                        else -> 88.dp
+                    }
+                    val sidePlaqueH = when {
+                        seatCount >= 8 -> 28.dp
+                        seatCount >= 6 -> 30.dp
+                        else -> 32.dp
+                    }
+
+                    val cardWPx = with(density) { cardW.toPx() }
+                    val cardHPx = with(density) { cardH.toPx() }
+                    val topPlaqueWPx = with(density) { topPlaqueW.toPx() }
+                    val topPlaqueHPx = with(density) { topPlaqueH.toPx() }
+                    val sidePlaqueWPx = with(density) { sidePlaqueW.toPx() }
+                    val sidePlaqueHPx = with(density) { sidePlaqueH.toPx() }
+                    val southEdgeInsetPx = with(density) { 8.dp.toPx() }
+
+                    val geometry = remember(
+                        stageW,
+                        stageH,
+                        seatCount,
+                        topPlaqueWPx,
+                        topPlaqueHPx,
+                        sidePlaqueWPx,
+                        sidePlaqueHPx,
+                        cardWPx,
+                        cardHPx,
+                    ) {
+                        computeCompactEdgeTableGeometry(
+                            stageW = stageW,
+                            stageH = stageH,
+                            seatCount = seatCount,
+                            topSeatWPx = topPlaqueWPx,
+                            topSeatHPx = topPlaqueHPx,
+                            sideSeatWPx = sidePlaqueWPx,
+                            sideSeatHPx = sidePlaqueHPx,
+                            cardWPx = cardWPx,
+                            cardHPx = cardHPx,
+                            southPadPx = topPlaqueHPx + southEdgeInsetPx * 1.6f,
+                            edgeHandPeekPx = 2f,
+                            clearancePx = with(density) { 5.dp.toPx() },
+                        )
+                    }
+
+                    // 1. Render Seat Plaques around the exact perimeter (viewer anchored at South)
+                    for (rel in 0 until seatCount) {
+                        val seatIdx = (viewerSeat + rel) % seatCount
+                        val player = state.playerAt(seatIdx) ?: continue
+                        val pt = geometry.seats.getOrNull(rel) ?: continue
+                        val pW = if (pt.isSideSeat) sidePlaqueW else topPlaqueW
+                        val pH = if (pt.isSideSeat) sidePlaqueH else topPlaqueH
+                        val pWPx = if (pt.isSideSeat) sidePlaqueWPx else topPlaqueWPx
+                        val pHPx = if (pt.isSideSeat) sidePlaqueHPx else topPlaqueHPx
+                        val centerX = if (rel == 0) geometry.cx else pt.seatCenterX
+                        val centerY = if (rel == 0) stageH - pHPx * 0.5f - southEdgeInsetPx else pt.seatCenterY
+                        val isLeader = seatIdx == lastTrick.leaderSeat
+                        val isWinner = !allCancelledHeld && seatIdx == lastTrick.winnerSeat
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = when {
+                                isWinner -> BurnishedGold.copy(alpha = 0.28f)
+                                else -> HeartsPalette.HudPillDark.copy(alpha = 0.92f)
+                            },
+                            border = BorderStroke(
+                                width = if (isWinner) 1.5.dp else 1.dp,
+                                color = when {
+                                    isWinner -> ShelemPalette.LegalGlowGold
+                                    isLeader -> HeartsPalette.JackDiamondsAccent
+                                    else -> ShelemPalette.FiligreeGold.copy(alpha = 0.48f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        x = (centerX - pWPx * 0.5f).roundToInt(),
+                                        y = (centerY - pHPx * 0.5f).roundToInt(),
+                                    )
+                                }
+                                .size(width = pW, height = pH)
+                                .zIndex(if (isWinner) 25f else 15f)
+                                .testTag("hearts_last_trick_seat_$seatIdx"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                ShelemPlayingCard(
-                                    card = play.card.toRenderCard(),
-                                    deckSkin = deckSkin,
-                                    isPersian = strings.isPersian,
-                                    width = cardW,
-                                    height = cardH,
-                                    isHighlighted = !isCancelled && play.seat == lastTrick.winnerSeat,
-                                    compact = true,
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                            ) {
+                                if (isWinner) {
+                                    Text(
+                                        text = "★",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = if (seatCount >= 8) 8.sp else 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                        ),
+                                        color = ShelemPalette.LegalGlowGold,
+                                    )
+                                }
+                                Text(
+                                    text = player.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = if (seatCount >= 8) 8.5.sp else 9.5.sp,
+                                        fontWeight = if (isWinner || rel == 0) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    ),
+                                    color = if (isWinner) ShelemPalette.LegalGlowGold else IvoryCardSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                if (isCancelled) {
+                                if (isLeader && !isWinner) {
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = HeartsPalette.HeartsBrokenBg.copy(alpha = 0.94f),
-                                        border = BorderStroke(0.9.dp, ShelemPalette.FiligreeGoldBright),
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = HeartsPalette.JackDiamondsBg,
+                                        border = BorderStroke(0.6.dp, HeartsPalette.JackDiamondsAccent),
                                     ) {
                                         Text(
-                                            text = strings.cancelledBadge,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Black),
-                                            color = ShelemPalette.FiligreeGoldBright,
-                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                            text = strings.leadBadge,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 6.5.sp,
+                                                fontWeight = FontWeight.Black,
+                                            ),
+                                            color = HeartsPalette.JackDiamondsAccent,
+                                            modifier = Modifier.padding(horizontal = 2.5.dp, vertical = 0.5.dp),
                                         )
                                     }
                                 }
                             }
-                            Text(
-                                text = seatName,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        }
+                    }
+
+                    // 2. Render Played Cards at each seat's exact radial landing coordinate
+                    lastTrick.plays.forEachIndexed { playIdx, play ->
+                        val rel = (play.seat - viewerSeat + seatCount) % seatCount
+                        val pt = geometry.seats.getOrNull(rel) ?: return@forEachIndexed
+                        val isCancelled = playIdx in cancelledIndices
+                        val isWinningCard = !isCancelled && play.seat == lastTrick.winnerSeat
+                        val cardLeft = (pt.cardLandingX - cardWPx * 0.5f).roundToInt()
+                        val cardTop = (pt.cardLandingY - cardHPx * 0.5f).roundToInt()
+
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(cardLeft, cardTop) }
+                                .zIndex(if (isWinningCard) 20f else (5f + playIdx))
+                                .graphicsLayer {
+                                    rotationZ = pt.cardAngleDeg
+                                    alpha = if (isCancelled) 0.78f else 1f
+                                }
+                                .testTag("hearts_last_trick_card_${play.seat}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ShelemPlayingCard(
+                                card = play.card.toRenderCard(),
+                                deckSkin = deckSkin,
+                                isPersian = strings.isPersian,
+                                width = cardW,
+                                height = cardH,
+                                isHighlighted = isWinningCard,
+                                compact = true,
                             )
+
+                            // Play-order micro-dot (#1 = Lead, #2, ...)
+                            Surface(
+                                shape = CircleShape,
+                                color = if (playIdx == 0) HeartsPalette.JackDiamondsAccent else HeartsPalette.HudPillDark.copy(alpha = 0.92f),
+                                border = BorderStroke(
+                                    width = 0.8.dp,
+                                    color = if (playIdx == 0) HeartsPalette.RubyCarpetBase else ShelemPalette.FiligreeGold,
+                                ),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = 2.dp, bottom = 2.dp)
+                                    .size(if (seatCount >= 8) 13.dp else 15.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = strings.digits(playIdx + 1),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = if (seatCount >= 8) 7.sp else 8.sp,
+                                            fontWeight = FontWeight.Black,
+                                        ),
+                                        color = if (playIdx == 0) HeartsPalette.RubyCarpetBase else ShelemPalette.FiligreeGoldBright,
+                                    )
+                                }
+                            }
+
+                            if (isCancelled) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = HeartsPalette.HeartsBrokenBg.copy(alpha = 0.94f),
+                                    border = BorderStroke(0.9.dp, ShelemPalette.FiligreeGoldBright),
+                                ) {
+                                    Text(
+                                        text = strings.cancelledBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = if (seatCount >= 8) 7.sp else 8.sp,
+                                            fontWeight = FontWeight.Black,
+                                        ),
+                                        color = ShelemPalette.FiligreeGoldBright,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1180,11 +1453,11 @@ fun HeartsRulesCodexDialog(
                         },
                     )
                     HeartsRuleSection(
-                        title = if (strings.isPersian) "۲. چرخه پاس دادن ۳ کارت" else "2. Simultaneous 3-Card Passing",
+                        title = if (strings.isPersian) "۲. فرمول ۲۳٪ پاس و چرخه تعمیم‌یافته N نفره" else "2. 23% Passing Formula & Generalized N-Player Cycle",
                         body = if (strings.isPersian) {
-                            "پیش از شروع هر دست، بازیکنان هم‌زمان ۳ کارت پاس می‌دهند: در ۲ نفره پاس روبه‌رو (تبادل) و نگه‌داری یک‌درمیان؛ در ۳ نفره چپ ← راست → نگه‌داری؛ و در ۴ و ۵ نفره چرخه کامل چپ ← راست → روبه‌رو ↑ نگه‌داری."
+                            "تعداد کارت‌های پاس در همه حالت‌ها با فرمول ۲۳٪ اندازه دست (گردشده از ۰.۵ به بالا) محاسبه می‌شود: کلاسیک ۲ نفره (۱۳ ← ۳ کارت)، ۳ نفره (۱۷ ← ۴ کارت)، ۴ نفره (۱۳ ← ۳ کارت)، ۵ نفره (۱۰ ← ۲ کارت). چرخه پاس از راست به بیرون متناوب است: ۳ نفره (راست → چپ → نگه‌داری)، ۴ نفره (راست → چپ → روبه‌رو → نگه‌داری)، ۵ نفره (راست → چپ → دومین راست → دومین چپ → نگه‌داری)، ۶ نفره (راست → چپ → دومین راست → دومین چپ → روبه‌رو → نگه‌داری) و به همین ترتیب تا ۱۰ نفر. کارت‌های دریافتی از پاس تا زمان بازی شدن با نشان «پاس» در دست شما متمایز می‌مانند."
                         } else {
-                            "Before trick play, all players simultaneously pass 3 cards: 2P alternates Swap ↔ Hold; 3P rotates Left ← Right → Hold; 4P and 5P follow the classic Left ← Right → Across ↑ Hold cycle."
+                            "Pass counts scale universally at 23% of dealt hand size (rounded half-up): Classic 2P (13 → 3), 3P (17 → 4), 4P (13 → 3), 5P (10 → 2). Passing rotates outward from your seat in an N-hand cycle: 2P (Swap → Hold); 3P (Right → Left → Hold); 4P (Right → Left → Across → Hold); 5P (Right → Left → 2nd Right → 2nd Left → Hold); 6P (Right → Left → 2nd Right → 2nd Left → Across → Hold), extrapolating identically through 10P. Cards received from another player stay highlighted with a PASS badge in your hand until played."
                         },
                     )
                     HeartsRuleSection(
@@ -1214,9 +1487,9 @@ fun HeartsRulesCodexDialog(
                     HeartsRuleSection(
                         title = if (strings.isPersian) "۶. هارتس حذفی (۴ تا ۱۰ نفره · دو دست کارت)" else "6. Cancelling Hearts (4–10 Players · Double Deck)",
                         body = if (strings.isPersian) {
-                            "• چینش دسته: ۴ نفر (۱۰۴ کارت، پاس ۶ کارت، شروع 2♣)، ۵ نفر (حذف هر دو 2♣ و 2♦، ۱۰۰ کارت، پاس ۵ کارت، شروع 3♣)، ۶ نفر (حذف یک 2♣ و یک 2♦، ۱۰۲ کارت، پاس ۴ کارت، شروع 2♣)، ۷ نفر (افزودن جوکر سیاه 0♣، ۱۰۵ کارت، پاس ۳ کارت، شروع 0♣)، ۸ نفر (۱۰۴ کارت، پاس ۳ کارت، شروع 2♣)، ۹ نفر (افزودن ۲ جوکر سیاه 0♣ و ۲ جوکر قرمز 0♦، ۱۰۸ کارت، پاس ۳ کارت، شروع 0♣)، ۱۰ نفر (حذف هر دو 2♣ و 2♦، ۱۰۰ کارت، پاس ۲ کارت، شروع 3♣).\n• پاس متعادل پیش از دست: تعداد کارت‌های پاس (۶ / ۵ / ۴ / ۳ / ۲) متناسب با اندازه دست تنظیم شده و در چرخه چپ ← راست → روبه‌رو ↑ نگه‌داری انجام می‌شود.\n• قانون حذف جفت: هر دو کارت هم‌خال و هم‌مقدار در یک دست یکدیگر را خنثی (VOID) می‌کنند و برنده از میان بالاترین کارت خال شروعِ حذف‌نشده تعیین می‌شود.\n• بانک معوق: اگر همه کارت‌های خال شروع حذف شوند، دست در بانک معوق نگه داشته می‌شود و همان شروع‌کننده دوباره (با رعایت قانون شکستن دل) بازی را آغاز می‌کند. برنده دست بعدی تمام کارت‌های بانک معوق را می‌برد! اگر دست پایانی هم حذف شود، بانک معوق به آخرین برنده پیشین می‌رسد.\n• امتیاز و تسخیر ماه: جمع جریمه‌ها ۵۲ امتیاز (۲۶ دل + ۲ بی‌بی پیک) است. تسخیر ماه نیازی به دو سرباز خشت (J♦) ندارد و پاداش ۵۲+ به رقبا یا ۵۲− از خودی است؛ در حالی که هر دو سرباز خشت (۱۰− امتیاز) مستقل به برندگان خود تعلق می‌گیرند. شکستن دل با Q♠ به صورت پیش‌فرض خاموش و قابل تنظیم است."
+                            "• چینش دسته و پاس ۲۳٪: ۴ نفر (۲۶ کارت، پاس ۶، شروع 2♣)، ۵ نفر (۲۰ کارت، پاس ۵، شروع 3♣)، ۶ نفر (۱۷ کارت، پاس ۴، شروع 2♣)، ۷ نفر (۱۵ کارت با جوکر سیاه 0♣، پاس ۳، شروع 0♣)، ۸ نفر (۱۳ کارت، پاس ۳، شروع 2♣)، ۹ نفر (۱۲ کارت با ۲ جوکر سیاه 0♣ و ۲ جوکر قرمز 0♦، پاس ۳، شروع 0♣)، ۱۰ نفر (۱۰ کارت، پاس ۲، شروع 3♣).\n• چرخه پاس تعمیم‌یافته: از راست ← چپ ← دومین راست ← دومین چپ ... ← روبه‌رو (در تعداد زوج) ← نگه‌داری تکرار می‌شود.\n• قانون حذف جفت: هر دو کارت هم‌خال و هم‌مقدار در یک دست یکدیگر را خنثی (VOID) می‌کنند و برنده از میان بالاترین کارت خال شروعِ حذف‌نشده تعیین می‌شود.\n• بانک معوق: اگر همه کارت‌های خال شروع حذف شوند، دست در بانک معوق نگه داشته می‌شود و همان شروع‌کننده دوباره (با رعایت قانون شکستن دل) بازی را آغاز می‌کند. برنده دست بعدی تمام کارت‌های بانک معوق را می‌برد! اگر دست پایانی هم حذف شود، بانک معوق به آخرین برنده پیشین می‌رسد.\n• امتیاز و تسخیر ماه: جمع جریمه‌ها ۵۲ امتیاز (۲۶ دل + ۲ بی‌بی پیک) است. تسخیر ماه نیازی به دو سرباز خشت (J♦) ندارد و پاداش ۵۲+ به رقبا یا ۵۲− از خودی است؛ در حالی که هر دو سرباز خشت (۱۰− امتیاز) مستقل به برندگان خود تعلق می‌گیرند. شکستن دل با Q♠ به صورت پیش‌فرض خاموش و قابل تنظیم است."
                         } else {
-                            "• Deck Setup & Balanced Pass: 4P (104 cards, Pass 6, 2♣ leads), 5P (remove both 2♣ & 2♦, 100 cards, Pass 5, 3♣ leads), 6P (remove one 2♣ & one 2♦, 102 cards, Pass 4, single 2♣ leads), 7P (add Black Joker as 0♣, 105 cards, Pass 3, 0♣ leads), 8P (104 cards, Pass 3, 2♣ leads), 9P (add 2 Black Jokers as 0♣ & 2 Red Jokers as 0♦, 108 cards, Pass 3, 0♣ leads), 10P (remove both 2♣ & 2♦, 100 cards, Pass 2, 3♣ leads).\n• Balanced Passing Cycle: Pass counts scale proportionally (~23% of hand, matching classic 3/13) across the Left ← Right → Across ↑ Hold cycle.\n• Pair Cancellation: Identical rank+suit pairs played in the same trick cancel each other out (VOID). The highest surviving uncancelled card of the led suit wins.\n• Withheld Kitty: If all led-suit cards cancel out, the trick is held in the Withheld Kitty and the same leader leads again (still respecting Hearts Broken). The next trick winner sweeps both tricks! If the final trick of a hand all-cancels, those cards plus any kitty go to the last player who won a trick.\n• 52-Point Moon & Independent J♦: Each hand totals 52 penalty points (26♥ + 2×Q♠). Shooting the Moon requires all 52 penalty points (J♦ not required) and opens an interactive choice dialog (+52 to all rivals or -52 to self), while both Jack of Diamonds (-10 each) still score independently even on a Moon hand. Q♠ breaking Hearts is toggleable (OFF by default)."
+                            "• Deck Setup & 23% Pass Count: 4P (26 cards, Pass 6, 2♣ leads), 5P (20 cards, remove both 2♣ & 2♦, Pass 5, 3♣ leads), 6P (17 cards, remove one 2♣ & one 2♦, Pass 4, single 2♣ leads), 7P (15 cards with Black Joker 0♣, Pass 3, 0♣ leads), 8P (13 cards, Pass 3, 2♣ leads), 9P (12 cards with 2 Black Jokers 0♣ & 2 Red Jokers 0♦, Pass 3, 0♣ leads), 10P (10 cards, remove both 2♣ & 2♦, Pass 2, 3♣ leads).\n• Generalized N-Player Passing Cycle: Alternates outward from your seat (Right → Left → 2nd Right → 2nd Left → … → Across on even tables → Hold).\n• Pair Cancellation: Identical rank+suit pairs played in the same trick cancel each other out (VOID). The highest surviving uncancelled card of the led suit wins.\n• Withheld Kitty: If all led-suit cards cancel out, the trick is held in the Withheld Kitty and the same leader leads again (still respecting Hearts Broken). The next trick winner sweeps both tricks! If the final trick of a hand all-cancels, those cards plus any kitty go to the last player who won a trick.\n• 52-Point Moon & Independent J♦: Each hand totals 52 penalty points (26♥ + 2×Q♠). Shooting the Moon requires all 52 penalty points (J♦ not required) and opens an interactive choice dialog (+52 to all rivals or -52 to self), while both Jack of Diamonds (-10 each) still score independently even on a Moon hand. Q♠ breaking Hearts is toggleable (OFF by default)."
                         },
                     )
                 }
