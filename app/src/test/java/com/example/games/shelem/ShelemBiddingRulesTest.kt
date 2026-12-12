@@ -248,10 +248,11 @@ class ShelemBiddingRulesTest {
     @Test
     fun threePlayerLadderEndsAtTheCustomTableTotal() {
         val rules = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS)
-        assertEquals(215, ShelemBiddingRules.maximumAmount(rules))
+        assertEquals(220, ShelemBiddingRules.maximumAmount(rules))
         val draft = ShelemBiddingRules.open(rules, 205)
         assertEquals(210, draft.value)
         assertEquals(215, draft.increase().value)
-        assertFalse(draft.increase().canIncrease)
+        assertEquals(220, draft.increase().increase().value)
+        assertFalse(draft.increase().increase().canIncrease)
     }
 }

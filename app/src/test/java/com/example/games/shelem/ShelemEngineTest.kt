@@ -120,14 +120,14 @@ class ShelemEngineTest {
     }
 
     @Test
-    fun threePlayerJokerTableHas215PointsAnd16Cards() {
+    fun threePlayerJokerTableHas220PointsAnd16Cards() {
         val rules = config(3, true).rules
-        assertEquals(215, rules.totalPoints)
+        assertEquals(220, rules.totalPoints)
         assertEquals(54, rules.deckSize)
         assertEquals(16, rules.cardsPerPlayer)
         assertEquals(6, rules.widowSize)
         assertEquals(135, ShelemDeck.totalCardPoints(rules))
-        assertEquals(16, rules.totalTrickCount)
+        assertEquals(17, rules.totalTrickCount)
         val state = ShelemEngine.createMatch(config(3, true), "test3", random = Random(2))
         assertEquals(16, state.players[0].hand.size)
         assertEquals(6, state.widow.size)

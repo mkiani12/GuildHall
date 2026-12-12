@@ -99,14 +99,14 @@ fun ShelemTutorialScreen(
                 summaryFa = "شلم به‌طور دقیق با قوانین اصیل برای ۳، ۴ یا ۵ بازیکن تنظیم می‌شود.",
                 bulletsEn = listOf(
                     "4 Players (2v2): Classic 52-card deck (12 each + 4-card widow) = 165 pts, or +2 Jokers = 200 pts.",
-                    "3 Players (1v2): 16 cards each + 4-card widow. Declarer plays solo vs 2 defenders with individual scores.",
-                    "5 Players (2v3 or 1v4): 10 cards each + 5-card widow with Black Joker, Red Joker & Barcode (25 pts) = 225 pts.",
+                    "3 Players (1v2): with Jokers, 16 cards each + a 6-card widow = 220 pts; classic deals 15 + 7 = 180 pts. Declarer plays solo vs 2 defenders with individual scores.",
+                    "5 Players (2v3 or 1v4): 10 cards each + 5-card widow with Black Joker, Red Joker & Barcode (25 pts) = 215 pts.",
                     "Card Points: Ace = 10, Ten = 10, Five = 5, plus +5 bonus for every trick won.",
                 ),
                 bulletsFa = listOf(
                     "۴ نفره (۲ به ۲): دسته ۵۲ کارتی (۱۲ کارت + ۴ کارت زمین) = ۱۶۵ امتیاز یا با جوکر = ۲۰۰ امتیاز.",
-                    "۳ نفره (۱ به ۲): ۱۶ کارت به هر نفر + ۴ کارت زمین؛ حاکم مقابل ۲ مدافع با امتیاز فردی.",
-                    "۵ نفره (۲ به ۳ یا تکی): ۱۰ کارت + ۵ کارت زمین با دو جوکر و بارکد (۲۵ امتیاز) = ۲۲۵ امتیاز.",
+                    "۳ نفره (۱ به ۲): با جوکر ۱۶ کارت به هر نفر + ۶ کارت زمین = ۲۲۰ امتیاز؛ کلاسیک ۱۵ + ۷ = ۱۸۰ امتیاز. حاکم مقابل ۲ مدافع با امتیاز فردی.",
+                    "۵ نفره (۲ به ۳ یا تکی): ۱۰ کارت + ۵ کارت زمین با دو جوکر و بارکد (۲۵ امتیاز) = ۲۱۵ امتیاز.",
                     "امتیاز کارت‌ها: آس ۱۰، ده ۱۰، پنج ۵ و هر دست برده شده ۵ امتیاز اضافه دارد.",
                 ),
                 icon = Icons.Default.Groups,
@@ -124,12 +124,12 @@ fun ShelemTutorialScreen(
                 bulletsEn = listOf(
                     "Use -5 and +5 in the floating dock to dial your exact bid, then confirm.",
                     "Passing locks you out for the rest of the hand's auction.",
-                    "Calling full table points (165 / 200 / 225) declares a Grand Shelem — take every single trick for 2x points!",
+                    "Calling full table points (165 / 180 / 200 / 215 / 220, by table) declares a Grand Shelem — take every single trick for 2x points!",
                 ),
                 bulletsFa = listOf(
                     "با دکمه‌های -۵ و +۵ در پنل شناور مبلغ تعهد را تنظیم و تأیید کنید.",
                     "با پاس دادن تا پایان این حراج از رقابت خارج می‌شوید.",
-                    "خواندن کل امتیاز میز (۱۶۵ / ۲۰۰ / ۲۲۵) اعلام شلم است — بردن تمام دست‌ها امتیاز دوبرابر می‌دهد!",
+                    "خواندن کل امتیاز میز (۱۶۵ / ۱۸۰ / ۲۰۰ / ۲۱۵ / ۲۲۰ بسته به میز) اعلام شلم است — بردن تمام دست‌ها امتیاز دوبرابر می‌دهد!",
                 ),
                 icon = Icons.Default.Gavel,
                 showcaseCards = listOf(

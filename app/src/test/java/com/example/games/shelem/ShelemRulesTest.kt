@@ -77,26 +77,26 @@ class ShelemRulesTest {
     fun targetTierFollowsDeckAndPlayerCountChanges() {
         // 3P classic -> jokers keeps the same tier and renumbers it.
         assertEquals(
-            430,
+            440,
             ShelemRules.syncedTargetScore(
-                currentTarget = 350,
+                currentTarget = 360,
                 oldCount = ShelemPlayerCount.THREE,
                 newCount = ShelemPlayerCount.THREE,
                 newVariant = ShelemDeckVariant.JOKERS,
             ),
         )
         assertEquals(
-            860,
-            ShelemRules.syncedTargetScore(700, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS),
+            880,
+            ShelemRules.syncedTargetScore(720, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS),
         )
         assertEquals(
-            1290,
-            ShelemRules.syncedTargetScore(1050, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS),
+            1320,
+            ShelemRules.syncedTargetScore(1080, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS),
         )
         // ...and back again.
         assertEquals(
-            700,
-            ShelemRules.syncedTargetScore(860, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.CLASSIC),
+            720,
+            ShelemRules.syncedTargetScore(880, ShelemPlayerCount.THREE, ShelemPlayerCount.THREE, ShelemDeckVariant.CLASSIC),
         )
 
         // 5P always carries the full joker+barcode deck, so the tier number is unchanged.
@@ -107,7 +107,7 @@ class ShelemRulesTest {
 
         // Changing the table size keeps the tier: 4P standard -> 3P standard.
         assertEquals(
-            700,
+            720,
             ShelemRules.syncedTargetScore(660, ShelemPlayerCount.FOUR, ShelemPlayerCount.THREE, ShelemDeckVariant.CLASSIC),
         )
 
@@ -132,11 +132,11 @@ class ShelemRulesTest {
             ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS).recommendedTargetScores,
         )
         assertEquals(
-            listOf(350, 700, 1050),
+            listOf(360, 720, 1080),
             ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.CLASSIC).recommendedTargetScores,
         )
         assertEquals(
-            listOf(430, 860, 1290),
+            listOf(440, 880, 1320),
             ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS).recommendedTargetScores,
         )
         assertEquals(
@@ -239,13 +239,14 @@ class ShelemRulesTest {
         assertEquals(6, fourJoker.widowSize)
         assertEquals(105, fourJoker.doubleNegativeDefendingThreshold)
 
-        // Custom 3-player: 54 cards, 16 + 6 widow, 16 played tricks, no phantom discard trick.
-        assertEquals(215, threeJoker.totalPoints)
+        // Custom 3-player: 54 cards, 16 + 6 widow, 17 scoring tricks
+        // (16 played + the phantom discard trick).
+        assertEquals(220, threeJoker.totalPoints)
         assertEquals(54, threeJoker.deckSize)
         assertEquals(16, threeJoker.cardsPerPlayer)
         assertEquals(6, threeJoker.widowSize)
-        assertEquals(16, threeJoker.totalTrickCount)
-        assertEquals(110, threeJoker.doubleNegativeOpponentThreshold)
+        assertEquals(17, threeJoker.totalTrickCount)
+        assertEquals(115, threeJoker.doubleNegativeOpponentThreshold)
 
         // Custom 5-player: always the 55-card joker + Barcode deck, 10 + 5
         // widow, 11 scoring tricks (10 played + the phantom discard trick).
@@ -307,7 +308,7 @@ class ShelemRulesTest {
         assertEquals(52, threeClassic.deckSize)
         assertEquals(15, threeClassic.cardsPerPlayer)
         assertEquals(7, threeClassic.widowSize)
-        assertEquals(175, threeClassic.totalPoints)
+        assertEquals(180, threeClassic.totalPoints)
 
         val fourClassic = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC)
         assertFalse(fourClassic.usesJokers)
@@ -322,7 +323,7 @@ class ShelemRulesTest {
         assertEquals(54, threeJokers.deckSize)
         assertEquals(16, threeJokers.cardsPerPlayer)
         assertEquals(6, threeJokers.widowSize)
-        assertEquals(215, threeJokers.totalPoints)
+        assertEquals(220, threeJokers.totalPoints)
 
         val fourJokers = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
         assertTrue(fourJokers.usesJokers)

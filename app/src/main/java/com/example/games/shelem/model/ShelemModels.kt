@@ -13,10 +13,9 @@ import kotlin.math.max
  * jokers and the Barcode.
  *
  * Card points are A = 10, 10 = 10, 5 = 5; every trick is worth 5 points.
- * The declarer's buried widow cards count as one extra trick. With two
- * jokers (black 15, red 20) and the custom three-player deal (16 cards
- * each + a six-card widow, with no phantom trick for the buried pile) the
- * total is 215 points.
+ * The declarer's buried widow cards always count as one extra trick. With
+ * two jokers (black 15, red 20) and the custom three-player deal (16 cards
+ * each + a six-card widow) the total is 220 points.
  */
 
 enum class ShelemSuit(
@@ -315,12 +314,12 @@ data class ShelemRules(
             (if (usesBarcode) ShelemCard.BARCODE_POINTS else 0)
 
     /**
-     * Four- and five-player Shelem counts the buried widow as a phantom
-     * trick. The custom three-player table deliberately does not; its 215
-     * total comes from 16 played tricks plus the 135 card points.
+     * Every table scores the buried widow as a phantom trick. A custom
+     * three-player joker deal therefore carries 17 tricks (16 played + the
+     * buried pile): 135 card points + 85 trick points = 220.
      */
     val discardCountsAsTrick: Boolean
-        get() = playerCount != ShelemPlayerCount.THREE
+        get() = true
 
     val totalTrickCount: Int
         get() = cardsPerPlayer + if (discardCountsAsTrick) 1 else 0
@@ -368,8 +367,8 @@ data class ShelemRules(
      * defender total strictly exceeding `totalPoints / 2` is:
      *  - 4P Classic (165) -> 85+
      *  - 4P Jokers  (200) -> 105+
-     *  - 3P Classic (175) -> 90+
-     *  - 3P Jokers  (215) -> 110+
+     *  - 3P Classic (180) -> 95+
+     *  - 3P Jokers  (220) -> 115+
      *  - 5P (215)         -> 110+ (Partner mode only; 5P Solo exempt)
      */
     val doubleNegativeDefendingThreshold: Int
@@ -389,7 +388,8 @@ data class ShelemRules(
      * Short / standard / long match targets, scaled to the live points on this table:
      * 2x, 4x and 6x [totalPoints]. A four-player joker table carries 200 points, so its
      * long match lands on 1200; a classic 165-point table lands on 330 / 660 / 990.
-     * Every five-player table carries 215 points and lands on 430 / 860 / 1290.
+     * A five-player table carries 215 points and lands on 430 / 860 / 1290; the
+     * custom three-player joker table carries 220 and lands on 440 / 880 / 1320.
      */
     val recommendedTargetScores: List<Int>
         get() = TARGET_TIER_MULTIPLIERS.map { tier -> totalPoints * tier }
@@ -436,7 +436,7 @@ data class ShelemRules(
         /**
          * Keeps the chosen match length (short / standard / long) when the table's point
          * pool changes. The tier is found in the old table's classic OR joker ladder, so
-         * switching 3P classic to jokers moves 350/700/1050 to 430/860/1290 instead of
+         * switching 3P classic to jokers moves 360/720/1080 to 440/880/1320 instead of
          * leaving a stale target. A genuinely custom value is returned untouched.
          */
         fun syncedTargetScore(

@@ -8,7 +8,8 @@ package com.example.games.shelem.model
  *    contract;
  *  - a double negative doubles that loss again whenever the defending side
  *    earns strictly more than half of all table points (e.g. 105+ out of 200
- *    in 4P Jokers, 85+ out of 165 in 4P Classic, 110+ out of 215 in 3P/5P Jokers);
+ *    in 4P Jokers, 85+ out of 165 in 4P Classic, 115+ out of 220 in 3P Jokers,
+ *    and 110+ out of 215 in 5P);
  *  - a five-player solo never suffers a double negative.
  *
  * This file is deliberately free of Compose/Android imports and of copy:

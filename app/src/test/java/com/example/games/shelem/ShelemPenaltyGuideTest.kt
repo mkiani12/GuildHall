@@ -92,7 +92,7 @@ class ShelemPenaltyGuideTest {
     @Test
     fun threePlayerDeclarerNeverDoublesWithoutAPartner() {
         val guide = ShelemPenaltyGuide.derive(threeJokers, 130)
-        assertEquals(215, guide.tableTotal)
+        assertEquals(220, guide.tableTotal)
         assertEquals(130, guide.simplePenalty)
         // A 3P declarer has no partner to double, even below half the table.
         assertFalse(guide.doubleEnabled)

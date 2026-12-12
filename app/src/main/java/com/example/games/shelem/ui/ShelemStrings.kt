@@ -118,8 +118,8 @@ class ShelemStringBundle(val isPersian: Boolean) {
     )
     val barcodeCard: String get() = t("Barcode (5 players)", "بارکد (۵ نفره)")
     val threePlayerClassicNote: String get() = t(
-        "Classic three-player deals 15 cards each + a 7-card widow for 175 points. Choose Jokers for your custom 16 + 6 deal and the 215-point table.",
-        "سه‌نفره کلاسیک ۱۵ کارت برای هر نفر و ۷ کارت زمین می‌دهد (۱۷۵ امتیاز). برای میز سفارشی ۱۶ + ۶ و ۲۱۵ امتیازی، جوکر را انتخاب کنید.",
+        "Classic three-player deals 15 cards each + a 7-card widow for 180 points. Choose Jokers for your custom 16 + 6 deal and the 220-point table.",
+        "سه‌نفره کلاسیک ۱۵ کارت برای هر نفر و ۷ کارت زمین می‌دهد (۱۸۰ امتیاز). برای میز سفارشی ۱۶ + ۶ و ۲۲۰ امتیازی، جوکر را انتخاب کنید.",
     )
     val fivePlayerClassicNote: String get() = t(
         "The five-player table always uses the full 55-card deck: both jokers and the 25-point Barcode. That deals 10 cards each and leaves a 5-card widow, for 215 points.",
