@@ -87,6 +87,7 @@ import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
+import com.example.core.ui.GuildStaggeredReveal
 import com.example.core.ui.LiveBeaconDot
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.ResumeOrRestartMatchDialog
@@ -369,6 +370,7 @@ fun GameLauncherScreen(
                     }
 
                     // 2. Elevated Commander & Match Spec Plaque (overlapping hero edge slightly)
+                    GuildStaggeredReveal(index = 0, stepDelayMs = 40) {
                     PressableTabletopCard(
                         onClick = {
                             haptics.cardTap()
@@ -468,6 +470,7 @@ fun GameLauncherScreen(
                             }
                         }
                     }
+                    }
 
                     // 3. Asymmetric 2.5D Bento Play Mode Selector
                     Column(
@@ -505,21 +508,24 @@ fun GameLauncherScreen(
 
                         // Hero Full-Width Card: Live Online Arena
                         if (hasOnline) {
-                            HeroOnlinePlayModeCard(
-                                badge = strings.modeOnlineBadge,
-                                title = strings.modeOnlineTitle,
-                                subtitle = strings.modeOnlineSubtitle,
-                                isPersian = strings.isPersian,
-                                onClick = {
-                                    haptics.cardTap()
-                                    onSelectPlayMode(GuildPlayMode.ONLINE)
-                                },
-                                modifier = Modifier.testTag("mode_online_card"),
-                            )
+                            GuildStaggeredReveal(index = 1, stepDelayMs = 50) {
+                                HeroOnlinePlayModeCard(
+                                    badge = strings.modeOnlineBadge,
+                                    title = strings.modeOnlineTitle,
+                                    subtitle = strings.modeOnlineSubtitle,
+                                    isPersian = strings.isPersian,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectPlayMode(GuildPlayMode.ONLINE)
+                                    },
+                                    modifier = Modifier.testTag("mode_online_card"),
+                                )
+                            }
                         }
 
                         // 2-Column Side-by-Side Bento Row: Nearby Local + Pass & Play
                         if (hasNearby || hasPass) {
+                            GuildStaggeredReveal(index = 2, stepDelayMs = 50) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -570,6 +576,7 @@ fun GameLauncherScreen(
                                             .testTag("mode_pass_and_play_card"),
                                     )
                                 }
+                            }
                             }
                         }
 

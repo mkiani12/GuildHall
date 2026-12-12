@@ -1,14 +1,20 @@
 package com.example.games.hokm.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import com.example.core.ui.GuildAnimatedCounterText
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -204,66 +210,73 @@ fun HokmScoreRibbon(
                         color = HokmPalette.TeamAGold,
                         maxLines = 1,
                     )
-                    Text(
-                        text = "★ ${strings.digits(state.teamScore(0))} / ${strings.digits(state.rules.targetScore)}",
+                    GuildAnimatedCounterText(
+                        numericValue = state.teamScore(0),
+                        formattedText = "★ ${strings.digits(state.teamScore(0))} / ${strings.digits(state.rules.targetScore)}",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                         color = IvoryCardSurface,
-                        maxLines = 1,
                     )
                 }
 
                 // Center Hokm / Saras / Naras Pill
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = HokmPalette.HudPillChip,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = when {
+                GuildChangePopBox(triggerKey = "${trump?.name}_$baamActive", peakScale = 1.14f) {
+                    val centerBorderColor by animateColorAsState(
+                        targetValue = when {
                             baamActive -> HokmPalette.BaamRoyalAccent
                             trump?.isSaras == true -> HokmPalette.SarasCyan
                             trump?.isNaras == true -> HokmPalette.NarasRose
                             else -> ShelemPalette.FiligreeGold.copy(alpha = 0.65f)
                         },
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        animationSpec = tween(260),
+                        label = "hokm_trump_border",
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = HokmPalette.HudPillChip,
+                        border = BorderStroke(
+                            width = 1.2.dp,
+                            color = centerBorderColor,
+                        ),
                     ) {
-                        if (trump != null) {
-                            val symbolColor = when {
-                                trump.isSaras -> HokmPalette.SarasCyan
-                                trump.isNaras -> HokmPalette.NarasRose
-                                trump.suit?.isRed == true -> ShelemPalette.SuitCrimsonBright
-                                else -> IvoryCardSurface
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (trump != null) {
+                                val symbolColor = when {
+                                    trump.isSaras -> HokmPalette.SarasCyan
+                                    trump.isNaras -> HokmPalette.NarasRose
+                                    trump.suit?.isRed == true -> ShelemPalette.SuitCrimsonBright
+                                    else -> IvoryCardSurface
+                                }
+                                Text(
+                                    text = trump.symbol,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                    color = symbolColor,
+                                )
                             }
-                            Text(
-                                text = trump.symbol,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                                color = symbolColor,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = strings.trumpLabel(trump),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = ShelemPalette.FiligreeGoldBright,
-                                maxLines = 1,
-                            )
-                            val sub = if (baamActive) {
-                                if (strings.isPersian) "تلاش برای بام ۱۳–۰!" else "BAAM PUSH · 13–0"
-                            } else {
-                                val hakemName = state.hakem?.name.orEmpty()
-                                if (strings.isPersian) "حاکم: $hakemName" else "Hakem: $hakemName"
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = strings.trumpLabel(trump),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = ShelemPalette.FiligreeGoldBright,
+                                    maxLines = 1,
+                                )
+                                val sub = if (baamActive) {
+                                    if (strings.isPersian) "تلاش برای بام ۱۳–۰!" else "BAAM PUSH · 13–0"
+                                } else {
+                                    val hakemName = state.hakem?.name.orEmpty()
+                                    if (strings.isPersian) "حاکم: $hakemName" else "Hakem: $hakemName"
+                                }
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                                    color = if (baamActive) HokmPalette.BaamRoyalAccent else IvoryCardSurface.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            Text(
-                                text = sub,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
-                                color = if (baamActive) HokmPalette.BaamRoyalAccent else IvoryCardSurface.copy(alpha = 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                 }
@@ -279,61 +292,123 @@ fun HokmScoreRibbon(
                         color = HokmPalette.TeamBAzure,
                         maxLines = 1,
                     )
-                    Text(
-                        text = "★ ${strings.digits(state.teamScore(1))} / ${strings.digits(state.rules.targetScore)}",
+                    GuildAnimatedCounterText(
+                        numericValue = state.teamScore(1),
+                        formattedText = "★ ${strings.digits(state.teamScore(1))} / ${strings.digits(state.rules.targetScore)}",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                         color = IvoryCardSurface,
-                        maxLines = 1,
                     )
                 }
             }
 
-            // Live Trick Tally Bar
+            // Live Trick Tally Bar with animated spring trick-race fills
             if (showTricks) {
-                Row(
+                val teamATricks = state.teamTrickCount(0)
+                val teamBTricks = state.teamTrickCount(1)
+                val teamAFrac by animateFloatAsState(
+                    targetValue = (teamATricks.toFloat() / targetTricks.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                    label = "hokm_team_a_trick_frac",
+                )
+                val teamBFrac by animateFloatAsState(
+                    targetValue = (teamBTricks.toFloat() / targetTricks.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                    label = "hokm_team_b_trick_frac",
+                )
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (baamActive) HokmPalette.BaamRoyalBg else HokmPalette.HudPillChip.copy(alpha = 0.85f))
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                         .testTag("hokm_live_trick_bar"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text(
-                        text = if (strings.isPersian) {
-                            "دست تیم ۱: ${strings.digits(state.teamTrickCount(0))} / ${strings.digits(targetTricks)}"
-                        } else {
-                            "Team A: ${state.teamTrickCount(0)} / $targetTricks"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
-                        color = HokmPalette.TeamAGold,
-                    )
-                    if (baamActive) {
-                        Text(
-                            text = if (strings.isPersian) "★ تعقیب بام" else "★ BAAM",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
-                            color = HokmPalette.BaamRoyalAccent,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        GuildAnimatedCounterText(
+                            numericValue = teamATricks,
+                            formattedText = if (strings.isPersian) {
+                                "دست تیم ۱: ${strings.digits(teamATricks)} / ${strings.digits(targetTricks)}"
+                            } else {
+                                "Team A: $teamATricks / $targetTricks"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                            color = HokmPalette.TeamAGold,
                         )
-                    } else if (state.teamTrickCount(0) == 0 || state.teamTrickCount(1) == 0) {
-                        val leaderTricks = maxOf(state.teamTrickCount(0), state.teamTrickCount(1))
-                        if (leaderTricks >= 4) {
-                            Text(
-                                text = if (strings.isPersian) "خطر کُت!" else "KOT ALERT",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
-                                color = HokmPalette.KotAmberAccent,
+                        if (baamActive) {
+                            GuildChangePopBox(triggerKey = "baam_$teamATricks$teamBTricks", peakScale = 1.15f) {
+                                Text(
+                                    text = if (strings.isPersian) "★ تعقیب بام" else "★ BAAM",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
+                                    color = HokmPalette.BaamRoyalAccent,
+                                )
+                            }
+                        } else if (teamATricks == 0 || teamBTricks == 0) {
+                            val leaderTricks = maxOf(teamATricks, teamBTricks)
+                            if (leaderTricks >= 4) {
+                                GuildChangePopBox(triggerKey = leaderTricks, peakScale = 1.16f) {
+                                    Text(
+                                        text = if (strings.isPersian) "خطر کُت!" else "KOT ALERT",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
+                                        color = HokmPalette.KotAmberAccent,
+                                    )
+                                }
+                            }
+                        }
+                        GuildAnimatedCounterText(
+                            numericValue = teamBTricks,
+                            formattedText = if (strings.isPersian) {
+                                "دست تیم ۲: ${strings.digits(teamBTricks)} / ${strings.digits(targetTricks)}"
+                            } else {
+                                "Team B: $teamBTricks / $targetTricks"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                            color = HokmPalette.TeamBAzure,
+                        )
+                    }
+                    // Dual opposing trick race progress meters
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(IvoryCardSurface.copy(alpha = 0.12f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(teamAFrac)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(HokmPalette.TeamAGold),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(IvoryCardSurface.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(teamBFrac)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(HokmPalette.TeamBAzure),
                             )
                         }
                     }
-                    Text(
-                        text = if (strings.isPersian) {
-                            "دست تیم ۲: ${strings.digits(state.teamTrickCount(1))} / ${strings.digits(targetTricks)}"
-                        } else {
-                            "Team B: ${state.teamTrickCount(1)} / $targetTricks"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
-                        color = HokmPalette.TeamBAzure,
-                    )
                 }
             }
         }

@@ -1,13 +1,19 @@
 package com.example.games.haftkhabis.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.filled.Sync
+import com.example.core.ui.GuildAnimatedCounterText
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -166,14 +172,37 @@ fun HaftKhabisStatusRibbon(
 ) {
     val penaltyActive = state.pendingDrawPenalty > 0
     val activePlayer = state.playerAt(state.pendingActorSeat ?: state.currentSeat)
+    val ribbonBorderColor by animateColorAsState(
+        targetValue = if (penaltyActive) HaftKhabisPalette.SevenPenaltyAccent else HaftKhabisPalette.HudPillBorder,
+        animationSpec = tween(260),
+        label = "hk_ribbon_border",
+    )
+    val directionSpinDeg by animateFloatAsState(
+        targetValue = if (state.isClockwise) 0f else 180f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "hk_direction_spin",
+    )
+    val dangerPulse = rememberInfiniteTransition(label = "hk_seven_danger_pulse")
+    val penaltyScale by dangerPulse.animateFloat(
+        initialValue = 1f,
+        targetValue = if (penaltyActive) 1.07f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "hk_penalty_scale",
+    )
 
     Surface(
         onClick = onOpenScoreboard,
         shape = RoundedCornerShape(16.dp),
         color = HaftKhabisPalette.HudPillDark,
         border = BorderStroke(
-            width = if (penaltyActive) 1.5.dp else 1.dp,
-            color = if (penaltyActive) HaftKhabisPalette.SevenPenaltyAccent else HaftKhabisPalette.HudPillBorder,
+            width = if (penaltyActive) 1.6.dp else 1.dp,
+            color = ribbonBorderColor,
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -186,15 +215,31 @@ fun HaftKhabisStatusRibbon(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Left: Active Turn & Match Format
+            // Left: Active Turn & Animated Direction Reversal Indicator
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${strings.matchModeLabel(state.rules.matchMode)} · ${if (state.isClockwise) strings.clockwiseLabel else strings.counterClockwiseLabel}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                    color = ShelemPalette.FiligreeGoldBright,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Sync,
+                        contentDescription = null,
+                        tint = ShelemPalette.FiligreeGoldBright,
+                        modifier = Modifier
+                            .size(12.dp)
+                            .graphicsLayer {
+                                rotationZ = directionSpinDeg
+                                scaleX = if (state.isClockwise) 1f else -1f
+                            },
+                    )
+                    Text(
+                        text = "${strings.matchModeLabel(state.rules.matchMode)} · ${if (state.isClockwise) strings.clockwiseLabel else strings.counterClockwiseLabel}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        color = ShelemPalette.FiligreeGoldBright,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     text = if (activePlayer != null) {
                         if (strings.isPersian) "نوبت: ${activePlayer.name}" else "Turn: ${activePlayer.name}"
@@ -208,71 +253,83 @@ fun HaftKhabisStatusRibbon(
                 )
             }
 
-            // Center: Active Suit Medallion
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = HaftKhabisPalette.HudPillChip,
-                border = BorderStroke(1.2.dp, ShelemPalette.FiligreeGoldBright.copy(alpha = 0.75f)),
-                modifier = Modifier.testTag("haft_khabis_active_suit_badge"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = state.activeSuit.symbol,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                        color = if (state.activeSuit.isRed) HaftKhabisPalette.SevenPenaltyAccent else IvoryCardSurface,
-                    )
-                    Text(
-                        text = strings.suitName(state.activeSuit),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = IvoryCardSurface,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            // Right: Evil-7 Stack Alert OR Bonus 8 Pill OR Stock Counter
-            if (penaltyActive) {
+            // Center: Active Suit Medallion (springs dramatically whenever suit changes, e.g. Jack wild)
+            GuildChangePopBox(triggerKey = state.activeSuit, peakScale = 1.18f) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = HaftKhabisPalette.SevenPenaltyBg,
-                    border = BorderStroke(1.4.dp, HaftKhabisPalette.SevenPenaltyAccent),
-                    modifier = Modifier.testTag("haft_khabis_seven_penalty_pill"),
+                    color = HaftKhabisPalette.HudPillChip,
+                    border = BorderStroke(1.2.dp, ShelemPalette.FiligreeGoldBright.copy(alpha = 0.75f)),
+                    modifier = Modifier.testTag("haft_khabis_active_suit_badge"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = null,
-                            tint = HaftKhabisPalette.SevenPenaltyAccent,
-                            modifier = Modifier.size(14.dp),
+                        Text(
+                            text = state.activeSuit.symbol,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                            color = if (state.activeSuit.isRed) HaftKhabisPalette.SevenPenaltyAccent else IvoryCardSurface,
                         )
                         Text(
-                            text = "+${strings.digits(state.pendingDrawPenalty)}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                            text = strings.suitName(state.activeSuit),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = IvoryCardSurface,
+                            maxLines = 1,
                         )
                     }
                 }
+            }
+
+            // Right: Evil-7 Stack Alert OR Bonus 8 Pill OR Rolling Stock Counter
+            if (penaltyActive) {
+                GuildChangePopBox(triggerKey = state.pendingDrawPenalty, peakScale = 1.2f) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = HaftKhabisPalette.SevenPenaltyBg,
+                        border = BorderStroke(1.5.dp, HaftKhabisPalette.SevenPenaltyAccent),
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = penaltyScale
+                                scaleY = penaltyScale
+                            }
+                            .testTag("haft_khabis_seven_penalty_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bolt,
+                                contentDescription = null,
+                                tint = HaftKhabisPalette.SevenPenaltyAccent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            GuildAnimatedCounterText(
+                                numericValue = state.pendingDrawPenalty,
+                                formattedText = "+${strings.digits(state.pendingDrawPenalty)}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                color = IvoryCardSurface,
+                            )
+                        }
+                    }
+                }
             } else if (state.bonusPlayActive) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = HaftKhabisPalette.EightBonusBg,
-                    border = BorderStroke(1.2.dp, HaftKhabisPalette.EightBonusAccent),
-                    modifier = Modifier.testTag("haft_khabis_eight_bonus_pill"),
-                ) {
-                    Text(
-                        text = if (strings.isPersian) "جایزه ۸ ★" else "8 Bonus ★",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                        color = HaftKhabisPalette.EightBonusAccent,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                    )
+                GuildChangePopBox(triggerKey = state.bonusPlayActive, peakScale = 1.16f) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = HaftKhabisPalette.EightBonusBg,
+                        border = BorderStroke(1.2.dp, HaftKhabisPalette.EightBonusAccent),
+                        modifier = Modifier.testTag("haft_khabis_eight_bonus_pill"),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) "جایزه ۸ ★" else "8 Bonus ★",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                            color = HaftKhabisPalette.EightBonusAccent,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        )
+                    }
                 }
             } else {
                 Surface(
@@ -281,8 +338,9 @@ fun HaftKhabisStatusRibbon(
                     border = BorderStroke(1.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.55f)),
                     modifier = Modifier.testTag("haft_khabis_stock_count_pill"),
                 ) {
-                    Text(
-                        text = "${strings.stockLabel} ${strings.digits(state.drawStock.size)}",
+                    GuildAnimatedCounterText(
+                        numericValue = state.drawStock.size,
+                        formattedText = "${strings.stockLabel} ${strings.digits(state.drawStock.size)}",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = ShelemPalette.FiligreeGoldBright,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),

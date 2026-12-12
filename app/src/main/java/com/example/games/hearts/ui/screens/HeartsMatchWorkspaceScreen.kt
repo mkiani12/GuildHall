@@ -330,6 +330,30 @@ fun HeartsMatchWorkspaceScreen(
                         )
                     }
 
+                    if (state.lastTrick != null) {
+                        Surface(
+                            onClick = {
+                                haptics.cardTap()
+                                showLastTrickDialog = true
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = BurnishedGold.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("hearts_hud_last_trick_btn"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.History,
+                                    contentDescription = strings.lastTrickButtonLabel,
+                                    tint = BurnishedGold,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+
                     if (showOnlineChat) {
                         IconButton(
                             onClick = {
@@ -567,6 +591,14 @@ fun HeartsMatchWorkspaceScreen(
                             )
                         }
 
+                        val passedHighlightIds = remember(viewerPlayer.receivedPassCardIds, state.phase) {
+                            if (state.phase == HeartsPhase.PLAYING) {
+                                viewerPlayer.receivedPassCardIds.toSet()
+                            } else {
+                                emptySet()
+                            }
+                        }
+
                         ShelemFannedHand(
                             cards = renderHand,
                             legalCardIds = legalCardIds,
@@ -583,6 +615,9 @@ fun HeartsMatchWorkspaceScreen(
                                 raisedCardId = null
                             },
                             onToggleBuryCard = onTogglePassCard,
+                            originHighlightedIds = passedHighlightIds,
+                            originBadgeLabel = strings.passedCardBadge,
+                            originAccentColor = HeartsPalette.JackDiamondsAccent,
                         )
                     }
                 }
@@ -717,6 +752,7 @@ fun HeartsMatchWorkspaceScreen(
         HeartsLastTrickDialog(
             state = state,
             lastTrick = lastTrick,
+            viewerSeat = viewerSeat,
             deckSkin = uiState.deckSkin,
             strings = strings,
             onDismiss = { showLastTrickDialog = false },
