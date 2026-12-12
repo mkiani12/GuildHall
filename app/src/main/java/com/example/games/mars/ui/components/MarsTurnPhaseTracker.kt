@@ -2,10 +2,15 @@ package com.example.games.mars.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -319,12 +324,13 @@ private fun GenerationMedallionBadge(
         "${strings.genShort} $generation"
     }
 
-    Surface(
-        shape = RoundedCornerShape(7.dp),
-        color = MarsTokens.uiCopperCompletedBg,
-        border = BorderStroke(1.2.dp, MarsTokens.TrackCopperLight),
-        modifier = Modifier.testTag("mars_phase_gen_badge"),
-    ) {
+    GuildChangePopBox(triggerKey = generation, peakScale = 1.16f) {
+        Surface(
+            shape = RoundedCornerShape(7.dp),
+            color = MarsTokens.uiCopperCompletedBg,
+            border = BorderStroke(1.2.dp, MarsTokens.TrackCopperLight),
+            modifier = Modifier.testTag("mars_phase_gen_badge"),
+        ) {
         Column(
             modifier = Modifier.padding(horizontal = 5.dp, vertical = if (compact) 3.dp else 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -369,6 +375,7 @@ private fun GenerationMedallionBadge(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -409,8 +416,21 @@ private fun PhaseStepPill(
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
     }
 
+    val pillScale by animateFloatAsState(
+        targetValue = if (isActive) 1.04f else 0.98f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "mars_phase_pill_scale_${stage.name}",
+    )
+
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = pillScale
+                scaleY = pillScale
+            }
             .clip(shape)
             .background(bgBrush)
             .border(if (isActive) 1.3.dp else 0.9.dp, borderColor, shape)

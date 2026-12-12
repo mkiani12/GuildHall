@@ -70,6 +70,7 @@ enum class DowAbilityKind {
     GAIN_FOOD,
     EXTRA_MOVE,
     REROLL_DIE,
+    REROLL_DICE,
     DRAW_ITEM,
     ATTACK_NO_EXPOSURE,
     MOVE_NO_EXPOSURE,
@@ -239,6 +240,8 @@ data class DowPlayerState(
     val usedDice: List<Int> = emptyList(),
     val freeMoves: Int = 0,
     val votedThisTurn: Boolean = false,
+    /** One formal card request per turn: once asked, the requester cannot ask again. */
+    val requestedThisTurn: Boolean = false,
     val privateIntel: List<String> = emptyList(),
     val stats: DowPlayerStats = DowPlayerStats(),
     val dice: List<DowDieInstance> = emptyList(),
@@ -370,6 +373,19 @@ data class DowPendingExile(
     val votes: Map<String, Boolean> = emptyMap(),
     val waitingFor: List<String> = emptyList(),
     val reason: String = "SUSPICION",
+)
+
+/**
+ * A formal table request: one player asks another for a card. The target picks the card to
+ * hand over (or declines). The card goes to the requester's hand; equipped cards are unequipped.
+ */
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DowPendingCardRequest(
+    val requesterId: String,
+    val requesterSurvivorId: String,
+    val targetPlayerId: String,
+    val locationId: String,
 )
 
 @Immutable
@@ -598,7 +614,16 @@ data class DowGameState(
     val drawnCrossroadsId: String? = null,
     val activeCrossroads: DowActiveCrossroads? = null,
     val pendingSearch: DowPendingSearch? = null,
+    /**
+     * Per-turn repeat-search ledger. Keys are `"<playerId>|<locationId>"`; the value is the number
+     * of extra (free) draws already taken after the first die-spending search there this turn.
+     * A key is present with `0` as soon as the first search starts, so null means "no search yet".
+     * Cleared at the end/start of the player's turn and at every round transition. DowStateCodec's
+     * reflective Moshi adapter serializes this field automatically.
+     */
+    val repeatSearchDraws: Map<String, Int> = emptyMap(),
     val pendingExile: DowPendingExile? = null,
+    val pendingCardRequest: DowPendingCardRequest? = null,
     val mainObjectiveId: String = "we_need_more_samples",
     val exiledObjectiveDeck: List<String> = emptyList(),
     val raxxon: DowRaxxonState? = null,
@@ -667,6 +692,9 @@ object DowActionTypes {
     const val ATTACK_SURVIVOR = "DOW_ATTACK_SURVIVOR"
     const val SEARCH = "DOW_SEARCH"
     const val RESOLVE_SEARCH = "DOW_RESOLVE_SEARCH"
+
+    /** Free repeat draw at an outskirt location after the first die-spending search resolved. */
+    const val REPEAT_SEARCH = "DOW_REPEAT_SEARCH"
     const val BARRICADE = "DOW_BARRICADE"
     const val CLEAN_WASTE = "DOW_CLEAN_WASTE"
     const val ATTRACT = "DOW_ATTRACT"
@@ -675,6 +703,8 @@ object DowActionTypes {
     const val SPEND_FOOD = "DOW_SPEND_FOOD"
     const val USE_ABILITY = "DOW_USE_ABILITY"
     const val HAND_OFF = "DOW_HAND_OFF"
+    const val REQUEST_CARD = "DOW_REQUEST_CARD"
+    const val RESPOND_CARD_REQUEST = "DOW_RESPOND_CARD_REQUEST"
     const val VOTE_TO_EXILE = "DOW_VOTE_TO_EXILE"
     const val CAST_EXILE_VOTE = "DOW_CAST_EXILE_VOTE"
     const val RESOLVE_CROSSROADS = "DOW_RESOLVE_CROSSROADS"
@@ -695,6 +725,18 @@ object DowActionTypes {
     const val RESOLVE_SCAVENGER_GEAR = "DOW_RESOLVE_SCAVENGER_GEAR"
 }
 
+/** Contract shared by the engine, view model and search card for repeat location searches. */
+object DowSearchRequests {
+    /** Total draws (first die-spending search + free repeats) allowed per player/location/turn. */
+    const val MAX_DRAWS_PER_LOCATION = 4
+
+    /**
+     * Sentinel passed through the legacy `(survivorId, noise)` search callback to request the free
+     * repeat-draw path. Real noise boosts are 0..2, so a negative value is unambiguous.
+     */
+    const val REPEAT_NOISE_SENTINEL = -1
+}
+
 @Immutable
 @JsonClass(generateAdapter = true)
 data class DowAction(
@@ -708,6 +750,8 @@ data class DowAction(
     val destinationId: String? = null,
     val dieIndex: Int = -1,
     val secondDieIndex: Int = -1,
+    /** Indices into the player's unspent dice for abilities that reroll several dice at once. */
+    val dieIndices: List<Int> = emptyList(),
     val itemId: String? = null,
     val cardIds: List<String> = emptyList(),
     val noise: Int = 0,
@@ -738,8 +782,31 @@ data class DowActionOutcome(
     val exileVerdict: DowExileVerdict? = null,
 )
 
+/**
+ * One accepted bot action, surfaced to a lone human in pass-and-play so they can
+ * follow what the bots did. Only used when exactly one human is at the table.
+ */
+@Immutable
+data class DowBotActionNotice(
+    val id: Long,
+    val playerName: String,
+    val labelEn: String,
+    val labelFa: String,
+    val detailEn: String = "",
+    val detailFa: String = "",
+    val actionType: String = "",
+    val fromLocationId: String? = null,
+    val toLocationId: String? = null,
+    val zombiesDelta: Int = 0,
+    val survivorCardId: String? = null,
+    val playerColorIndex: Int = 0,
+)
+
 @Immutable
 data class DowColonyReport(
+    val completedSteps: Int = 6,
+    /** Immutable board snapshots after each resolved step; presentation only. */
+    val frames: List<DowGameState> = emptyList(),
     val foodPaid: Int = 0,
     val foodRequired: Int = 0,
     val foodAvailableBefore: Int = 0,
@@ -747,14 +814,26 @@ data class DowColonyReport(
     val starved: Boolean = false,
     val starvationTokensAfter: Int = 0,
     val starvationMoraleLost: Int = 0,
+    val wasteCount: Int = 0,
     val wasteMoraleLost: Int = 0,
+    val crisisTitleEn: String = "",
+    val crisisTitleFa: String = "",
     val crisisPoints: Int = 0,
+    val crisisNeeded: Int = 0,
     val crisisPrevented: Boolean = false,
+    val crisisBonus: Boolean = false,
     val crisisMoraleDelta: Int = 0,
     val zombiesAdded: Int = 0,
+    val colonyZombiesAdded: Int = 0,
+    val locationZombiesAdded: Map<String, Int> = emptyMap(),
     val survivorsLost: Int = 0,
     val objectiveCompleted: Boolean = false,
     val roundAdvanced: Boolean = false,
+    val completedRound: Int = 1,
+    val nextRound: Int = 1,
+    val maxRounds: Int = 6,
+    val nextFirstPlayerName: String = "",
+    val moraleAfter: Int = 0,
     val summary: String = "",
 )
 

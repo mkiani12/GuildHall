@@ -187,42 +187,60 @@ fun DowFoodPhaseHubCard(
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (rationsSecured) {
-                        DeadOfWinterPalette.SymbolFood.copy(alpha = 0.18f)
+                DowStatusHint(
+                    titleEn = if (rationsSecured) "Rations secured" else "Starvation",
+                    titleFa = if (rationsSecured) "جیره تأمین شد" else "قحطی",
+                    bodyEn = if (rationsSecured) {
+                        "Rations are secured: ${colony.food} food covers the $foodRequired required for $mouthsToFeed mouths. The colony adds no starvation token this round."
                     } else {
-                        DeadOfWinterPalette.CrisisHeaderCrimson
+                        "Rations are short by $shortfall. The end-of-round Food Phase adds starvation token #$nextStarvationLoss and deducts -$nextStarvationLoss Morale."
                     },
-                    border = BorderStroke(
-                        1.dp,
-                        if (rationsSecured) DeadOfWinterPalette.SymbolFood else DeadOfWinterPalette.BiohazardCrimson,
-                    ),
-                    modifier = Modifier.testTag("dow_hub_food_ration_status"),
+                    bodyFa = if (rationsSecured) {
+                        "جیره تأمین شده است: ${strings.digit(colony.food)} غذا هزینه ${strings.digit(foodRequired)} غذای لازم برای ${strings.digit(mouthsToFeed)} نفر را می‌پوشاند. این دور ژتون قحطی اضافه نمی‌شود."
+                    } else {
+                        "کمبود جیره ${strings.digit(shortfall)} است. مرحله غذای پایان دور ژتون قحطی شماره ${strings.digit(nextStarvationLoss)} را اضافه و ${strings.digit(nextStarvationLoss)}- روحیه کم می‌کند."
+                    },
+                    strings = strings,
+                    testTag = "dow_status_hint_ration",
+                    popoverTestTag = "dow_status_hint_popover_ration",
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (rationsSecured) {
+                            DeadOfWinterPalette.SymbolFood.copy(alpha = 0.18f)
+                        } else {
+                            DeadOfWinterPalette.CrisisHeaderCrimson
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (rationsSecured) DeadOfWinterPalette.SymbolFood else DeadOfWinterPalette.BiohazardCrimson,
+                        ),
+                        modifier = Modifier.testTag("dow_hub_food_ration_status"),
                     ) {
-                        Icon(
-                            imageVector = if (rationsSecured) Icons.Default.CheckCircle else Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = if (rationsSecured) DeadOfWinterPalette.SymbolFood else IvoryCardSurface,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = if (rationsSecured) {
-                                strings.t("FED", "کافی")
-                            } else {
-                                strings.t("STARVING", "قحطی")
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                            ),
-                            color = if (rationsSecured) DeadOfWinterPalette.SymbolFood else IvoryCardSurface,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (rationsSecured) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = if (rationsSecured) DeadOfWinterPalette.SymbolFood else IvoryCardSurface,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = if (rationsSecured) {
+                                    strings.t("FED", "کافی")
+                                } else {
+                                    strings.t("STARVING", "قحطی")
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                ),
+                                color = if (rationsSecured) DeadOfWinterPalette.SymbolFood else IvoryCardSurface,
+                            )
+                        }
                     }
                 }
             }
@@ -437,6 +455,9 @@ fun DowStarvationPenaltyOverlay(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.93f)
+                // The overlay scrolls internally; capping the height keeps the whole
+                // sheet on screen instead of letting it grow past the window.
+                .heightIn(max = 560.dp)
                 .shadow(18.dp, RoundedCornerShape(22.dp))
                 .testTag("dow_starvation_penalty_overlay"),
             shape = RoundedCornerShape(22.dp),
@@ -560,14 +581,24 @@ fun DowStarvationPenaltyOverlay(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = strings.t(
-                                        "CUMULATIVE STARVATION TOKENS: $tokensAfter",
-                                        "مجموع ژتون‌های قحطی: ${strings.digit(tokensAfter)}",
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                    color = DeadOfWinterPalette.StarvationRust,
-                                )
+                                DowStatusHint(
+                                    titleEn = "Starvation tokens",
+                                    titleFa = "ژتون‌های قحطی",
+                                    bodyEn = "Cumulative starvation tokens: $tokensAfter. Starvation tokens are permanent for the rest of the game; every later Food Phase applies their morale penalty again.",
+                                    bodyFa = "مجموع ژتون‌های قحطی: ${strings.digit(tokensAfter)}. ژتون‌های قحطی تا پایان بازی دائمی هستند؛ هر مرحله غذای بعدی دوباره جریمه روحیه آن‌ها را اعمال می‌کند.",
+                                    strings = strings,
+                                    testTag = "dow_status_hint_starvation_tokens",
+                                    popoverTestTag = "dow_status_hint_popover_starvation_tokens",
+                                ) {
+                                    Text(
+                                        text = strings.t(
+                                            "CUMULATIVE STARVATION TOKENS: $tokensAfter",
+                                            "مجموع ژتون‌های قحطی: ${strings.digit(tokensAfter)}",
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                        color = DeadOfWinterPalette.StarvationRust,
+                                    )
+                                }
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -643,16 +674,26 @@ fun DowStarvationPenaltyOverlay(
                                         )
                                     }
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = DeadOfWinterPalette.BiohazardCrimson,
+                                DowStatusHint(
+                                    titleEn = "Starvation penalty",
+                                    titleFa = "جریمه قحطی",
+                                    bodyEn = "Starvation added token #$tokensAfter and removed $moraleLost Morale. Starvation tokens stay for the rest of the game and reduce Morale again in every later Food Phase.",
+                                    bodyFa = "قحطی ژتون شماره ${strings.digit(tokensAfter)} را اضافه کرد و ${strings.digit(moraleLost)} روحیه کم کرد. ژتون‌های قحطی تا پایان بازی می‌مانند و در هر مرحله غذای بعدی دوباره روحیه را کم می‌کنند.",
+                                    strings = strings,
+                                    testTag = "dow_status_hint_starvation_penalty",
+                                    popoverTestTag = "dow_status_hint_popover_starvation_penalty",
                                 ) {
-                                    Text(
-                                        text = "-${strings.digit(moraleLost)}",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                                        color = IvoryCardSurface,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = DeadOfWinterPalette.BiohazardCrimson,
+                                    ) {
+                                        Text(
+                                            text = "-${strings.digit(moraleLost)}",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                            color = IvoryCardSurface,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

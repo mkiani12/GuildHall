@@ -51,6 +51,8 @@ object DowActionFeedback {
         DowActionTypes.CHOOSE_BITE_SPREAD -> "Bite" to "گاز"
         DowActionTypes.VOTE_TO_EXILE, DowActionTypes.CAST_EXILE_VOTE -> "Vote" to "رأی"
         DowActionTypes.HAND_OFF -> "Hand Off" to "تحویل کالا"
+        DowActionTypes.REQUEST_CARD -> "Request Card" to "درخواست کارت"
+        DowActionTypes.RESPOND_CARD_REQUEST -> "Card Request" to "پاسخ به درخواست"
         DowActionTypes.ATTRACT -> "Attract" to "جذب"
         else -> "Action" to "اقدام"
     }

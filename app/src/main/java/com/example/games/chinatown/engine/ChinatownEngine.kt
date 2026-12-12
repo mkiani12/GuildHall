@@ -250,7 +250,7 @@ object ChinatownEngine {
         )
     }
 
-    fun applyAction(state: GameState, action: PlayerAction): Result<GameState> {
+    fun applyAction(state: GameState, action: PlayerAction, rng: Random = Random.Default): Result<GameState> {
         return when (action.actionType) {
             ActionTypes.KEEP_LOTS -> handleKeepLots(state, action.senderId, action.keptLotIds)
             ActionTypes.DRAW_SHOPS -> handleDrawShops(state, action.senderId)
@@ -274,7 +274,7 @@ object ChinatownEngine {
             }
             ActionTypes.UNDO_BUILD -> handleUndoBuild(state, action.senderId, action.targetLotId, action.undoAll)
             ActionTypes.TOGGLE_DONE_BUILDING -> handleToggleDoneBuilding(state, action.senderId, action.doneFlag)
-            ActionTypes.ADVANCE_INCOME -> handleAdvanceAfterIncome(state)
+            ActionTypes.ADVANCE_INCOME -> handleAdvanceAfterIncome(state, rng)
             else -> Result.failure(IllegalArgumentException("Unknown action type: ${action.actionType}"))
         }.map { next ->
             next.copy(revision = state.revision + 1)
@@ -861,7 +861,7 @@ object ChinatownEngine {
         )
     }
 
-    private fun handleAdvanceAfterIncome(state: GameState): Result<GameState> {
+    private fun handleAdvanceAfterIncome(state: GameState, rng: Random = Random.Default): Result<GameState> {
         if (state.phaseEnum() != GamePhase.INCOME) {
             return Result.failure(IllegalStateException("Not currently in Income phase."))
         }
@@ -883,7 +883,7 @@ object ChinatownEngine {
 
         val decayedPlayers = ChinatownBotDiplomacy.decayTrustAtYearEnd(state.players)
         val nextYearState = state.copy(year = state.year + 1, players = decayedPlayers)
-        return Result.success(dealLotsForYear(nextYearState))
+        return Result.success(dealLotsForYear(nextYearState, rng))
     }
 
     fun computeAllBusinessChains(boardLots: Map<String, LotState>): List<BusinessChainSummary> {

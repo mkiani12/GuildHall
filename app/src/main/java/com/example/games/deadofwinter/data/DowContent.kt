@@ -147,10 +147,16 @@ object DowContent {
             "شب طولانی ناامیدی، بهسازی‌ها، راکسون و راهزنان را اضافه می‌کند. مستعمره‌های متخاصم بازماندگان، بحران‌ها، چهارراه‌ها و گرگ تنها را اضافه می‌کند. حالت همکاری اهداف پنهان را حذف و از هدف سخت‌گیرانه استفاده می‌کند. حذف بازیکن، بازیکنی را که آخرین بازمانده‌اش می‌میرد از بازی خارج می‌کند.",
         ),
         DowRuleSection(
+            "Trading and Requests",
+            "معامله و درخواست کارت",
+            "Survivors at the same location may hand equipped gear to each other for free, including across players. Once per turn, during your turn, you may formally request a card from another player who has a survivor at your survivor's location. That player chooses one card from their hand or equipped gear to give, or declines. The card goes to your hand; equipped gear is unequipped first.",
+            "بازمانده‌های هم‌مکان می‌توانند تجهیزات خود را به‌صورت رایگان به یکدیگر تحویل دهند، حتی بین بازیکنان مختلف. هر بازیکن یک بار در نوبت خود می‌تواند رسماً از بازیکنی که بازمانده‌اش در همان مکان است کارت درخواست کند. آن بازیکن یک کارت از دست یا تجهیزاتش را می‌دهد یا درخواست را رد می‌کند. کارت به دست شما می‌رود و تجهیزات ابتدا از بازمانده جدا می‌شوند.",
+        ),
+        DowRuleSection(
             "Digital Edition Notes",
             "یادداشت نسخه دیجیتال",
-            "All base game and The Long Night content is included, together with Warring Colonies survivors, crises, crossroads and objectives, the Random Items module and the Lone Wolf variant. Bite spreads auto-roll, crossroads table votes are resolved by the active player, and Raxxon containment is a two-die lock. The full 4–11 player two-colony Warring Colonies war is not part of this build. The classic Request action is handled through table conversation and hand-offs.",
-            "تمام محتوای بازی پایه و شب طولانی، همراه با بازماندگان، بحران‌ها، چهارراه‌ها و اهداف مستعمره‌های متخاصم، ماژول کالاهای تصادفی و حالت گرگ تنها گنجانده شده است. سرایت گاز گرفتن خودکار ریخته می‌شود، رأی میز چهارراه توسط بازیکن فعال حل می‌شود و مهار راکسون یک قفل دو تاسی است. نبرد کامل دو کلنی ۴ تا ۱۱ نفره مستعمره‌های متخاصم بخشی از این نسخه نیست. اقدام کلاسیک درخواست از طریق گفت‌وگوی میز و تحویل کالا انجام می‌شود.",
+            "All base game and The Long Night content is included, together with Warring Colonies survivors, crises, crossroads and objectives, the Random Items module and the Lone Wolf variant. Bite spreads auto-roll, crossroads table votes are resolved by the active player, and Raxxon containment is a two-die lock. The full 4–11 player two-colony Warring Colonies war is not part of this build. Card requests are a formal once-per-turn action.",
+            "تمام محتوای بازی پایه و شب طولانی، همراه با بازماندگان، بحران‌ها، چهارراه‌ها و اهداف مستعمره‌های متخاصم، ماژول کالاهای تصادفی و حالت گرگ تنها گنجانده شده است. سرایت گاز گرفتن خودکار ریخته می‌شود، رأی میز چهارراه توسط بازیکن فعال حل می‌شود و مهار راکسون یک قفل دو تاسی است. نبرد کامل دو کلنی ۴ تا ۱۱ نفره مستعمره‌های متخاصم بخشی از این نسخه نیست. درخواست کارت یک اقدام رسمی و یک‌بار در هر نوبت است.",
         ),
     )
 

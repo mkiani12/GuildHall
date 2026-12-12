@@ -1,14 +1,29 @@
 package com.example.games.shelem
 
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.DpRect
 import com.example.core.theme.GuildHallTheme
 import com.example.games.shelem.engine.ShelemAction
 import com.example.games.shelem.engine.ShelemEngine
+import com.example.games.shelem.model.ShelemPhase
+import com.example.games.shelem.model.ShelemBiddingState
+import com.example.games.shelem.model.ShelemBiddingRules
+import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.games.shelem.ui.components.ShelemContractRiskRibbon
+import com.example.games.shelem.engine.ShelemBotEngine
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import com.example.games.shelem.model.ShelemSuit
+import com.example.games.shelem.model.ShelemRank
+import com.example.games.shelem.model.ShelemCard
 import com.example.games.shelem.model.ShelemDeckVariant
 import com.example.games.shelem.model.ShelemDifficulty
 import com.example.games.shelem.model.ShelemLobbyConfig
@@ -21,6 +36,7 @@ import com.example.games.shelem.ui.screens.ShelemPassAndPlayLobbyScreen
 import com.example.games.shelem.viewmodel.ShelemUiState
 import com.example.core.multiplayer.model.RoomChatUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -90,7 +106,7 @@ class ShelemUiAndWorkspaceTest {
     fun matchWorkspaceRendersRoundTableBiddingBadgesAndCanonicalMenu() {
         var match = ShelemEngine.createMatch(
             config = ShelemLobbyConfig(
-                rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR),
+                rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR, deckVariant = ShelemDeckVariant.CLASSIC),
                 seats = listOf(
                     ShelemSeatDraft(id = "p0", name = "Kiana", avatarId = 0, isBot = false),
                     ShelemSeatDraft(id = "p1", name = "Sina", avatarId = 1, isBot = true),
@@ -170,7 +186,7 @@ class ShelemUiAndWorkspaceTest {
     fun widowBurialKeepsAdjacentCardsSelectableInDeckOrder() {
         var match = ShelemEngine.createMatch(
             config = ShelemLobbyConfig(
-                rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR),
+                rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR, deckVariant = ShelemDeckVariant.CLASSIC),
                 seats = listOf(
                     ShelemSeatDraft(id = "p0", name = "Kiana", avatarId = 0, isBot = false),
                     ShelemSeatDraft(id = "p1", name = "Sina", avatarId = 1, isBot = true),
@@ -327,8 +343,161 @@ class ShelemUiAndWorkspaceTest {
         }
 
         composeTestRule.onNodeWithTag("shelem_live_hand_scores", useUnmergedTree = true).assertIsDisplayed()
+
+        // Zero-centred tug-of-war: the declaring half already carries the public
+        // 5-point widow trick, while the defending half starts empty.
+        composeTestRule.onNodeWithTag("shelem_live_tug_bar", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_live_tug_zero_marker", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_live_tug_viewer_fill", useUnmergedTree = true)
+            .assertRangeInfoEquals(ProgressBarRangeInfo(5f / 200f, 0f..1f))
+        composeTestRule.onNodeWithTag("shelem_live_tug_opponent_fill", useUnmergedTree = true)
+            .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..1f))
+        composeTestRule.onNodeWithTag("shelem_threshold_bid", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_threshold_break", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("shelem_threshold_double", useUnmergedTree = true).assertExists()
+
         composeTestRule.onNodeWithTag("shelem_dramatic_cue_banner", useUnmergedTree = true).assertIsDisplayed().performClick()
         assertTrue(cleared)
+    }
+
+    @Test
+    fun fivePlayerCloseBreakAndDoubleThresholdsGetSeparateLabelLanes() {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS),
+                seats = (0 until 5).map { index ->
+                    ShelemSeatDraft(
+                        id = "lane$index",
+                        name = "Lane $index",
+                        isBot = true,
+                        difficulty = ShelemDifficulty.MEDIUM,
+                    )
+                },
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_threshold_lanes",
+            random = Random(44L),
+        )
+        // 5P total is 215: a 105 bid breaks at 115, and double penalty arms at
+        // 110. Five table points apart is only a few pixels, so the two labels
+        // must not be printed on the same baseline.
+        val state = match.copy(
+            phase = ShelemPhase.PLAYING,
+            declarerSeat = 0,
+            partnerSeat = null,
+            solo = false,
+            seatScores = List(5) { 0 },
+            bidding = ShelemBiddingState(
+                currentSeat = 0,
+                highestBid = 105,
+                highestBidderSeat = 0,
+            ),
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemContractRiskRibbon(
+                    state = state,
+                    strings = ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                )
+            }
+        }
+
+        val breakBounds = composeTestRule
+            .onNodeWithTag("shelem_threshold_break", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val doubleBounds = composeTestRule
+            .onNodeWithTag("shelem_threshold_double", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "break=${breakBounds.top} and double=${doubleBounds.top} must use separate label lanes",
+            breakBounds.top != doubleBounds.top,
+        )
+    }
+
+    private fun widowScoreState(): com.example.games.shelem.model.ShelemMatchState {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS),
+                seats = (0 until 5).map { index ->
+                    ShelemSeatDraft(
+                        id = "widow$index",
+                        name = "Widow $index",
+                        isBot = true,
+                        difficulty = ShelemDifficulty.MEDIUM,
+                    )
+                },
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_widow_public_five",
+            random = Random(45L),
+        )
+        return match.copy(
+            phase = ShelemPhase.PLAYING,
+            declarerSeat = 0,
+            partnerSeat = 1,
+            solo = false,
+            players = match.players.map { player ->
+                player.copy(
+                    teamId = if (player.seat <= 1) 0 else 1,
+                    hand = emptyList(),
+                )
+            },
+            // A 10 in the widow: 5 phantom trick + 10 buried card points.
+            discard = listOf(ShelemCard.standard(ShelemSuit.HEARTS, ShelemRank.TEN)),
+            bidding = ShelemBiddingState(
+                currentSeat = 0,
+                highestBid = 105,
+                highestBidderSeat = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun declaringSideStartsWithTheWidowTrickAndRevealsItsCardsAtScoring() {
+        val state = widowScoreState()
+        val phase = androidx.compose.runtime.mutableStateOf(ShelemPhase.PLAYING)
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemContractRiskRibbon(
+                    state = state.copy(phase = phase.value),
+                    strings = ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                    viewerSeat = 0,
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_live_viewer_points", useUnmergedTree = true)
+            .assertTextEquals("Your side 5")
+        phase.value = ShelemPhase.HAND_SCORING
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("shelem_live_viewer_points", useUnmergedTree = true)
+            .assertTextEquals("Your side 15")
+    }
+
+    @Test
+    fun defenderSeesTheWidowTrickButNotTheBuriedCardsUntilScoring() {
+        val state = widowScoreState()
+        val phase = androidx.compose.runtime.mutableStateOf(ShelemPhase.PLAYING)
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemContractRiskRibbon(
+                    state = state.copy(phase = phase.value),
+                    strings = ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                    viewerSeat = 2,
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_live_opponent_points", useUnmergedTree = true)
+            .assertTextEquals("Opponents 5")
+        phase.value = ShelemPhase.HAND_SCORING
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("shelem_live_opponent_points", useUnmergedTree = true)
+            .assertTextEquals("Opponents 15")
     }
 
     @Test
@@ -418,6 +587,316 @@ class ShelemUiAndWorkspaceTest {
         composeTestRule
             .onNodeWithTag("shelem_widow_badge_${cards.first().id}", useUnmergedTree = true)
             .assertIsDisplayed()
+    }
+
+    private fun tugStateWithWidow(): com.example.games.shelem.model.ShelemMatchState {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
+                seats = listOf(
+                    ShelemSeatDraft("p0", "Host", isBot = false),
+                    ShelemSeatDraft("p1", "East", isBot = true),
+                    ShelemSeatDraft("p2", "North", isBot = true),
+                    ShelemSeatDraft("p3", "West", isBot = true),
+                ),
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_tug_widow",
+            random = Random(311L),
+        )
+        // 35 trick points + 20 buried card points + 5 phantom trick = 60 = bid.
+        val buried = listOf(
+            ShelemCard.standard(ShelemSuit.DIAMONDS, ShelemRank.TEN),
+            ShelemCard.standard(ShelemSuit.SPADES, ShelemRank.TEN),
+        )
+        val trick = com.example.games.shelem.model.ShelemTrick(
+            index = 0,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = emptyList(),
+            winnerSeat = 0,
+            points = 35,
+        )
+        return match.copy(
+            phase = com.example.games.shelem.model.ShelemPhase.PLAYING,
+            declarerSeat = 0,
+            partnerSeat = 2,
+            bidding = match.bidding?.copy(highestBid = 60, highestBidderSeat = 0),
+            trumpSuit = ShelemSuit.HEARTS,
+            discard = buried,
+            completedTricks = listOf(trick),
+        )
+    }
+
+    @Test
+    fun tugBarCountsTheBuriedWidowSoAFulfilledContractReachesTheBidLine() {
+        val state = tugStateWithWidow()
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                com.example.games.shelem.ui.components.ShelemContractRiskRibbon(
+                    state = state,
+                    strings = com.example.games.shelem.ui.ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                    viewerSeat = 0,
+                )
+            }
+        }
+        // Solid fill is the 35 points won at the table plus the public 5-point
+        // widow trick...
+        composeTestRule.onNodeWithTag("shelem_live_tug_viewer_fill", useUnmergedTree = true)
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(40f / 165f, 0f..1f))
+        // ...and the buried widow's 20 card points are the banked ghost segment,
+        // which together reaches the 60 bid tick.
+        composeTestRule.onNodeWithTag("shelem_live_tug_viewer_ghost", useUnmergedTree = true)
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(20f / 165f, 0f..1f))
+        composeTestRule.onNodeWithTag("shelem_tug_contract_state", useUnmergedTree = true)
+            .assertExists()
+        composeTestRule.onNodeWithText("Contract secured", substring = true).assertExists()
+    }
+
+    @Test
+    fun tugBarKeepsHiddenWidowPointsFromTheDefendingViewer() {
+        val state = tugStateWithWidow()
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                com.example.games.shelem.ui.components.ShelemContractRiskRibbon(
+                    state = state,
+                    strings = com.example.games.shelem.ui.ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                    viewerSeat = 1,
+                )
+            }
+        }
+        // Defender sees the 35 trick points plus the public 5-point widow trick,
+        // never the buried 20 card points.
+        composeTestRule.onNodeWithTag("shelem_live_tug_opponent_fill", useUnmergedTree = true)
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(40f / 165f, 0f..1f))
+        composeTestRule.onNodeWithTag("shelem_tug_contract_state", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun lastTrickTabExplainsWhenNoTrickHasFinished() {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
+                seats = listOf(
+                    ShelemSeatDraft("p0", "Host", isBot = false),
+                    ShelemSeatDraft("p1", "East", isBot = true),
+                    ShelemSeatDraft("p2", "North", isBot = true),
+                    ShelemSeatDraft("p3", "West", isBot = true),
+                ),
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_last_trick_empty",
+            random = Random(207L),
+        )
+        val fresh = match.copy(phase = ShelemPhase.PLAYING, lastTrick = null)
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                com.example.games.shelem.ui.components.ShelemScoreboardDialog(
+                    state = fresh,
+                    strings = com.example.games.shelem.ui.ShelemStringBundle(false),
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_scoreboard_tab_last").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("shelem_last_trick_empty", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("No trick played yet", substring = true).assertExists()
+    }
+
+    @Test
+    fun fivePlayerLobbyRemovesTheDeckVariantChoice() {
+        val uiState = ShelemUiState(
+            localPlayerId = "p0",
+            localDisplayName = "Kiana",
+            selectedPlayerCount = ShelemPlayerCount.FIVE,
+            selectedDeckVariant = ShelemDeckVariant.JOKERS,
+            rules = ShelemRules(ShelemPlayerCount.FIVE),
+            passAndPlaySeats = List(5) { index ->
+                ShelemSeatDraft(id = "p$index", name = "P$index", isBot = index != 0)
+            },
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemPassAndPlayLobbyScreen(
+                    uiState = uiState,
+                    onSelectPlayerCount = {},
+                    onSelectDeckVariant = {},
+                    onSelectTargetScore = {},
+                    onSetDoubleNegative = {},
+                    onSetFivePlayerPartner = {},
+                    onSetStartingBid = {},
+                    onSelectTableTheme = {},
+                    onSelectDeckSkin = {},
+                    onUpdateSeatName = { _, _ -> },
+                    onToggleSeatBot = {},
+                    onSelectSeatDifficulty = { _, _ -> },
+                    onStartMatch = {},
+                    onBack = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_lobby_settings_btn").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("shelem_match_settings_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_deck_locked_5p").assertExists()
+        // No variant chips at all for five players.
+        composeTestRule.onNodeWithTag("shelem_deck_variant_CLASSIC").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("shelem_deck_variant_JOKERS").assertDoesNotExist()
+    }
+
+    @Test
+    fun partnerPickerShowsEachCandidatesFinalBid() {
+        var state = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS),
+                seats = List(5) { index ->
+                    ShelemSeatDraft("p$index", "P$index", isBot = index != 0)
+                },
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_partner_bids",
+            random = Random(61L),
+        )
+        // Seat A opens 100, seat B raises 105 and wins; everyone else passes.
+        val opener = state.bidding!!.currentSeat
+        state = ShelemEngine.placeBid(state, opener, 100).state
+        val declarer = state.bidding!!.currentSeat
+        state = ShelemEngine.placeBid(state, declarer, 105).state
+        var guard = 0
+        while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
+            val current = state.bidding!!.currentSeat
+            if (current == declarer) break
+            state = ShelemEngine.passBid(state, current).state
+        }
+        // Widow first, then the partner call.
+        state = ShelemEngine.discardWidow(
+            state,
+            declarer,
+            ShelemBotEngine.chooseDiscard(state, declarer),
+        ).state
+        assertEquals(ShelemPhase.PARTNER_SELECTION, state.phase)
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                com.example.games.shelem.ui.components.ShelemFloatingActionDock(
+                    state = state,
+                    viewerSeat = declarer,
+                    canAct = true,
+                    bidDraft = ShelemBiddingRules.open(state.rules, state.bidding?.highestBid ?: 0),
+                    onBidDraftChange = {},
+                    onSubmitBid = {},
+                    onPassBid = {},
+                    onProposePartner = {},
+                    onGoSolo = {},
+                    onRespondPartner = {},
+                    selectedBuryIds = emptySet(),
+                    onConfirmBury = {},
+                    onDeclareSoloTrump = {},
+                    raisedCard = null,
+                    onPlayRaisedCard = {},
+                    strings = com.example.games.shelem.ui.ShelemStringBundle(false),
+                )
+            }
+        }
+
+        // Opener's final bid is visible on their candidate card...
+        composeTestRule.onNodeWithTag("shelem_partner_bid_$opener", useUnmergedTree = true)
+            .assertTextContains("Bid 100")
+        // ...and a seat that only passed is labelled as such.
+        val passer = (0 until 5).first { it != declarer && it != opener }
+        composeTestRule.onNodeWithTag("shelem_partner_bid_$passer", useUnmergedTree = true)
+            .assertTextContains("Passed")
+    }
+
+    @Test
+    fun scoreboardOffersTheLastCompletedTrickWithItsCards() {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
+                seats = listOf(
+                    ShelemSeatDraft("p0", "Host", isBot = false),
+                    ShelemSeatDraft("p1", "East", isBot = true),
+                    ShelemSeatDraft("p2", "North", isBot = true),
+                    ShelemSeatDraft("p3", "West", isBot = true),
+                ),
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_last_trick_tab",
+            random = Random(128L),
+        )
+        val playedTrick = com.example.games.shelem.model.ShelemTrick(
+            index = 0,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(
+                com.example.games.shelem.model.ShelemPlay(0, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.TWO)),
+                com.example.games.shelem.model.ShelemPlay(1, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.THREE)),
+                com.example.games.shelem.model.ShelemPlay(2, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.FOUR)),
+                com.example.games.shelem.model.ShelemPlay(3, ShelemCard.standard(ShelemSuit.CLUBS, ShelemRank.ACE)),
+            ),
+            leadSuit = ShelemSuit.CLUBS,
+            winnerSeat = 3,
+            points = 15,
+        )
+        val state = match.copy(
+            phase = ShelemPhase.PLAYING,
+            trumpSuit = ShelemSuit.DIAMONDS,
+            lastTrick = playedTrick,
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                com.example.games.shelem.ui.components.ShelemScoreboardDialog(
+                    state = state,
+                    strings = com.example.games.shelem.ui.ShelemStringBundle(false),
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_scoreboard_tab_last").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("shelem_last_trick_content", useUnmergedTree = true).assertExists()
+        // The four cards of that trick, in play order.
+        (0..3).forEach { index ->
+            composeTestRule.onNodeWithTag("shelem_last_trick_card_$index", useUnmergedTree = true).assertExists()
+        }
+        composeTestRule.onNodeWithText("Trick 1", substring = true).assertExists()
+        composeTestRule.onNodeWithText("won by West", substring = true).assertExists()
+
+        // The recap keeps the live table's geography: viewer south, East to the right,
+        // North across the top and West to the left.
+        fun cardBounds(index: Int): DpRect =
+            composeTestRule.onNodeWithTag("shelem_last_trick_card_$index", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+
+        val viewerCard = cardBounds(0)
+        val eastCard = cardBounds(1)
+        val northCard = cardBounds(2)
+        val westCard = cardBounds(3)
+        assertTrue("East must sit to the viewer's right", eastCard.left > viewerCard.left)
+        assertTrue("West must sit to the viewer's left", westCard.right < viewerCard.right)
+        assertTrue("North must sit above the viewer", northCard.top < viewerCard.top)
+        (0..3).forEach { index ->
+            composeTestRule.onNodeWithTag("shelem_last_trick_order_$index", useUnmergedTree = true).assertExists()
+            // The play-order number sits in the name row, never over the card's corner rank.
+            val badge = composeTestRule.onNodeWithTag(
+                "shelem_last_trick_order_$index",
+                useUnmergedTree = true,
+            ).getUnclippedBoundsInRoot()
+            val card = cardBounds(index)
+            if (index == 0) {
+                // Viewer's label is below its south card.
+                assertTrue("order badge must clear the card face", badge.top >= card.bottom)
+            } else {
+                assertTrue("order badge must clear the card face", badge.bottom <= card.top)
+            }
+        }
     }
 
     @Test
@@ -584,13 +1063,15 @@ class ShelemUiAndWorkspaceTest {
 
         composeTestRule.onNodeWithTag("shelem_ribbon_team_mode", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("shelem_hud_team_mode").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertIsDisplayed()
+        // The mode is table-wide information: it belongs to the top ribbon/HUD, not
+        // repeated under every seat avatar.
+        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertDoesNotExist()
 
         composeTestRule.runOnUiThread { activeMatch.value = soloState }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("shelem_ribbon_team_mode", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("shelem_hud_team_mode").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shelem_seat_mode_badge_1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -759,4 +1240,92 @@ class ShelemUiAndWorkspaceTest {
         assertEquals(biddingBounds, playing0Bounds)
         composeTestRule.onNodeWithTag("shelem_hand_empty", useUnmergedTree = true).assertIsDisplayed()
     }
+
+    @Test
+    fun fivePlayerOpeningPromptNeverCoversAnySeatPlaque() {
+        val base = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS),
+                seats = (0 until 5).map { index ->
+                    ShelemSeatDraft("p$index", "P$index", isBot = index != 0)
+                },
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_opening_prompt_5p",
+            random = Random(96L),
+        )
+        val viewer = 0
+        // A five-player partner table renders four opponent plaques around the
+        // viewer. Hokm is still unset after the bury, so the "First card
+        // declares Hokm" prompt is shown on the felt.
+        val openingState = base.copy(
+            phase = com.example.games.shelem.model.ShelemPhase.PLAYING,
+            declarerSeat = viewer,
+            partnerSeat = 1,
+            solo = false,
+            currentSeat = viewer,
+            trumpSuit = null,
+            firstLeadPending = true,
+            currentTrick = null,
+            lastTrick = null,
+            players = base.players.map { player ->
+                when (player.seat) {
+                    viewer -> player.copy(teamId = 0, isDeclarer = true, isPartner = false)
+                    1 -> player.copy(teamId = 0, isDeclarer = false, isPartner = true)
+                    else -> player.copy(teamId = 1, isDeclarer = false, isPartner = false)
+                }
+            },
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemMatchWorkspaceScreen(
+                    uiState = ShelemUiState(
+                        localPlayerId = "p0",
+                        matchState = openingState,
+                        viewingSeat = viewer,
+                    ),
+                    soundEnabled = true,
+                    isCurrentUserHost = true,
+                    roomChatState = RoomChatUiState(),
+                    currentUid = "",
+                    onToggleSound = {},
+                    onDispatchAction = {},
+                    onDismissPrivacyCurtain = {},
+                    onSelectTableTheme = {},
+                    onSelectDeckSkin = {},
+                    onClearError = {},
+                    onClearBanner = {},
+                    onClearDramaticCue = {},
+                    onSendRoomChat = {},
+                    onClearRoomChatError = {},
+                    onMarkRoomChatRead = {},
+                    onRestartLocalMatch = {},
+                    onLeaveTable = {},
+                    onTerminateHostMatch = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_round_table_stage", useUnmergedTree = true).assertIsDisplayed()
+        val promptBounds = composeTestRule
+            .onNodeWithTag("shelem_opening_prompt", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+
+        for (offset in 1 until 5) {
+            val seat = (viewer + offset) % 5
+            val seatBounds = composeTestRule
+                .onNodeWithTag("shelem_seat_card_$seat", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            assertFalse(
+                "Opening prompt $promptBounds overlaps seat card $seat at $seatBounds",
+                promptBounds.intersects(seatBounds),
+            )
+        }
+    }
 }
+
+private fun DpRect.intersects(other: DpRect): Boolean =
+    left < other.right && other.left < right && top < other.bottom && other.top < bottom

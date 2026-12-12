@@ -79,6 +79,7 @@ import com.example.core.ui.BrassOrnamentDivider
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowBiteChoice
+import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowColonyReport
 import com.example.games.deadofwinter.model.DowCrossroadsDef
 import com.example.games.deadofwinter.model.DowDiceRoll
@@ -120,6 +121,7 @@ fun DowLocationInspectorDialog(
     onBuildImprovement: () -> Unit,
     onContainRaxxon: () -> Unit,
     onHandOff: (String, String, String) -> Unit,
+    onRequestCard: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberBoardHaptics()
@@ -155,8 +157,37 @@ fun DowLocationInspectorDialog(
         locDef?.let { if (strings.isPersian) it.descriptionFa else it.descriptionEn } ?: ""
     }
 
-    val survivorHere = selectedSurvivor != null && selectedSurvivor.locationId == locationId && !selectedSurvivor.isDead
-    val canMoveHere = isMyTurn && selectedSurvivor != null && !selectedSurvivor.isDead && selectedSurvivor.locationId != locationId
+    val selectedSurvivorHere = selectedSurvivor != null && !selectedSurvivor.isDead && selectedSurvivor.locationId == locationId
+    // When nothing is selected the inspector still offers travel: the first living survivor acts,
+    // and the button subtitle names them so the player knows who would walk.
+    val actingSurvivor = selectedSurvivor?.takeIf { !it.isDead } ?: viewer?.livingSurvivors()?.firstOrNull()
+    val actingSurvivorHere = actingSurvivor != null && actingSurvivor.locationId == locationId
+    val occupantsHere = state.occupiedSurvivorSpaces(locationId)
+    val locationCapacity = DowEngine.survivorCapacityAt(locationId)
+    val destinationFull = occupantsHere >= locationCapacity
+    // The inspector must never hide the move action silently: when it cannot run, it says why.
+    val canMoveHere = isMyTurn && actingSurvivor != null && !actingSurvivorHere
+    val canMoveNow = canMoveHere && !destinationFull && actingSurvivor?.movedThisTurn == false
+    val moveBlockedReason = when {
+        !isMyTurn -> strings.t("Not your turn.", "نوبت شما نیست.")
+        actingSurvivor == null -> strings.t(
+            "No living survivor is available to travel.",
+            "هیچ بازمانده زنده‌ای برای حرکت نیست.",
+        )
+        actingSurvivorHere -> strings.t("This survivor is already here.", "این بازمانده همین‌جاست.")
+        destinationFull -> strings.t(
+            "That location is full ($occupantsHere/$locationCapacity survivors).",
+            "این مکان پر است ($occupantsHere/$locationCapacity بازمانده).",
+        )
+        actingSurvivor.movedThisTurn -> strings.t(
+            "This survivor already moved this turn.",
+            "این بازمانده در این نوبت حرکت کرده است.",
+        )
+        else -> null
+    }
+    val actingSurvivorName = actingSurvivor?.let { survivor ->
+        state.survivorCard(survivor.cardId)?.let { if (strings.isPersian) it.nameFa else it.name } ?: survivor.cardId
+    }.orEmpty()
     val selectedSurvivorDef = selectedSurvivor?.let { DowContent.survivorById(it.cardId) }
     val hasSelectedDie = selectedDieValue != null
     val zombiesHere = if (isColony) state.colony.entranceZombies.sum() else (locState?.zombies ?: 0)
@@ -220,11 +251,21 @@ fun DowLocationInspectorDialog(
                             .align(Alignment.BottomStart)
                             .padding(14.dp),
                     ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                            color = IvoryCardSurface,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                color = IvoryCardSurface,
+                            )
+                            DowScarcityBadge(
+                                locationId = locationId,
+                                strings = strings,
+                                diameter = 18.dp,
+                            )
+                        }
                         if (subtitle.isNotBlank()) {
                             Text(
                                 text = subtitle,
@@ -408,13 +449,16 @@ fun DowLocationInspectorDialog(
                     BrassOrnamentDivider()
 
                     // Contextual Tactical Actions
-                    if (canMoveHere) {
+                    // Travel stays visible whenever the acting survivor is elsewhere, even with no
+                    // explicit selection; a disabled CTA always carries the blocking reason below.
+                    if (isMyTurn && !actingSurvivorHere) {
                         BeveledLacquerCtaButton(
                             onClick = {
                                 haptics.milestoneConfirm()
                                 onMoveHere(locationId, null)
                                 onDismiss()
                             },
+                            enabled = canMoveNow,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
@@ -422,11 +466,21 @@ fun DowLocationInspectorDialog(
                         ) {
                             Icon(Icons.Default.DirectionsWalk, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = strings.travelHere,
-                                color = IvoryCardSurface,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Column {
+                                Text(
+                                    text = strings.travelHere,
+                                    color = IvoryCardSurface,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (actingSurvivorName.isNotBlank()) {
+                                    Text(
+                                        text = strings.t("Acting survivor: ", "بازمانده فعال: ") + actingSurvivorName,
+                                        color = IvoryCardSurface.copy(alpha = 0.82f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.testTag("dow_inspector_move_actor"),
+                                    )
+                                }
+                            }
                         }
                         if (fuelCardId != null) {
                             Button(
@@ -435,6 +489,7 @@ fun DowLocationInspectorDialog(
                                     onMoveHere(locationId, fuelCardId)
                                     onDismiss()
                                 },
+                                enabled = canMoveNow,
                                 colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.SymbolFuel),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -451,14 +506,29 @@ fun DowLocationInspectorDialog(
                             }
                         }
                         Text(
-                            text = strings.t(
+                            text = moveBlockedReason ?: strings.t(
                                 "Moving rolls the 12-sided Exposure Die unless protected by Fuel or an ability.",
                                 "حرکت باعث پرتاب تاس ۱۲وجهی خطرات می‌شود مگر اینکه سوخت یا توانایی داشته باشید.",
                             ),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (moveBlockedReason != null) {
+                                DeadOfWinterPalette.BiohazardCrimson
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.testTag("dow_inspector_move_reason"),
                         )
-                    } else if (isMyTurn && survivorHere && selectedSurvivor != null) {
+                    } else if (isMyTurn && selectedSurvivor == null) {
+                        Text(
+                            text = strings.t(
+                                "Select one of your survivors, then open a location to move there.",
+                                "یکی از بازمانده‌های خود را انتخاب کنید، سپس مکانی را برای حرکت باز کنید.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DeadOfWinterPalette.BiohazardCrimson,
+                            modifier = Modifier.testTag("dow_inspector_no_survivor_hint"),
+                        )
+                    } else if (isMyTurn && selectedSurvivorHere && selectedSurvivor != null) {
                         // Search with Noise Boost selector (outer locations only)
                         if (!isColony && locState != null && locState.itemDeck.isNotEmpty()) {
                             Surface(
@@ -645,13 +715,14 @@ fun DowLocationInspectorDialog(
                             }
                         }
 
-                        // Hand Off Equipped Item to another of your survivors sharing this location
-                        val teammatesHere = viewer?.livingSurvivors().orEmpty()
-                            .filter { it.locationId == locationId && it.instanceId != selectedSurvivor.instanceId }
+                        // Hand off equipped gear to ANY survivor at this location, including
+                        // another player's survivor; the receiver still carries it equipped.
+                        val teammatesHere = state.survivorsAt(locationId)
+                            .filter { (_, mate) -> mate.instanceId != selectedSurvivor.instanceId }
                         if (selectedSurvivor.equippedItemIds.isNotEmpty() && teammatesHere.isNotEmpty()) {
                             BrassOrnamentDivider()
                             Text(
-                                text = strings.t("HAND OFF EQUIPPED GEAR", "تحویل تجهیزات به هم‌تیمی"),
+                                text = strings.t("HAND OFF EQUIPPED GEAR", "تحویل تجهیزات به بازمانده‌های این مکان"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -661,8 +732,9 @@ fun DowLocationInspectorDialog(
                             ) {
                                 selectedSurvivor.equippedItemIds.forEach { eqId ->
                                     val eqName = DowContent.itemById(eqId)?.let { if (strings.isPersian) it.nameFa else it.name } ?: eqId
-                                    teammatesHere.forEach { mate ->
+                                    teammatesHere.forEach { (owner, mate) ->
                                         val mateName = state.survivorCard(mate.cardId)?.let { if (strings.isPersian) it.nameFa else it.name } ?: mate.cardId
+                                        val ownerSuffix = if (owner.id == viewer?.id) "" else " · ${owner.name}"
                                         OutlinedButton(
                                             onClick = {
                                                 haptics.milestoneConfirm()
@@ -675,11 +747,68 @@ fun DowLocationInspectorDialog(
                                         ) {
                                             Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("$eqName → ${mateName.substringBefore(" ")}", maxLines = 1)
+                                            Text("$eqName → ${mateName.substringBefore(" ")}$ownerSuffix", maxLines = 1)
                                         }
                                     }
                                 }
                             }
+                        }
+
+                        // Formal Request action: ask a player with a survivor here for one card.
+                        val requestTargets = state.players.filter { player ->
+                            player.id != viewer?.id &&
+                                !player.isEliminated &&
+                                player.livingSurvivors().any { it.locationId == locationId } &&
+                                (
+                                    player.hand.isNotEmpty() ||
+                                        player.livingSurvivors().any { it.equippedItemIds.isNotEmpty() }
+                                    )
+                        }
+                        val pendingRequest = state.pendingCardRequest
+                        if (isMyTurn && viewer != null && !viewer.requestedThisTurn &&
+                            pendingRequest == null && requestTargets.isNotEmpty()
+                        ) {
+                            BrassOrnamentDivider()
+                            Text(
+                                text = strings.t("REQUEST A CARD", "درخواست کارت"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                requestTargets.forEach { target ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.milestoneConfirm()
+                                            onRequestCard(target.id)
+                                            onDismiss()
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 44.dp)
+                                            .testTag("dow_request_card_${target.id}"),
+                                    ) {
+                                        Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = strings.t("Ask ${target.name}", "درخواست از ${target.name}"),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (pendingRequest != null && pendingRequest.requesterId == viewer?.id) {
+                            val targetName = state.playerById(pendingRequest.targetPlayerId)?.name.orEmpty()
+                            Text(
+                                text = strings.t(
+                                    "Waiting for $targetName to answer your card request.",
+                                    "در انتظار پاسخ $targetName به درخواست کارت شما.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DeadOfWinterPalette.WeatheredInkMuted,
+                                modifier = Modifier.testTag("dow_request_pending_notice"),
+                            )
                         }
 
                         // Betrayal / PvP Attack Rival Survivor sharing this location
@@ -1208,7 +1337,11 @@ fun DowColonyPhaseReportDialog(
                 ColonyReportRow(
                     label = strings.t("1. Pay Food", "۱. پرداخت غذا"),
                     value = if (report.starved) {
-                        strings.t("Starvation! (-1 Morale)", "گرسنگی! (۱- روحیه)")
+                        val lost = report.starvationMoraleLost.coerceAtLeast(1)
+                        strings.t(
+                            "Starvation! (-${strings.digit(lost)} Morale)",
+                            "گرسنگی! (${strings.digit(lost)}- روحیه)",
+                        )
                     } else {
                         strings.t("Paid ${strings.digit(report.foodPaid)} Food", "${strings.digit(report.foodPaid)} غذا پرداخت شد")
                     },
@@ -1219,7 +1352,7 @@ fun DowColonyPhaseReportDialog(
                     value = if (report.wasteMoraleLost > 0) {
                         strings.t("-${strings.digit(report.wasteMoraleLost)} Morale", "${strings.digit(report.wasteMoraleLost)}- روحیه")
                     } else {
-                        strings.t("Contained", "مهار شده")
+                        strings.t("Contained (${strings.digit(report.wasteCount)})", "مهار شده (${strings.digit(report.wasteCount)})")
                     },
                     alert = report.wasteMoraleLost > 0,
                 )
@@ -1240,6 +1373,18 @@ fun DowColonyPhaseReportDialog(
                     ),
                     alert = report.survivorsLost > 0,
                 )
+                if (report.roundAdvanced) {
+                    ColonyReportRow(
+                        label = strings.t("5. Next Round", "۵. دور بعدی"),
+                        value = strings.t(
+                            "Round ${strings.digit(report.nextRound)}/${strings.digit(report.maxRounds)}" +
+                                if (report.nextFirstPlayerName.isNotBlank()) " · ${report.nextFirstPlayerName}" else "",
+                            "دور ${strings.digit(report.nextRound)}/${strings.digit(report.maxRounds)}" +
+                                if (report.nextFirstPlayerName.isNotBlank()) " · ${report.nextFirstPlayerName}" else "",
+                        ),
+                        alert = false,
+                    )
+                }
 
                 if (report.summary.isNotBlank()) {
                     Text(

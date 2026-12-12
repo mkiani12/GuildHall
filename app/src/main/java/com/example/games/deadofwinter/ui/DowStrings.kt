@@ -192,6 +192,51 @@ class DowStrings(val isPersian: Boolean) {
     val useAbility: String get() = t("Use ability", "استفاده از توانایی")
     val fieldRecord: String get() = t("Field record", "گزارش میدانی")
 
+    // ---------------------------------------------------------------------
+    // Rivals intel sheet — a read-only, public-information dossier of every seat.
+    // ---------------------------------------------------------------------
+
+    val rivals: String get() = t("Players", "بازیکنان")
+    val rivalsOpen: String get() = t("Open players", "نمایش بازیکنان")
+    val rivalsDossier: String get() = t("Public dossier of every player", "پرونده عمومی همه بازیکنان")
+    val rivalsPublicOnly: String
+        get() = t(
+            "Public information only. Hands and secret objectives stay hidden; an exile reveals only the verdict.",
+            "فقط اطلاعات عمومی. دست‌ها و اهداف پنهان مخفی می‌مانند؛ تبعید تنها حکم را برملا می‌کند.",
+        )
+    val rivalsYou: String get() = t("You", "شما")
+    val rivalsFirst: String get() = t("First", "اول")
+    val rivalsActed: String get() = t("Acted", "انجام‌شده")
+    val rivalsActingNow: String get() = t("Acting now", "در حال نوبت")
+    val rivalsUpNext: String get() = t("Up next", "بعدی")
+    val rivalsWaiting: String get() = t("Waiting", "در انتظار")
+    val rivalsEliminated: String get() = t("Eliminated", "حذف‌شده")
+    val rivalsExiled: String get() = t("Exiled", "تبعیدشده")
+    val rivalsBetrayer: String get() = t("Betrayer", "خیانتکار")
+    val rivalsNotBetrayer: String get() = t("Not the Betrayer", "خیانتکار نبود")
+    val rivalsRosterEmpty: String
+        get() = t("No survivors remain on this roster.", "هیچ بازمانده‌ای در این فهرست نمانده است.")
+    val rivalsActionDice: String get() = t("Unused dice", "تاس‌های باقی")
+    val rivalsSurvivorsLost: String get() = t("Survivors lost", "تلفات بازمانده")
+    val rivalsZombiesKilled: String get() = t("Zombies killed", "زامبی‌های کشته")
+    val rivalsItemsFound: String get() = t("Items found", "کالاهای یافته")
+    val rivalsCrisisCards: String get() = t("Crisis cards", "کارت بحران")
+
+    fun rivalsTurn(turn: Int, total: Int): String =
+        t(
+            "Turn ${number(turn)} of ${number(total)}",
+            "نوبت ${number(turn)} از ${number(total)}",
+        )
+
+    fun rivalsHandCount(count: Int): String =
+        t("${number(count)} in hand", "${number(count)} در دست")
+
+    fun rivalsRoster(living: Int, total: Int): String =
+        t(
+            "${number(living)} of ${number(total)} survivors",
+            "${number(living)} از ${number(total)} بازمانده",
+        )
+
     // Colony voice — short, human, original copy from the direction bible.
     val sixDoorsOneStove: String
         get() = t("Six doors. One stove. Everyone eats.", "شش در. یک اجاق. همه غذا می‌خورند.")

@@ -669,18 +669,41 @@ private fun ShelemMatchSettingsModal(
             }
         }
 
-        // 2. Deck Variant (Classic vs Jokers + Barcode info)
-        GuildMenuSectionHeader(title = if (strings.isPersian) "نوع دسته کارت" else "DECK VARIANT")
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ShelemDeckVariant.entries.forEach { variant ->
-                FilterChip(
-                    selected = uiState.selectedDeckVariant == variant,
-                    onClick = { onSelectDeckVariant(variant) },
-                    label = { Text(if (strings.isPersian) variant.labelFa else variant.labelEn) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("shelem_deck_variant_${variant.name}"),
+        // 2. Deck Variant — five-player tables have no variant: the 55-card
+        // joker + Barcode deck is mandatory there, so the choice is removed entirely.
+        if (uiState.selectedPlayerCount == ShelemPlayerCount.FIVE) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shelem_deck_locked_5p"),
+            ) {
+                Text(
+                    text = if (strings.isPersian) {
+                        "میز پنج‌نفره همیشه با دسته کامل ۵۵ کارتی بازی می‌شود: هر دو جوکر و بارکد. گزینه دسته در این حالت وجود ندارد."
+                    } else {
+                        "Five-player tables always use the full 55-card deck — both jokers and the Barcode. There is no deck variant here."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 )
+            }
+        } else {
+            GuildMenuSectionHeader(title = if (strings.isPersian) "نوع دسته کارت" else "DECK VARIANT")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ShelemDeckVariant.entries.forEach { variant ->
+                    FilterChip(
+                        selected = uiState.selectedDeckVariant == variant,
+                        onClick = { onSelectDeckVariant(variant) },
+                        label = { Text(if (strings.isPersian) variant.labelFa else variant.labelEn) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("shelem_deck_variant_${variant.name}"),
+                    )
+                }
             }
         }
         Text(
@@ -696,7 +719,7 @@ private fun ShelemMatchSettingsModal(
         // 3. Target Score
         GuildMenuSectionHeader(title = if (strings.isPersian) "امتیاز هدف مسابقه" else "TARGET SCORE")
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(330, 660, 1165).forEach { score ->
+            uiState.rules.recommendedTargetScores.forEach { score ->
                 FilterChip(
                     selected = uiState.selectedTargetScore == score,
                     onClick = { onSelectTargetScore(score) },
@@ -816,33 +839,63 @@ private fun ShelemMatchSettingsModal(
             }
         }
 
+        val syncedFourPlayerBid = uiState.selectedPlayerCount == ShelemPlayerCount.FOUR
+        val displayedOpeningBid = if (syncedFourPlayerBid) {
+            if (uiState.selectedDeckVariant == ShelemDeckVariant.JOKERS) {
+                ShelemRules.FOUR_PLAYER_JOKER_MINIMUM_BID
+            } else {
+                ShelemRules.MINIMUM_BID
+            }
+        } else {
+            uiState.startingBid
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = if (strings.isPersian) "کف پیشنهاد حراج" else "Opening Minimum Bid",
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (strings.isPersian) "کف پیشنهاد حراج" else "Opening Minimum Bid",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = if (syncedFourPlayerBid) {
+                        if (strings.isPersian) {
+                            "۴ نفره: همگام با دسته — با جوکر ۱۲۰ و بدون جوکر ۱۰۰"
+                        } else {
+                            "4 players: synced to the deck — 120 with jokers, 100 without"
+                        }
+                    } else {
+                        if (strings.isPersian) "برای ۳ و ۵ نفره قابل تنظیم است" else "Configurable for 3 and 5 players"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 IconButton(
                     onClick = { onSetStartingBid(uiState.startingBid - 5) },
-                    enabled = uiState.startingBid > 80,
+                    enabled = !syncedFourPlayerBid && uiState.startingBid > 80,
                 ) {
                     Icon(Icons.Default.Remove, contentDescription = "-")
                 }
                 Text(
-                    text = strings.digits(uiState.startingBid),
+                    text = strings.digits(displayedOpeningBid),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                    color = BurnishedGold,
+                    color = if (syncedFourPlayerBid) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        BurnishedGold
+                    },
+                    modifier = Modifier.testTag("shelem_opening_bid_value"),
                 )
                 IconButton(
                     onClick = { onSetStartingBid(uiState.startingBid + 5) },
-                    enabled = uiState.startingBid < 140,
+                    enabled = !syncedFourPlayerBid && uiState.startingBid < 140,
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "+")
                 }

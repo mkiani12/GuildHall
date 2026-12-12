@@ -461,7 +461,26 @@ object ShelemEngine {
                     targetSeat = declarerSeat,
                 ),
             )
-            return beginWidow(accepted, nowEpochMs)
+            // The bury already happened, so accepting a partner starts play at once.
+            return ShelemMoveResult.accepted(
+                bump(
+                    accepted.copy(
+                        phase = ShelemPhase.PLAYING,
+                        currentSeat = declarerSeat,
+                        partnerState = state.partnerState?.copy(
+                            pendingCandidateSeat = null,
+                            partnerSeat = seat,
+                            solo = false,
+                        ),
+                        firstLeadPending = true,
+                        trumpSuit = null,
+                        trumpEstablished = false,
+                        currentTrick = null,
+                        lastTrick = null,
+                    ),
+                    nowEpochMs,
+                ),
+            )
         }
 
         val declined = partnerState.copy(
@@ -507,14 +526,40 @@ object ShelemEngine {
     ): ShelemMoveResult {
         if (
             state.phase != ShelemPhase.PARTNER_SELECTION &&
-            state.phase != ShelemPhase.PARTNER_RESPONSE
+            state.phase != ShelemPhase.PARTNER_RESPONSE &&
+            state.phase != ShelemPhase.WIDOW_DISCARD
         ) {
-            return reject(state, "Solo can only be declared before the widow.", "تنها بازی فقط پیش از برداشتن زمین ممکن است.")
+            return reject(state, "Solo can be declared only around the widow and partner call.", "تنها بازی فقط در مرحله زمین و انتخاب شریک ممکن است.")
         }
         val declarerSeat = state.declarerSeat
             ?: return reject(state, "The declarer is missing.", "حاکم مشخص نیست.")
         if (seat != declarerSeat) {
             return reject(state, "Only the declarer can go solo.", "فقط حاکم می‌تواند تنها بازی کند.")
+        }
+        if (state.phase == ShelemPhase.WIDOW_DISCARD) {
+            // Solo declared after seeing the widow: mark it, then finish the bury.
+            val partnership = assignPartnership(
+                state = state,
+                declarerSeat = declarerSeat,
+                partnerSeat = null,
+                solo = true,
+            )
+            return ShelemMoveResult.accepted(
+                bump(
+                    partnership.copy(
+                        phase = ShelemPhase.WIDOW_DISCARD,
+                        currentSeat = declarerSeat,
+                    ).withLog(
+                        ShelemLogEntry(
+                            id = newLogId(),
+                            roundNumber = state.roundNumber,
+                            kind = ShelemLogKind.SOLO,
+                            seat = declarerSeat,
+                        ),
+                    ),
+                    nowEpochMs,
+                ),
+            )
         }
         return beginSolo(state, declarerSeat, nowEpochMs)
     }
@@ -568,10 +613,12 @@ object ShelemEngine {
         val updatedPlayers = state.players.map {
             if (it.seat == declarerSeat) updatedDeclarer else it
         }
+        val remainingWidowIds = state.widowCardIds.filterNot { it in chosenIds }
         val logged = state.copy(
             players = updatedPlayers,
             discard = chosen,
             widowPickedCardIds = pickedWidowIds - chosenIds,
+            widowCardIds = remainingWidowIds,
         ).withLog(
             ShelemLogEntry(
                 id = newLogId(),
@@ -585,12 +632,26 @@ object ShelemEngine {
         // Five-player Solo is the only table that names Hokm up front. Every
         // other table starts playing immediately with Hokm unset: the first
         // suit card led becomes trump (specials cannot open that lead).
-        val fivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
+        val fivePlayer = state.rules.playerCount == ShelemPlayerCount.FIVE
+        val needsPartnerCall = fivePlayer &&
+            state.rules.fivePlayerCouldPartner &&
+            !state.solo &&
+            state.partnerSeat == null
+        val nextPhase = when {
+            fivePlayer && state.solo -> ShelemPhase.SOLO_TRUMP
+            needsPartnerCall -> ShelemPhase.PARTNER_SELECTION
+            else -> ShelemPhase.PLAYING
+        }
         return ShelemMoveResult.accepted(
             bump(
                 logged.copy(
-                    phase = if (fivePlayerSolo) ShelemPhase.SOLO_TRUMP else ShelemPhase.PLAYING,
+                    phase = nextPhase,
                     currentSeat = declarerSeat,
+                    partnerState = if (needsPartnerCall) {
+                        ShelemPartnerState(declarerSeat = declarerSeat)
+                    } else {
+                        state.partnerState
+                    },
                     firstLeadPending = true,
                     trumpSuit = null,
                     trumpEstablished = false,
@@ -629,31 +690,28 @@ object ShelemEngine {
 
         val isFivePlayerSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
         val declarerTeam = declarer.teamId
-        val forced = mutableListOf<ShelemForcedPlay>()
+        // Solo trump declaration only REVEALS an opponent's lone trump; the card
+        // stays in that hand and is played normally. Taking it would leave seats
+        // with unequal hand sizes, so the last tricks would run with fewer players.
+        val revealed = mutableListOf<ShelemForcedPlay>()
         val updatedPlayers = if (isFivePlayerSolo) {
             state.players.map { player ->
                 if (player.teamId == declarerTeam) return@map player
                 val matching = player.hand.filter { it.suit == suit }
                 if (matching.size != 1) return@map player
                 val single = matching.first()
-                forced += ShelemForcedPlay(seat = player.seat, card = single)
-                player.copy(
-                    hand = player.hand.filterNot { it.id == single.id },
-                    revealedSingletonCardId = single.id,
-                )
+                revealed += ShelemForcedPlay(seat = player.seat, card = single)
+                player.copy(revealedSingletonCardId = single.id)
             }
         } else {
             state.players
         }
-        val declarerCaptured = declarer.captured + forced.map { it.card }
         var nextState = state.copy(
-            players = updatedPlayers.map { player ->
-                if (player.seat == declarerSeat) player.copy(captured = declarerCaptured) else player
-            },
+            players = updatedPlayers,
             trumpSuit = suit,
             trumpEstablished = true,
             firstLeadPending = true,
-            forcedPlays = forced,
+            forcedPlays = emptyList(),
             phase = ShelemPhase.PLAYING,
             currentSeat = declarerSeat,
             currentTrick = null,
@@ -667,7 +725,7 @@ object ShelemEngine {
                 suit = suit,
             ),
         )
-        forced.forEach { forcedPlay ->
+        revealed.forEach { forcedPlay ->
             nextState = nextState.withLog(
                 ShelemLogEntry(
                     id = newLogId(),
@@ -720,7 +778,15 @@ object ShelemEngine {
         val trick = state.currentTrick
         if (trick != null && trick.plays.isNotEmpty()) {
             val leadId = trick.leadSuit
-            if (!ShelemRulesText.canPlayOnLedTrick(card, player.hand, leadId, trick.specialLead)) {
+            if (
+                !ShelemRulesText.canPlayOnLedTrick(
+                    card,
+                    player.hand,
+                    leadId,
+                    trick.specialLead,
+                    trumpSuit = state.trumpSuit,
+                )
+            ) {
                 return reject(
                     state,
                     "You must follow ${leadId?.nameEn.orEmpty()}.",
@@ -745,16 +811,22 @@ object ShelemEngine {
             participantSeats = participantSeats(state, seat),
         )
         val isSpecialLead = baseTrick.plays.isEmpty() && card.isSpecial
+        // Jokers and the Barcode ARE trumps. Once trump exists, leading one is a trump
+        // lead: followers must play trump when they hold it, instead of being free to
+        // discard anything. Only a special led before trump exists leaves a suitless trick.
+        val specialCountsAsTrumpLead = isSpecialLead && trumpSuit != null
         val leadSuit = when {
             !baseTrick.plays.isEmpty() -> baseTrick.leadSuit
+            specialCountsAsTrumpLead -> trumpSuit
             card.isSpecial -> null
             else -> card.suit
         }
+        val leadIsSuitlessSpecial = isSpecialLead && !specialCountsAsTrumpLead
         val play = ShelemPlay(seat = seat, card = card)
         val withPlay = baseTrick.copy(
             plays = baseTrick.plays + play,
             leadSuit = leadSuit,
-            specialLead = baseTrick.specialLead || isSpecialLead,
+            specialLead = baseTrick.specialLead || leadIsSuitlessSpecial,
         )
 
         if (firstLead && firstLeadPending) {
@@ -783,6 +855,11 @@ object ShelemEngine {
 
         working = working.copy(
             players = updatedPlayers,
+            widowCardIds = if (seat == state.declarerSeat) {
+                state.widowCardIds.filterNot { it == card.id }
+            } else {
+                state.widowCardIds
+            },
             trumpSuit = trumpSuit,
             trumpEstablished = trumpEstablished,
             firstLeadPending = firstLeadPending,
@@ -966,6 +1043,7 @@ object ShelemEngine {
             hand = player.hand,
             leadSuit = trick.leadSuit,
             specialLead = trick.specialLead,
+            trumpSuit = state.trumpSuit,
         )
     }
 
@@ -1052,23 +1130,15 @@ object ShelemEngine {
             }
 
             ShelemPlayerCount.FIVE -> {
-                if (state.rules.fivePlayerCouldPartner) {
-                    val partnerState = ShelemPartnerState(declarerSeat = declarerSeat)
-                    return ShelemMoveResult.accepted(
-                        bump(
-                            updated.copy(
-                                phase = ShelemPhase.PARTNER_SELECTION,
-                                currentSeat = declarerSeat,
-                                partnerState = partnerState,
-                                solo = false,
-                                partnerSeat = null,
-                            ),
-                            nowEpochMs,
-                        ),
-                    )
-                }
-                return beginSolo(updated, declarerSeat, nowEpochMs)
-            }
+                // Five-player order: the declarer takes and buries the widow first,
+                // then decides whether to call a partner or play solo.
+                updated = assignPartnership(
+                    state = updated,
+                    declarerSeat = declarerSeat,
+                    partnerSeat = null,
+                    solo = false,
+                )
+                return beginWidow(updated, nowEpochMs)}
         }
     }
 
@@ -1091,7 +1161,27 @@ object ShelemEngine {
                 seat = declarerSeat,
             ),
         )
-        return beginWidow(logged, nowEpochMs)
+        if (!state.widowTaken) return beginWidow(logged, nowEpochMs)
+        val fiveSolo = state.rules.playerCount == ShelemPlayerCount.FIVE
+        return ShelemMoveResult.accepted(
+            bump(
+                logged.copy(
+                    phase = if (fiveSolo) ShelemPhase.SOLO_TRUMP else ShelemPhase.PLAYING,
+                    currentSeat = declarerSeat,
+                    partnerState = state.partnerState?.copy(
+                        pendingCandidateSeat = null,
+                        partnerSeat = null,
+                        solo = true,
+                    ),
+                    firstLeadPending = true,
+                    trumpSuit = null,
+                    trumpEstablished = false,
+                    currentTrick = null,
+                    lastTrick = null,
+                ),
+                nowEpochMs,
+            ),
+        )
     }
 
     private fun beginWidow(
@@ -1118,6 +1208,7 @@ object ShelemEngine {
                     dealtWidow = dealtWidow,
                     widowPickedCardIds = dealtWidow.map { it.id }.toSet(),
                     widowTaken = true,
+                    widowCardIds = state.widow.map { it.id },
                     phase = ShelemPhase.WIDOW_DISCARD,
                     currentSeat = declarerSeat,
                 ),
@@ -1221,6 +1312,7 @@ object ShelemEngine {
             widowPickedCardIds = emptySet(),
             discard = emptyList(),
             widowTaken = false,
+            widowCardIds = emptyList(),
             trumpSuit = null,
             trumpEstablished = false,
             firstLeadPending = false,
@@ -1278,25 +1370,25 @@ object ShelemEngine {
         val bid = state.bidding?.highestBid ?: 0
         val contractMade = teamEarned[declaringTeam] >= bid
         val slam = bid == rules.slamBid
-        // Optional Double Penalty: triggers when defenders collect strictly more
-        // than half of all table points (e.g. 105+ out of 200 in 4P Jokers).
-        // Five-player Solo is always exempt.
-        val doubleNegative = rules.doubleNegativeEnabled &&
-            !contractMade &&
-            !(rules.playerCount == ShelemPlayerCount.FIVE && state.solo) &&
-            teamEarned[defendingTeam] * 2 > rules.totalPoints
+        val individual = state.rules.playerCount == ShelemPlayerCount.THREE ||
+            state.rules.playerCount == ShelemPlayerCount.FIVE
+        val declaringSeatCount = state.players.count { it.teamId == declaringTeam }
+        // Optional Double Penalty: defenders collected strictly more than half the table.
+        // It only doubles a PARTNERED declaring side (5P partner). A 3P declarer and a 5P
+        // solo declarer have no partner to double, so they take the simple penalty only.
+        val doubleNegative = doubleNegativeApplies(state, contractMade, teamEarned[defendingTeam])
+        val basePenalty = if (slam) bid * 2 else bid
+        val declaringSeatDelta = individualDeclaringSeatDelta(bid, slam, contractMade, doubleNegative)
 
         val deltas = MutableList(2) { 0 }
         deltas[defendingTeam] = teamEarned[defendingTeam]
-        deltas[declaringTeam] = if (contractMade) {
+        deltas[declaringTeam] = if (individual) {
+            declaringSeatDelta * declaringSeatCount
+        } else if (contractMade) {
             if (slam) teamEarned[declaringTeam] * 2 else teamEarned[declaringTeam]
         } else {
-            val basePenalty = if (slam) bid * 2 else bid
             -basePenalty * if (doubleNegative) 2 else 1
         }
-
-        val individual = state.rules.playerCount == ShelemPlayerCount.THREE ||
-            state.rules.playerCount == ShelemPlayerCount.FIVE
 
         var frozenBlockedTeam: Int? = null
         val frozenBlockedSeats = mutableSetOf<Int>()
@@ -1316,7 +1408,7 @@ object ShelemEngine {
             List(state.seatCount) { 0 }
         }
         val rawSeatDeltas = if (individual) {
-            allocateSeatDeltas(state, deltas, declaringTeam)
+            allocateSeatDeltas(state, declaringSeatDelta, declaringTeam)
         } else {
             state.players.map { player -> deltas.getOrElse(player.teamId) { 0 } }
         }
@@ -1442,30 +1534,67 @@ object ShelemEngine {
         return null
     }
 
-    private fun allocateSeatDeltas(
+    /**
+     * Whether a failed contract carries the doubled penalty.
+     *
+     * Only a partnered declaring side can be doubled: 4P teams, or a 5P declarer with a
+     * recruited partner. A 3P declarer and a 5P solo declarer have nobody to share the
+     * double, so they take the simple penalty.
+     */
+    internal fun doubleNegativeApplies(
         state: ShelemMatchState,
-        teamDeltas: List<Int>,
+        contractMade: Boolean,
+        defendingEarned: Int,
+    ): Boolean {
+        if (!state.rules.doubleNegativeEnabled || contractMade) return false
+        val partnered = when (state.rules.playerCount) {
+            ShelemPlayerCount.FOUR -> true
+            ShelemPlayerCount.FIVE -> !state.solo && state.partnerSeat != null
+            else -> false
+        }
+        return partnered && defendingEarned * 2 > state.rules.totalPoints
+    }
+
+    /**
+     * The score one declaring seat receives in a 3P/5P individual hand.
+     *
+     * A made contract pays exactly the bid to the declarer and, in 5P, independently to
+     * the partner as well. It is never the earned points and never split. A failed
+     * contract is -bid, doubled to -2x bid only for a partnered double negative.
+     */
+    internal fun individualDeclaringSeatDelta(
+        bid: Int,
+        slam: Boolean,
+        contractMade: Boolean,
+        doubleNegative: Boolean,
+    ): Int {
+        if (contractMade) return bid
+        val basePenalty = if (slam) bid * 2 else bid
+        return -basePenalty * if (doubleNegative) 2 else 1
+    }
+
+    internal fun allocateSeatDeltas(
+        state: ShelemMatchState,
+        declaringSeatDelta: Int,
         declaringTeam: Int,
     ): List<Int> {
         val result = MutableList(state.seatCount) { 0 }
-        val declaringSeats = state.players.filter { it.teamId == declaringTeam }.map { it.seat }
-        val defendingSeats = state.players.filter { it.teamId != declaringTeam }.map { it.seat }
-        fun allocate(seats: List<Int>, amount: Int) {
-            if (seats.isEmpty()) return
-            val base = amount / seats.size
-            val remainder = amount % seats.size
-            seats.forEachIndexed { index, seat ->
-                val extra = when {
-                    index >= kotlin.math.abs(remainder) -> 0
-                    remainder > 0 -> 1
-                    else -> -1
-                }
-                result[seat] = base + extra
-            }
+        // Each declaring seat gets the same contract result independently; it is never
+        // split between a declarer and a partner. Each defender keeps its own capture.
+        state.players.filter { it.teamId == declaringTeam }.forEach { player ->
+            result[player.seat] = declaringSeatDelta
         }
-        allocate(declaringSeats, teamDeltas.getOrElse(declaringTeam) { 0 })
-        allocate(defendingSeats, teamDeltas.getOrElse(1 - declaringTeam) { 0 })
+        state.players.filter { it.teamId != declaringTeam }.forEach { player ->
+            result[player.seat] = seatEarnedPoints(state, player.seat)
+        }
         return result
+    }
+
+    /** Card points plus 5 per trick won, for one seat (already a multiple of 5). */
+    internal fun seatEarnedPoints(state: ShelemMatchState, seat: Int): Int {
+        val player = state.playerAt(seat) ?: return 0
+        val tricks = state.completedTricks.count { it.winnerSeat == seat }
+        return player.capturedCardPoints + tricks * 5
     }
 
     private fun participantSeats(state: ShelemMatchState, leaderSeat: Int): List<Int> {
