@@ -145,18 +145,18 @@ class DowTrayAndPacingTest {
 
     @Test
     fun `bot pacing helper documents plain damaging crossroads and focus-off beats`() {
-        // Plain action with the focus camera on: the base human reading beat.
-        assertEquals(1_500L, DowBotPacing.beatMs())
+        // Every beat now carries the extra animation-read second.
+        assertEquals(DowBotPacing.ANIMATION_DELAY_MS + 1_500L, DowBotPacing.beatMs())
 
         // A damaging action (wounds changed) adds the board-change bonus.
-        assertEquals(1_900L, DowBotPacing.beatMs(woundsChanged = true))
+        assertEquals(2_900L, DowBotPacing.beatMs(woundsChanged = true))
 
         // A Crossroads card fired adds its own bonus.
-        assertEquals(1_800L, DowBotPacing.beatMs(crossroadsFired = true))
+        assertEquals(2_800L, DowBotPacing.beatMs(crossroadsFired = true))
 
-        // Multiple board categories stack, and the 2600ms cap holds.
+        // Multiple board categories stack, and the 3600ms cap holds.
         assertEquals(
-            2_600L,
+            3_600L,
             DowBotPacing.beatMs(
                 zombiesChanged = true,
                 moraleChanged = true,
@@ -166,9 +166,9 @@ class DowTrayAndPacingTest {
         )
 
         // Focus camera off: the documented 1200ms fast base, still earning the same bonuses.
-        assertEquals(1_200L, DowBotPacing.beatMs(actionFocusEnabled = false))
+        assertEquals(2_200L, DowBotPacing.beatMs(actionFocusEnabled = false))
         assertEquals(
-            1_600L,
+            2_600L,
             DowBotPacing.beatMs(zombiesChanged = true, actionFocusEnabled = false),
         )
     }
