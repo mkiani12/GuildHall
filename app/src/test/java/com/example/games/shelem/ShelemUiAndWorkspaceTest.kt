@@ -20,6 +20,7 @@ import com.example.games.shelem.ui.ShelemStringBundle
 import com.example.games.shelem.ui.components.ShelemContractRiskRibbon
 import com.example.games.shelem.engine.ShelemBotEngine
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemCard
@@ -343,12 +344,12 @@ class ShelemUiAndWorkspaceTest {
 
         composeTestRule.onNodeWithTag("shelem_live_hand_scores", useUnmergedTree = true).assertIsDisplayed()
 
-        // Zero-centred tug-of-war: the exact zero marker sits on the bar and both
-        // independent halves start empty before any trick of this hand is won.
+        // Zero-centred tug-of-war: the declaring half already carries the public
+        // 5-point widow trick, while the defending half starts empty.
         composeTestRule.onNodeWithTag("shelem_live_tug_bar", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("shelem_live_tug_zero_marker", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithTag("shelem_live_tug_viewer_fill", useUnmergedTree = true)
-            .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..1f))
+            .assertRangeInfoEquals(ProgressBarRangeInfo(5f / 200f, 0f..1f))
         composeTestRule.onNodeWithTag("shelem_live_tug_opponent_fill", useUnmergedTree = true)
             .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..1f))
         composeTestRule.onNodeWithTag("shelem_threshold_bid", useUnmergedTree = true).assertExists()
@@ -413,6 +414,90 @@ class ShelemUiAndWorkspaceTest {
             "break=${breakBounds.top} and double=${doubleBounds.top} must use separate label lanes",
             breakBounds.top != doubleBounds.top,
         )
+    }
+
+    private fun widowScoreState(): com.example.games.shelem.model.ShelemMatchState {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS),
+                seats = (0 until 5).map { index ->
+                    ShelemSeatDraft(
+                        id = "widow$index",
+                        name = "Widow $index",
+                        isBot = true,
+                        difficulty = ShelemDifficulty.MEDIUM,
+                    )
+                },
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_widow_public_five",
+            random = Random(45L),
+        )
+        return match.copy(
+            phase = ShelemPhase.PLAYING,
+            declarerSeat = 0,
+            partnerSeat = 1,
+            solo = false,
+            players = match.players.map { player ->
+                player.copy(
+                    teamId = if (player.seat <= 1) 0 else 1,
+                    hand = emptyList(),
+                )
+            },
+            // A 10 in the widow: 5 phantom trick + 10 buried card points.
+            discard = listOf(ShelemCard.standard(ShelemSuit.HEARTS, ShelemRank.TEN)),
+            bidding = ShelemBiddingState(
+                currentSeat = 0,
+                highestBid = 105,
+                highestBidderSeat = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun declaringSideStartsWithTheWidowTrickAndRevealsItsCardsAtScoring() {
+        val state = widowScoreState()
+        val phase = androidx.compose.runtime.mutableStateOf(ShelemPhase.PLAYING)
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemContractRiskRibbon(
+                    state = state.copy(phase = phase.value),
+                    strings = ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                    viewerSeat = 0,
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_live_viewer_points", useUnmergedTree = true)
+            .assertTextEquals("Your side 5")
+        phase.value = ShelemPhase.HAND_SCORING
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("shelem_live_viewer_points", useUnmergedTree = true)
+            .assertTextEquals("Your side 15")
+    }
+
+    @Test
+    fun defenderSeesTheWidowTrickButNotTheBuriedCardsUntilScoring() {
+        val state = widowScoreState()
+        val phase = androidx.compose.runtime.mutableStateOf(ShelemPhase.PLAYING)
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemContractRiskRibbon(
+                    state = state.copy(phase = phase.value),
+                    strings = ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                    viewerSeat = 2,
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("shelem_live_opponent_points", useUnmergedTree = true)
+            .assertTextEquals("Opponents 5")
+        phase.value = ShelemPhase.HAND_SCORING
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("shelem_live_opponent_points", useUnmergedTree = true)
+            .assertTextEquals("Opponents 15")
     }
 
     @Test
@@ -556,13 +641,14 @@ class ShelemUiAndWorkspaceTest {
                 )
             }
         }
-        // Solid fill is only the 35 points won at the table...
+        // Solid fill is the 35 points won at the table plus the public 5-point
+        // widow trick...
         composeTestRule.onNodeWithTag("shelem_live_tug_viewer_fill", useUnmergedTree = true)
-            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(35f / 165f, 0f..1f))
-        // ...and the buried widow (20 card points + 5 phantom trick) is the banked ghost
-        // segment, which together reaches the 60 bid tick.
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(40f / 165f, 0f..1f))
+        // ...and the buried widow's 20 card points are the banked ghost segment,
+        // which together reaches the 60 bid tick.
         composeTestRule.onNodeWithTag("shelem_live_tug_viewer_ghost", useUnmergedTree = true)
-            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(25f / 165f, 0f..1f))
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(20f / 165f, 0f..1f))
         composeTestRule.onNodeWithTag("shelem_tug_contract_state", useUnmergedTree = true)
             .assertExists()
         composeTestRule.onNodeWithText("Contract secured", substring = true).assertExists()
@@ -581,9 +667,10 @@ class ShelemUiAndWorkspaceTest {
                 )
             }
         }
-        // Defender only sees the 35 trick points, never the buried 20 card points.
+        // Defender sees the 35 trick points plus the public 5-point widow trick,
+        // never the buried 20 card points.
         composeTestRule.onNodeWithTag("shelem_live_tug_opponent_fill", useUnmergedTree = true)
-            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(35f / 165f, 0f..1f))
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(40f / 165f, 0f..1f))
         composeTestRule.onNodeWithTag("shelem_tug_contract_state", useUnmergedTree = true)
             .assertDoesNotExist()
     }

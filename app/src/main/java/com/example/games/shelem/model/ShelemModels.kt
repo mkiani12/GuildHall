@@ -811,19 +811,23 @@ data class ShelemMatchState(
     fun liveDeclaringTrickPoints(): Int = declaringTeam?.let(::liveTrickPointsForTeam) ?: 0
 
     /**
-     * Live declaring-side points visible to [viewerSeat]. Includes the buried widow
-     * card points + phantom trick only for the declarer (or once the hand is scored)
-     * so buried cards are never leaked to defenders during play.
+     * Live declaring-side points visible to [viewerSeat]. The phantom trick for
+     * the buried widow is public once the bury exists, so every viewer starts
+     * the declaring side on at least 5. The buried card points are added only
+     * for the declarer (or once the hand is scored), so they never leak to
+     * defenders during play.
      */
     fun liveDeclaringVisiblePoints(viewerSeat: Int?): Int {
         val base = liveDeclaringTrickPoints()
+        val widowTrick = if (discard.isNotEmpty() && rules.discardCountsAsTrick) 5 else 0
         val revealed = phase == ShelemPhase.HAND_SCORING || phase == ShelemPhase.MATCH_OVER
         val canSeeBuried = revealed || (declarerSeat != null && viewerSeat == declarerSeat)
-        return if (canSeeBuried && discard.isNotEmpty()) {
-            base + discard.sumOf { it.points } + if (rules.discardCountsAsTrick) 5 else 0
+        val buriedCardPoints = if (canSeeBuried && discard.isNotEmpty()) {
+            discard.sumOf { it.points }
         } else {
-            base
+            0
         }
+        return base + widowTrick + buriedCardPoints
     }
 
     /**

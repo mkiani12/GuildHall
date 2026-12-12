@@ -206,6 +206,8 @@ fun ShelemContractRiskRibbon(
     val sides = ShelemPenaltyGuide.sides(state)
     val trump = state.trumpSuit
     val showLiveHandScores = state.phase == ShelemPhase.PLAYING ||
+        state.phase == ShelemPhase.HAND_SCORING ||
+        state.phase == ShelemPhase.MATCH_OVER ||
         (state.completedTricks.isNotEmpty() && state.phase != ShelemPhase.BIDDING)
     // The tug-of-war tracks points physically earned on the table this hand.
     // The declaring side also owns the buried widow: its card points plus the
@@ -215,17 +217,18 @@ fun ShelemContractRiskRibbon(
     // end-of-hand reveal) counts them.
     val widowRevealed = state.phase == ShelemPhase.HAND_SCORING || state.phase == ShelemPhase.MATCH_OVER
     val viewerKnowsWidow = widowRevealed || viewerSeat == state.declarerSeat
-    val widowPoints = if (viewerKnowsWidow && state.discard.isNotEmpty()) {
-        state.discard.sumOf { it.points } +
-            if (state.rules.discardCountsAsTrick) 5 else 0
-    } else {
-        0
-    }
-    // Solid fill = points physically won this hand (starts at zero). The buried widow
-    // is drawn as a separate banked segment so a fulfilled contract visibly reaches
-    // the bid tick without pretending those points were won at the table.
+    val buriedCardPoints = state.discard.sumOf { it.points }
+    // The buried widow always banks one phantom trick (5 points) once the
+    // bury exists, so the declaring side starts the hand on 5 rather than 0.
+    // The buried card points stay secret until the hand is scored.
+    val widowTrickPoints = if (state.discard.isNotEmpty() && state.rules.discardCountsAsTrick) 5 else 0
+    val revealedWidowCardPoints = if (widowRevealed) buriedCardPoints else 0
+    // Solid fill = points physically won this hand plus the public widow
+    // trick. At scoring the full buried value becomes public. The declaring
+    // viewer additionally sees the still-hidden card points as a ghost.
     val liveDeclaring = state.liveDeclaringTrickPoints()
-    val liveDeclaringWithWidow = liveDeclaring + widowPoints
+    val visibleDeclaringPoints = liveDeclaring + widowTrickPoints + revealedWidowCardPoints
+    val liveDeclaringWithWidow = liveDeclaring + widowTrickPoints + buriedCardPoints
     val liveDefending = state.liveDefendingEarned()
     val breakThreshold = state.contractBreakDefendingThreshold()
     val doubleThreshold = state.rules.doubleNegativeDefendingThreshold
@@ -236,9 +239,9 @@ fun ShelemContractRiskRibbon(
     val viewerOnDeclaringSide = state.isDeclaringSeat(viewerSeat)
     val contractSecuredLive = viewerOnDeclaringSide && viewerKnowsWidow &&
         guide.bid > 0 && liveDeclaringWithWidow >= guide.bid
-    val viewerWidowGhostPoints = if (viewerOnDeclaringSide) widowPoints else 0
-    val viewerLivePoints = if (viewerOnDeclaringSide) liveDeclaring else liveDefending
-    val opponentLivePoints = if (viewerOnDeclaringSide) liveDefending else liveDeclaring
+    val viewerWidowGhostPoints = if (viewerOnDeclaringSide && !widowRevealed) buriedCardPoints else 0
+    val viewerLivePoints = if (viewerOnDeclaringSide) visibleDeclaringPoints else liveDefending
+    val opponentLivePoints = if (viewerOnDeclaringSide) liveDefending else visibleDeclaringPoints
     // Colour each side by its role, not by the viewer: gold always means declaring,
     // emerald always means defending, matching the contract pills above.
     val viewerBarColor = if (viewerOnDeclaringSide) {
@@ -463,6 +466,7 @@ fun ShelemContractRiskRibbon(
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
                             color = opponentBarColor,
                             maxLines = 1,
+                            modifier = Modifier.testTag("shelem_live_opponent_points"),
                         )
 
                         val statusBadge = when {
@@ -495,6 +499,7 @@ fun ShelemContractRiskRibbon(
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
                             color = viewerBarColor,
                             maxLines = 1,
+                            modifier = Modifier.testTag("shelem_live_viewer_points"),
                         )
                     }
 
