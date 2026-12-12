@@ -29,11 +29,20 @@ enum class HeartsSuit(
     }
 }
 
+enum class HeartsVariant(
+    val labelEn: String,
+    val labelFa: String,
+) {
+    CLASSIC("Classic Hearts", "هارتس کلاسیک"),
+    CANCELLING("Cancelling Hearts", "هارتس حذفی"),
+}
+
 enum class HeartsRank(
     val id: String,
     val label: String,
     val strength: Int,
 ) {
+    ZERO("0", "0", 0),
     TWO("2", "2", 2),
     THREE("3", "3", 3),
     FOUR("4", "4", 4),
@@ -51,6 +60,7 @@ enum class HeartsRank(
 
     val nameEn: String
         get() = when (this) {
+            ZERO -> "0"
             JACK -> "Jack"
             QUEEN -> "Queen"
             KING -> "King"
@@ -60,6 +70,7 @@ enum class HeartsRank(
 
     val nameFa: String
         get() = when (this) {
+            ZERO -> "۰"
             JACK -> "سرباز"
             QUEEN -> "بی‌بی"
             KING -> "شاه"
@@ -68,6 +79,7 @@ enum class HeartsRank(
         }
 
     companion object {
+        val STANDARD_RANKS: List<HeartsRank> = entries.filter { it != ZERO }
         fun fromId(id: String?): HeartsRank? = entries.firstOrNull { it.id == id }
     }
 }
@@ -77,9 +89,13 @@ data class HeartsCard(
     val id: String,
     val suit: HeartsSuit,
     val rank: HeartsRank,
+    val isJoker: Boolean = false,
 ) {
+    val matchKey: String get() = "${suit.id}_${rank.id}"
     val isTwoOfClubs: Boolean get() = suit == HeartsSuit.CLUBS && rank == HeartsRank.TWO
     val isThreeOfClubs: Boolean get() = suit == HeartsSuit.CLUBS && rank == HeartsRank.THREE
+    val isBlackJokerClubZero: Boolean get() = isJoker && suit == HeartsSuit.CLUBS && rank == HeartsRank.ZERO
+    val isRedJokerDiamondZero: Boolean get() = isJoker && suit == HeartsSuit.DIAMONDS && rank == HeartsRank.ZERO
     val isHeart: Boolean get() = suit == HeartsSuit.HEARTS
     val isQueenOfSpades: Boolean get() = suit == HeartsSuit.SPADES && rank == HeartsRank.QUEEN
     val isJackOfDiamonds: Boolean get() = suit == HeartsSuit.DIAMONDS && rank == HeartsRank.JACK
@@ -93,22 +109,87 @@ data class HeartsCard(
         else -> 0
     }
 
-    fun accessibilityLabelEn(): String = "${rank.nameEn} of ${suit.nameEn}"
+    fun accessibilityLabelEn(): String = when {
+        isBlackJokerClubZero -> "Black Joker (0 of Clubs)"
+        isRedJokerDiamondZero -> "Red Joker (0 of Diamonds)"
+        else -> "${rank.nameEn} of ${suit.nameEn}"
+    }
 
-    fun accessibilityLabelFa(): String = "${rank.nameFa} ${suit.nameFa}"
+    fun accessibilityLabelFa(): String = when {
+        isBlackJokerClubZero -> "جوکر سیاه (۰ گشنیز)"
+        isRedJokerDiamondZero -> "جوکر قرمز (۰ خشت)"
+        else -> "${rank.nameFa} ${suit.nameFa}"
+    }
 
     companion object {
+        const val BLACK_JOKER_CLUB_ZERO_ID = "C_0"
+        const val RED_JOKER_DIAMOND_ZERO_ID = "D_0"
         const val TWO_OF_CLUBS_ID = "C_2"
         const val THREE_OF_CLUBS_ID = "C_3"
         const val TWO_OF_DIAMONDS_ID = "D_2"
         const val QUEEN_OF_SPADES_ID = "S_Q"
         const val JACK_OF_DIAMONDS_ID = "D_J"
 
-        fun of(suit: HeartsSuit, rank: HeartsRank): HeartsCard =
-            HeartsCard(id = "${suit.id}_${rank.id}", suit = suit, rank = rank)
+        fun of(suit: HeartsSuit, rank: HeartsRank, copyIndex: Int? = null, isJoker: Boolean = false): HeartsCard {
+            val baseId = "${suit.id}_${rank.id}"
+            val id = if (copyIndex == null) baseId else "${baseId}_$copyIndex"
+            return HeartsCard(id = id, suit = suit, rank = rank, isJoker = isJoker)
+        }
+
+        fun blackJoker(copyIndex: Int = 1): HeartsCard =
+            of(HeartsSuit.CLUBS, HeartsRank.ZERO, copyIndex = copyIndex, isJoker = true)
+
+        fun redJoker(copyIndex: Int = 1): HeartsCard =
+            of(HeartsSuit.DIAMONDS, HeartsRank.ZERO, copyIndex = copyIndex, isJoker = true)
 
         fun fullDeck(): List<HeartsCard> = HeartsSuit.entries.flatMap { suit ->
-            HeartsRank.entries.map { rank -> of(suit, rank) }
+            HeartsRank.STANDARD_RANKS.map { rank -> of(suit, rank) }
+        }
+
+        fun doubleDeck(): List<HeartsCard> = (1..2).flatMap { copyIdx ->
+            HeartsSuit.entries.flatMap { suit ->
+                HeartsRank.STANDARD_RANKS.map { rank -> of(suit, rank, copyIndex = copyIdx) }
+            }
+        }
+
+        /**
+         * Builds the exact Cancelling Hearts double-deck composition for 4–10 players:
+         * - 4P: 104 cards (26 each), 2♣ starts (2 copies)
+         * - 5P: remove both 2♣ & both 2♦ -> 100 cards (20 each), 3♣ starts (2 copies)
+         * - 6P: remove one 2♣ & one 2♦ -> 102 cards (17 each), 2♣ starts (1 copy)
+         * - 7P: add 1 Black Joker (0♣) -> 105 cards (15 each), 0♣ Black Joker starts (1 copy)
+         * - 8P: 104 cards (13 each), 2♣ starts (2 copies)
+         * - 9P: add 2 Black Jokers (0♣) & 2 Red Jokers (0♦) -> 108 cards (12 each), 0♣ starts (2 copies)
+         * - 10P: remove both 2♣ & both 2♦ -> 100 cards (10 each), 3♣ starts (2 copies)
+         */
+        fun cancellingDeck(seatCount: Int): List<HeartsCard> {
+            val n = seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS_CANCELLING, HeartsMatchState.MAX_PLAYERS)
+            val base = doubleDeck()
+            return when (n) {
+                5, 10 -> base.filterNot { it.matchKey == TWO_OF_CLUBS_ID || it.matchKey == TWO_OF_DIAMONDS_ID }
+                6 -> base.filterNot { it.id == "${TWO_OF_CLUBS_ID}_2" || it.id == "${TWO_OF_DIAMONDS_ID}_2" }
+                7 -> base + blackJoker(1)
+                9 -> base + listOf(blackJoker(1), blackJoker(2), redJoker(1), redJoker(2))
+                else -> base // 4P and 8P: exact 104-card double deck
+            }
+        }
+
+        fun deckFor(variant: HeartsVariant, seatCount: Int): List<HeartsCard> = when (variant) {
+            HeartsVariant.CANCELLING -> cancellingDeck(seatCount)
+            HeartsVariant.CLASSIC -> when (seatCount) {
+                3 -> fullDeck().filterNot { it.id == TWO_OF_DIAMONDS_ID }
+                5 -> fullDeck().filterNot { it.id == TWO_OF_CLUBS_ID || it.id == TWO_OF_DIAMONDS_ID }
+                else -> fullDeck()
+            }
+        }
+
+        fun openingMatchKeyFor(variant: HeartsVariant, seatCount: Int): String = when (variant) {
+            HeartsVariant.CLASSIC -> if (seatCount == 5) THREE_OF_CLUBS_ID else TWO_OF_CLUBS_ID
+            HeartsVariant.CANCELLING -> when (seatCount) {
+                5, 10 -> THREE_OF_CLUBS_ID
+                7, 9 -> BLACK_JOKER_CLUB_ZERO_ID
+                else -> TWO_OF_CLUBS_ID // 4P, 6P, 8P
+            }
         }
     }
 }
@@ -137,7 +218,7 @@ enum class HeartsPassDirection(
     ;
 
     /**
-     * Target seat receiving the 3 passed cards around our counter-clockwise table (2–5 seats).
+     * Target seat receiving the 3 passed cards around our counter-clockwise table (2–10 seats).
      */
     fun recipientSeat(fromSeat: Int, seatCount: Int = HeartsMatchState.DEFAULT_SEAT_COUNT): Int {
         val n = seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
@@ -145,7 +226,7 @@ enum class HeartsPassDirection(
             HOLD -> fromSeat
             LEFT -> if (n == 2) (fromSeat + 1) % 2 else (fromSeat + n - 1) % n
             RIGHT -> (fromSeat + 1) % n
-            ACROSS -> if (n == 2) (fromSeat + 1) % 2 else (fromSeat + 2) % n
+            ACROSS -> (fromSeat + (n / 2).coerceAtLeast(1)) % n
         }
     }
 
@@ -191,12 +272,41 @@ data class HeartsRules(
     val jackOfDiamondsBonus: Boolean = false,
     val botDifficulty: HeartsDifficulty = HeartsDifficulty.MEDIUM,
     val deckSkinId: String = "GILDED_PARLOR",
+    val variant: HeartsVariant = HeartsVariant.CLASSIC,
+    val queenBreaksHearts: Boolean = false,
 ) {
+    val isCancelling: Boolean get() = variant == HeartsVariant.CANCELLING
+    val moonPoints: Int get() = if (isCancelling) HeartsMatchState.CANCELLING_MOON_POINTS else HeartsMatchState.MOON_POINTS
+    val totalHeartsInDeck: Int get() = if (isCancelling) 26 else 13
+    val totalQueensInDeck: Int get() = if (isCancelling) 2 else 1
+    val passCardCount: Int get() = HeartsMatchState.passCardCountFor(variant, playerCount)
+
+    fun minPlayers(): Int = if (isCancelling) HeartsMatchState.MIN_PLAYERS_CANCELLING else HeartsMatchState.MIN_PLAYERS
+    fun maxPlayers(): Int = if (isCancelling) HeartsMatchState.MAX_PLAYERS else HeartsMatchState.MAX_PLAYERS_CLASSIC
+
     companion object {
         const val DEFAULT_TARGET_SCORE = 100
+        const val DEFAULT_CANCELLING_TARGET_SCORE = 150
         val PLAYER_COUNT_CHOICES = listOf(2, 3, 4, 5)
+        val CANCELLING_PLAYER_COUNT_CHOICES = listOf(4, 5, 6, 7, 8, 9, 10)
         val TARGET_SCORE_CHOICES = listOf(50, 75, 100)
+        val CANCELLING_TARGET_SCORE_CHOICES = listOf(100, 150, 200)
         val DEFAULT = HeartsRules()
+
+        fun playerCountChoicesFor(variant: HeartsVariant): List<Int> = when (variant) {
+            HeartsVariant.CLASSIC -> PLAYER_COUNT_CHOICES
+            HeartsVariant.CANCELLING -> CANCELLING_PLAYER_COUNT_CHOICES
+        }
+
+        fun targetScoreChoicesFor(variant: HeartsVariant): List<Int> = when (variant) {
+            HeartsVariant.CLASSIC -> TARGET_SCORE_CHOICES
+            HeartsVariant.CANCELLING -> CANCELLING_TARGET_SCORE_CHOICES
+        }
+
+        fun defaultTargetScoreFor(variant: HeartsVariant): Int = when (variant) {
+            HeartsVariant.CLASSIC -> DEFAULT_TARGET_SCORE
+            HeartsVariant.CANCELLING -> DEFAULT_CANCELLING_TARGET_SCORE
+        }
     }
 }
 
@@ -230,18 +340,29 @@ data class HeartsPlayer(
     val capturedHeartsCount: Int = 0,
     val capturedQueenOfSpades: Boolean = false,
     val capturedJackOfDiamonds: Boolean = false,
+    val capturedQueenOfSpadesCount: Int = 0,
+    val capturedJackOfDiamondsCount: Int = 0,
     val roundPenaltyPoints: Int = 0,
     val totalScore: Int = 0,
     val disconnectedBotTakeover: Boolean = false,
 ) {
     val effectiveIsBot: Boolean get() = isBot || disconnectedBotTakeover
-    val hasSubmittedPass: Boolean get() = pendingPassCardIds.size == HeartsMatchState.PASS_CARD_COUNT
-    val hasShotTheMoon: Boolean get() = capturedHeartsCount >= 13 && capturedQueenOfSpades
+    val hasSubmittedPass: Boolean get() = pendingPassCardIds.isNotEmpty()
+    fun hasSubmittedPassFor(requiredCount: Int): Boolean = pendingPassCardIds.size == requiredCount
+    val effectiveQueenCount: Int get() = if (capturedQueenOfSpadesCount > 0) capturedQueenOfSpadesCount else if (capturedQueenOfSpades) 1 else 0
+    val effectiveJackCount: Int get() = if (capturedJackOfDiamondsCount > 0) capturedJackOfDiamondsCount else if (capturedJackOfDiamonds) 1 else 0
+    val hasShotTheMoon: Boolean get() = capturedHeartsCount >= 13 && effectiveQueenCount >= 1
+
+    fun hasShotTheMoonFor(variant: HeartsVariant): Boolean = when (variant) {
+        HeartsVariant.CLASSIC -> capturedHeartsCount >= 13 && effectiveQueenCount >= 1
+        HeartsVariant.CANCELLING -> capturedHeartsCount >= 26 && effectiveQueenCount >= 2
+    }
 
     fun sortedHand(): List<HeartsCard> =
         hand.sortedWith(
             compareBy<HeartsCard> { it.suit.sortOrder }
-                .thenBy { it.rank.strength },
+                .thenBy { it.rank.strength }
+                .thenBy { it.id },
         )
 }
 
@@ -257,10 +378,37 @@ data class HeartsTrick(
     val leaderSeat: Int,
     val plays: List<HeartsPlay> = emptyList(),
     val winnerSeat: Int? = null,
+    val wasAllCancelled: Boolean = false,
+    val sweptKittyCount: Int = 0,
 ) {
     val leadSuit: HeartsSuit? get() = plays.firstOrNull()?.card?.suit
     val isComplete: Boolean get() = plays.size >= HeartsMatchState.SEAT_COUNT
     fun isCompleteFor(seatCount: Int): Boolean = plays.size >= seatCount
+
+    /**
+     * Indices into [plays] that cancelled each other out as identical (suit, rank) pairs in Cancelling Hearts.
+     */
+    fun cancelledIndices(isCancelling: Boolean): Set<Int> {
+        if (!isCancelling || plays.size < 2) return emptySet()
+        val grouped = mutableMapOf<String, MutableList<Int>>()
+        plays.forEachIndexed { idx, play ->
+            grouped.getOrPut(play.card.matchKey) { mutableListOf() }.add(idx)
+        }
+        val cancelled = mutableSetOf<Int>()
+        grouped.values.forEach { indices ->
+            val pairCount = (indices.size / 2) * 2
+            for (i in 0 until pairCount) {
+                cancelled += indices[i]
+            }
+        }
+        return cancelled
+    }
+
+    fun survivingPlays(isCancelling: Boolean): List<HeartsPlay> {
+        val cancelled = cancelledIndices(isCancelling)
+        if (cancelled.isEmpty()) return plays
+        return plays.filterIndexed { idx, _ -> idx !in cancelled }
+    }
 }
 
 @Immutable
@@ -274,6 +422,9 @@ data class HeartsRoundSummary(
     val moonShooterSeat: Int?,
     val moonResolution: HeartsMoonResolution = HeartsMoonResolution.NONE,
     val tieBreakerTriggered: Boolean = false,
+    val queenOfSpadesSeats: List<Int> = emptyList(),
+    val jackOfDiamondsSeats: List<Int> = emptyList(),
+    val moonPoints: Int = HeartsMatchState.MOON_POINTS,
 )
 
 @Immutable
@@ -292,6 +443,9 @@ data class HeartsMatchState(
     val currentTrick: HeartsTrick? = null,
     val completedTricks: List<HeartsTrick> = emptyList(),
     val lastTrick: HeartsTrick? = null,
+    val withheldCards: List<HeartsCard> = emptyList(),
+    val withheldTrickCount: Int = 0,
+    val lastTrickWinnerSeat: Int? = null,
     val moonShooterSeat: Int? = null,
     val lastRoundSummary: HeartsRoundSummary? = null,
     val roundHistory: List<HeartsRoundSummary> = emptyList(),
@@ -300,13 +454,28 @@ data class HeartsMatchState(
     val updatedAtEpochMs: Long = 0L,
 ) {
     val seatCount: Int get() = players.size
+    val isCancelling: Boolean get() = rules.isCancelling
+    val passCardCount: Int get() = passCardCountFor(rules.variant, seatCount)
 
     val totalTricksPerHand: Int
-        get() = when (seatCount) {
-            2 -> 26
-            3 -> 17
-            5 -> 10
-            else -> 13
+        get() = if (isCancelling) {
+            when (seatCount) {
+                4 -> 26
+                5 -> 20
+                6 -> 17
+                7 -> 15
+                8 -> 13
+                9 -> 12
+                10 -> 10
+                else -> 13
+            }
+        } else {
+            when (seatCount) {
+                2 -> 26
+                3 -> 17
+                5 -> 10
+                else -> 13
+            }
         }
 
     fun playerAt(seat: Int?): HeartsPlayer? =
@@ -315,10 +484,23 @@ data class HeartsMatchState(
     fun seatOfPlayerId(playerId: String?): Int? =
         if (playerId.isNullOrBlank()) null else players.indexOfFirst { it.id == playerId }.takeIf { it >= 0 }
 
+    /**
+     * Resolves the winning play of a trick.
+     * In Classic Hearts, the highest card of the led suit wins.
+     * In Cancelling Hearts, identical (suit, rank) pairs cancel each other out first;
+     * if NO uncancelled led-suit card survives, returns null (trick is withheld!).
+     */
     fun trickWinner(plays: List<HeartsPlay>): HeartsPlay? {
         if (plays.isEmpty()) return null
         val leadSuit = plays.first().card.suit
-        return plays
+        if (!isCancelling) {
+            return plays
+                .filter { it.card.suit == leadSuit }
+                .maxByOrNull { it.card.rank.strength }
+        }
+        val trick = HeartsTrick(index = 0, leaderSeat = plays.first().seat, plays = plays)
+        val surviving = trick.survivingPlays(isCancelling = true)
+        return surviving
             .filter { it.card.suit == leadSuit }
             .maxByOrNull { it.card.rank.strength }
     }
@@ -329,12 +511,39 @@ data class HeartsMatchState(
 
     companion object {
         const val MIN_PLAYERS = 2
-        const val MAX_PLAYERS = 5
+        const val MAX_PLAYERS_CLASSIC = 5
+        const val MIN_PLAYERS_CANCELLING = 4
+        const val MAX_PLAYERS = 10
         const val DEFAULT_SEAT_COUNT = 4
         const val SEAT_COUNT = 4
         const val CARDS_PER_HAND = 13
         const val PASS_CARD_COUNT = 3
         const val MOON_POINTS = 26
+        const val CANCELLING_MOON_POINTS = 52
         const val JACK_OF_DIAMONDS_BONUS = -10
+
+        /**
+         * Balanced pre-hand pass count matched to Classic 4-player Hearts (3 / 13 ≈ 23.1% of hand):
+         * - Classic (2–5P): always 3 cards.
+         * - Cancelling (4–10P): proportional to hand size:
+         *   4P (26 cards) -> 6 cards (23.1%)
+         *   5P (20 cards) -> 5 cards (25.0%)
+         *   6P (17 cards) -> 4 cards (23.5%)
+         *   7P (15 cards) -> 3 cards (20.0%)
+         *   8P (13 cards) -> 3 cards (23.1%)
+         *   9P (12 cards) -> 3 cards (25.0%)
+         *   10P (10 cards) -> 2 cards (20.0%)
+         */
+        fun passCardCountFor(variant: HeartsVariant, seatCount: Int): Int = when (variant) {
+            HeartsVariant.CLASSIC -> PASS_CARD_COUNT
+            HeartsVariant.CANCELLING -> when (seatCount.coerceIn(MIN_PLAYERS_CANCELLING, MAX_PLAYERS)) {
+                4 -> 6
+                5 -> 5
+                6 -> 4
+                7, 8, 9 -> 3
+                10 -> 2
+                else -> PASS_CARD_COUNT
+            }
+        }
     }
 }

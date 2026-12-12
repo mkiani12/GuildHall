@@ -21,6 +21,7 @@ fun HeartsSuit.toShelemSuit(): ShelemSuit = when (this) {
 }
 
 fun HeartsRank.toShelemRank(): ShelemRank = when (this) {
+    HeartsRank.ZERO -> ShelemRank.TWO
     HeartsRank.TWO -> ShelemRank.TWO
     HeartsRank.THREE -> ShelemRank.THREE
     HeartsRank.FOUR -> ShelemRank.FOUR
@@ -36,9 +37,23 @@ fun HeartsRank.toShelemRank(): ShelemRank = when (this) {
     HeartsRank.ACE -> ShelemRank.ACE
 }
 
-fun HeartsCard.toRenderCard(): ShelemCard = ShelemCard(
-    id = id,
-    kind = ShelemCardKind.STANDARD,
-    suit = suit.toShelemSuit(),
-    rank = rank.toShelemRank(),
-)
+fun HeartsCard.toRenderCard(): ShelemCard = when {
+    isBlackJokerClubZero -> ShelemCard(
+        id = id,
+        kind = ShelemCardKind.JOKER_BLACK,
+        suit = ShelemSuit.CLUBS,
+        rank = null,
+    )
+    isRedJokerDiamondZero -> ShelemCard(
+        id = id,
+        kind = ShelemCardKind.JOKER_RED,
+        suit = ShelemSuit.DIAMONDS,
+        rank = null,
+    )
+    else -> ShelemCard(
+        id = id,
+        kind = ShelemCardKind.STANDARD,
+        suit = suit.toShelemSuit(),
+        rank = rank.toShelemRank(),
+    )
+}

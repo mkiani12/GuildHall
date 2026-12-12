@@ -76,6 +76,7 @@ import com.example.games.hearts.ui.components.HeartsFloatingActionDock
 import com.example.games.hearts.ui.components.HeartsHandSummaryDialog
 import com.example.games.hearts.ui.components.HeartsLastTrickDialog
 import com.example.games.hearts.ui.components.HeartsMatchOverDialog
+import com.example.games.hearts.ui.components.HeartsMoonDecisionDialog
 import com.example.games.hearts.ui.components.HeartsPrivacyHandoverOverlay
 import com.example.games.hearts.ui.components.HeartsRoundTableStage
 import com.example.games.hearts.ui.components.HeartsRubyCarpetBackdrop
@@ -161,14 +162,23 @@ fun HeartsMatchWorkspaceScreen(
         HeartsPlayMode.NEARBY, HeartsPlayMode.ONLINE -> isCurrentUserHost
     }
 
-    val canAct = remember(state, viewerSeat, uiState.privacyCurtainSeat, uiState.heldCompletedTrick) {
-        if (uiState.privacyCurtainSeat != null || uiState.heldCompletedTrick != null) {
+    val canAct = remember(
+        state,
+        viewerSeat,
+        uiState.privacyCurtainSeat,
+        uiState.heldCompletedTrick,
+        uiState.passSwapAnimation,
+    ) {
+        if (uiState.privacyCurtainSeat != null ||
+            uiState.heldCompletedTrick != null ||
+            uiState.passSwapAnimation != null
+        ) {
             false
         } else if (viewerPlayer == null || viewerPlayer.effectiveIsBot) {
             false
         } else {
             when (state.phase) {
-                HeartsPhase.PASSING -> !viewerPlayer.hasSubmittedPass
+                HeartsPhase.PASSING -> !viewerPlayer.hasSubmittedPassFor(state.passCardCount)
                 HeartsPhase.PLAYING -> state.currentSeat == viewerSeat
                 HeartsPhase.MOON_DECISION -> state.moonShooterSeat == viewerSeat
                 else -> false
@@ -195,7 +205,10 @@ fun HeartsMatchWorkspaceScreen(
     }
     LaunchedEffect(uiState.dramaticCue?.id) {
         val cue = uiState.dramaticCue ?: return@LaunchedEffect
-        if (cue.kind == HeartsDramaticCueKind.QUEEN_OF_SPADES || cue.kind == HeartsDramaticCueKind.HEARTS_BROKEN) {
+        if (cue.kind == HeartsDramaticCueKind.QUEEN_OF_SPADES ||
+            cue.kind == HeartsDramaticCueKind.HEARTS_BROKEN ||
+            cue.kind == HeartsDramaticCueKind.TRICK_CANCELLED
+        ) {
             haptics.tradeRejected()
         } else {
             haptics.cardTap()
@@ -289,7 +302,7 @@ fun HeartsMatchWorkspaceScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = strings.title,
+                                text = if (state.isCancelling) strings.variantLabel(state.rules.variant) else strings.title,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -306,9 +319,9 @@ fun HeartsMatchWorkspaceScreen(
                         }
                         Text(
                             text = if (strings.isPersian) {
-                                "دست ${strings.digits(state.roundNumber)} · ${strings.phaseLabel(state.phase)}"
+                                "دست ${strings.digits(state.roundNumber)} · ${strings.phaseLabel(state.phase, state.passCardCount)}"
                             } else {
-                                "Hand ${state.roundNumber} · ${strings.phaseLabel(state.phase)}"
+                                "Hand ${state.roundNumber} · ${strings.phaseLabel(state.phase, state.passCardCount)}"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
@@ -379,6 +392,7 @@ fun HeartsMatchWorkspaceScreen(
                         strings = strings,
                         heldCompletedTrick = uiState.heldCompletedTrick,
                         trickSweepActive = uiState.trickSweepActive,
+                        passSwapAnimation = uiState.passSwapAnimation,
                         dramaticCue = uiState.dramaticCue,
                         onDismissDramaticCue = onClearDramaticCue,
                         modifier = Modifier.fillMaxSize(),
@@ -506,13 +520,15 @@ fun HeartsMatchWorkspaceScreen(
                                     color = HeartsPalette.HudPillChip,
                                     border = BorderStroke(1.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.65f)),
                                 ) {
+                                    val qCount = viewerPlayer.effectiveQueenCount
+                                    val jCount = viewerPlayer.effectiveJackCount
                                     val statsLabel = buildString {
                                         append(if (strings.isPersian) "کل " else "Total ")
                                         append(strings.digits(viewerPlayer.totalScore))
                                         append(" · ")
                                         append(strings.signedPoints(viewerPlayer.roundPenaltyPoints))
-                                        if (viewerPlayer.capturedQueenOfSpades) append(" Q♠")
-                                        if (state.rules.jackOfDiamondsBonus && viewerPlayer.capturedJackOfDiamonds) append(" J♦")
+                                        if (qCount > 0) append(if (qCount > 1) " ${strings.digits(qCount)}×Q♠" else " Q♠")
+                                        if (state.rules.jackOfDiamondsBonus && jCount > 0) append(if (jCount > 1) " ${strings.digits(jCount)}×J♦" else " J♦")
                                     }
                                     Text(
                                         text = statsLabel,
@@ -530,7 +546,11 @@ fun HeartsMatchWorkspaceScreen(
                                 viewerHand.any { !it.isHeart }
                             val turnHint = when {
                                 isPassingMode ->
-                                    if (strings.isPersian) "۳ کارت برای پاس انتخاب کنید" else "Tap 3 cards to pass"
+                                    if (strings.isPersian) {
+                                        "${strings.digits(state.passCardCount)} کارت برای پاس انتخاب کنید"
+                                    } else {
+                                        "Tap ${state.passCardCount} cards to pass"
+                                    }
                                 state.phase == HeartsPhase.MOON_DECISION && canAct ->
                                     if (strings.isPersian) "پاداش تسخیر ماه را انتخاب کنید" else "Choose Moon reward"
                                 isLeadingUnbroken ->
@@ -662,9 +682,9 @@ fun HeartsMatchWorkspaceScreen(
         GuildInGameMenuSheet(
             gameTitle = strings.title,
             statusLabel = if (strings.isPersian) {
-                "دست ${strings.digits(state.roundNumber)} · ${strings.phaseLabel(state.phase)}"
+                "دست ${strings.digits(state.roundNumber)} · ${strings.phaseLabel(state.phase, state.passCardCount)}"
             } else {
-                "Hand ${state.roundNumber} · ${strings.phaseLabel(state.phase)}"
+                "Hand ${state.roundNumber} · ${strings.phaseLabel(state.phase, state.passCardCount)}"
             },
             modeLabel = modeBadgeLabel,
             soundEnabled = soundEnabled,
@@ -739,6 +759,22 @@ fun HeartsMatchWorkspaceScreen(
                 onRevealHand = onDismissPrivacyCurtain,
             )
         }
+    }
+
+    if (state.phase == HeartsPhase.MOON_DECISION &&
+        canAct &&
+        curtainSeat == null &&
+        uiState.heldCompletedTrick == null &&
+        uiState.passSwapAnimation == null
+    ) {
+        HeartsMoonDecisionDialog(
+            state = state,
+            shooterSeat = viewerSeat,
+            strings = strings,
+            onResolveMoon = { subtractFromSelf ->
+                onDispatchAction(HeartsAction.ResolveMoon(seat = viewerSeat, subtractFromSelf = subtractFromSelf))
+            },
+        )
     }
 
     if (state.phase == HeartsPhase.HAND_SUMMARY &&

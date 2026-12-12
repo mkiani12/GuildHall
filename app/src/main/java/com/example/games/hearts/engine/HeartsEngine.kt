@@ -47,8 +47,10 @@ object HeartsEngine {
         random: Random = Random.Default,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): HeartsMatchState {
-        require(config.seats.size in HeartsMatchState.MIN_PLAYERS..HeartsMatchState.MAX_PLAYERS) {
-            "Hearts requires between 2 and 5 players."
+        val minP = config.rules.minPlayers()
+        val maxP = config.rules.maxPlayers()
+        require(config.seats.size in minP..maxP) {
+            "${config.rules.variant.labelEn} requires between $minP and $maxP players."
         }
         val safeSeats = PlayerNameUtils.deduplicateNames(
             items = config.seats,
@@ -125,12 +127,21 @@ object HeartsEngine {
         }
         val player = state.playerAt(seat)
             ?: return reject(state, "Invalid player seat.", "صندلی بازیکن نامعتبر است.")
-        if (player.hasSubmittedPass) {
-            return reject(state, "You already submitted your 3 pass cards.", "شما قبلاً ۳ کارت پاس خود را ثبت کرده‌اید.")
+        val requiredCount = state.passCardCount
+        if (player.hasSubmittedPassFor(requiredCount)) {
+            return reject(
+                state,
+                "You already submitted your $requiredCount pass cards.",
+                "شما قبلاً $requiredCount کارت پاس خود را ثبت کرده‌اید.",
+            )
         }
         val distinctIds = cardIds.distinct()
-        if (distinctIds.size != HeartsMatchState.PASS_CARD_COUNT) {
-            return reject(state, "Select exactly 3 distinct cards to pass.", "دقیقاً ۳ کارت متفاوت برای پاس انتخاب کنید.")
+        if (distinctIds.size != requiredCount) {
+            return reject(
+                state,
+                "Select exactly $requiredCount distinct cards to pass.",
+                "دقیقاً $requiredCount کارت متفاوت برای پاس انتخاب کنید.",
+            )
         }
         val ownedIds = player.hand.map { it.id }.toSet()
         if (!distinctIds.all { it in ownedIds }) {
@@ -141,9 +152,9 @@ object HeartsEngine {
             if (idx == seat) p.copy(pendingPassCardIds = distinctIds) else p
         }
 
-        // Wait until all 4 seats submit their 3 pass cards
-        if (!withSubmission.all { it.hasSubmittedPass }) {
-            val nextPendingSeat = withSubmission.firstOrNull { !it.hasSubmittedPass }?.seat ?: state.currentSeat
+        // Wait until all seats submit their pass cards
+        if (!withSubmission.all { it.hasSubmittedPassFor(requiredCount) }) {
+            val nextPendingSeat = withSubmission.firstOrNull { !it.hasSubmittedPassFor(requiredCount) }?.seat ?: state.currentSeat
             return HeartsResult(
                 state = state.copy(
                     players = withSubmission,
@@ -170,7 +181,9 @@ object HeartsEngine {
             val kept = p.hand.filterNot { it.id in passSet }
             val received = outgoingByRecipient[p.seat]
             val combined = (kept + received).sortedWith(
-                compareBy<HeartsCard> { it.suit.sortOrder }.thenBy { it.rank.strength },
+                compareBy<HeartsCard> { it.suit.sortOrder }
+                    .thenBy { it.rank.strength }
+                    .thenBy { it.id },
             )
             p.copy(
                 hand = combined,
@@ -179,7 +192,7 @@ object HeartsEngine {
             )
         }
 
-        val starterSeat = swappedPlayers.indexOfFirst { p -> p.hand.any { it.id == state.openingLeadCardId } }
+        val starterSeat = swappedPlayers.indexOfFirst { p -> p.hand.any { it.matchKey == state.openingLeadCardId } }
             .takeIf { it >= 0 } ?: ((state.roundNumber - 1) % seatCount)
 
         return HeartsResult(
@@ -189,6 +202,9 @@ object HeartsEngine {
                 currentSeat = starterSeat,
                 currentTrick = HeartsTrick(index = 0, leaderSeat = starterSeat),
                 heartsBroken = false,
+                withheldCards = emptyList(),
+                withheldTrickCount = 0,
+                lastTrickWinnerSeat = null,
                 revision = state.revision + 1,
                 updatedAtEpochMs = nowEpochMs,
             ),
@@ -208,8 +224,8 @@ object HeartsEngine {
         // Leading a trick
         if (trick.plays.isEmpty()) {
             if (isFirstTrick) {
-                val opener = hand.firstOrNull { it.id == state.openingLeadCardId }
-                if (opener != null) return listOf(opener)
+                val openers = hand.filter { it.matchKey == state.openingLeadCardId }
+                if (openers.isNotEmpty()) return openers
                 // In 2-player Draw Stock when 2♣ is still inside the stock, enforce Trick-1 & unbroken-Hearts lock!
                 val safeOpening = hand.filterNot { it.isPenaltyCard }
                 if (safeOpening.isNotEmpty()) return safeOpening
@@ -222,7 +238,14 @@ object HeartsEngine {
             return hand
         }
 
-        // Following a trick
+        // Following Trick 1 in Cancelling Hearts: if a second player holds the twin starting card,
+        // they must play it on their turn to pair/cancel the opening lead.
+        if (isFirstTrick && state.isCancelling) {
+            val twinStarter = hand.filter { it.matchKey == state.openingLeadCardId }
+            if (twinStarter.isNotEmpty()) return twinStarter
+        }
+
+        // Following a trick normally
         val leadSuit = trick.leadSuit!!
         val matchingSuit = hand.filter { it.suit == leadSuit }
         if (matchingSuit.isNotEmpty()) return matchingSuit
@@ -268,7 +291,9 @@ object HeartsEngine {
             }
         }
         val updatedPlays = trick.plays + HeartsPlay(seat = seat, card = card)
-        val nowHeartsBroken = state.heartsBroken || card.isHeart
+        val nowHeartsBroken = state.heartsBroken ||
+            card.isHeart ||
+            (state.rules.queenBreaksHearts && card.isQueenOfSpades)
 
         // Trick still awaiting remaining seats
         val seatCount = state.seatCount
@@ -288,35 +313,85 @@ object HeartsEngine {
         }
 
         // Resolve completed trick
-        val winnerPlay = state.trickWinner(updatedPlays) ?: updatedPlays.first()
-        val winnerSeat = winnerPlay.seat
-        val completedTrick = trick.copy(plays = updatedPlays, winnerSeat = winnerSeat)
-        val updatedCompleted = state.completedTricks + completedTrick
+        val winnerPlay = state.trickWinner(updatedPlays)
+        val handFinishedBeforeStock = state.drawStock.isEmpty() && updatedPlayers.all { it.hand.isEmpty() }
 
-        val trickHearts = updatedPlays.count { it.card.isHeart }
-        val trickHasQueen = updatedPlays.any { it.card.isQueenOfSpades }
-        val trickHasJackDiamonds = updatedPlays.any { it.card.isJackOfDiamonds }
-
-        var playersAfterTrick = updatedPlayers.mapIndexed { idx, p ->
-            if (idx == winnerSeat) {
-                val newHearts = p.capturedHeartsCount + trickHearts
-                val newQueen = p.capturedQueenOfSpades || trickHasQueen
-                val newJack = p.capturedJackOfDiamonds || trickHasJackDiamonds
-                val rawPoints = newHearts +
-                    (if (newQueen) 13 else 0) +
-                    (if (state.rules.jackOfDiamondsBonus && newJack) HeartsMatchState.JACK_OF_DIAMONDS_BONUS else 0)
-                p.copy(
-                    capturedHeartsCount = newHearts,
-                    capturedQueenOfSpades = newQueen,
-                    capturedJackOfDiamonds = newJack,
-                    roundPenaltyPoints = rawPoints,
+        // Cancelling Hearts: ALL-CANCELLED TRICK (no surviving led-suit card)
+        if (winnerPlay == null) {
+            val combinedWithheld = state.withheldCards + updatedPlays.map { it.card }
+            if (!handFinishedBeforeStock) {
+                val cancelledTrick = trick.copy(
+                    plays = updatedPlays,
+                    winnerSeat = null,
+                    wasAllCancelled = true,
+                    sweptKittyCount = 0,
                 )
-            } else {
-                p
+                val updatedCompleted = state.completedTricks + cancelledTrick
+                return HeartsResult(
+                    state = state.copy(
+                        players = updatedPlayers,
+                        heartsBroken = nowHeartsBroken,
+                        currentTrick = HeartsTrick(index = updatedCompleted.size, leaderSeat = trick.leaderSeat),
+                        completedTricks = updatedCompleted,
+                        lastTrick = cancelledTrick,
+                        withheldCards = combinedWithheld,
+                        withheldTrickCount = state.withheldTrickCount + 1,
+                        currentSeat = trick.leaderSeat,
+                        revision = state.revision + 1,
+                        updatedAtEpochMs = nowEpochMs,
+                    ),
+                    accepted = true,
+                )
             }
+
+            // Edge case: the final trick of the hand ALSO all-cancelled -> award trick + any prior withheld
+            // cards to whoever last won a trick in this hand (fallback to trick leader if none).
+            val fallbackWinnerSeat = state.lastTrickWinnerSeat ?: trick.leaderSeat
+            val completedTrick = trick.copy(
+                plays = updatedPlays,
+                winnerSeat = fallbackWinnerSeat,
+                wasAllCancelled = true,
+                sweptKittyCount = state.withheldCards.size,
+            )
+            val updatedCompleted = state.completedTricks + completedTrick
+            val playersAfterFinalSweep = awardCardsToSeat(
+                players = updatedPlayers,
+                winnerSeat = fallbackWinnerSeat,
+                wonCards = combinedWithheld,
+                jackOfDiamondsBonus = state.rules.jackOfDiamondsBonus,
+            )
+            val postTrickState = state.copy(
+                players = playersAfterFinalSweep,
+                heartsBroken = nowHeartsBroken,
+                currentTrick = null,
+                completedTricks = updatedCompleted,
+                lastTrick = completedTrick,
+                withheldCards = emptyList(),
+                withheldTrickCount = 0,
+                lastTrickWinnerSeat = fallbackWinnerSeat,
+                currentSeat = fallbackWinnerSeat,
+            )
+            return finishCompletedHand(postTrickState, state.revision + 1, nowEpochMs)
         }
 
-        // 2-Player Draw-Stock replenishment: trick winner draws first, then opponent draws second
+        val winnerSeat = winnerPlay.seat
+        val wonCards = updatedPlays.map { it.card } + state.withheldCards
+        val completedTrick = trick.copy(
+            plays = updatedPlays,
+            winnerSeat = winnerSeat,
+            wasAllCancelled = false,
+            sweptKittyCount = state.withheldCards.size,
+        )
+        val updatedCompleted = state.completedTricks + completedTrick
+
+        var playersAfterTrick = awardCardsToSeat(
+            players = updatedPlayers,
+            winnerSeat = winnerSeat,
+            wonCards = wonCards,
+            jackOfDiamondsBonus = state.rules.jackOfDiamondsBonus,
+        )
+
+        // 2-Player Classic Draw-Stock replenishment: trick winner draws first, then opponent draws second
         var remainingStock = state.drawStock
         if (remainingStock.isNotEmpty()) {
             val mutableStock = remainingStock.toMutableList()
@@ -327,7 +402,9 @@ object HeartsEngine {
                 val drawn = mutableStock.removeAt(0)
                 val target = mutablePlayers[drawSeat]
                 val nextHand = (target.hand + drawn).sortedWith(
-                    compareBy<HeartsCard> { it.suit.sortOrder }.thenBy { it.rank.strength },
+                    compareBy<HeartsCard> { it.suit.sortOrder }
+                        .thenBy { it.rank.strength }
+                        .thenBy { it.id },
                 )
                 mutablePlayers[drawSeat] = target.copy(hand = nextHand)
             }
@@ -342,6 +419,9 @@ object HeartsEngine {
             currentTrick = null,
             completedTricks = updatedCompleted,
             lastTrick = completedTrick,
+            withheldCards = emptyList(),
+            withheldTrickCount = 0,
+            lastTrickWinnerSeat = winnerSeat,
             currentSeat = winnerSeat,
         )
 
@@ -359,15 +439,55 @@ object HeartsEngine {
             )
         }
 
-        // Hand finished — check for Shoot the Moon (all 13 Hearts + Queen of Spades)
-        val moonShooter = playersAfterTrick.firstOrNull { it.hasShotTheMoon }
+        return finishCompletedHand(postTrickState, state.revision + 1, nowEpochMs)
+    }
+
+    private fun awardCardsToSeat(
+        players: List<HeartsPlayer>,
+        winnerSeat: Int,
+        wonCards: List<HeartsCard>,
+        jackOfDiamondsBonus: Boolean,
+    ): List<HeartsPlayer> {
+        val wonHearts = wonCards.count { it.isHeart }
+        val wonQueens = wonCards.count { it.isQueenOfSpades }
+        val wonJacks = wonCards.count { it.isJackOfDiamonds }
+        return players.mapIndexed { idx, p ->
+            if (idx == winnerSeat) {
+                val newHearts = p.capturedHeartsCount + wonHearts
+                val newQueenCount = p.effectiveQueenCount + wonQueens
+                val newJackCount = p.effectiveJackCount + wonJacks
+                val rawPoints = newHearts +
+                    (newQueenCount * 13) +
+                    (if (jackOfDiamondsBonus) newJackCount * HeartsMatchState.JACK_OF_DIAMONDS_BONUS else 0)
+                p.copy(
+                    capturedHeartsCount = newHearts,
+                    capturedQueenOfSpades = newQueenCount > 0,
+                    capturedJackOfDiamonds = newJackCount > 0,
+                    capturedQueenOfSpadesCount = newQueenCount,
+                    capturedJackOfDiamondsCount = newJackCount,
+                    roundPenaltyPoints = rawPoints,
+                )
+            } else {
+                p
+            }
+        }
+    }
+
+    private fun finishCompletedHand(
+        postTrickState: HeartsMatchState,
+        nextRevision: Int,
+        nowEpochMs: Long,
+    ): HeartsResult {
+        val moonShooter = postTrickState.players.firstOrNull {
+            it.hasShotTheMoonFor(postTrickState.rules.variant)
+        }
         if (moonShooter != null) {
             return HeartsResult(
                 state = postTrickState.copy(
                     phase = HeartsPhase.MOON_DECISION,
                     moonShooterSeat = moonShooter.seat,
                     currentSeat = moonShooter.seat,
-                    revision = state.revision + 1,
+                    revision = nextRevision,
                     updatedAtEpochMs = nowEpochMs,
                 ),
                 accepted = true,
@@ -442,19 +562,24 @@ object HeartsEngine {
         nowEpochMs: Long,
     ): HeartsMatchState {
         val jackEnabled = state.rules.jackOfDiamondsBonus
-        val queenSeat = state.players.firstOrNull { it.capturedQueenOfSpades }?.seat
-        val jackSeat = state.players.firstOrNull { it.capturedJackOfDiamonds }?.seat
+        val moonPts = state.rules.moonPoints
+        val queenSeats = state.players.flatMap { p -> List(p.effectiveQueenCount) { p.seat } }
+        val jackSeats = if (jackEnabled) {
+            state.players.flatMap { p -> List(p.effectiveJackCount) { p.seat } }
+        } else {
+            emptyList()
+        }
 
         val deltas = state.players.map { p ->
-            val jackBonus = if (jackEnabled && p.capturedJackOfDiamonds) HeartsMatchState.JACK_OF_DIAMONDS_BONUS else 0
+            val jackBonus = if (jackEnabled) p.effectiveJackCount * HeartsMatchState.JACK_OF_DIAMONDS_BONUS else 0
             when (moonResolution) {
-                HeartsMoonResolution.NONE -> p.capturedHeartsCount + (if (p.capturedQueenOfSpades) 13 else 0) + jackBonus
+                HeartsMoonResolution.NONE -> p.capturedHeartsCount + (p.effectiveQueenCount * 13) + jackBonus
                 HeartsMoonResolution.ADD_TO_RIVALS -> {
-                    val moonDelta = if (p.seat == moonShooterSeat) 0 else HeartsMatchState.MOON_POINTS
+                    val moonDelta = if (p.seat == moonShooterSeat) 0 else moonPts
                     moonDelta + jackBonus
                 }
                 HeartsMoonResolution.SUBTRACT_FROM_SELF -> {
-                    val moonDelta = if (p.seat == moonShooterSeat) -HeartsMatchState.MOON_POINTS else 0
+                    val moonDelta = if (p.seat == moonShooterSeat) -moonPts else 0
                     moonDelta + jackBonus
                 }
             }
@@ -480,17 +605,22 @@ object HeartsEngine {
             passDirection = state.passDirection,
             roundDeltas = deltas,
             totalsAfter = totalsAfter,
-            queenOfSpadesSeat = queenSeat,
-            jackOfDiamondsSeat = if (jackEnabled) jackSeat else null,
+            queenOfSpadesSeat = queenSeats.firstOrNull(),
+            jackOfDiamondsSeat = jackSeats.firstOrNull(),
             moonShooterSeat = moonShooterSeat,
             moonResolution = moonResolution,
             tieBreakerTriggered = tieBreakerTriggered,
+            queenOfSpadesSeats = queenSeats,
+            jackOfDiamondsSeats = jackSeats,
+            moonPoints = moonPts,
         )
 
         return state.copy(
             phase = if (soleWinnerSeat != null) HeartsPhase.MATCH_OVER else HeartsPhase.HAND_SUMMARY,
             players = updatedPlayers,
             moonShooterSeat = null,
+            withheldCards = emptyList(),
+            withheldTrickCount = 0,
             lastRoundSummary = summary,
             roundHistory = state.roundHistory + summary,
             winnerSeat = soleWinnerSeat,
@@ -510,23 +640,21 @@ object HeartsEngine {
         random: Random,
         nowEpochMs: Long,
     ): HeartsMatchState {
-        val seatCount = players.size.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
-        val baseDeck = when (seatCount) {
-            3 -> HeartsCard.fullDeck().filterNot { it.id == HeartsCard.TWO_OF_DIAMONDS_ID }
-            5 -> HeartsCard.fullDeck().filterNot {
-                it.id == HeartsCard.TWO_OF_CLUBS_ID || it.id == HeartsCard.TWO_OF_DIAMONDS_ID
-            }
-            else -> HeartsCard.fullDeck()
-        }.shuffled(random)
+        val seatCount = players.size.coerceIn(rules.minPlayers(), rules.maxPlayers())
+        val baseDeck = HeartsCard.deckFor(rules.variant, seatCount).shuffled(random)
+        val openingLeadKey = HeartsCard.openingMatchKeyFor(rules.variant, seatCount)
 
-        val openingLeadId = if (seatCount == 5) HeartsCard.THREE_OF_CLUBS_ID else HeartsCard.TWO_OF_CLUBS_ID
-        val initialHandSize = when (seatCount) {
-            2 -> 13
-            3 -> 17
-            5 -> 10
-            else -> 13
+        val initialHandSize = if (rules.isCancelling) {
+            baseDeck.size / seatCount
+        } else {
+            when (seatCount) {
+                2 -> 13
+                3 -> 17
+                5 -> 10
+                else -> 13
+            }
         }
-        val drawStock = if (seatCount == 2) {
+        val drawStock = if (!rules.isCancelling && seatCount == 2) {
             baseDeck.subList(initialHandSize * 2, baseDeck.size)
         } else {
             emptyList()
@@ -535,7 +663,11 @@ object HeartsEngine {
         val passDir = HeartsPassDirection.forRound(roundNumber, seatCount)
         val dealtPlayers = players.mapIndexed { idx, p ->
             val hand = baseDeck.subList(idx * initialHandSize, (idx + 1) * initialHandSize)
-                .sortedWith(compareBy<HeartsCard> { it.suit.sortOrder }.thenBy { it.rank.strength })
+                .sortedWith(
+                    compareBy<HeartsCard> { it.suit.sortOrder }
+                        .thenBy { it.rank.strength }
+                        .thenBy { it.id },
+                )
             p.copy(
                 hand = hand,
                 pendingPassCardIds = emptyList(),
@@ -543,12 +675,14 @@ object HeartsEngine {
                 capturedHeartsCount = 0,
                 capturedQueenOfSpades = false,
                 capturedJackOfDiamonds = false,
+                capturedQueenOfSpadesCount = 0,
+                capturedJackOfDiamondsCount = 0,
                 roundPenaltyPoints = 0,
             )
         }
 
         return if (passDir == HeartsPassDirection.HOLD) {
-            val starterSeat = dealtPlayers.indexOfFirst { p -> p.hand.any { it.id == openingLeadId } }
+            val starterSeat = dealtPlayers.indexOfFirst { p -> p.hand.any { it.matchKey == openingLeadKey } }
                 .takeIf { it >= 0 } ?: ((roundNumber - 1) % seatCount)
             HeartsMatchState(
                 sessionId = sessionId,
@@ -559,12 +693,15 @@ object HeartsEngine {
                 passDirection = passDir,
                 players = dealtPlayers,
                 drawStock = drawStock,
-                openingLeadCardId = openingLeadId,
+                openingLeadCardId = openingLeadKey,
                 currentSeat = starterSeat,
                 heartsBroken = false,
                 currentTrick = HeartsTrick(index = 0, leaderSeat = starterSeat),
                 completedTricks = emptyList(),
                 lastTrick = null,
+                withheldCards = emptyList(),
+                withheldTrickCount = 0,
+                lastTrickWinnerSeat = null,
                 roundHistory = roundHistory,
                 revision = revision,
                 updatedAtEpochMs = nowEpochMs,
@@ -579,12 +716,15 @@ object HeartsEngine {
                 passDirection = passDir,
                 players = dealtPlayers,
                 drawStock = drawStock,
-                openingLeadCardId = openingLeadId,
+                openingLeadCardId = openingLeadKey,
                 currentSeat = 0,
                 heartsBroken = false,
                 currentTrick = null,
                 completedTricks = emptyList(),
                 lastTrick = null,
+                withheldCards = emptyList(),
+                withheldTrickCount = 0,
+                lastTrickWinnerSeat = null,
                 roundHistory = roundHistory,
                 revision = revision,
                 updatedAtEpochMs = nowEpochMs,
@@ -598,15 +738,27 @@ object HeartsEngine {
     fun illegalReasonFa(state: HeartsMatchState, seat: Int, cardId: String): String =
         buildIllegalReasonFa(state, seat, cardId)
 
+    private fun openerLabelEn(openingKey: String): String = when (openingKey) {
+        HeartsCard.BLACK_JOKER_CLUB_ZERO_ID -> "Black Joker (0♣)"
+        HeartsCard.THREE_OF_CLUBS_ID -> "3 of Clubs (3♣)"
+        else -> "2 of Clubs (2♣)"
+    }
+
+    private fun openerLabelFa(openingKey: String): String = when (openingKey) {
+        HeartsCard.BLACK_JOKER_CLUB_ZERO_ID -> "جوکر سیاه (0♣)"
+        HeartsCard.THREE_OF_CLUBS_ID -> "۳ گشنیز (3♣)"
+        else -> "۲ گشنیز (2♣)"
+    }
+
     private fun buildIllegalReasonEn(state: HeartsMatchState, seat: Int, cardId: String): String {
         val player = state.playerAt(seat) ?: return "Card cannot be played."
         val card = player.hand.firstOrNull { it.id == cardId } ?: return "Card is not in your hand."
         val trick = state.currentTrick
-        val openerLabel = if (state.openingLeadCardId == HeartsCard.THREE_OF_CLUBS_ID) "3 of Clubs (3♣)" else "2 of Clubs (2♣)"
+        val openerLabel = openerLabelEn(state.openingLeadCardId)
         if (trick == null || trick.plays.isEmpty()) {
             if ((trick?.index ?: state.completedTricks.size) == 0 &&
-                player.hand.any { it.id == state.openingLeadCardId } &&
-                card.id != state.openingLeadCardId
+                player.hand.any { it.matchKey == state.openingLeadCardId } &&
+                card.matchKey != state.openingLeadCardId
             ) {
                 return "You must lead the $openerLabel to start the hand."
             }
@@ -617,6 +769,12 @@ object HeartsEngine {
                 return "Penalty cards cannot be led on the first trick."
             }
         } else {
+            if (trick.index == 0 && state.isCancelling &&
+                player.hand.any { it.matchKey == state.openingLeadCardId } &&
+                card.matchKey != state.openingLeadCardId
+            ) {
+                return "You must play your matching $openerLabel on Trick 1."
+            }
             if (trick.leadSuit != null && player.hand.any { it.suit == trick.leadSuit } && card.suit != trick.leadSuit) {
                 return "You must follow the led suit (${trick.leadSuit?.nameEn})."
             }
@@ -631,11 +789,11 @@ object HeartsEngine {
         val player = state.playerAt(seat) ?: return "این کارت قابل بازی نیست."
         val card = player.hand.firstOrNull { it.id == cardId } ?: return "این کارت در دست شما نیست."
         val trick = state.currentTrick
-        val openerLabel = if (state.openingLeadCardId == HeartsCard.THREE_OF_CLUBS_ID) "۳ گشنیز (3♣)" else "۲ گشنیز (2♣)"
+        val openerLabel = openerLabelFa(state.openingLeadCardId)
         if (trick == null || trick.plays.isEmpty()) {
             if ((trick?.index ?: state.completedTricks.size) == 0 &&
-                player.hand.any { it.id == state.openingLeadCardId } &&
-                card.id != state.openingLeadCardId
+                player.hand.any { it.matchKey == state.openingLeadCardId } &&
+                card.matchKey != state.openingLeadCardId
             ) {
                 return "شروع دست اول حتماً باید با $openerLabel باشد."
             }
@@ -646,6 +804,12 @@ object HeartsEngine {
                 return "در دست اول نمی‌توانید کارت جریمه شروع کنید."
             }
         } else {
+            if (trick.index == 0 && state.isCancelling &&
+                player.hand.any { it.matchKey == state.openingLeadCardId } &&
+                card.matchKey != state.openingLeadCardId
+            ) {
+                return "در دست اول باید $openerLabel همتا را بازی کنید."
+            }
             if (trick.leadSuit != null && player.hand.any { it.suit == trick.leadSuit } && card.suit != trick.leadSuit) {
                 return "باید همان خال زمین (${trick.leadSuit?.nameFa}) را بازی کنید."
             }

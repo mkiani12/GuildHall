@@ -22,6 +22,7 @@ import com.example.games.hearts.model.HeartsRules
 import com.example.games.hearts.model.HeartsSeatDraft
 import com.example.games.hearts.model.HeartsSuit
 import com.example.games.hearts.model.HeartsTrick
+import com.example.games.hearts.model.HeartsVariant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -586,5 +587,480 @@ class HeartsEngineTest {
             HeartsBotEngine.chooseCard(moonDefenseState, 1, Random(3)),
         )
     }
+
+    @Test
+    fun cancellingHeartsDealsExactDoubleDeckCompositionsAndStartersFor4To10Players() {
+        data class DeckSpec(
+            val players: Int,
+            val expectedDeckSize: Int,
+            val expectedHandSize: Int,
+            val expectedClubsTwo: Int,
+            val expectedDiamondsTwo: Int,
+            val expectedBlackJokers: Int,
+            val expectedRedJokers: Int,
+            val expectedStarterKey: String,
+        )
+
+        val specs = listOf(
+            DeckSpec(4, 104, 26, 2, 2, 0, 0, HeartsCard.TWO_OF_CLUBS_ID),
+            DeckSpec(5, 100, 20, 0, 0, 0, 0, HeartsCard.THREE_OF_CLUBS_ID),
+            DeckSpec(6, 102, 17, 1, 1, 0, 0, HeartsCard.TWO_OF_CLUBS_ID),
+            DeckSpec(7, 105, 15, 2, 2, 1, 0, HeartsCard.BLACK_JOKER_CLUB_ZERO_ID),
+            DeckSpec(8, 104, 13, 2, 2, 0, 0, HeartsCard.TWO_OF_CLUBS_ID),
+            DeckSpec(9, 108, 12, 2, 2, 2, 2, HeartsCard.BLACK_JOKER_CLUB_ZERO_ID),
+            DeckSpec(10, 100, 10, 0, 0, 0, 0, HeartsCard.THREE_OF_CLUBS_ID),
+        )
+
+        for (spec in specs) {
+            val deck = HeartsCard.cancellingDeck(spec.players)
+            assertEquals("Deck size for ${spec.players}P", spec.expectedDeckSize, deck.size)
+            assertEquals("Unique card IDs for ${spec.players}P", spec.expectedDeckSize, deck.map { it.id }.toSet().size)
+            assertEquals("2♣ count for ${spec.players}P", spec.expectedClubsTwo, deck.count { it.suit == HeartsSuit.CLUBS && it.rank == HeartsRank.TWO })
+            assertEquals("2♦ count for ${spec.players}P", spec.expectedDiamondsTwo, deck.count { it.suit == HeartsSuit.DIAMONDS && it.rank == HeartsRank.TWO })
+            assertEquals("Black Joker 0♣ count for ${spec.players}P", spec.expectedBlackJokers, deck.count { it.isBlackJokerClubZero })
+            assertEquals("Red Joker 0♦ count for ${spec.players}P", spec.expectedRedJokers, deck.count { it.isRedJokerDiamondZero })
+            assertEquals("Starter key for ${spec.players}P", spec.expectedStarterKey, HeartsCard.openingMatchKeyFor(HeartsVariant.CANCELLING, spec.players))
+
+            val seats = (0 until spec.players).map { HeartsSeatDraft("p$it", "P$it", isBot = true) }
+            val state = HeartsEngine.createMatch(
+                config = HeartsLobbyConfig(
+                    rules = HeartsRules(variant = HeartsVariant.CANCELLING, playerCount = spec.players, targetScore = 150),
+                    seats = seats,
+                ),
+                sessionId = "cancelling_deck_${spec.players}p",
+                random = Random(spec.players * 100L),
+            )
+            assertEquals(spec.players, state.seatCount)
+            assertTrue("All hands size ${spec.expectedHandSize} for ${spec.players}P", state.players.all { it.hand.size == spec.expectedHandSize })
+            assertEquals(spec.expectedHandSize, state.totalTricksPerHand)
+        }
+    }
+
+    @Test
+    fun cancellingHeartsDualStartersAndUserPairCancellationScenarioWorkExactly() {
+        // 5P exact user scenario: A♣, 2♦ (void), 3♣, A♣, 4♣ -> both A♣ cancel out and 4♣ wins!
+        val cAce1 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.ACE, copyIndex = 1)
+        val cAce2 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.ACE, copyIndex = 2)
+        val d2 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.TWO, copyIndex = 1)
+        val c3 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.THREE, copyIndex = 1)
+        val c4 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.FOUR, copyIndex = 1)
+
+        val userScenarioTrick = HeartsTrick(
+            index = 2,
+            leaderSeat = 0,
+            plays = listOf(
+                HeartsPlay(0, cAce1),
+                HeartsPlay(1, d2),
+                HeartsPlay(2, c3),
+                HeartsPlay(3, cAce2),
+                HeartsPlay(4, c4),
+            ),
+        )
+        val dummyCancellingState = HeartsMatchState(
+            sessionId = "user_scenario",
+            mode = HeartsPlayMode.PASS_AND_PLAY,
+            rules = HeartsRules(variant = HeartsVariant.CANCELLING, playerCount = 5),
+            players = emptyList(),
+        )
+        assertEquals(setOf(0, 3), userScenarioTrick.cancelledIndices(isCancelling = true))
+        assertEquals("4♣ (seat 4) must win after both A♣ cancel!", 4, dummyCancellingState.trickWinner(userScenarioTrick.plays)?.seat)
+
+        // Dual starting card rule (5P -> 3♣): Seat 0 holds 3♣#1 and Seat 2 holds 3♣#2.
+        // Seat 0 MUST lead 3♣#1, and Seat 2 MUST play 3♣#2 on their turn in Trick 1!
+        val c3a = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.THREE, copyIndex = 1)
+        val c3b = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.THREE, copyIndex = 2)
+        val c5 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.FIVE, copyIndex = 1)
+        val c6 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.SIX, copyIndex = 1)
+        val c7 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.SEVEN, copyIndex = 1)
+        val c8 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.EIGHT, copyIndex = 1)
+        val d4 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.FOUR, copyIndex = 1)
+        val d5 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.FIVE, copyIndex = 1)
+
+        val dualStarterState = HeartsMatchState(
+            sessionId = "dual_starter",
+            mode = HeartsPlayMode.PASS_AND_PLAY,
+            rules = HeartsRules(variant = HeartsVariant.CANCELLING, playerCount = 5, targetScore = 150),
+            roundNumber = 1,
+            phase = HeartsPhase.PLAYING,
+            passDirection = HeartsPassDirection.HOLD,
+            players = listOf(
+                HeartsPlayer(0, "p0", "P0", hand = listOf(c3a, c5)),
+                HeartsPlayer(1, "p1", "P1", hand = listOf(c6, d4)),
+                HeartsPlayer(2, "p2", "P2", hand = listOf(c3b, c7)),
+                HeartsPlayer(3, "p3", "P3", hand = listOf(c8, d5)),
+                HeartsPlayer(4, "p4", "P4", hand = listOf(c4, d2)),
+            ),
+            currentSeat = 0,
+            currentTrick = HeartsTrick(index = 0, leaderSeat = 0),
+            openingLeadCardId = HeartsCard.THREE_OF_CLUBS_ID,
+        )
+
+        assertEquals(listOf(c3a), HeartsEngine.legalCards(dualStarterState, 0))
+        val afterS0 = HeartsEngine.playCard(dualStarterState, 0, c3a.id).state
+        val afterS1 = HeartsEngine.playCard(afterS0, 1, c6.id).state
+        // Seat 2 holds twin 3♣#2 alongside 7♣ -> MUST play 3♣#2 on Trick 1!
+        assertEquals(listOf(c3b), HeartsEngine.legalCards(afterS1, 2))
+        assertFalse(HeartsEngine.playCard(afterS1, 2, c7.id).accepted)
+        assertTrue(HeartsEngine.playCard(afterS1, 2, c3b.id).accepted)
+
+        // Single holder with BOTH copies of 3♣ plays only one copy to lead (both copies are legal)
+        val sameHolderState = dualStarterState.copy(
+            players = dualStarterState.players.mapIndexed { idx, p ->
+                when (idx) {
+                    0 -> p.copy(hand = listOf(c3a, c3b, c5))
+                    2 -> p.copy(hand = listOf(c7, d4))
+                    else -> p
+                }
+            },
+        )
+        assertEquals(setOf(c3a.id, c3b.id), HeartsEngine.legalCards(sameHolderState, 0).map { it.id }.toSet())
+    }
+
+    @Test
+    fun cancellingHeartsAllCancelledWithheldKittyReLeadAndFinalTrickFallbackWork() {
+        val cAce1 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.ACE, copyIndex = 1)
+        val cAce2 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.ACE, copyIndex = 2)
+        val h10 = HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.TEN, copyIndex = 1)
+        val dJack = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.JACK, copyIndex = 1)
+        val d3 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.THREE, copyIndex = 1)
+        val d9 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.NINE, copyIndex = 1)
+        val s2 = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.TWO, copyIndex = 1)
+        val s3 = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.THREE, copyIndex = 1)
+        val sAce1 = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.ACE, copyIndex = 1)
+        val sAce2 = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.ACE, copyIndex = 2)
+        val h2 = HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.TWO, copyIndex = 1)
+        val h3 = HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.THREE, copyIndex = 1)
+
+        // Trick 2 (not Trick 1): Seat 0 leads A♣, Seat 1 follows A♣ (cancels!), Seats 2 & 3 are void and dump 10♥ & J♦.
+        // No led-suit Clubs survive -> ALL-CANCELLED! Cards enter withheld kitty; Seat 0 leads again!
+        val state = HeartsMatchState(
+            sessionId = "withheld_kitty_test",
+            mode = HeartsPlayMode.PASS_AND_PLAY,
+            rules = HeartsRules(variant = HeartsVariant.CANCELLING, playerCount = 4, targetScore = 150, jackOfDiamondsBonus = true),
+            roundNumber = 1,
+            phase = HeartsPhase.PLAYING,
+            passDirection = HeartsPassDirection.HOLD,
+            players = listOf(
+                HeartsPlayer(0, "p0", "P0", hand = listOf(cAce1, d3, sAce1)),
+                HeartsPlayer(1, "p1", "P1", hand = listOf(cAce2, d9, sAce2)),
+                HeartsPlayer(2, "p2", "P2", hand = listOf(h10, s2, h2)),
+                HeartsPlayer(3, "p3", "P3", hand = listOf(dJack, s3, h3)),
+            ),
+            currentSeat = 0,
+            heartsBroken = false,
+            currentTrick = HeartsTrick(index = 1, leaderSeat = 0),
+            completedTricks = listOf(HeartsTrick(index = 0, leaderSeat = 0, winnerSeat = 0)),
+            lastTrickWinnerSeat = 0,
+        )
+
+        var s = HeartsEngine.playCard(state, 0, cAce1.id).state
+        s = HeartsEngine.playCard(s, 1, cAce2.id).state
+        s = HeartsEngine.playCard(s, 2, h10.id).state
+        assertTrue("Dumping 10♥ off-suit breaks Hearts", s.heartsBroken)
+        s = HeartsEngine.playCard(s, 3, dJack.id).state
+
+        assertEquals("4 cards held in withheld kitty", 4, s.withheldCards.size)
+        assertEquals(1, s.withheldTrickCount)
+        assertEquals("Same leader (seat 0) must lead again!", 0, s.currentSeat)
+        val heldLastTrick = s.lastTrick!!
+        assertTrue("Last completed trick recorded as all-cancelled", heldLastTrick.wasAllCancelled)
+        assertNull("Withheld trick has no winner yet", heldLastTrick.winnerSeat)
+        assertEquals("No player has been scored withheld cards yet", 0, s.players.sumOf { it.capturedHeartsCount })
+
+        // Next trick: Seat 0 leads 3♦, Seat 1 wins with 9♦, Seats 2 & 3 off-suit -> Seat 1 sweeps BOTH tricks (10♥ + J♦)!
+        s = HeartsEngine.playCard(s, 0, d3.id).state
+        s = HeartsEngine.playCard(s, 1, d9.id).state
+        s = HeartsEngine.playCard(s, 2, s2.id).state
+        s = HeartsEngine.playCard(s, 3, s3.id).state
+
+        assertTrue("Withheld kitty cleared after winner sweeps it", s.withheldCards.isEmpty())
+        assertEquals(0, s.withheldTrickCount)
+        assertEquals("Seat 1 became lastTrickWinnerSeat", 1, s.lastTrickWinnerSeat)
+        assertEquals("Seat 1 swept 10♥ from withheld kitty", 1, s.playerAt(1)!!.capturedHeartsCount)
+        assertEquals("Seat 1 swept J♦ from withheld kitty", 1, s.playerAt(1)!!.effectiveJackCount)
+        assertEquals(4, s.lastTrick!!.sweptKittyCount)
+
+        // Final trick (1 card each left): Seat 1 leads A♠, Seat 2 dumps 2♥, Seat 3 dumps 3♥, Seat 0 plays A♠ (cancels!)
+        // Final trick all-cancels -> awarded to lastTrickWinnerSeat (Seat 1)!
+        s = HeartsEngine.playCard(s, 1, sAce2.id).state
+        s = HeartsEngine.playCard(s, 2, h2.id).state
+        s = HeartsEngine.playCard(s, 3, h3.id).state
+        s = HeartsEngine.playCard(s, 0, sAce1.id).state
+
+        assertEquals(HeartsPhase.HAND_SUMMARY, s.phase)
+        assertTrue("Withheld kitty empty at hand end", s.withheldCards.isEmpty())
+        assertEquals("Final cancelled trick's 2♥ & 3♥ go to lastTrickWinnerSeat (Seat 1)", 3, s.playerAt(1)!!.capturedHeartsCount)
+        // Seat 1 scored 3 Hearts (+3) and 1 J♦ (-10) = -7!
+        assertEquals(-7, s.lastRoundSummary!!.roundDeltas[1])
+    }
+
+    @Test
+    fun cancellingHeartsEnforcesQueenBreaksHeartsToggleAndUnbrokenReLead() {
+        val c5 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.FIVE, copyIndex = 1)
+        val c6 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.SIX, copyIndex = 1)
+        val sQueen = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.QUEEN, copyIndex = 1)
+        val d4 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.FOUR, copyIndex = 1)
+        val h5 = HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.FIVE, copyIndex = 1)
+
+        fun buildState(queenBreaks: Boolean) = HeartsMatchState(
+            sessionId = "q_break_$queenBreaks",
+            mode = HeartsPlayMode.PASS_AND_PLAY,
+            rules = HeartsRules(
+                variant = HeartsVariant.CANCELLING,
+                playerCount = 4,
+                queenBreaksHearts = queenBreaks,
+            ),
+            roundNumber = 1,
+            phase = HeartsPhase.PLAYING,
+            passDirection = HeartsPassDirection.HOLD,
+            players = listOf(
+                HeartsPlayer(0, "p0", "P0", hand = listOf(c5, h5)),
+                HeartsPlayer(1, "p1", "P1", hand = listOf(sQueen, d4)),
+                HeartsPlayer(2, "p2", "P2", hand = listOf(c6, d4.copy(id = "D4_2"))),
+                HeartsPlayer(3, "p3", "P3", hand = listOf(HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.SEVEN, 1), d4.copy(id = "D4_3"))),
+            ),
+            currentSeat = 0,
+            heartsBroken = false,
+            currentTrick = HeartsTrick(index = 1, leaderSeat = 0),
+            completedTricks = listOf(HeartsTrick(index = 0, leaderSeat = 0, winnerSeat = 0)),
+        )
+
+        // Default OFF: playing Q♠ off-suit does NOT break Hearts
+        val offAfterLead = HeartsEngine.playCard(buildState(false), 0, c5.id).state
+        val offAfterQueen = HeartsEngine.playCard(offAfterLead, 1, sQueen.id).state
+        assertFalse("Q♠ must NOT break Hearts when queenBreaksHearts is OFF", offAfterQueen.heartsBroken)
+
+        // Toggle ON: playing Q♠ off-suit DOES break Hearts
+        val onAfterLead = HeartsEngine.playCard(buildState(true), 0, c5.id).state
+        val onAfterQueen = HeartsEngine.playCard(onAfterLead, 1, sQueen.id).state
+        assertTrue("Q♠ MUST break Hearts when queenBreaksHearts is ON", onAfterQueen.heartsBroken)
+    }
+
+    @Test
+    fun cancellingHearts52PointMoonDoesNotRequireJackOfDiamondsAndScoresBothJacksIndependently() {
+        val hAce = HeartsCard.of(HeartsSuit.HEARTS, HeartsRank.ACE, copyIndex = 2)
+        val dJack2 = HeartsCard.of(HeartsSuit.DIAMONDS, HeartsRank.JACK, copyIndex = 2)
+        val c3 = HeartsCard.of(HeartsSuit.CLUBS, HeartsRank.THREE, copyIndex = 1)
+        val s2 = HeartsCard.of(HeartsSuit.SPADES, HeartsRank.TWO, copyIndex = 1)
+
+        // Seat 0 already captured 25 Hearts + 2×Q♠ (and ZERO J♦!). Seat 1 captured 1×J♦, Seat 2 will NOT win this trick.
+        // Seat 0 wins final trick with A♥ (26th Heart) + J♦#2 -> Seat 0 has 26♥ + 2×Q♠ = 52 penalty points -> SHOOT THE MOON!
+        // Seat 1 STILL gets -10 for their J♦#1, and Seat 0 STILL gets -10 for J♦#2!
+        val preFinal = HeartsMatchState(
+            sessionId = "cancelling_moon_52",
+            mode = HeartsPlayMode.PASS_AND_PLAY,
+            rules = HeartsRules(
+                variant = HeartsVariant.CANCELLING,
+                playerCount = 4,
+                targetScore = 150,
+                jackOfDiamondsBonus = true,
+            ),
+            roundNumber = 1,
+            phase = HeartsPhase.PLAYING,
+            passDirection = HeartsPassDirection.HOLD,
+            players = listOf(
+                HeartsPlayer(
+                    seat = 0, id = "p0", name = "Saba",
+                    hand = emptyList(),
+                    capturedHeartsCount = 25,
+                    capturedQueenOfSpades = true,
+                    capturedQueenOfSpadesCount = 2,
+                    totalScore = 40,
+                ),
+                HeartsPlayer(
+                    seat = 1, id = "p1", name = "Kian",
+                    hand = emptyList(),
+                    capturedJackOfDiamonds = true,
+                    capturedJackOfDiamondsCount = 1,
+                    totalScore = 30,
+                ),
+                HeartsPlayer(seat = 2, id = "p2", name = "Nima", hand = emptyList(), totalScore = 20),
+                HeartsPlayer(seat = 3, id = "p3", name = "Dorsa", hand = listOf(s2), totalScore = 10),
+            ),
+            currentSeat = 3,
+            heartsBroken = true,
+            currentTrick = HeartsTrick(
+                index = 25,
+                leaderSeat = 0,
+                plays = listOf(
+                    HeartsPlay(0, hAce),
+                    HeartsPlay(1, dJack2),
+                    HeartsPlay(2, c3),
+                ),
+            ),
+            completedTricks = List(25) { HeartsTrick(index = it, leaderSeat = 0, winnerSeat = 0) },
+        )
+
+        val moonTriggered = HeartsEngine.playCard(preFinal, 3, s2.id)
+        assertTrue(moonTriggered.accepted)
+        assertEquals(HeartsPhase.MOON_DECISION, moonTriggered.state.phase)
+        assertEquals(0, moonTriggered.state.moonShooterSeat)
+
+        // Option A: +52 to all rivals, PLUS independent -10 for Seat 0's J♦ AND -10 for Seat 1's J♦!
+        val addRivals = HeartsEngine.resolveMoon(moonTriggered.state, seat = 0, subtractFromSelf = false).state
+        val addSummary = addRivals.lastRoundSummary!!
+        assertEquals(52, addSummary.moonPoints)
+        assertEquals(listOf(-10, 42, 52, 52), addSummary.roundDeltas)
+        assertEquals(listOf(30, 72, 72, 62), addRivals.players.map { it.totalScore })
+
+        // Option B: -52 to self, PLUS independent -10 for Seat 0's J♦ (-62) AND -10 for Seat 1's J♦!
+        val subSelf = HeartsEngine.resolveMoon(moonTriggered.state, seat = 0, subtractFromSelf = true).state
+        assertEquals(listOf(-62, -10, 0, 0), subSelf.lastRoundSummary!!.roundDeltas)
+        assertEquals(listOf(-22, 20, 20, 10), subSelf.players.map { it.totalScore })
+    }
+
+    @Test
+    fun cancellingHeartsFullBotSimulationsCompleteCleanlyFor4_5_7_9_And10Players() {
+        val playerCounts = listOf(4, 5, 7, 9, 10)
+        for (n in playerCounts) {
+            val seats = (0 until n).map { i ->
+                val diff = when (i % 3) {
+                    0 -> HeartsDifficulty.HARD
+                    1 -> HeartsDifficulty.MEDIUM
+                    else -> HeartsDifficulty.EASY
+                }
+                HeartsSeatDraft("p$i", "Bot$i", avatarId = i % 10, isBot = true, difficulty = diff)
+            }
+            var state = HeartsEngine.createMatch(
+                config = HeartsLobbyConfig(
+                    rules = HeartsRules(
+                        variant = HeartsVariant.CANCELLING,
+                        playerCount = n,
+                        targetScore = 100,
+                        jackOfDiamondsBonus = true,
+                        queenBreaksHearts = false,
+                    ),
+                    seats = seats,
+                ),
+                sessionId = "cancelling_bot_sim_${n}p",
+                random = Random(n * 999L),
+            )
+
+            // Play a full hand (passing + all tricks + Moon decision if any) cleanly to HAND_SUMMARY / MATCH_OVER
+            var guard = 0
+            while (state.phase != HeartsPhase.HAND_SUMMARY && state.phase != HeartsPhase.MATCH_OVER && guard < 400) {
+                guard++
+                state = when (state.phase) {
+                    HeartsPhase.PASSING -> {
+                        val seat = state.players.first { !it.hasSubmittedPass }.seat
+                        val chosen = HeartsBotEngine.choosePassCards(state, seat, Random(guard))
+                        val res = HeartsEngine.reduce(state, HeartsAction.SubmitPass(seat, chosen), Random(guard))
+                        assertTrue("Pass failed for ${n}P seat $seat: ${res.errorEn}", res.accepted)
+                        res.state
+                    }
+                    HeartsPhase.PLAYING -> {
+                        val card = HeartsBotEngine.chooseCard(state, state.currentSeat, Random(guard))
+                        assertNotNull("Bot found no legal card in ${n}P", card)
+                        val res = HeartsEngine.reduce(state, HeartsAction.PlayCard(state.currentSeat, card!!.id), Random(guard))
+                        assertTrue("Play failed for ${n}P seat ${state.currentSeat}: ${res.errorEn}", res.accepted)
+                        res.state
+                    }
+                    HeartsPhase.MOON_DECISION -> {
+                        val shooter = state.moonShooterSeat!!
+                        val sub = HeartsBotEngine.shouldSubtractMoonFromSelf(state, shooter)
+                        HeartsEngine.reduce(state, HeartsAction.ResolveMoon(shooter, sub), Random(guard)).state
+                    }
+                    HeartsPhase.HAND_SUMMARY, HeartsPhase.MATCH_OVER -> state
+                }
+            }
+
+            assertTrue("Expected hand to finish cleanly for ${n}P (phase=${state.phase})", state.phase == HeartsPhase.HAND_SUMMARY || state.phase == HeartsPhase.MATCH_OVER)
+            assertTrue("All hands empty at end of ${n}P hand", state.players.all { it.hand.isEmpty() })
+            assertTrue("Withheld kitty empty at end of ${n}P hand", state.withheldCards.isEmpty())
+            val totalHearts = state.players.sumOf { it.capturedHeartsCount }
+            val totalQueens = state.players.sumOf { it.effectiveQueenCount }
+            val totalJacks = state.players.sumOf { it.effectiveJackCount }
+            assertEquals("All 26 Hearts conserved in ${n}P", 26, totalHearts)
+            assertEquals("Both Q♠ conserved in ${n}P", 2, totalQueens)
+            assertEquals("Both J♦ conserved in ${n}P", 2, totalJacks)
+
+            // Verify JSON codec round-trip preserves Cancelling Hearts fields
+            val encoded = HeartsStateCodec.encodeState(state)
+            val decoded = HeartsStateCodec.decodeState(encoded)
+            assertNotNull(decoded)
+            assertEquals(HeartsVariant.CANCELLING, decoded!!.rules.variant)
+            assertEquals(n, decoded.seatCount)
+        }
+    }
+
+    @Test
+    fun cancellingHeartsBalancedPassCountsValidationAndRedactionWork() {
+        // Classic Hearts always passes 3 cards (2–5P)
+        for (n in 2..5) {
+            assertEquals(3, HeartsMatchState.passCardCountFor(HeartsVariant.CLASSIC, n))
+        }
+
+        // Cancelling Hearts scales proportionally with Classic 3/13 (~23%)
+        val expectedCancellingCounts = mapOf(
+            4 to 6,
+            5 to 5,
+            6 to 4,
+            7 to 3,
+            8 to 3,
+            9 to 3,
+            10 to 2,
+        )
+        expectedCancellingCounts.forEach { (players, expectedPass) ->
+            assertEquals(
+                "Balanced pass count mismatch for ${players}P Cancelling Hearts",
+                expectedPass,
+                HeartsMatchState.passCardCountFor(HeartsVariant.CANCELLING, players),
+            )
+        }
+
+        // 4P Cancelling Hearts (26 cards each -> Pass 6): reject 3 cards, accept 6 cards, redact 6 placeholders, swap atomically
+        val seats = (0 until 4).map { HeartsSeatDraft("p$it", "Player$it", isBot = false) }
+        var state = HeartsEngine.createMatch(
+            config = HeartsLobbyConfig(
+                rules = HeartsRules(variant = HeartsVariant.CANCELLING, playerCount = 4, targetScore = 150),
+                seats = seats,
+            ),
+            sessionId = "balanced_pass_4p",
+            random = Random(42),
+        )
+        assertEquals(HeartsPhase.PASSING, state.phase)
+        assertEquals(HeartsPassDirection.LEFT, state.passDirection)
+        assertEquals(6, state.passCardCount)
+
+        // Passing 3 cards must be rejected in 4P Cancelling Hearts
+        val wrongThree = state.playerAt(0)!!.hand.take(3).map { it.id }
+        val rejected = HeartsEngine.submitPass(state, 0, wrongThree)
+        assertFalse("3 cards must be rejected when 6 cards are required", rejected.accepted)
+
+        // Submit 6 cards for Seat 0 and verify redaction preserves exact 6 "?" placeholders
+        val seat0Pass = state.playerAt(0)!!.hand.take(6).map { it.id }
+        val afterSeat0 = HeartsEngine.submitPass(state, 0, seat0Pass)
+        assertTrue(afterSeat0.accepted)
+        state = afterSeat0.state
+        assertTrue(state.playerAt(0)!!.hasSubmittedPassFor(6))
+        assertFalse(state.playerAt(1)!!.hasSubmittedPassFor(6))
+
+        val redactedForSeat1 = HeartsStateCodec.decodeState(HeartsStateCodec.encodeRedactedState(state, recipientSeat = 1))!!
+        assertEquals(6, redactedForSeat1.playerAt(0)!!.pendingPassCardIds.size)
+        assertTrue(redactedForSeat1.playerAt(0)!!.pendingPassCardIds.all { it == "?" })
+
+        // Submit 6 cards for remaining seats -> transitions atomically to PLAYING and passes Left (seat 0 -> seat 1)
+        val passedBySeat = mutableMapOf(0 to seat0Pass.toSet())
+        for (seat in 1 until 4) {
+            val pick = state.playerAt(seat)!!.hand.take(6).map { it.id }
+            passedBySeat[seat] = pick.toSet()
+            val res = HeartsEngine.submitPass(state, seat, pick)
+            assertTrue("Seat $seat 6-card pass failed: ${res.errorEn}", res.accepted)
+            state = res.state
+        }
+
+        assertEquals(HeartsPhase.PLAYING, state.phase)
+        for (seat in 0 until 4) {
+            val recipient = HeartsPassDirection.LEFT.recipientSeat(seat, 4)
+            val recipientHandIds = state.playerAt(recipient)!!.hand.map { it.id }.toSet()
+            assertTrue(
+                "Seat $recipient should receive all 6 cards passed from Seat $seat",
+                recipientHandIds.containsAll(passedBySeat[seat]!!),
+            )
+            assertEquals(26, state.playerAt(seat)!!.hand.size)
+        }
+    }
 }
+
+
 

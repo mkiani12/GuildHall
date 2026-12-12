@@ -2443,9 +2443,11 @@ fun GuildHallApp(
                 composable(GuildHallRoutes.HEARTS_PASS_AND_PLAY) {
                     HeartsPassAndPlayLobbyScreen(
                         uiState = heartsUiState,
+                        onSelectVariant = heartsViewModel::setVariant,
                         onSelectPlayerCount = heartsViewModel::setPlayerCount,
                         onSelectTargetScore = heartsViewModel::setTargetScore,
                         onSetJackOfDiamondsBonus = heartsViewModel::setJackOfDiamondsBonus,
+                        onSetQueenBreaksHearts = heartsViewModel::setQueenBreaksHearts,
                         onSelectBotDifficulty = heartsViewModel::setBotDifficulty,
                         onSelectDeckSkin = heartsViewModel::setDeckSkin,
                         onUpdateSeatName = { idx, name -> heartsViewModel.updatePassSeat(index = idx, name = name) },
@@ -2476,9 +2478,11 @@ fun GuildHallApp(
                         onScanTables = heartsViewModel::scanNearbyTables,
                         onConnectTable = heartsViewModel::connectToNearbyTable,
                         onStopNearby = heartsViewModel::stopNearbySession,
+                        onSelectVariant = heartsViewModel::setVariant,
                         onSelectPlayerCount = heartsViewModel::setPlayerCount,
                         onSelectTargetScore = heartsViewModel::setTargetScore,
                         onSetJackOfDiamondsBonus = heartsViewModel::setJackOfDiamondsBonus,
+                        onSetQueenBreaksHearts = heartsViewModel::setQueenBreaksHearts,
                         onSelectBotDifficulty = heartsViewModel::setBotDifficulty,
                         onSelectDeckSkin = heartsViewModel::setDeckSkin,
                         onToggleVoiceChat = heartsViewModel::setNearbyVoiceChatEnabled,

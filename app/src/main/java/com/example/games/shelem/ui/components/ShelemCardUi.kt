@@ -412,22 +412,27 @@ private fun BoxScope.SpecialShelemCardContent(
         ShelemCardKind.JOKER_BLACK -> deckSkin.blackSuitInk
         ShelemCardKind.STANDARD -> deckSkin.blackSuitInk
     }
-    val cornerCode = when (card.kind) {
-        ShelemCardKind.BARCODE -> "BC"
-        ShelemCardKind.JOKER_RED -> "JK"
-        ShelemCardKind.JOKER_BLACK -> "JK"
-        ShelemCardKind.STANDARD -> ""
+    val suitedJokerSuit = card.suit
+    val cornerCode = when {
+        suitedJokerSuit != null && (card.kind == ShelemCardKind.JOKER_BLACK || card.kind == ShelemCardKind.JOKER_RED) ->
+            if (isPersian) "۰" else "0"
+        card.kind == ShelemCardKind.BARCODE -> "BC"
+        card.kind == ShelemCardKind.JOKER_RED -> "JK"
+        card.kind == ShelemCardKind.JOKER_BLACK -> "JK"
+        else -> ""
     }
-    val cornerSymbol = when (card.kind) {
-        ShelemCardKind.BARCODE -> "❖"
-        ShelemCardKind.JOKER_RED -> "★"
-        ShelemCardKind.JOKER_BLACK -> "★"
-        ShelemCardKind.STANDARD -> ""
+    val cornerSymbol = when {
+        suitedJokerSuit != null && (card.kind == ShelemCardKind.JOKER_BLACK || card.kind == ShelemCardKind.JOKER_RED) ->
+            suitedJokerSuit.symbol
+        card.kind == ShelemCardKind.BARCODE -> "❖"
+        card.kind == ShelemCardKind.JOKER_RED -> "★"
+        card.kind == ShelemCardKind.JOKER_BLACK -> "★"
+        else -> ""
     }
-    val ptsLabel = if (isPersian) {
-        "+${ShelemStringBundle(true).digits(card.points)}"
-    } else {
-        "+${card.points}"
+    val bottomBadgeLabel = when {
+        suitedJokerSuit != null && (card.kind == ShelemCardKind.JOKER_BLACK || card.kind == ShelemCardKind.JOKER_RED) -> "JK"
+        isPersian -> "+${ShelemStringBundle(true).digits(card.points)}"
+        else -> "+${card.points}"
     }
 
     // Exact same framed Persian miniature artwork inset as King / Queen / Jack court cards
@@ -485,7 +490,7 @@ private fun BoxScope.SpecialShelemCardContent(
         )
     }
 
-    // Matching bottom-right scoring point pill (+15 / +20 / +25) on warm ivory crest
+    // Matching bottom-right scoring point pill (+15 / +20 / +25) or JK badge on warm ivory crest
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = deckSkin.faceTop.copy(alpha = 0.94f),
@@ -495,7 +500,7 @@ private fun BoxScope.SpecialShelemCardContent(
             .padding(end = if (compact) 3.dp else 5.dp, bottom = if (compact) 3.dp else 4.dp),
     ) {
         Text(
-            text = ptsLabel,
+            text = bottomBadgeLabel,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = if (compact) 7.5.sp else 8.5.sp,
                 fontWeight = FontWeight.Black,
@@ -597,25 +602,48 @@ fun ShelemFannedHand(
             return@BoxWithConstraints
         }
 
-        val isTwoRows = count > 9
-        val topCount = if (isTwoRows) count / 2 else 0
-        val bottomCount = if (isTwoRows) count - topCount else count
+        val numRows = when {
+            count > 16 -> 3
+            count > 9 -> 2
+            else -> 1
+        }
+        val isMultiRow = numRows > 1
+        val row0Count = when (numRows) {
+            3 -> count / 3
+            2 -> count / 2
+            else -> 0
+        }
+        val row1Count = when (numRows) {
+            3 -> (count - row0Count) / 2
+            2 -> count - row0Count
+            else -> 0
+        }
+        val row2Count = when (numRows) {
+            3 -> count - row0Count - row1Count
+            else -> count
+        }
 
         val horizontalPad = 10.dp
         val availW = (maxWidth - horizontalPad * 2).coerceAtLeast(240.dp)
 
         val cardWidth = when {
-            isTwoRows && (maxWidth < 360.dp || bottomCount >= 10) -> 52.dp
-            isTwoRows -> 58.dp
+            numRows == 3 && maxWidth < 360.dp -> 46.dp
+            numRows == 3 -> 50.dp
+            numRows == 2 && (maxWidth < 360.dp || row1Count >= 10) -> 52.dp
+            numRows == 2 -> 58.dp
             maxWidth < 360.dp -> 58.dp
             else -> 66.dp
         }
-        val cardHeight = cardWidth * (if (isTwoRows) 1.40f else 1.46f)
-        val rowVerticalOverlapOffset = cardHeight * 0.56f
-        val targetContainerHeight = if (isTwoRows) {
-            cardHeight + rowVerticalOverlapOffset + 28.dp
-        } else {
-            cardHeight + 34.dp
+        val cardHeight = cardWidth * when (numRows) {
+            3 -> 1.36f
+            2 -> 1.40f
+            else -> 1.46f
+        }
+        val rowVerticalOverlapOffset = cardHeight * if (numRows == 3) 0.47f else 0.56f
+        val targetContainerHeight = when (numRows) {
+            3 -> cardHeight + rowVerticalOverlapOffset * 2 + 24.dp
+            2 -> cardHeight + rowVerticalOverlapOffset + 28.dp
+            else -> cardHeight + 34.dp
         }
         val containerHeight by animateDpAsState(
             targetValue = targetContainerHeight,
@@ -633,7 +661,13 @@ fun ShelemFannedHand(
                 .fillMaxWidth()
                 .padding(horizontal = horizontalPad)
                 .height(containerHeight)
-                .testTag(if (isTwoRows) "shelem_hand_two_rows" else "shelem_hand_single_row"),
+                .testTag(
+                    when (numRows) {
+                        3 -> "shelem_hand_three_rows"
+                        2 -> "shelem_hand_two_rows"
+                        else -> "shelem_hand_single_row"
+                    },
+                ),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Box(
@@ -643,26 +677,51 @@ fun ShelemFannedHand(
             ) {
                 cards.forEachIndexed { index, card ->
                     key(card.id) {
-                        val rowIndex = if (isTwoRows && index < topCount) 0 else 1
-                        val rowCount = if (!isTwoRows) count else if (rowIndex == 0) topCount else bottomCount
-                        val colIndex = if (!isTwoRows) index else if (rowIndex == 0) index else index - topCount
+                        val rowIndex = when (numRows) {
+                            3 -> when {
+                                index < row0Count -> 0
+                                index < row0Count + row1Count -> 1
+                                else -> 2
+                            }
+                            2 -> if (index < row0Count) 0 else 1
+                            else -> 0
+                        }
+                        val rowCount = when (numRows) {
+                            3 -> when (rowIndex) {
+                                0 -> row0Count
+                                1 -> row1Count
+                                else -> row2Count
+                            }
+                            2 -> if (rowIndex == 0) row0Count else row1Count
+                            else -> count
+                        }
+                        val colIndex = when (numRows) {
+                            3 -> when (rowIndex) {
+                                0 -> index
+                                1 -> index - row0Count
+                                else -> index - row0Count - row1Count
+                            }
+                            2 -> if (rowIndex == 0) index else index - row0Count
+                            else -> index
+                        }
 
                         val rawRowStep = if (rowCount <= 1) {
                             cardWidth
                         } else {
                             (availW - cardWidth) / (rowCount - 1)
                         }
-                        val minStep = if (isTwoRows) 24.dp else 32.dp
+                        val minStep = when (numRows) {
+                            3 -> 20.dp
+                            2 -> 24.dp
+                            else -> 32.dp
+                        }
                         val rowStep = rawRowStep.coerceIn(minStep, cardWidth * 0.80f)
                         val rowTotalW = cardWidth + rowStep * (rowCount - 1).coerceAtLeast(0)
                         val rowStartX = ((availW - rowTotalW) / 2f).coerceAtLeast(0.dp)
 
                         val targetX = rowStartX + rowStep * colIndex
-                        val rowBaseOffsetY = if (isTwoRows && rowIndex == 0) {
-                            -rowVerticalOverlapOffset
-                        } else {
-                            0.dp
-                        }
+                        val rowsFromBottom = (numRows - 1) - rowIndex
+                        val rowBaseOffsetY = -rowVerticalOverlapOffset * rowsFromBottom
 
                         val isLegal = isBuryMode || (canInteract && card.id in legalCardIds)
                         val isPlayableReady = !isBuryMode && canInteract && isLegal
@@ -670,15 +729,15 @@ fun ShelemFannedHand(
                         val isRaised = !isBuryMode && raisedCardId == card.id && isLegal
 
                         val centerFrac = if (rowCount <= 1) 0f else (colIndex.toFloat() / (rowCount - 1)) * 2f - 1f
-                        val fanRotation = if (isTwoRows) {
-                            (centerFrac * 3.0f).coerceIn(-4f, 4f)
-                        } else {
-                            (centerFrac * 6.5f).coerceIn(-8f, 8f)
+                        val fanRotation = when (numRows) {
+                            3 -> (centerFrac * 2.2f).coerceIn(-3f, 3f)
+                            2 -> (centerFrac * 3.0f).coerceIn(-4f, 4f)
+                            else -> (centerFrac * 6.5f).coerceIn(-8f, 8f)
                         }
-                        val fanArchDp = if (isTwoRows) {
-                            (centerFrac * centerFrac * 4.5f).dp
-                        } else {
-                            (centerFrac * centerFrac * 9.5f).dp
+                        val fanArchDp = when (numRows) {
+                            3 -> (centerFrac * centerFrac * 2.5f).dp
+                            2 -> (centerFrac * centerFrac * 4.5f).dp
+                            else -> (centerFrac * centerFrac * 9.5f).dp
                         }
 
                         val dragOffsetYState = remember(card.id) { mutableFloatStateOf(0f) }
@@ -753,9 +812,8 @@ fun ShelemFannedHand(
                         }
 
                         val cardZOrder = when {
-                            isRaised -> 90f + index
-                            isTwoRows && rowIndex == 0 -> colIndex.toFloat()
-                            isTwoRows -> 30f + colIndex.toFloat()
+                            isRaised -> 120f + index
+                            isMultiRow -> rowIndex * 30f + colIndex.toFloat()
                             else -> index.toFloat()
                         }
 
@@ -803,7 +861,7 @@ fun ShelemFannedHand(
                                 isPlayableReady = isPlayableReady && hasSubsetFilter,
                                 isSelectedForBury = isSelectedBury,
                                 isDimmed = canInteract && !isLegal,
-                                compact = isTwoRows,
+                                compact = isMultiRow,
                             )
 
                             if (isRaised) {

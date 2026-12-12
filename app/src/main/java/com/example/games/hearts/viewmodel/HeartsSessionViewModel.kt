@@ -25,11 +25,13 @@ import com.example.games.hearts.engine.HeartsStateCodec
 import com.example.games.hearts.model.HeartsDifficulty
 import com.example.games.hearts.model.HeartsLobbyConfig
 import com.example.games.hearts.model.HeartsMatchState
+import com.example.games.hearts.model.HeartsPassDirection
 import com.example.games.hearts.model.HeartsPhase
 import com.example.games.hearts.model.HeartsPlayMode
 import com.example.games.hearts.model.HeartsRules
 import com.example.games.hearts.model.HeartsSeatDraft
 import com.example.games.hearts.model.HeartsTrick
+import com.example.games.hearts.model.HeartsVariant
 import com.example.games.shelem.ui.theme.ShelemCosmetics
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import com.google.firebase.auth.FirebaseAuth
@@ -73,6 +75,7 @@ enum class HeartsDramaticCueKind {
     JACK_OF_DIAMONDS,
     SHOOT_THE_MOON,
     TIE_BREAKER,
+    TRICK_CANCELLED,
 }
 
 data class HeartsDramaticCue(
@@ -82,13 +85,22 @@ data class HeartsDramaticCue(
     val detailValue: Int = 0,
 )
 
+data class HeartsPassSwapAnimation(
+    val token: Long,
+    val direction: HeartsPassDirection,
+    val seatCount: Int,
+    val cardCount: Int,
+)
+
 data class HeartsUiState(
     val localPlayerId: String = "",
     val localDisplayName: String = "Guild Player",
     val localAvatarId: Int = 0,
+    val variant: HeartsVariant = HeartsVariant.CLASSIC,
     val playerCount: Int = HeartsMatchState.DEFAULT_SEAT_COUNT,
     val targetScore: Int = HeartsRules.DEFAULT_TARGET_SCORE,
     val jackOfDiamondsBonus: Boolean = false,
+    val queenBreaksHearts: Boolean = false,
     val botDifficulty: HeartsDifficulty = HeartsDifficulty.MEDIUM,
     val deckSkin: ShelemDeckSkin = ShelemCosmetics.defaultDeckSkin,
     val rules: HeartsRules = HeartsRules.DEFAULT,
@@ -99,6 +111,7 @@ data class HeartsUiState(
     val privacyCurtainSeat: Int? = null,
     val heldCompletedTrick: HeartsTrick? = null,
     val trickSweepActive: Boolean = false,
+    val passSwapAnimation: HeartsPassSwapAnimation? = null,
     val dramaticCue: HeartsDramaticCue? = null,
     val heartsBrokenEffectToken: Long = 0L,
     val nearbyRoster: List<LobbySeat> = emptyList(),
@@ -144,6 +157,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     private var soundManager: GuildSoundManager? = null
     private var botTurnJob: Job? = null
     private var trickHoldJob: Job? = null
+    private var passSwapJob: Job? = null
     private var onlineActionsJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private var activeOnlineRoster: List<LobbySeat> = emptyList()
@@ -198,9 +212,54 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun setPlayerCount(count: Int) {
-        val safe = count.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
+    fun setVariant(variant: HeartsVariant) {
         _uiState.update { current ->
+            if (current.variant == variant) return@update current
+            val nextPlayerCount = when (variant) {
+                HeartsVariant.CLASSIC -> current.playerCount.coerceIn(
+                    HeartsMatchState.MIN_PLAYERS,
+                    HeartsMatchState.MAX_PLAYERS_CLASSIC,
+                )
+                HeartsVariant.CANCELLING -> if (current.playerCount < HeartsMatchState.MIN_PLAYERS_CANCELLING) {
+                    5
+                } else {
+                    current.playerCount.coerceIn(
+                        HeartsMatchState.MIN_PLAYERS_CANCELLING,
+                        HeartsMatchState.MAX_PLAYERS,
+                    )
+                }
+            }
+            val nextTarget = HeartsRules.defaultTargetScoreFor(variant)
+            val nextJackBonus = if (variant == HeartsVariant.CANCELLING) true else current.jackOfDiamondsBonus
+            val defaults = defaultSeatsForCount(
+                count = nextPlayerCount,
+                localId = current.localPlayerId.ifBlank { "hearts_local_0" },
+                name = current.localDisplayName,
+                avatar = current.localAvatarId,
+                difficulty = current.botDifficulty,
+            )
+            val resized = defaults.mapIndexed { idx, fallback ->
+                current.passAndPlaySeats.getOrNull(idx) ?: fallback
+            }
+            current.copy(
+                variant = variant,
+                playerCount = nextPlayerCount,
+                targetScore = nextTarget,
+                jackOfDiamondsBonus = nextJackBonus,
+                rules = current.rules.copy(
+                    variant = variant,
+                    playerCount = nextPlayerCount,
+                    targetScore = nextTarget,
+                    jackOfDiamondsBonus = nextJackBonus,
+                ),
+                passAndPlaySeats = resized,
+            )
+        }
+    }
+
+    fun setPlayerCount(count: Int) {
+        _uiState.update { current ->
+            val safe = count.coerceIn(current.rules.minPlayers(), current.rules.maxPlayers())
             val defaults = defaultSeatsForCount(
                 count = safe,
                 localId = current.localPlayerId.ifBlank { "hearts_local_0" },
@@ -220,8 +279,11 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setTargetScore(score: Int) {
-        val safe = if (score in HeartsRules.TARGET_SCORE_CHOICES) score else HeartsRules.DEFAULT_TARGET_SCORE
-        _uiState.update { it.copy(targetScore = safe, rules = it.rules.copy(targetScore = safe)) }
+        _uiState.update { current ->
+            val valid = HeartsRules.targetScoreChoicesFor(current.variant)
+            val safe = if (score in valid) score else HeartsRules.defaultTargetScoreFor(current.variant)
+            current.copy(targetScore = safe, rules = current.rules.copy(targetScore = safe))
+        }
     }
 
     fun setJackOfDiamondsBonus(enabled: Boolean) {
@@ -229,6 +291,15 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             it.copy(
                 jackOfDiamondsBonus = enabled,
                 rules = it.rules.copy(jackOfDiamondsBonus = enabled),
+            )
+        }
+    }
+
+    fun setQueenBreaksHearts(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                queenBreaksHearts = enabled,
+                rules = it.rules.copy(queenBreaksHearts = enabled),
             )
         }
     }
@@ -285,15 +356,16 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     fun togglePassCard(cardId: String) {
         _uiState.update { current ->
             val state = current.matchState ?: return@update current
-            if (state.phase != HeartsPhase.PASSING) return@update current
+            if (state.phase != HeartsPhase.PASSING || current.passSwapAnimation != null) return@update current
             val seat = localActingSeat(current, state) ?: return@update current
             val player = state.playerAt(seat) ?: return@update current
-            if (player.hasSubmittedPass || player.effectiveIsBot) return@update current
+            val requiredCount = state.passCardCount
+            if (player.hasSubmittedPassFor(requiredCount) || player.effectiveIsBot) return@update current
             if (player.hand.none { it.id == cardId }) return@update current
 
             val nextSet = if (cardId in current.selectedPassCardIds) {
                 current.selectedPassCardIds - cardId
-            } else if (current.selectedPassCardIds.size < HeartsMatchState.PASS_CARD_COUNT) {
+            } else if (current.selectedPassCardIds.size < requiredCount) {
                 current.selectedPassCardIds + cardId
             } else {
                 current.selectedPassCardIds
@@ -309,11 +381,12 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     fun confirmPassSelection() {
         val current = _uiState.value
         val state = current.matchState ?: return
-        if (state.phase != HeartsPhase.PASSING) return
+        if (state.phase != HeartsPhase.PASSING || current.passSwapAnimation != null) return
         val seat = localActingSeat(current, state) ?: return
+        val requiredCount = state.passCardCount
         val selected = current.selectedPassCardIds.toList()
-        if (selected.size != HeartsMatchState.PASS_CARD_COUNT) {
-            postError("Select 3 cards to pass.", "۳ کارت برای پاس انتخاب کنید.")
+        if (selected.size != requiredCount) {
+            postError("Select $requiredCount cards to pass.", "$requiredCount کارت برای پاس انتخاب کنید.")
             return
         }
         _uiState.update { it.copy(selectedPassCardIds = emptySet()) }
@@ -338,7 +411,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
 
     fun startPassAndPlayMatch() {
         val current = _uiState.value
-        val targetCount = current.playerCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
+        val targetCount = current.playerCount.coerceIn(current.rules.minPlayers(), current.rules.maxPlayers())
         val seats = if (current.passAndPlaySeats.size == targetCount) {
             current.passAndPlaySeats
         } else {
@@ -360,6 +433,8 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             random = Random.Default,
         )
         detachOnlineRuntime()
+        passSwapJob?.cancel()
+        passSwapJob = null
         val firstHuman = state.players.firstOrNull { !it.isBot }?.seat ?: 0
         _uiState.update {
             it.copy(
@@ -369,6 +444,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 selectedPassCardIds = emptySet(),
                 heldCompletedTrick = null,
                 trickSweepActive = false,
+                passSwapAnimation = null,
                 dramaticCue = null,
                 activeOnlineRoomCode = null,
                 activeOnlineHostUid = null,
@@ -406,6 +482,8 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         botTurnJob?.cancel()
         trickHoldJob?.cancel()
         trickHoldJob = null
+        passSwapJob?.cancel()
+        passSwapJob = null
         detachOnlineRuntime()
         _uiState.update {
             it.copy(
@@ -415,6 +493,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 selectedPassCardIds = emptySet(),
                 heldCompletedTrick = null,
                 trickSweepActive = false,
+                passSwapAnimation = null,
                 dramaticCue = null,
                 activeOnlineRoomCode = null,
                 activeOnlineHostUid = null,
@@ -499,6 +578,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         }
         val next = result.state
         val trickJustCompleted = isTrickCompletionTransition(state, next)
+        val passJustCompleted = isPassCompletionTransition(state, next)
         val heartsJustBroke = !state.heartsBroken && next.heartsBroken
         val dramatic = deriveDramaticCue(state, next)
         val (view, curtain) = resolveViewAfterAction(current, next)
@@ -515,9 +595,10 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 },
                 heldCompletedTrick = if (action is HeartsAction.NextHand) null else it.heldCompletedTrick,
                 trickSweepActive = if (action is HeartsAction.NextHand) false else it.trickSweepActive,
+                passSwapAnimation = if (action is HeartsAction.NextHand) null else it.passSwapAnimation,
                 dramaticCue = dramatic ?: if (action is HeartsAction.NextHand) null else it.dramaticCue,
                 heartsBrokenEffectToken = if (heartsJustBroke) it.heartsBrokenEffectToken + 1L else it.heartsBrokenEffectToken,
-                botThinking = !trickJustCompleted && actionableBotSeat(next) != null,
+                botThinking = !trickJustCompleted && !passJustCompleted && actionableBotSeat(next) != null,
                 lastErrorEn = null,
                 lastErrorFa = null,
             )
@@ -526,6 +607,8 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         if (action is HeartsAction.NextHand) {
             trickHoldJob?.cancel()
             trickHoldJob = null
+            passSwapJob?.cancel()
+            passSwapJob = null
         }
 
         playActionSfx(action, next, dramatic)
@@ -540,10 +623,10 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             emitCompletion(next)
         }
 
-        if (trickJustCompleted) {
-            startTrickHoldAndSweep(next)
-        } else if (next.phase != HeartsPhase.MATCH_OVER) {
-            scheduleBotsIfNeeded()
+        when {
+            trickJustCompleted -> startTrickHoldAndSweep(next)
+            passJustCompleted -> startPassSwapAnimation(state.passDirection, state.seatCount, state.passCardCount)
+            next.phase != HeartsPhase.MATCH_OVER -> scheduleBotsIfNeeded()
         }
     }
 
@@ -562,13 +645,13 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun canLocalUserAct(ui: HeartsUiState, state: HeartsMatchState): Boolean {
-        if (ui.heldCompletedTrick != null) return false
+        if (ui.heldCompletedTrick != null || ui.passSwapAnimation != null) return false
         if (ui.privacyCurtainSeat != null && state.mode == HeartsPlayMode.PASS_AND_PLAY) return false
         val seat = localActingSeat(ui, state) ?: return false
         val player = state.playerAt(seat) ?: return false
         if (player.effectiveIsBot) return false
         return when (state.phase) {
-            HeartsPhase.PASSING -> !player.hasSubmittedPass
+            HeartsPhase.PASSING -> !player.hasSubmittedPassFor(state.passCardCount)
             HeartsPhase.PLAYING -> state.currentSeat == seat
             HeartsPhase.MOON_DECISION -> state.moonShooterSeat == seat
             else -> false
@@ -591,7 +674,8 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             return (previous.viewingSeat ?: humans.first().seat) to null
         }
         if (next.phase == HeartsPhase.PASSING) {
-            val nextPendingHuman = humans.firstOrNull { !it.hasSubmittedPass }
+            val requiredCount = next.passCardCount
+            val nextPendingHuman = humans.firstOrNull { !it.hasSubmittedPassFor(requiredCount) }
             if (nextPendingHuman == null) return previous.viewingSeat to null
             val showCurtain = previous.viewingSeat != nextPendingHuman.seat && previous.privacyCurtainSeat == null
             return nextPendingHuman.seat to if (showCurtain) nextPendingHuman.seat else null
@@ -609,7 +693,10 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun actionableBotSeat(state: HeartsMatchState): Int? = when (state.phase) {
-        HeartsPhase.PASSING -> state.players.firstOrNull { it.effectiveIsBot && !it.hasSubmittedPass }?.seat
+        HeartsPhase.PASSING -> {
+            val requiredCount = state.passCardCount
+            state.players.firstOrNull { it.effectiveIsBot && !it.hasSubmittedPassFor(requiredCount) }?.seat
+        }
         HeartsPhase.PLAYING -> state.playerAt(state.currentSeat)?.takeIf { it.effectiveIsBot }?.seat
         HeartsPhase.MOON_DECISION -> state.playerAt(state.moonShooterSeat)?.takeIf { it.effectiveIsBot }?.seat
         else -> null
@@ -621,7 +708,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         if (state.phase == HeartsPhase.MATCH_OVER || state.phase == HeartsPhase.HAND_SUMMARY) return
         if (!isAuthoritative(state)) return
         if (current.privacyCurtainSeat != null) return
-        if (current.heldCompletedTrick != null) return
+        if (current.heldCompletedTrick != null || current.passSwapAnimation != null) return
         val seat = actionableBotSeat(state) ?: return
 
         botTurnJob?.cancel()
@@ -639,7 +726,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 when (latest.phase) {
                     HeartsPhase.PASSING -> {
                         val ids = HeartsBotEngine.choosePassCards(latest, seat, rng)
-                        if (ids.size == HeartsMatchState.PASS_CARD_COUNT) {
+                        if (ids.size == latest.passCardCount) {
                             HeartsAction.SubmitPass(seat, ids)
                         } else {
                             null
@@ -660,6 +747,44 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 broadcastNearby = latest.mode == HeartsPlayMode.NEARBY && nearbyState.value.role == NearbyRole.HOST,
                 onlineRoomCode = if (latest.mode == HeartsPlayMode.ONLINE) latestOnlineRoom?.roomCode else null,
             )
+        }
+    }
+
+    private fun isPassCompletionTransition(previous: HeartsMatchState?, next: HeartsMatchState): Boolean {
+        if (previous == null) return false
+        if (previous.sessionId != next.sessionId || previous.roundNumber != next.roundNumber) return false
+        return previous.phase == HeartsPhase.PASSING &&
+            next.phase == HeartsPhase.PLAYING &&
+            previous.passDirection != HeartsPassDirection.HOLD
+    }
+
+    private fun startPassSwapAnimation(direction: HeartsPassDirection, seatCount: Int, cardCount: Int) {
+        if (direction == HeartsPassDirection.HOLD || cardCount <= 0) return
+        botTurnJob?.cancel()
+        passSwapJob?.cancel()
+        val anim = HeartsPassSwapAnimation(
+            token = System.nanoTime(),
+            direction = direction,
+            seatCount = seatCount,
+            cardCount = cardCount,
+        )
+        _uiState.update {
+            it.copy(
+                passSwapAnimation = anim,
+                botThinking = false,
+            )
+        }
+        playSfx(BoardSfx.TILE_PLACE)
+        passSwapJob = viewModelScope.launch {
+            delay(760L)
+            _uiState.update { current ->
+                if (current.passSwapAnimation?.token != anim.token) return@update current
+                current.copy(
+                    passSwapAnimation = null,
+                    botThinking = current.matchState?.let { actionableBotSeat(it) != null } == true,
+                )
+            }
+            scheduleBotsIfNeeded()
         }
     }
 
@@ -712,27 +837,37 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 id = "hearts_moon_${next.roundNumber}_${next.moonShooterSeat}",
                 kind = HeartsDramaticCueKind.SHOOT_THE_MOON,
                 actorSeat = next.moonShooterSeat,
-                detailValue = HeartsMatchState.MOON_POINTS,
+                detailValue = next.rules.moonPoints,
             )
         }
-        // 3. Trick just completed with Q♠ or J♦ bonus
+        // 3. Trick just completed: All-Cancelled Kitty, Q♠ hit, or J♦ bonus
         if (next.completedTricks.size > previous.completedTricks.size) {
             val last = next.lastTrick
             if (last != null) {
-                if (last.plays.any { it.card.isQueenOfSpades }) {
+                if (last.wasAllCancelled && last.winnerSeat == null) {
+                    return HeartsDramaticCue(
+                        id = "hearts_cancelled_${next.roundNumber}_${last.index}",
+                        kind = HeartsDramaticCueKind.TRICK_CANCELLED,
+                        actorSeat = last.leaderSeat,
+                        detailValue = next.withheldCards.size,
+                    )
+                }
+                val queenCount = last.plays.count { it.card.isQueenOfSpades }
+                if (queenCount > 0) {
                     return HeartsDramaticCue(
                         id = "hearts_qs_${next.roundNumber}_${last.index}",
                         kind = HeartsDramaticCueKind.QUEEN_OF_SPADES,
                         actorSeat = last.winnerSeat,
-                        detailValue = 13,
+                        detailValue = 13 * queenCount,
                     )
                 }
                 if (next.rules.jackOfDiamondsBonus && last.plays.any { it.card.isJackOfDiamonds }) {
+                    val jackCount = last.plays.count { it.card.isJackOfDiamonds }
                     return HeartsDramaticCue(
                         id = "hearts_jd_${next.roundNumber}_${last.index}",
                         kind = HeartsDramaticCueKind.JACK_OF_DIAMONDS,
                         actorSeat = last.winnerSeat,
-                        detailValue = HeartsMatchState.JACK_OF_DIAMONDS_BONUS,
+                        detailValue = HeartsMatchState.JACK_OF_DIAMONDS_BONUS * jackCount,
                     )
                 }
             }
@@ -740,7 +875,9 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         // 4. First time Hearts are broken this round!
         if (!previous.heartsBroken && next.heartsBroken) {
             val breaker = next.currentTrick?.plays?.lastOrNull()?.seat
-                ?: next.lastTrick?.plays?.lastOrNull { it.card.isHeart }?.seat
+                ?: next.lastTrick?.plays?.lastOrNull {
+                    it.card.isHeart || (next.rules.queenBreaksHearts && it.card.isQueenOfSpades)
+                }?.seat
             return HeartsDramaticCue(
                 id = "hearts_broken_${next.roundNumber}",
                 kind = HeartsDramaticCueKind.HEARTS_BROKEN,
@@ -779,9 +916,12 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 viewingSeat = localSeat,
                 privacyCurtainSeat = null,
                 selectedPassCardIds = emptySet(),
+                variant = decoded.rules.variant,
+                playerCount = decoded.seatCount,
                 rules = decoded.rules,
                 targetScore = decoded.rules.targetScore,
                 jackOfDiamondsBonus = decoded.rules.jackOfDiamondsBonus,
+                queenBreaksHearts = decoded.rules.queenBreaksHearts,
                 savedLocalMatch = record.summary,
                 botThinking = actionableBotSeat(decoded) != null,
             )
@@ -852,6 +992,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         }
         val viewingSeat = decoded.players.firstOrNull { it.id == uid || it.id == _uiState.value.localPlayerId }?.seat ?: 0
         val trickJustCompleted = isTrickCompletionTransition(current, decoded)
+        val passJustCompleted = isPassCompletionTransition(current, decoded)
         val heartsJustBroke = current != null && current.roundNumber == decoded.roundNumber && !current.heartsBroken && decoded.heartsBroken
         val dramatic = if (current != null) deriveDramaticCue(current, decoded) else null
 
@@ -863,17 +1004,17 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 selectedPassCardIds = if (decoded.phase != HeartsPhase.PASSING) emptySet() else it.selectedPassCardIds,
                 dramaticCue = dramatic ?: it.dramaticCue,
                 heartsBrokenEffectToken = if (heartsJustBroke) it.heartsBrokenEffectToken + 1L else it.heartsBrokenEffectToken,
-                botThinking = !trickJustCompleted && actionableBotSeat(decoded) != null,
+                botThinking = !trickJustCompleted && !passJustCompleted && actionableBotSeat(decoded) != null,
                 lastErrorEn = null,
                 lastErrorFa = null,
             )
         }
         ensureOnlineHostRuntime(room, uid)
         if (decoded.phase == HeartsPhase.MATCH_OVER) emitCompletion(decoded)
-        if (trickJustCompleted) {
-            startTrickHoldAndSweep(decoded)
-        } else {
-            scheduleBotsIfNeeded()
+        when {
+            trickJustCompleted -> startTrickHoldAndSweep(decoded)
+            passJustCompleted && current != null -> startPassSwapAnimation(current.passDirection, current.seatCount, current.passCardCount)
+            else -> scheduleBotsIfNeeded()
         }
     }
 
@@ -886,10 +1027,11 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         if (!isStartingOnlineMatch.compareAndSet(false, true)) return
 
         val baseSeats = (overrideSeats ?: room.roster).ifEmpty { room.roster }
+        val activeRules = _uiState.value.rules
         val desiredCount = maxOf(
             baseSeats.size,
-            _uiState.value.playerCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS),
-        ).coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
+            _uiState.value.playerCount.coerceIn(activeRules.minPlayers(), activeRules.maxPlayers()),
+        ).coerceIn(activeRules.minPlayers(), activeRules.maxPlayers())
         val seats = padSeatsForCount(baseSeats, desiredCount, uid, _uiState.value.localDisplayName, _uiState.value.localAvatarId)
         val drafts = seats.map { seat ->
             HeartsSeatDraft(
@@ -998,6 +1140,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         if (!changed) return
 
         val trickJustCompleted = isTrickCompletionTransition(activeMatch, latest)
+        val passJustCompleted = isPassCompletionTransition(activeMatch, latest)
         val heartsJustBroke = !activeMatch.heartsBroken && latest.heartsBroken
         val dramatic = deriveDramaticCue(activeMatch, latest)
         _uiState.update {
@@ -1005,15 +1148,15 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 matchState = latest,
                 dramaticCue = dramatic ?: it.dramaticCue,
                 heartsBrokenEffectToken = if (heartsJustBroke) it.heartsBrokenEffectToken + 1L else it.heartsBrokenEffectToken,
-                botThinking = !trickJustCompleted && actionableBotSeat(latest) != null,
+                botThinking = !trickJustCompleted && !passJustCompleted && actionableBotSeat(latest) != null,
             )
         }
         publishOnlineState(latest, roomCode)
         if (latest.phase == HeartsPhase.MATCH_OVER) emitCompletion(latest)
-        if (trickJustCompleted) {
-            startTrickHoldAndSweep(latest)
-        } else if (latest.phase != HeartsPhase.MATCH_OVER) {
-            scheduleBotsIfNeeded()
+        when {
+            trickJustCompleted -> startTrickHoldAndSweep(latest)
+            passJustCompleted -> startPassSwapAnimation(activeMatch.passDirection, activeMatch.seatCount, activeMatch.passCardCount)
+            latest.phase != HeartsPhase.MATCH_OVER -> scheduleBotsIfNeeded()
         }
     }
 
@@ -1091,8 +1234,8 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         val hostId = current.localPlayerId.ifBlank { "hearts_host" }
         val targetCount = maxOf(
             current.nearbyRoster.size + 1,
-            current.playerCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS),
-        ).coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
+            current.playerCount.coerceIn(current.rules.minPlayers(), current.rules.maxPlayers()),
+        ).coerceIn(current.rules.minPlayers(), current.rules.maxPlayers())
         val roster = padSeatsForCount(
             seats = current.nearbyRoster,
             targetCount = targetCount,
@@ -1167,6 +1310,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                         val localId = _uiState.value.localPlayerId
                         val view = remote.players.firstOrNull { it.id == localId }?.seat ?: 0
                         val trickJustCompleted = isTrickCompletionTransition(previous, remote)
+                        val passJustCompleted = isPassCompletionTransition(previous, remote)
                         val heartsJustBroke = previous != null && previous.roundNumber == remote.roundNumber && !previous.heartsBroken && remote.heartsBroken
                         val dramatic = if (previous != null) deriveDramaticCue(previous, remote) else null
                         _uiState.update {
@@ -1177,11 +1321,14 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                                 selectedPassCardIds = if (remote.phase != HeartsPhase.PASSING) emptySet() else it.selectedPassCardIds,
                                 dramaticCue = dramatic ?: it.dramaticCue,
                                 heartsBrokenEffectToken = if (heartsJustBroke) it.heartsBrokenEffectToken + 1L else it.heartsBrokenEffectToken,
-                                botThinking = !trickJustCompleted && actionableBotSeat(remote) != null,
+                                botThinking = !trickJustCompleted && !passJustCompleted && actionableBotSeat(remote) != null,
                             )
                         }
                         if (remote.phase == HeartsPhase.MATCH_OVER) emitCompletion(remote)
-                        if (trickJustCompleted) startTrickHoldAndSweep(remote)
+                        when {
+                            trickJustCompleted -> startTrickHoldAndSweep(remote)
+                            passJustCompleted && previous != null -> startPassSwapAnimation(previous.passDirection, previous.seatCount, previous.passCardCount)
+                        }
                     }
                     "PLAYER_ACTION" -> {
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
@@ -1316,9 +1463,15 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             delta <= 0
         }
         val dodgedQueenEntireMatch = state.roundHistory.isNotEmpty() &&
-            state.roundHistory.none { it.queenOfSpadesSeat == localSeat }
+            state.roundHistory.none { summary ->
+                if (summary.queenOfSpadesSeats.isNotEmpty()) localSeat in summary.queenOfSpadesSeats
+                else summary.queenOfSpadesSeat == localSeat
+            }
         val capturedJackOfDiamonds = state.rules.jackOfDiamondsBonus &&
-            state.roundHistory.any { it.jackOfDiamondsSeat == localSeat }
+            state.roundHistory.any { summary ->
+                if (summary.jackOfDiamondsSeats.isNotEmpty()) localSeat in summary.jackOfDiamondsSeats
+                else summary.jackOfDiamondsSeat == localSeat
+            }
 
         _matchCompletions.tryEmit(
             HeartsMatchCompletion(
@@ -1354,6 +1507,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         val sfx = when {
             dramatic?.kind == HeartsDramaticCueKind.SHOOT_THE_MOON -> BoardSfx.MILESTONE_FANFARE
             dramatic?.kind == HeartsDramaticCueKind.QUEEN_OF_SPADES -> BoardSfx.TRADE_REJECTED
+            dramatic?.kind == HeartsDramaticCueKind.TRICK_CANCELLED -> BoardSfx.TRADE_REJECTED
             dramatic?.kind == HeartsDramaticCueKind.JACK_OF_DIAMONDS -> BoardSfx.TRADE_ACCEPTED
             dramatic?.kind == HeartsDramaticCueKind.HEARTS_BROKEN -> BoardSfx.TRADE_ACCEPTED
             next.phase == HeartsPhase.MATCH_OVER || next.phase == HeartsPhase.HAND_SUMMARY -> BoardSfx.MILESTONE_FANFARE
@@ -1389,11 +1543,18 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             Triple("hearts_bot_2", "Cyrus", 11),
             Triple("hearts_bot_3", "Leila", 17),
             Triple("hearts_bot_4", "Arman", 22),
+            Triple("hearts_bot_5", "Tara", 3),
+            Triple("hearts_bot_6", "Darius", 14),
+            Triple("hearts_bot_7", "Nazanin", 25),
+            Triple("hearts_bot_8", "Kaveh", 9),
+            Triple("hearts_bot_9", "Shirin", 19),
         )
         return buildList {
             add(HeartsSeatDraft(id = localId, name = name, avatarId = avatar, isBot = false))
             for (i in 1 until safe) {
-                val (botId, botName, botAvatar) = botProfiles[i - 1]
+                val (botId, botName, botAvatar) = botProfiles.getOrElse(i - 1) {
+                    Triple("hearts_bot_$i", "Bot $i", (i * 5) % 30)
+                }
                 add(HeartsSeatDraft(id = botId, name = botName, avatarId = botAvatar, isBot = true, difficulty = difficulty))
             }
         }
@@ -1424,7 +1585,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             addAll(seats)
         }.take(safeCount)
         if (base.size >= safeCount) return base
-        val botNames = listOf("Soraya", "Cyrus", "Leila", "Arman", "Tara")
+        val botNames = listOf("Soraya", "Cyrus", "Leila", "Arman", "Tara", "Darius", "Nazanin", "Kaveh", "Shirin")
         return buildList {
             addAll(base)
             while (size < safeCount) {
@@ -1432,7 +1593,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 add(
                     LobbySeat(
                         id = "hearts_bot_${UUID.randomUUID().toString().take(6)}",
-                        name = botNames.getOrElse(idx) { "Bot $idx" },
+                        name = botNames.getOrElse(idx - 1) { "Bot $idx" },
                         colorIndex = idx,
                         ready = true,
                         isBot = true,

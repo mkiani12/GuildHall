@@ -199,6 +199,15 @@ fun standardSeatAngleDegrees(relativeOffset: Int, seatCount: Int): Double = when
         3 -> -126.0
         else -> 168.0
     }
+    in 6..10 -> if (relativeOffset == 0) {
+        90.0
+    } else {
+        // Evenly spaced compact oval perimeter from lower-right (+20°) across top (-90°) to lower-left (-200°)
+        val startDeg = 20.0
+        val endDeg = -200.0
+        val step = (endDeg - startDeg) / (seatCount - 2).coerceAtLeast(1).toDouble()
+        startDeg + (relativeOffset - 1) * step
+    }
     else -> when (relativeOffset) {
         0 -> 90.0
         1 -> 0.0
@@ -240,28 +249,40 @@ fun computeCompactEdgeTableGeometry(
         .coerceAtMost(stageH * 0.39f)
         .coerceAtLeast(cardHPx * 0.72f)
 
+    val isOvalPerimeter = seatCount >= 6
     val maxCardRx = (clearInnerW * 0.50f - cardWPx * 0.50f - clearancePx).coerceAtLeast(cardWPx * 0.34f)
     val maxCardRy = (clearInnerH * 0.50f - cardHPx * 0.50f - clearancePx * 0.75f).coerceAtLeast(cardHPx * 0.26f)
-    val cardRx = (ringRx * 0.56f).coerceAtMost(maxCardRx)
-    val cardRy = (ringRy * 0.54f).coerceAtMost(maxCardRy).coerceAtMost(cardRx * 1.12f)
+    val cardRx = (ringRx * (if (isOvalPerimeter) 0.68f else 0.56f)).coerceAtMost(maxCardRx)
+    val cardRy = (ringRy * (if (isOvalPerimeter) 0.64f else 0.54f)).coerceAtMost(maxCardRy).coerceAtMost(cardRx * 1.15f)
+
+    val ovalTopY = topEdgeOffset + topSeatHPx * 0.5f
+    val ovalBottomY = (stageH - bottomGutter * 0.45f).coerceAtLeast(ovalTopY + cardHPx * 1.4f)
+    val ovalCenterY = (ovalTopY + ovalBottomY) * 0.5f
+    val ovalRy = ((ovalBottomY - ovalTopY) * 0.5f).coerceAtLeast(cardHPx * 0.80f)
+    val ovalRx = (stageW * 0.5f - sideSeatWPx * 0.5f - sideEdgeOffset).coerceAtLeast(cardWPx * 1.05f)
 
     val seats = (0 until seatCount).map { offset ->
         val rad = standardSeatAngleDegrees(offset, seatCount) * PI / 180.0
         val cosA = cos(rad).toFloat()
         val sinA = sin(rad).toFloat()
-        val isSide = offset != 0 && abs(cosA) > 0.58f
+        val isSide = offset != 0 && abs(cosA) > (if (isOvalPerimeter) 0.64f else 0.58f)
         val edgeSide = edgeSideForSeat(rad, isSide)
         val pW = if (isSide) sideSeatWPx else topSeatWPx
         val pH = if (isSide) sideSeatHPx else topSeatHPx
 
         val seatCenterX = when {
             offset == 0 -> cx
+            isOvalPerimeter -> (cx + cosA * ovalRx).coerceIn(pW * 0.5f + edgeMargin, stageW - pW * 0.5f - edgeMargin)
             isSide && cosA > 0f -> (stageW - pW * 0.5f - sideEdgeOffset).coerceAtLeast(cx + ringRx * 0.72f)
             isSide && cosA < 0f -> (pW * 0.5f + sideEdgeOffset).coerceAtMost(cx - ringRx * 0.72f)
             else -> (cx + cosA * (ringRx * 0.90f)).coerceIn(pW * 0.5f + edgeMargin, stageW - pW * 0.5f - edgeMargin)
         }
         val seatCenterY = when {
             offset == 0 -> (stageH - 6f).coerceIn(cy + ringRy * 0.74f, stageH)
+            isOvalPerimeter -> (ovalCenterY + sinA * ovalRy).coerceIn(
+                topEdgeOffset + pH * 0.5f,
+                stageH - bottomGutter - pH * 0.30f,
+            )
             isSide -> (cy + sinA * (ringRy * 0.86f)).coerceIn(
                 topEdgeOffset + pH * 0.5f,
                 stageH - bottomGutter - pH * 0.45f,

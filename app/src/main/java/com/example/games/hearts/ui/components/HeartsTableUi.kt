@@ -96,10 +96,13 @@ import com.example.games.hearts.model.HeartsTrick
 import com.example.games.hearts.ui.HeartsStringBundle
 import com.example.games.hearts.viewmodel.HeartsDramaticCue
 import com.example.games.hearts.viewmodel.HeartsDramaticCueKind
+import com.example.games.hearts.viewmodel.HeartsPassSwapAnimation
 import com.example.games.shelem.ui.components.CompactEdgeSeatPoint
+import com.example.games.shelem.ui.components.CompactEdgeTableGeometry
 import com.example.games.shelem.ui.components.HumanCardSweepEasing
 import com.example.games.shelem.ui.components.HumanCardThrowEasing
 import com.example.games.shelem.ui.components.PlacedOpponentEdgeFan
+import com.example.games.shelem.ui.components.ShelemCardBack
 import com.example.games.shelem.ui.components.ShelemPlayingCard
 import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
 import com.example.games.shelem.ui.components.computeCurvedSweepPose
@@ -526,6 +529,7 @@ fun HeartsRoundTableStage(
     strings: HeartsStringBundle,
     heldCompletedTrick: HeartsTrick?,
     trickSweepActive: Boolean,
+    passSwapAnimation: HeartsPassSwapAnimation? = null,
     dramaticCue: HeartsDramaticCue?,
     onDismissDramaticCue: () -> Unit,
     modifier: Modifier = Modifier,
@@ -544,13 +548,44 @@ fun HeartsRoundTableStage(
         val displayedPlays = displayedTrick?.plays.orEmpty()
         val trickWinnerSeat = displayedTrick?.winnerSeat
         val seatCount = state.seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
+        val ultraCompactSeats = seatCount >= 8
+        val denseSeats = seatCount >= 6
 
-        val topSeatW = if (isCompact) 92.dp else 106.dp
-        val topSeatH = if (isCompact) 48.dp else 54.dp
-        val sideSeatW = if (isCompact) 62.dp else 70.dp
-        val sideSeatH = if (isCompact) 66.dp else 74.dp
-        val trickCardW = if (isCompact) 46.dp else 54.dp
-        val trickCardH = if (isCompact) 66.dp else 78.dp
+        val topSeatW = when {
+            ultraCompactSeats -> if (isCompact) 66.dp else 74.dp
+            denseSeats -> if (isCompact) 76.dp else 86.dp
+            else -> if (isCompact) 92.dp else 106.dp
+        }
+        val topSeatH = when {
+            ultraCompactSeats -> if (isCompact) 38.dp else 42.dp
+            denseSeats -> if (isCompact) 42.dp else 46.dp
+            else -> if (isCompact) 48.dp else 54.dp
+        }
+        val sideSeatW = when {
+            ultraCompactSeats -> if (isCompact) 54.dp else 60.dp
+            denseSeats -> if (isCompact) 58.dp else 64.dp
+            else -> if (isCompact) 62.dp else 70.dp
+        }
+        val sideSeatH = when {
+            ultraCompactSeats -> if (isCompact) 54.dp else 58.dp
+            denseSeats -> if (isCompact) 58.dp else 64.dp
+            else -> if (isCompact) 66.dp else 74.dp
+        }
+        val trickCardW = when {
+            ultraCompactSeats -> if (isCompact) 38.dp else 42.dp
+            denseSeats -> if (isCompact) 42.dp else 48.dp
+            else -> if (isCompact) 46.dp else 54.dp
+        }
+        val trickCardH = when {
+            ultraCompactSeats -> if (isCompact) 54.dp else 60.dp
+            denseSeats -> if (isCompact) 60.dp else 68.dp
+            else -> if (isCompact) 66.dp else 78.dp
+        }
+        val edgeHandPeekDp = when {
+            ultraCompactSeats -> if (isCompact) 9.dp else 11.dp
+            denseSeats -> if (isCompact) 11.dp else 13.dp
+            else -> if (isCompact) 14.dp else 16.dp
+        }
 
         val geometry = remember(stageW, stageH, seatCount, isCompact) {
             with(density) {
@@ -565,15 +600,15 @@ fun HeartsRoundTableStage(
                     cardWPx = trickCardW.toPx(),
                     cardHPx = trickCardH.toPx(),
                     southPadPx = (if (isCompact) 18.dp else 24.dp).toPx(),
-                    edgeHandPeekPx = (if (isCompact) 14.dp else 16.dp).toPx(),
-                    clearancePx = 8.dp.toPx(),
+                    edgeHandPeekPx = edgeHandPeekDp.toPx(),
+                    clearancePx = (if (denseSeats) 6.dp else 8.dp).toPx(),
                 )
             }
         }
         val cardWPx = with(density) { trickCardW.toPx() }
         val cardHPx = with(density) { trickCardH.toPx() }
 
-        // 1. Opponent Edge Fanned Hands + Compact Edge-Hugging Seat Medallions (2–5 players)
+        // 1. Opponent Edge Fanned Hands + Compact Edge-Hugging Seat Medallions (2–10 players)
         for (rel in 1 until seatCount) {
             val seatIdx = (viewerSeat + rel) % seatCount
             val player = state.playerAt(seatIdx) ?: continue
@@ -585,8 +620,8 @@ fun HeartsRoundTableStage(
                 .coerceIn(2f, (stageH - pt.plaqueHeightPx - 2f).coerceAtLeast(2f))
 
             val isActiveTurn = when (state.phase) {
-                HeartsPhase.PASSING -> !player.hasSubmittedPass
-                HeartsPhase.PLAYING -> state.currentSeat == seatIdx && heldCompletedTrick == null
+                HeartsPhase.PASSING -> !player.hasSubmittedPassFor(state.passCardCount)
+                HeartsPhase.PLAYING -> state.currentSeat == seatIdx && heldCompletedTrick == null && passSwapAnimation == null
                 HeartsPhase.MOON_DECISION -> state.moonShooterSeat == seatIdx
                 else -> false
             }
@@ -601,7 +636,7 @@ fun HeartsRoundTableStage(
                 stageH = stageH,
                 deckSkin = deckSkin,
                 seatIndex = seatIdx,
-                compact = isCompact,
+                compact = isCompact || denseSeats,
                 zOrder = 12f,
             )
 
@@ -617,9 +652,11 @@ fun HeartsRoundTableStage(
                     isActiveTurn = isActiveTurn,
                     isTrickWinner = isTrickWinner,
                     isPassingPhase = state.phase == HeartsPhase.PASSING,
+                    requiredPassCount = state.passCardCount,
                     jackBonusEnabled = state.rules.jackOfDiamondsBonus,
                     strings = strings,
                     compact = isCompact || seatCount >= 5,
+                    ultraCompact = ultraCompactSeats,
                     verticalSideLayout = pt.isSideSeat,
                 )
             }
@@ -667,15 +704,81 @@ fun HeartsRoundTableStage(
             }
         }
 
-        // 2. Center Open-Carpet Trick Arena with human-like curved toss + staggered curved winner sweep
+        // 1c. Cancelling Hearts Withheld Kitty Pile Badge (accumulated all-cancelled tricks waiting for next winner)
+        if (state.withheldCards.isNotEmpty()) {
+            val kittyHearts = state.withheldCards.count { it.isHeart }
+            val kittyQueens = state.withheldCards.count { it.isQueenOfSpades }
+            val kittyJacks = if (state.rules.jackOfDiamondsBonus) state.withheldCards.count { it.isJackOfDiamonds } else 0
+            val kittySummary = buildList {
+                if (kittyHearts > 0) add("♥${strings.digits(kittyHearts)}")
+                if (kittyQueens > 0) add(if (kittyQueens > 1) "${strings.digits(kittyQueens)}×Q♠" else "Q♠")
+                if (kittyJacks > 0) add(if (kittyJacks > 1) "${strings.digits(kittyJacks)}×J♦" else "J♦")
+            }.joinToString(" ")
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = HeartsPalette.HeartsBrokenBg.copy(alpha = 0.94f),
+                border = BorderStroke(1.4.dp, ShelemPalette.FiligreeGoldBright),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 4.dp)
+                    .zIndex(30f)
+                    .testTag("hearts_withheld_kitty_badge"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 24.dp, height = 32.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(HeartsPalette.DockGlassBg)
+                            .border(1.dp, ShelemPalette.FiligreeGoldBright, RoundedCornerShape(5.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = strings.digits(state.withheldCards.size),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black, fontSize = 11.sp),
+                            color = ShelemPalette.FiligreeGoldBright,
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "${strings.withheldKittyTitle} (${strings.digits(state.withheldTrickCount)})",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
+                            color = IvoryCardSurface,
+                            maxLines = 1,
+                        )
+                        if (kittySummary.isNotEmpty()) {
+                            Text(
+                                text = kittySummary,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
+                                color = HeartsPalette.PassSelectGold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Center Open-Carpet Trick Arena with human-like curved toss + cancellation badges + winner/kitty sweep
         if (displayedPlays.isNotEmpty()) {
             val winnerRel = trickWinnerSeat?.let { (it - viewerSeat + seatCount) % seatCount }
             val winnerPoint = winnerRel?.let { geometry.seats.getOrNull(it) }
+            val cancelledIndices = remember(displayedTrick, state.isCancelling) {
+                displayedTrick?.cancelledIndices(state.isCancelling).orEmpty()
+            }
+            val sweepToCenterKitty = heldCompletedTrick?.wasAllCancelled == true && heldCompletedTrick.winnerSeat == null
 
             displayedPlays.forEachIndexed { playOrder, play ->
                 val rel = (play.seat - viewerSeat + seatCount) % seatCount
                 val seatPoint = geometry.seats.getOrElse(rel) { geometry.seats.first() }
-                val isWinnerCard = trickWinnerSeat == play.seat && heldCompletedTrick != null
+                val isCancelled = playOrder in cancelledIndices
+                val isWinnerCard = !isCancelled && trickWinnerSeat == play.seat && heldCompletedTrick != null
                 key("hearts_trick_${displayedTrick?.index}_${play.card.id}") {
                     HeartsThrownTrickCard(
                         play = play,
@@ -685,41 +788,126 @@ fun HeartsRoundTableStage(
                         centerX = geometry.cx,
                         centerY = geometry.cy,
                         sweepActive = trickSweepActive && heldCompletedTrick != null,
+                        sweepToCenter = sweepToCenterKitty,
                         cardW = trickCardW,
                         cardH = trickCardH,
                         cardWPx = cardWPx,
                         cardHPx = cardHPx,
                         zOrder = if (isWinnerCard) 28f else 18f + playOrder,
                         isWinnerCard = isWinnerCard,
+                        isCancelled = isCancelled,
+                        cancelledLabel = strings.cancelledBadge,
                         deckSkin = deckSkin,
                         isPersian = strings.isPersian,
-                        compact = isCompact,
+                        compact = isCompact || denseSeats,
                     )
                 }
             }
         } else if (state.phase == HeartsPhase.PASSING) {
-            // Subtle centered directional emblem on the open ruby carpet during Pass phase
+            // Centered directional emblem + live per-seat readiness dots on the open ruby carpet during Pass phase
             val passDir = state.passDirection
-            val submittedCount = state.players.count { it.hasSubmittedPass }
+            val requiredPass = state.passCardCount
+            val submittedCount = state.players.count { it.hasSubmittedPassFor(requiredPass) }
+            val readyPulse = rememberInfiniteTransition(label = "hearts_pass_badge_pulse")
+            val arrowScale by readyPulse.animateFloat(
+                initialValue = 0.94f,
+                targetValue = 1.08f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(860, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "hearts_pass_arrow_scale",
+            )
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = HeartsPalette.DockGlassBg,
-                border = BorderStroke(1.2.dp, HeartsPalette.PassSelectGold.copy(alpha = 0.72f)),
+                border = BorderStroke(1.3.dp, HeartsPalette.PassSelectGold.copy(alpha = 0.80f)),
+                shadowElevation = 8.dp,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .zIndex(14f)
                     .testTag("hearts_passing_center_badge"),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Text(
-                        text = "${passDir.arrow}  ${strings.passLabel(passDir)}",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                        color = HeartsPalette.PassSelectGold,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = passDir.arrow,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                            color = HeartsPalette.PassSelectGold,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = arrowScale
+                                scaleY = arrowScale
+                            },
+                        )
+                        Text(
+                            text = strings.passLabel(passDir),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                            color = HeartsPalette.PassSelectGold,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = HeartsPalette.HudPillChip,
+                            border = BorderStroke(0.9.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.65f)),
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) {
+                                    "${strings.digits(requiredPass)} کارت"
+                                } else {
+                                    "$requiredPass cards"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Black),
+                                color = ShelemPalette.FiligreeGoldBright,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+
+                    // Per-seat readiness indicator pips (emerald check = ready, pulsing gold = choosing)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.testTag("hearts_pass_ready_dots"),
+                    ) {
+                        for (rel in 0 until seatCount) {
+                            val sIdx = (viewerSeat + rel) % seatCount
+                            val isReady = state.playerAt(sIdx)?.hasSubmittedPassFor(requiredPass) == true
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isReady) 11.dp else 9.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isReady) {
+                                            HeartsPalette.CleanHandEmerald
+                                        } else {
+                                            HeartsPalette.PassSelectGold.copy(alpha = 0.28f)
+                                        },
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isReady) IvoryCardSurface.copy(alpha = 0.9f) else HeartsPalette.PassSelectGold,
+                                        shape = CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isReady) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = HeartsPalette.RubyCarpetBase,
+                                        modifier = Modifier.size(7.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Text(
                         text = if (strings.isPersian) {
                             "${strings.digits(submittedCount)} از ${strings.digits(seatCount)} بازیکن آماده"
@@ -727,10 +915,25 @@ fun HeartsRoundTableStage(
                             "$submittedCount / $seatCount players ready"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = IvoryCardSurface.copy(alpha = 0.88f),
+                        color = IvoryCardSurface.copy(alpha = 0.9f),
                     )
                 }
             }
+        }
+
+        // 2b. Simultaneous Curved Pass-Swap Flight Overlay across the crimson carpet
+        if (passSwapAnimation != null) {
+            HeartsPassSwapFlightOverlay(
+                animation = passSwapAnimation,
+                viewerSeat = viewerSeat,
+                geometry = geometry,
+                deckSkin = deckSkin,
+                strings = strings,
+                compact = isCompact || denseSeats,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(34f),
+            )
         }
 
         // 3. Dramatic Cue Banner (Hearts Broken / Queen of Spades / Jack of Diamonds / Shoot the Moon / Tie-Breaker)
@@ -750,6 +953,127 @@ fun HeartsRoundTableStage(
 }
 
 @Composable
+private fun HeartsPassSwapFlightOverlay(
+    animation: HeartsPassSwapAnimation,
+    viewerSeat: Int,
+    geometry: CompactEdgeTableGeometry,
+    deckSkin: ShelemDeckSkin,
+    strings: HeartsStringBundle,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val progress = remember(animation.token) { Animatable(0f) }
+    LaunchedEffect(animation.token) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+        )
+    }
+
+    val p = progress.value
+    val seatCount = animation.seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS, geometry.seats.size)
+    val packetCardW = if (compact) 24.dp else 30.dp
+    val packetCardH = if (compact) 34.dp else 42.dp
+    val density = LocalDensity.current
+    val halfW = with(density) { (packetCardW + 10.dp).toPx() / 2f }
+    val halfH = with(density) { (packetCardH + 6.dp).toPx() / 2f }
+    val visibleStackCount = animation.cardCount.coerceIn(2, 4)
+
+    Box(
+        modifier = modifier.testTag("hearts_pass_swap_flight"),
+    ) {
+        for (senderRel in 0 until seatCount) {
+            val senderSeat = (viewerSeat + senderRel) % seatCount
+            val recipientSeat = animation.direction.recipientSeat(senderSeat, seatCount)
+            if (recipientSeat == senderSeat) continue
+            val recipientRel = (recipientSeat - viewerSeat + seatCount) % seatCount
+            val fromPt = geometry.seats.getOrNull(senderRel) ?: continue
+            val toPt = geometry.seats.getOrNull(recipientRel) ?: continue
+
+            val startX = fromPt.handAnchorX
+            val startY = fromPt.handAnchorY
+            val endX = toPt.handAnchorX
+            val endY = toPt.handAnchorY
+
+            // Pull quadratic Bézier control point gracefully toward the table center for sweeping curved arcs
+            val midX = (startX + endX) * 0.5f
+            val midY = (startY + endY) * 0.5f
+            val pull = if (animation.direction == HeartsPassDirection.ACROSS) 0.25f else 0.52f
+            val ctrlX = midX + (geometry.cx - midX) * pull
+            val ctrlY = midY + (geometry.cy - midY) * pull
+
+            // Slight stagger per seat so packets flow like a coordinated wave across the felt
+            val seatOffset = (senderRel.toFloat() / seatCount.coerceAtLeast(1)) * 0.14f
+            val t = ((p - seatOffset) / (1f - seatOffset)).coerceIn(0f, 1f)
+            val inv = 1f - t
+            val curX = inv * inv * startX + 2f * inv * t * ctrlX + t * t * endX
+            val curY = inv * inv * startY + 2f * inv * t * ctrlY + t * t * endY
+
+            val arcPeak = sin(t * PI.toFloat())
+            val scale = 0.86f + 0.28f * arcPeak
+            val spinDeg = (if (animation.direction == HeartsPassDirection.RIGHT) -1f else 1f) * (16f * arcPeak)
+            val packetAlpha = when {
+                t < 0.08f -> (t / 0.08f).coerceIn(0f, 1f)
+                t > 0.86f -> ((1f - t) / 0.14f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        translationX = curX - halfW
+                        translationY = curY - halfH
+                        rotationZ = spinDeg
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = packetAlpha
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier.size(width = packetCardW + 10.dp, height = packetCardH + 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    for (idx in 0 until visibleStackCount) {
+                        val centerOffset = idx - (visibleStackCount - 1) / 2f
+                        ShelemCardBack(
+                            deckSkin = deckSkin,
+                            width = packetCardW,
+                            height = packetCardH,
+                            modifier = Modifier.graphicsLayer {
+                                translationX = centerOffset * 4.5f
+                                translationY = abs(centerOffset) * 1.4f
+                                rotationZ = centerOffset * 7f
+                            },
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = ShelemPalette.FiligreeGoldBright,
+                        border = BorderStroke(1.dp, HeartsPalette.RubyCarpetBase),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(16.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = strings.digits(animation.cardCount),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                ),
+                                color = HeartsPalette.RubyCarpetBase,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeartsThrownTrickCard(
     play: HeartsPlay,
     playOrder: Int,
@@ -758,12 +1082,15 @@ private fun HeartsThrownTrickCard(
     centerX: Float,
     centerY: Float,
     sweepActive: Boolean,
+    sweepToCenter: Boolean,
     cardW: Dp,
     cardH: Dp,
     cardWPx: Float,
     cardHPx: Float,
     zOrder: Float,
     isWinnerCard: Boolean,
+    isCancelled: Boolean,
+    cancelledLabel: String,
     deckSkin: ShelemDeckSkin,
     isPersian: Boolean,
     compact: Boolean,
@@ -780,7 +1107,7 @@ private fun HeartsThrownTrickCard(
 
     LaunchedEffect(sweepActive) {
         if (sweepActive) {
-            delay(playOrder * 28L)
+            delay(playOrder * 24L)
             sweepProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 300, easing = HumanCardSweepEasing),
@@ -814,8 +1141,8 @@ private fun HeartsThrownTrickCard(
                     computeCurvedSweepPose(
                         fromX = tossPose.x,
                         fromY = tossPose.y,
-                        targetX = winnerPoint?.handAnchorX ?: seatPoint.cardLandingX,
-                        targetY = winnerPoint?.handAnchorY ?: seatPoint.cardLandingY,
+                        targetX = if (sweepToCenter) centerX else (winnerPoint?.handAnchorX ?: seatPoint.cardLandingX),
+                        targetY = if (sweepToCenter) centerY else (winnerPoint?.handAnchorY ?: seatPoint.cardLandingY),
                         centerX = centerX,
                         centerY = centerY,
                         sweepProgress = sp,
@@ -834,15 +1161,49 @@ private fun HeartsThrownTrickCard(
             }
             .testTag("hearts_trick_card_${play.seat}"),
     ) {
-        ShelemPlayingCard(
-            card = play.card.toRenderCard(),
-            deckSkin = deckSkin,
-            isPersian = isPersian,
-            width = cardW,
-            height = cardH,
-            isHighlighted = isWinnerCard,
-            compact = compact,
-        )
+        Box(contentAlignment = Alignment.Center) {
+            ShelemPlayingCard(
+                card = play.card.toRenderCard(),
+                deckSkin = deckSkin,
+                isPersian = isPersian,
+                width = cardW,
+                height = cardH,
+                isHighlighted = isWinnerCard,
+                compact = compact,
+            )
+            if (isCancelled) {
+                Box(
+                    modifier = Modifier
+                        .size(width = cardW, height = cardH)
+                        .clip(RoundedCornerShape(if (compact) 7.dp else 9.dp))
+                        .background(HeartsPalette.RubyCarpetBase.copy(alpha = 0.42f))
+                        .border(
+                            width = 1.4.dp,
+                            color = HeartsPalette.HeartsBrokenAccent,
+                            shape = RoundedCornerShape(if (compact) 7.dp else 9.dp),
+                        )
+                        .testTag("hearts_cancelled_card_${play.card.id}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = HeartsPalette.HeartsBrokenBg.copy(alpha = 0.94f),
+                        border = BorderStroke(0.9.dp, ShelemPalette.FiligreeGoldBright),
+                    ) {
+                        Text(
+                            text = cancelledLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = if (compact) 7.5.sp else 9.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                            color = ShelemPalette.FiligreeGoldBright,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -852,9 +1213,11 @@ private fun HeartsSeatMedallion(
     isActiveTurn: Boolean,
     isTrickWinner: Boolean,
     isPassingPhase: Boolean,
+    requiredPassCount: Int = HeartsMatchState.PASS_CARD_COUNT,
     jackBonusEnabled: Boolean,
     strings: HeartsStringBundle,
     compact: Boolean,
+    ultraCompact: Boolean = false,
     verticalSideLayout: Boolean,
 ) {
     val pulseTransition = rememberInfiniteTransition(label = "hearts_seat_pulse")
@@ -868,22 +1231,27 @@ private fun HeartsSeatMedallion(
         label = "hearts_seat_border_alpha",
     )
 
+    val isPassReady = isPassingPhase && player.hasSubmittedPassFor(requiredPassCount)
     val borderColor = when {
         isTrickWinner -> ShelemPalette.LegalGlowGold
+        isPassReady -> HeartsPalette.CleanHandEmerald
         isActiveTurn -> HeartsPalette.PassSelectGold.copy(alpha = pulseAlpha)
         else -> HeartsPalette.HudPillBorder.copy(alpha = 0.55f)
     }
 
+    val queenCount = player.effectiveQueenCount
+    val jackCount = player.effectiveJackCount
+
     val statusText: String
     val statusColor = when {
-        isPassingPhase -> if (player.hasSubmittedPass) HeartsPalette.CleanHandEmerald else HeartsPalette.PassSelectGold
-        player.capturedQueenOfSpades -> HeartsPalette.QueenSpadesAccent
+        isPassingPhase -> if (isPassReady) HeartsPalette.CleanHandEmerald else HeartsPalette.PassSelectGold
+        queenCount > 0 -> HeartsPalette.QueenSpadesAccent
         player.capturedHeartsCount > 0 -> HeartsPalette.HeartsBrokenAccent
-        jackBonusEnabled && player.capturedJackOfDiamonds -> HeartsPalette.JackDiamondsAccent
+        jackBonusEnabled && jackCount > 0 -> HeartsPalette.JackDiamondsAccent
         else -> ShelemPalette.FiligreeGoldBright
     }
     statusText = if (isPassingPhase) {
-        if (player.hasSubmittedPass) {
+        if (isPassReady) {
             if (strings.isPersian) "✓ آماده" else "✓ Ready"
         } else {
             if (strings.isPersian) "پاس..." else "Pass..."
@@ -893,41 +1261,68 @@ private fun HeartsSeatMedallion(
             append(strings.digits(player.totalScore))
             val tags = buildList {
                 if (player.capturedHeartsCount > 0) add("♥${strings.digits(player.capturedHeartsCount)}")
-                if (player.capturedQueenOfSpades) add("Q♠")
-                if (jackBonusEnabled && player.capturedJackOfDiamonds) add("J♦")
+                if (queenCount > 0) add(if (queenCount > 1) "${strings.digits(queenCount)}Q♠" else "Q♠")
+                if (jackBonusEnabled && jackCount > 0) add(if (jackCount > 1) "${strings.digits(jackCount)}J♦" else "J♦")
             }
             if (tags.isNotEmpty()) {
-                append(" · ")
+                append("·")
                 append(tags.joinToString(""))
             } else if (player.roundPenaltyPoints != 0) {
-                append(" (${strings.signedPoints(player.roundPenaltyPoints)})")
+                append("(${strings.signedPoints(player.roundPenaltyPoints)})")
             }
         }
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(if (ultraCompact) 9.dp else 12.dp),
         color = if (isActiveTurn || isTrickWinner) HeartsPalette.SeatCardActive else HeartsPalette.SeatCardIdle,
-        border = BorderStroke(if (isActiveTurn || isTrickWinner) 1.6.dp else 1.dp, borderColor),
-        shadowElevation = if (isActiveTurn || isTrickWinner) 7.dp else 2.dp,
+        border = BorderStroke(if (isActiveTurn || isTrickWinner || isPassReady) 1.5.dp else 0.9.dp, borderColor),
+        shadowElevation = if (isActiveTurn || isTrickWinner) 6.dp else 2.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("hearts_seat_plaque_${player.seat}"),
     ) {
         if (verticalSideLayout) {
             Column(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (ultraCompact) 2.5.dp else 4.dp,
+                    vertical = if (ultraCompact) 2.5.dp else 4.dp,
+                ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(if (ultraCompact) 1.dp else 2.dp),
             ) {
                 Box(contentAlignment = Alignment.BottomEnd) {
                     PixelAvatarMedallion(
                         avatarId = player.avatarId,
-                        ringColor = if (isActiveTurn || isTrickWinner) HeartsPalette.PassSelectGold else ShelemPalette.FiligreeGold,
-                        size = if (compact) 23.dp else 27.dp,
-                        isActive = isActiveTurn || isTrickWinner,
+                        ringColor = when {
+                            isPassReady -> HeartsPalette.CleanHandEmerald
+                            isActiveTurn || isTrickWinner -> HeartsPalette.PassSelectGold
+                            else -> ShelemPalette.FiligreeGold
+                        },
+                        size = when {
+                            ultraCompact -> 19.dp
+                            compact -> 23.dp
+                            else -> 27.dp
+                        },
+                        isActive = isActiveTurn || isTrickWinner || isPassReady,
                     )
-                    if (player.effectiveIsBot) {
+                    if (isPassReady) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (ultraCompact) 10.dp else 12.dp)
+                                .clip(CircleShape)
+                                .background(HeartsPalette.CleanHandEmerald)
+                                .border(0.8.dp, HeartsPalette.RubyCarpetBase, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = HeartsPalette.RubyCarpetBase,
+                                modifier = Modifier.size(if (ultraCompact) 6.dp else 8.dp),
+                            )
+                        }
+                    } else if (player.effectiveIsBot && !ultraCompact) {
                         Box(
                             modifier = Modifier
                                 .size(12.dp)
@@ -949,7 +1344,11 @@ private fun HeartsSeatMedallion(
                     text = player.name,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = if (compact) 9.sp else 9.5.sp,
+                        fontSize = when {
+                            ultraCompact -> 8.sp
+                            compact -> 9.sp
+                            else -> 9.5.sp
+                        },
                     ),
                     color = IvoryCardSurface,
                     maxLines = 1,
@@ -959,7 +1358,7 @@ private fun HeartsSeatMedallion(
                 Text(
                     text = statusText,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 8.5.sp,
+                        fontSize = if (ultraCompact) 7.5.sp else 8.5.sp,
                         fontWeight = FontWeight.Black,
                     ),
                     color = statusColor,
@@ -970,19 +1369,49 @@ private fun HeartsSeatMedallion(
             }
         } else {
             Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (ultraCompact) 4.dp else 6.dp,
+                    vertical = if (ultraCompact) 2.5.dp else 4.dp,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (ultraCompact) 3.dp else 5.dp),
             ) {
-                PixelAvatarMedallion(
-                    avatarId = player.avatarId,
-                    ringColor = if (isActiveTurn || isTrickWinner) HeartsPalette.PassSelectGold else ShelemPalette.FiligreeGold,
-                    size = if (compact) 24.dp else 28.dp,
-                    isActive = isActiveTurn || isTrickWinner,
-                )
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    PixelAvatarMedallion(
+                        avatarId = player.avatarId,
+                        ringColor = when {
+                            isPassReady -> HeartsPalette.CleanHandEmerald
+                            isActiveTurn || isTrickWinner -> HeartsPalette.PassSelectGold
+                            else -> ShelemPalette.FiligreeGold
+                        },
+                        size = when {
+                            ultraCompact -> 19.dp
+                            compact -> 24.dp
+                            else -> 28.dp
+                        },
+                        isActive = isActiveTurn || isTrickWinner || isPassReady,
+                    )
+                    if (isPassReady) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (ultraCompact) 10.dp else 12.dp)
+                                .clip(CircleShape)
+                                .background(HeartsPalette.CleanHandEmerald)
+                                .border(0.8.dp, HeartsPalette.RubyCarpetBase, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = HeartsPalette.RubyCarpetBase,
+                                modifier = Modifier.size(if (ultraCompact) 6.dp else 8.dp),
+                            )
+                        }
+                    }
+                }
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.5.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -992,14 +1421,18 @@ private fun HeartsSeatMedallion(
                             text = player.name,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = if (compact) 9.5.sp else 10.sp,
+                                fontSize = when {
+                                    ultraCompact -> 8.sp
+                                    compact -> 9.5.sp
+                                    else -> 10.sp
+                                },
                             ),
                             color = IvoryCardSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (player.effectiveIsBot) {
+                        if (player.effectiveIsBot && !ultraCompact) {
                             Icon(
                                 imageVector = Icons.Default.SmartToy,
                                 contentDescription = null,
@@ -1011,7 +1444,7 @@ private fun HeartsSeatMedallion(
                     Text(
                         text = statusText,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.5.sp,
+                            fontSize = if (ultraCompact) 7.5.sp else 8.5.sp,
                             fontWeight = FontWeight.Black,
                         ),
                         color = statusColor,
@@ -1040,30 +1473,52 @@ private fun HeartsDramaticCueBanner(
             "♥ ${strings.heartsBroken}",
             if (strings.isPersian) "از این پس می‌توان خال دل را شروع کرد" else "Hearts may now be led on any trick",
         )
-        HeartsDramaticCueKind.QUEEN_OF_SPADES -> Quadruple(
-            HeartsPalette.QueenSpadesBg,
-            HeartsPalette.QueenSpadesAccent,
-            "Q♠ ${strings.queenOfSpades}",
-            if (strings.isPersian) "$actorName بی‌بی پیک (۱۳+ امتیاز) را گرفت!" else "$actorName took the Queen of Spades (+13)!",
-        )
-        HeartsDramaticCueKind.JACK_OF_DIAMONDS -> Quadruple(
-            HeartsPalette.JackDiamondsBg,
-            HeartsPalette.JackDiamondsAccent,
-            "J♦ ${strings.jackOfDiamonds}",
-            if (strings.isPersian) "$actorName سرباز خشت (۱۰− امتیاز) را برد!" else "$actorName captured the Jack of Diamonds (-10)!",
-        )
-        HeartsDramaticCueKind.SHOOT_THE_MOON -> Quadruple(
-            HeartsPalette.MoonShootBg,
-            HeartsPalette.MoonShootAccent,
-            "☾ ${strings.shootTheMoon}",
-            if (strings.isPersian) "$actorName تمام ۲۶ امتیاز جریمه را تسخیر کرد!" else "$actorName swept all 26 penalty points!",
-        )
+        HeartsDramaticCueKind.QUEEN_OF_SPADES -> {
+            val pts = if (cue.detailValue > 0) cue.detailValue else 13
+            Quadruple(
+                HeartsPalette.QueenSpadesBg,
+                HeartsPalette.QueenSpadesAccent,
+                "Q♠ ${strings.queenOfSpades}",
+                if (strings.isPersian) "$actorName بی‌بی پیک (${strings.digits(pts)}+ امتیاز) را گرفت!" else "$actorName took the Queen of Spades (+$pts)!",
+            )
+        }
+        HeartsDramaticCueKind.JACK_OF_DIAMONDS -> {
+            val pts = if (cue.detailValue < 0) -cue.detailValue else 10
+            Quadruple(
+                HeartsPalette.JackDiamondsBg,
+                HeartsPalette.JackDiamondsAccent,
+                "J♦ ${strings.jackOfDiamonds}",
+                if (strings.isPersian) "$actorName سرباز خشت (${strings.digits(pts)}− امتیاز) را برد!" else "$actorName captured the Jack of Diamonds (-$pts)!",
+            )
+        }
+        HeartsDramaticCueKind.SHOOT_THE_MOON -> {
+            val pts = if (cue.detailValue > 0) cue.detailValue else state.rules.moonPoints
+            Quadruple(
+                HeartsPalette.MoonShootBg,
+                HeartsPalette.MoonShootAccent,
+                "☾ ${strings.shootTheMoon}",
+                if (strings.isPersian) "$actorName تمام ${strings.digits(pts)} امتیاز جریمه را تسخیر کرد!" else "$actorName swept all $pts penalty points!",
+            )
+        }
         HeartsDramaticCueKind.TIE_BREAKER -> Quadruple(
             HeartsPalette.MoonShootBg,
             ShelemPalette.FiligreeGoldBright,
             strings.tieBreaker,
             if (strings.isPersian) "تساوی در کمترین امتیاز — یک دست اضافه!" else "Tied for lowest score — extra tie-breaker hand!",
         )
+        HeartsDramaticCueKind.TRICK_CANCELLED -> {
+            val count = cue.detailValue.coerceAtLeast(state.withheldCards.size)
+            Quadruple(
+                HeartsPalette.HeartsBrokenBg,
+                ShelemPalette.FiligreeGoldBright,
+                "✕ ${strings.trickCancelled}",
+                if (strings.isPersian) {
+                    "${strings.digits(count)} کارت در بانک معوق ماند · $actorName دوباره شروع می‌کند"
+                } else {
+                    "$count cards held in Kitty · $actorName leads again"
+                },
+            )
+        }
     }
 
     Surface(
@@ -1124,11 +1579,21 @@ fun HeartsFloatingActionDock(
 
     when {
         state.phase == HeartsPhase.PASSING -> {
-            val alreadySubmitted = viewerPlayer?.hasSubmittedPass == true
+            val requiredPass = state.passCardCount
+            val alreadySubmitted = viewerPlayer?.hasSubmittedPassFor(requiredPass) == true
+            val recipientSeat = state.passDirection.recipientSeat(viewerSeat, state.seatCount)
+            val recipientName = state.playerAt(recipientSeat)?.name
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = HeartsPalette.DockGlassBg,
-                border = BorderStroke(1.3.dp, HeartsPalette.PassSelectGold.copy(alpha = 0.85f)),
+                border = BorderStroke(
+                    width = 1.3.dp,
+                    color = if (alreadySubmitted) {
+                        HeartsPalette.CleanHandEmerald.copy(alpha = 0.85f)
+                    } else {
+                        HeartsPalette.PassSelectGold.copy(alpha = 0.85f)
+                    },
+                ),
                 shadowElevation = 8.dp,
                 modifier = modifier
                     .fillMaxWidth()
@@ -1167,14 +1632,39 @@ fun HeartsFloatingActionDock(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(
-                                text = strings.passInstruction(state.passDirection, selectedPassCount),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = HeartsPalette.PassSelectGold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Column(
                                 modifier = Modifier.weight(1f),
-                            )
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = strings.passRecipientLabel(state.passDirection, recipientName),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = HeartsPalette.PassSelectGold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.testTag("hearts_pass_selection_pips"),
+                                ) {
+                                    for (slot in 0 until requiredPass) {
+                                        val filled = slot < selectedPassCount
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = if (filled) 18.dp else 12.dp, height = 6.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(
+                                                    if (filled) {
+                                                        ShelemPalette.FiligreeGoldBright
+                                                    } else {
+                                                        IvoryCardSurface.copy(alpha = 0.24f)
+                                                    },
+                                                ),
+                                        )
+                                    }
+                                }
+                            }
                             if (selectedPassCount > 0) {
                                 OutlinedButton(
                                     onClick = {
@@ -1200,7 +1690,7 @@ fun HeartsFloatingActionDock(
                                 haptics.cardTap()
                                 onConfirmPass()
                             },
-                            enabled = selectedPassCount == HeartsMatchState.PASS_CARD_COUNT,
+                            enabled = selectedPassCount == requiredPass,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ShelemPalette.FiligreeGold,
                                 contentColor = HeartsPalette.RubyCarpetBase,
@@ -1215,7 +1705,7 @@ fun HeartsFloatingActionDock(
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "${strings.passCardsButton} (${strings.digits(selectedPassCount)}/${strings.digits(3)})",
+                                text = "${strings.passCardsButtonFor(requiredPass)} (${strings.digits(selectedPassCount)}/${strings.digits(requiredPass)})",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                             )
                         }
@@ -1226,6 +1716,7 @@ fun HeartsFloatingActionDock(
 
         state.phase == HeartsPhase.MOON_DECISION -> {
             val shooter = state.playerAt(state.moonShooterSeat)
+            val moonPts = state.rules.moonPoints
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = HeartsPalette.MoonShootBg,
@@ -1259,8 +1750,11 @@ fun HeartsFloatingActionDock(
                             )
                             Text(
                                 text = if (canAct) {
-                                    if (strings.isPersian) "همه ۲۶ امتیاز جریمه را گرفتید! پاداش خود را انتخاب کنید:"
-                                    else "You captured all 26 penalty points! Choose your reward:"
+                                    if (strings.isPersian) {
+                                        "همه ${strings.digits(moonPts)} امتیاز جریمه را گرفتید! پاداش خود را انتخاب کنید:"
+                                    } else {
+                                        "You captured all $moonPts penalty points! Choose your reward:"
+                                    }
                                 } else {
                                     if (strings.isPersian) "${shooter?.name ?: ""} ماه را تسخیر کرد و در حال انتخاب است..."
                                     else "${shooter?.name ?: "Player"} shot the Moon and is choosing..."
@@ -1293,12 +1787,12 @@ fun HeartsFloatingActionDock(
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text = strings.moonAddRivalsTitle,
+                                        text = strings.moonAddRivalsTitleFor(moonPts),
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                                         maxLines = 1,
                                     )
                                     Text(
-                                        text = strings.moonAddRivalsSub,
+                                        text = strings.moonAddRivalsSubFor(moonPts),
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                         color = IvoryCardSurface.copy(alpha = 0.82f),
                                         maxLines = 1,
@@ -1323,12 +1817,12 @@ fun HeartsFloatingActionDock(
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text = strings.moonSubSelfTitle,
+                                        text = strings.moonSubSelfTitleFor(moonPts),
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                                         maxLines = 1,
                                     )
                                     Text(
-                                        text = strings.moonSubSelfSub,
+                                        text = strings.moonSubSelfSubFor(moonPts),
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                         color = HeartsPalette.RubyCarpetBase.copy(alpha = 0.85f),
                                         maxLines = 1,
