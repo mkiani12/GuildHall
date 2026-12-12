@@ -78,6 +78,11 @@ class DowFoodPhaseAndSearchNoiseTest {
         assertEquals(0, fedReport.starvationMoraleLost)
         assertEquals(1, fedOutcome.state.colony.food)
         assertEquals(0, fedOutcome.state.colony.starvation)
+        // Presentation checkpoints preserve the food step before the next round starts.
+        assertEquals(fedReport.completedSteps, fedReport.frames.size)
+        assertEquals(1, fedReport.frames.first().colony.food)
+        assertEquals(DowPhase.COLONY_PHASE, fedReport.frames.first().phaseEnum())
+        assertEquals(fedOutcome.state, fedReport.frames.last())
 
         // 2) Insufficient food (1 < 3): triggers starvation token #1 and -1 morale penalty
         val starvingState = fiveMouthsState.copy(

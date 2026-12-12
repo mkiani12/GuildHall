@@ -87,71 +87,74 @@ fun DowBotActionTicker(
                 .widthIn(max = 340.dp)
                 .testTag("dow_bot_action_ticker"),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    modifier = Modifier.size(30.dp),
-                    contentAlignment = Alignment.Center,
+            Column {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = ImperialJade.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, ImperialJade),
-                        modifier = Modifier.size(28.dp),
+                    Box(
+                        modifier = Modifier.size(30.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = strings.t("Done", "انجام شد"),
-                                tint = ImperialJade,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .testTag("dow_bot_action_tick_icon"),
+                        Surface(
+                            shape = CircleShape,
+                            color = ImperialJade.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, ImperialJade),
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = strings.t("Done", "انجام شد"),
+                                    tint = ImperialJade,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .testTag("dow_bot_action_tick_icon"),
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Text(
+                            text = "${notice.playerName} · ${strings.t(notice.labelEn, notice.labelFa)}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = DeadOfWinterPalette.WeatheredInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val detail = strings.t(notice.detailEn, notice.detailFa)
+                        if (detail.isNotBlank()) {
+                            Text(
+                                text = detail,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = DeadOfWinterPalette.WeatheredInkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (queuedCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = DeadOfWinterPalette.CrossroadsHeaderAmber.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, DeadOfWinterPalette.CrossroadsHeaderAmber),
+                        ) {
+                            Text(
+                                text = strings.t("+$queuedCount", "+${strings.digit(queuedCount)}"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                             )
                         }
                     }
                 }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    Text(
-                        text = "${notice.playerName} · ${strings.t(notice.labelEn, notice.labelFa)}",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = DeadOfWinterPalette.WeatheredInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val detail = strings.t(notice.detailEn, notice.detailFa)
-                    if (detail.isNotBlank()) {
-                        Text(
-                            text = detail,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = DeadOfWinterPalette.WeatheredInkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                if (queuedCount > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = DeadOfWinterPalette.CrossroadsHeaderAmber.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, DeadOfWinterPalette.CrossroadsHeaderAmber),
-                    ) {
-                        Text(
-                            text = strings.t("+$queuedCount", "+${strings.digit(queuedCount)}"),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                            color = DeadOfWinterPalette.CrossroadsHeaderAmber,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
-                }
+                DowBotActionVignette(notice, strings)
             }
         }
     }

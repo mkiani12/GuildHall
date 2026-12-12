@@ -794,10 +794,19 @@ data class DowBotActionNotice(
     val labelFa: String,
     val detailEn: String = "",
     val detailFa: String = "",
+    val actionType: String = "",
+    val fromLocationId: String? = null,
+    val toLocationId: String? = null,
+    val zombiesDelta: Int = 0,
+    val survivorCardId: String? = null,
+    val playerColorIndex: Int = 0,
 )
 
 @Immutable
 data class DowColonyReport(
+    val completedSteps: Int = 6,
+    /** Immutable board snapshots after each resolved step; presentation only. */
+    val frames: List<DowGameState> = emptyList(),
     val foodPaid: Int = 0,
     val foodRequired: Int = 0,
     val foodAvailableBefore: Int = 0,

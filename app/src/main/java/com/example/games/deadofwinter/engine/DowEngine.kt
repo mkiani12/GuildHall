@@ -2111,6 +2111,8 @@ object DowEngine {
 
     private fun resolveColonyPhase(state: DowGameState, random: Random): DowActionOutcome {
         var s = state
+        val frames = mutableListOf<DowGameState>()
+        var completedSteps = 1
         val report = mutableListOf<String>()
         var foodPaid = 0
         var starved = false
@@ -2178,7 +2180,7 @@ object DowEngine {
                         zombiesAdded = zombiesAdded,
                         survivorsLost = s.totalSurvivorsLost - survivorsLostBefore,
                         state = s,
-                    ),
+                    ).copy(completedSteps = completedSteps, frames = frames + s),
                 )
             }
         }
@@ -2197,14 +2199,18 @@ object DowEngine {
             }
         }
 
+        frames += s
+        completedSteps = 2
         // 2. Check waste.
         wasteLoss = s.colony.waste.size / 10
         if (wasteLoss > 0) {
             s = changeMorale(s, -wasteLoss, "Waste pile")
             report += "Waste: -$wasteLoss morale."
-            if (s.isOver()) return DowActionOutcome(state = s, gameEnded = true, colonyReport = buildReport(report, foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, false, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost))
+            if (s.isOver()) return DowActionOutcome(state = s, gameEnded = true, colonyReport = buildReport(report, foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, false, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost).copy(completedSteps = completedSteps, frames = frames + s))
         }
 
+        frames += s
+        completedSteps = 3
         // 3. Resolve crisis.
         val crisis = s.currentCrisis()
         if (crisis != null) {
@@ -2286,9 +2292,11 @@ object DowEngine {
                 crisisDiscard = (s.crisisDiscard + crisis.id).takeLast(30),
                 crisisHistory = (s.crisisHistory + crisisRecord).takeLast(30),
             )
-            if (s.isOver()) return DowActionOutcome(state = s, gameEnded = true, colonyReport = buildReport(report, foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, false, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost))
+            if (s.isOver()) return DowActionOutcome(state = s, gameEnded = true, colonyReport = buildReport(report, foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, false, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost).copy(completedSteps = completedSteps, frames = frames + s))
         }
 
+        frames += s
+        completedSteps = 4
         // 4. Add zombies.
         val colonyOccupants = s.survivorsAt(DowBoard.COLONY_ID).size + s.colony.inCareCount()
         var colonyZombies = ceil(colonyOccupants / 2.0).toInt()
@@ -2357,8 +2365,10 @@ object DowEngine {
         }
         zombiesAdded = (s.colony.entranceZombies.sum() + s.locations.values.sumOf { it.zombies + it.specialZombies }) - beforeZombies
         report += "Added $zombiesAdded zombies."
-        if (s.isOver()) return DowActionOutcome(state = s, gameEnded = true, colonyReport = buildReport(report, foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, false, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost))
+        if (s.isOver()) return DowActionOutcome(state = s, gameEnded = true, colonyReport = buildReport(report, foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, false, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost).copy(completedSteps = completedSteps, frames = frames + s))
 
+        frames += s
+        completedSteps = 5
         // 5. Check main objective.
         val main = evaluateMainObjective(s)
         if (main.complete) {
@@ -2366,10 +2376,12 @@ object DowEngine {
             return DowActionOutcome(
                 state = s,
                 gameEnded = true,
-                colonyReport = buildReport(report + "Main objective complete.", foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, main.complete, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost),
+                colonyReport = buildReport(report + "Main objective complete.", foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, main.complete, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost).copy(completedSteps = completedSteps, frames = frames + s),
             )
         }
 
+        frames += s
+        completedSteps = 6
         // 6. Move the round tracker.
         val nextRound = s.round + 1
         if (nextRound > s.maxRounds) {
@@ -2377,7 +2389,7 @@ object DowEngine {
             return DowActionOutcome(
                 state = s,
                 gameEnded = true,
-                colonyReport = buildReport(report + "The round tracker reaches zero.", foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, main.complete, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost),
+                colonyReport = buildReport(report + "The round tracker reaches zero.", foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, main.complete, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost).copy(completedSteps = completedSteps, frames = frames + s),
             )
         }
         val firstPlayerVoteKeepsToken = s.settings.hasVariant(DowVariant.FIRST_PLAYER_VOTE) && s.colony.morale <= 3
@@ -2406,7 +2418,7 @@ object DowEngine {
         return DowActionOutcome(
             state = s,
             newLogEntries = s.log.takeLast(4),
-            colonyReport = buildReport(report, foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, false, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost),
+            colonyReport = buildReport(report, foodPaid, starved, wasteLoss, crisisPoints, crisisPrevented, crisisMoraleDelta, zombiesAdded, s.totalSurvivorsLost - survivorsLostBefore, s, false, foodNeeded, foodAvailableBefore, mouthsToFeed, starvationMoraleLost).copy(completedSteps = completedSteps, frames = frames + s),
         )
     }
 

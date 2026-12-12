@@ -97,7 +97,10 @@ data class DowUiState(
     val abilityDicePickerSurvivorId: String? = null,
     val abilityDicePickerIndices: List<Int> = emptyList(),
     val isBotThinking: Boolean = false,
+    val cinematicEnabled: Boolean = true,
+    val presentationPaused: Boolean = false,
     val colonyReport: DowColonyReport? = null,
+    val colonyReportStep: Int = 0,
     val starvationPenaltyReport: DowColonyReport? = null,
     val crisisBoardOverlayRound: Int? = null,
     val moraleTargetedExilePrompt: DowMoraleTargetAlert? = null,
@@ -181,6 +184,7 @@ object DowBotPacing {
 
 class DowSessionViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val motionPrefs = application.getSharedPreferences("dow_presentation", 0)
     private val prefs = UserPreferencesStore(application)
     private val matchStore = ActiveMatchPersistenceStore(application)
     val nearbyManager = NearbyConnectionsManager.shared(application)
@@ -190,6 +194,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _uiState = MutableStateFlow(
         DowUiState(
+            cinematicEnabled = motionPrefs.getBoolean("cinematic", true),
             passAndPlaySeats = listOf(
                 LobbySeat("dow_local", "Survivor", 0, host = true, avatarId = 0),
                 LobbySeat("dow_local_bot1", "Winter Bot", 1, avatarId = 7, isBot = true, botDifficulty = DowBotDifficulty.MEDIUM.name),
@@ -516,6 +521,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 abilityDicePickerSurvivorId = null,
                 abilityDicePickerIndices = emptyList(),
                 colonyReport = null,
+                colonyReportStep = 0,
+                presentationPaused = false,
                 crisisBoardOverlayRound = if (match.currentCrisisId != null) match.round else null,
                 moraleTargetedExilePrompt = null,
                 lastExileVerdict = null,
@@ -566,24 +573,46 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    fun dismissColonyReport() = _uiState.update { it.copy(colonyReport = null) }
+    fun setCinematicEnabled(enabled: Boolean) {
+        motionPrefs.edit().putBoolean("cinematic", enabled).apply()
+        _uiState.update {
+            it.copy(
+                cinematicEnabled = enabled,
+                actionFocus = null,
+                botActionNotices = emptyList(),
+                botActionNoticeBeatsMs = emptyList(),
+            )
+        }
+        nextBotActionDelayMs = null
+        maybeScheduleBotTurn()
+    }
+
+    fun setPresentationPaused(paused: Boolean) {
+        _uiState.update { it.copy(presentationPaused = paused) }
+    }
+
+    fun setColonyReportStep(step: Int) = _uiState.update {
+        it.copy(colonyReportStep = step.coerceIn(0, (it.colonyReport?.completedSteps ?: 1) - 1))
+    }
+
+    fun dismissColonyReport() = _uiState.update { it.copy(colonyReport = null, colonyReportStep = 0) }
     fun dismissStarvationPenalty() = _uiState.update { it.copy(starvationPenaltyReport = null) }
     fun dismissCrisisBoardOverlay() = _uiState.update { it.copy(crisisBoardOverlayRound = null) }
     fun dismissMoraleExilePrompt() = _uiState.update { it.copy(moraleTargetedExilePrompt = null) }
     fun dismissExileVerdict() = _uiState.update { it.copy(lastExileVerdict = null) }
     fun dismissSearchReveal() = _uiState.update { it.copy(searchReveal = emptyList()) }
 
-    /** Advance the solo-vs-bots action ticker to the next queued bot action. */
+    /** The next board action waits until this exact notice has finished on screen. */
     fun dismissBotActionNotice() = _uiState.update {
         it.copy(
             botActionNotices = it.botActionNotices.drop(1),
             botActionNoticeBeatsMs = it.botActionNoticeBeatsMs.drop(1),
+            actionFocus = null,
         )
     }
 
-    /** Drop every queued narration item; used when a modal takes over the screen. */
     fun clearBotActionNotices() = _uiState.update {
-        it.copy(botActionNotices = emptyList(), botActionNoticeBeatsMs = emptyList())
+        it.copy(botActionNotices = emptyList(), botActionNoticeBeatsMs = emptyList(), actionFocus = null)
     }
 
     fun dismissActionFocus(sequence: Long) = _uiState.update { state ->
@@ -1194,6 +1223,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     private fun sendLocalAction(action: DowAction) {
         val state = _uiState.value
         val match = state.gameState ?: return
+        if (state.colonyReport != null) return
         when (match.modeEnum()) {
             GameMode.PASS_AND_PLAY -> {
                 val outcome = DowEngine.applyAction(match, action)
@@ -1262,13 +1292,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 val waitingHuman = pending.waitingFor.firstOrNull { id -> next.playerById(id)?.isBot == false }
                 if (waitingHuman != null) {
                     viewer = waitingHuman
-                    curtain = waitingHuman
+                    curtain = waitingHuman.takeIf { next.players.count { p -> !p.isBot } > 1 && it != _uiState.value.viewingPlayerId }
                 }
             } else if (previous?.pendingExile != null) {
                 val active = next.activePlayer()
                 if (active != null && !active.isBot) {
                     viewer = active.id
-                    curtain = active.id
+                    curtain = active.id.takeIf { next.players.count { p -> !p.isBot } > 1 && it != _uiState.value.viewingPlayerId }
                 }
             } else if (next.pendingCardRequest != null) {
                 // Pass the device to the human who has to answer the request, then hand it back.
@@ -1281,7 +1311,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 val active = next.activePlayer()
                 if (active != null && !active.isBot) {
                     viewer = active.id
-                    curtain = active.id
+                    curtain = active.id.takeIf { next.players.count { p -> !p.isBot } > 1 && it != _uiState.value.viewingPlayerId }
                 }
             }
         }
@@ -1292,7 +1322,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val soloHumanTable = next.modeEnum() == GameMode.PASS_AND_PLAY &&
             next.players.count { !it.isBot && !it.isEliminated } == 1
         val botActor = sourceAction?.let { action -> next.playerById(action.senderId)?.takeIf { it.isBot } }
-        val botNotice = if (soloHumanTable && botActor != null && sourceAction != null) {
+        val botNotice = if (_uiState.value.cinematicEnabled && soloHumanTable && botActor != null && sourceAction != null) {
             val (labelEn, labelFa) = DowActionFeedback.label(sourceAction.actionType)
             val locationId = sourceAction.locationId
                 ?: sourceAction.destinationId
@@ -1302,6 +1332,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 ?.let { survivor -> DowContent.survivorById(survivor.cardId) }
             DowBotActionNotice(
                 id = ++botNoticeSequence,
+                actionType = sourceAction.actionType,
+                survivorCardId = survivorDef?.id,
+                playerColorIndex = botActor.colorIndex,
+                fromLocationId = previous?.playerById(sourceAction.senderId)?.survivorById(sourceAction.survivorId ?: "")?.locationId,
+                toLocationId = sourceAction.destinationId ?: locationId,
+                zombiesDelta = DowActionFeedback.totalZombies(next) - (previous?.let(DowActionFeedback::totalZombies) ?: DowActionFeedback.totalZombies(next)),
                 playerName = botActor.name,
                 labelEn = labelEn,
                 labelFa = labelFa,
@@ -1333,9 +1369,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         // Skip the focus camera for the viewer's own moves: the board change is already the
         // feedback, and a blocking overlay would eat their next tap. When a Crossroads auto-
         // opens, the modal is the single lead for that moment, so suppress the pulse too.
-        val actedByViewer = sourceAction?.senderId == viewer
+        val actedByViewer = sourceAction?.senderId == viewer && next.playerById(viewer)?.isBot != true
         val focus = if (
-            next.settings.actionFocusEnabled &&
+            _uiState.value.cinematicEnabled && next.settings.actionFocusEnabled &&
             sourceAction != null &&
             !actedByViewer &&
             !(autoCrossroads.changed && next.activeCrossroads != null)
@@ -1369,7 +1405,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 } else {
                     it.botActionNoticeBeatsMs
                 },
-                colonyReport = outcome.colonyReport,
+                colonyReport = outcome.colonyReport ?: it.colonyReport,
+                colonyReportStep = if (outcome.colonyReport != null) 0 else it.colonyReportStep,
                 starvationPenaltyReport = when {
                     next.isOver() -> null
                     outcome.colonyReport?.starved == true -> outcome.colonyReport
@@ -1561,16 +1598,26 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             state.pendingExile?.waitingFor?.any { state.playerById(it)?.isBot == true } == true
         if (!shouldRun) return
         botTurnJob = viewModelScope.launch {
-            _uiState.update { it.copy(isBotThinking = true) }
+            val hadVisibleAction = _uiState.value.botActionNotices.isNotEmpty() || _uiState.value.actionFocus != null
             // Human reading beat: the delay belongs to the bot action that just resolved
             // (plain / board-changing / Crossroads), not a fixed blur. Before the first bot
             // action of a match, start from the base or focus-off fast beat.
-            delay(
-                nextBotActionDelayMs
-                    ?: DowBotPacing.beatMs(actionFocusEnabled = state.settings.actionFocusEnabled),
-            )
+            // Wait for the visible action and any human decision before changing the board.
+            _uiState.first { !DowPresentationGate.blocksBots(it) }
+            _uiState.update { it.copy(isBotThinking = true) }
+            val decisionState = _uiState.value.gameState
+            delay(if (!_uiState.value.cinematicEnabled) 250L else when {
+                decisionState?.pendingExile != null -> 1_800L
+                decisionState?.activeCrossroads != null || decisionState?.activePanic != null -> 2_600L
+                hadVisibleAction -> 220L // The action already had its full on-screen reading beat.
+                else -> nextBotActionDelayMs ?: DowBotPacing.BASE_BEAT_MS
+            })
+            _uiState.first { !DowPresentationGate.blocksBots(it) }
             val latest = _uiState.value.gameState ?: return@launch
-            val action = DowBotAi.chooseNextAction(latest) ?: return@launch
+            val action = DowBotAi.chooseNextAction(latest) ?: run {
+                _uiState.update { it.copy(isBotThinking = false) }
+                return@launch
+            }
             val outcome = DowEngine.applyAction(latest, action)
             if (outcome.accepted) {
                 commitOutcome(
@@ -2253,6 +2300,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 abilityDicePickerSurvivorId = null,
                 abilityDicePickerIndices = emptyList(),
                 colonyReport = null,
+                colonyReportStep = 0,
+                presentationPaused = false,
                 crisisBoardOverlayRound = null,
                 moraleTargetedExilePrompt = null,
                 lastExileVerdict = null,
