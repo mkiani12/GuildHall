@@ -1133,7 +1133,8 @@ fun DowCommandDeckPanel(
                     ) {
                         state.players.forEach { player ->
                             val isActive = state.activePlayer()?.id == player.id
-                            val canExile = isMyTurn && viewer != null && player.id != viewer.id &&
+                            val canExile = isMyTurn && state.phaseEnum() == DowPhase.PLAYER_TURNS &&
+                                viewer != null && player.id != viewer.id &&
                                 !player.isExiled && !player.isEliminated && !viewer.votedThisTurn && state.isBetrayalEnabled()
                             Surface(
                                 shape = RoundedCornerShape(10.dp),

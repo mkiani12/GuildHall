@@ -5,6 +5,7 @@ import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowLogEntry
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowPlayerState
+import com.example.games.deadofwinter.model.DowVariant
 
 /**
  * Projected Colony Phase Morale impact & end-of-game (Morale = 0) collapse trigger assessment.
@@ -161,11 +162,19 @@ object DowColonyFlowEngine {
             .reversed()
     }
 
-    /** Whether the Exile Council mechanic is enabled and usable for this match. */
+    /**
+     * Whether this player may open the Exile Council on their own initiative. Calling a banishment
+     * is a turn action: only the active player during the player-turns phase can start one.
+     * Crossroads and the opt-in morale trial are the documented exceptions and reach the vote
+     * through their own mechanics.
+     */
     fun canCallExileCouncil(state: DowGameState, viewerId: String?): Boolean {
         if (state.isOver() || state.isCoop() || state.settings.isPrisonersDilemma()) return false
+        if (state.phaseEnum() != DowPhase.PLAYER_TURNS) return false
+        if (state.pendingExile != null) return false
         val viewer = state.playerById(viewerId) ?: return false
         if (viewer.isExiled || viewer.isEliminated) return false
+        if (state.activePlayer()?.id != viewer.id) return false
         return state.players.any { it.id != viewer.id && !it.isExiled && !it.isEliminated }
     }
 
@@ -232,6 +241,8 @@ object DowColonyFlowEngine {
         if (next.isOver() || next.colony.morale <= 0) return null
         if (next.colony.morale >= previous.colony.morale) return null
         if (next.isCoop() || next.settings.isPrisonersDilemma()) return null
+        // The automatic morale trial is a house rule, not the default table.
+        if (!next.settings.hasVariant(DowVariant.MORALE_EXILE_TRIAL)) return null
         if (next.pendingExile != null) return null
         val eligible = rankExileSuspects(next, viewerId)
         if (eligible.isEmpty()) return null
