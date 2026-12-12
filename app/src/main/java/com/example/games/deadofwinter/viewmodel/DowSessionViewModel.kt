@@ -141,7 +141,16 @@ object DowBotPacing {
     const val FAST_BEAT_MS = 1_200L
     const val BOARD_CHANGE_BONUS_MS = 400L
     const val CROSSROADS_BONUS_MS = 300L
-    const val MAX_BEAT_MS = 2_600L
+    const val MAX_BEAT_MS = 3_600L
+
+    /**
+     * Every bot action now holds its animated scene for an extra second, so each motion can be
+     * read at a glance before the board advances.
+     */
+    const val ANIMATION_DELAY_MS = 1_000L
+
+    /** Full length of one action scene: the 900ms motion plus the extra reading second. */
+    const val ACTION_ANIMATION_MS = 1_900L
 
     /** Pure helper: [beatMs] for one accepted action, with each board change counted separately. */
     fun beatMs(
@@ -156,7 +165,7 @@ object DowBotPacing {
         if (moraleChanged) beat += BOARD_CHANGE_BONUS_MS
         if (woundsChanged) beat += BOARD_CHANGE_BONUS_MS
         if (crossroadsFired) beat += CROSSROADS_BONUS_MS
-        return beat.coerceAtMost(MAX_BEAT_MS)
+        return (beat + ANIMATION_DELAY_MS).coerceAtMost(MAX_BEAT_MS)
     }
 
     /** Derives the changed-category flags from the states around one committed action. */
@@ -1330,6 +1339,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             val survivorDef = sourceAction.survivorId
                 ?.let { id -> botActor.survivorById(id) }
                 ?.let { survivor -> DowContent.survivorById(survivor.cardId) }
+            val previousZombies = previous?.let(DowActionFeedback::totalZombies) ?: DowActionFeedback.totalZombies(next)
+            val previousWounds = previous?.let(::totalWounds) ?: totalWounds(next)
+            val previousBarricades = previous?.let(::totalBarricades) ?: totalBarricades(next)
             DowBotActionNotice(
                 id = ++botNoticeSequence,
                 actionType = sourceAction.actionType,
@@ -1337,7 +1349,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 playerColorIndex = botActor.colorIndex,
                 fromLocationId = previous?.playerById(sourceAction.senderId)?.survivorById(sourceAction.survivorId ?: "")?.locationId,
                 toLocationId = sourceAction.destinationId ?: locationId,
-                zombiesDelta = DowActionFeedback.totalZombies(next) - (previous?.let(DowActionFeedback::totalZombies) ?: DowActionFeedback.totalZombies(next)),
+                zombiesDelta = DowActionFeedback.totalZombies(next) - previousZombies,
+                woundsDelta = totalWounds(next) - previousWounds,
+                moraleDelta = next.colony.morale - (previous?.colony?.morale ?: next.colony.morale),
+                barricadesDelta = totalBarricades(next) - previousBarricades,
+                wasteDelta = next.colony.waste.size - (previous?.colony?.waste?.size ?: next.colony.waste.size),
+                foodDelta = next.colony.food - (previous?.colony?.food ?: next.colony.food),
+                itemId = sourceAction.itemId,
                 playerName = botActor.name,
                 labelEn = labelEn,
                 labelFa = labelFa,
@@ -1548,6 +1566,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     // -----------------------------------------------------------------------
     // Bots
     // -----------------------------------------------------------------------
+
+    private fun totalWounds(state: DowGameState): Int =
+        state.players.sumOf { player -> player.survivors.sumOf { it.wounds } }
+
+    private fun totalBarricades(state: DowGameState): Int =
+        state.locations.values.sumOf { it.barricades } + state.colony.entranceBarricades.sum()
 
     private fun isAuthoritative(): Boolean = when (_uiState.value.gameState?.modeEnum()) {
         GameMode.PASS_AND_PLAY -> true

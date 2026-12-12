@@ -798,6 +798,12 @@ data class DowBotActionNotice(
     val fromLocationId: String? = null,
     val toLocationId: String? = null,
     val zombiesDelta: Int = 0,
+    val woundsDelta: Int = 0,
+    val moraleDelta: Int = 0,
+    val barricadesDelta: Int = 0,
+    val wasteDelta: Int = 0,
+    val foodDelta: Int = 0,
+    val itemId: String? = null,
     val survivorCardId: String? = null,
     val playerColorIndex: Int = 0,
 )
