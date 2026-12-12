@@ -14,7 +14,10 @@ import com.example.core.theme.GuildHallTheme
 import com.example.games.shelem.engine.ShelemAction
 import com.example.games.shelem.engine.ShelemEngine
 import com.example.games.shelem.model.ShelemPhase
+import com.example.games.shelem.model.ShelemBiddingState
 import com.example.games.shelem.model.ShelemBiddingRules
+import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.games.shelem.ui.components.ShelemContractRiskRibbon
 import com.example.games.shelem.engine.ShelemBotEngine
 import androidx.compose.ui.test.assertTextContains
 import com.example.games.shelem.model.ShelemSuit
@@ -354,6 +357,62 @@ class ShelemUiAndWorkspaceTest {
 
         composeTestRule.onNodeWithTag("shelem_dramatic_cue_banner", useUnmergedTree = true).assertIsDisplayed().performClick()
         assertTrue(cleared)
+    }
+
+    @Test
+    fun fivePlayerCloseBreakAndDoubleThresholdsGetSeparateLabelLanes() {
+        val match = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS),
+                seats = (0 until 5).map { index ->
+                    ShelemSeatDraft(
+                        id = "lane$index",
+                        name = "Lane $index",
+                        isBot = true,
+                        difficulty = ShelemDifficulty.MEDIUM,
+                    )
+                },
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_threshold_lanes",
+            random = Random(44L),
+        )
+        // 5P total is 215: a 105 bid breaks at 115, and double penalty arms at
+        // 110. Five table points apart is only a few pixels, so the two labels
+        // must not be printed on the same baseline.
+        val state = match.copy(
+            phase = ShelemPhase.PLAYING,
+            declarerSeat = 0,
+            partnerSeat = null,
+            solo = false,
+            seatScores = List(5) { 0 },
+            bidding = ShelemBiddingState(
+                currentSeat = 0,
+                highestBid = 105,
+                highestBidderSeat = 0,
+            ),
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme {
+                ShelemContractRiskRibbon(
+                    state = state,
+                    strings = ShelemStringBundle(false),
+                    onOpenScoreboard = {},
+                )
+            }
+        }
+
+        val breakBounds = composeTestRule
+            .onNodeWithTag("shelem_threshold_break", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val doubleBounds = composeTestRule
+            .onNodeWithTag("shelem_threshold_double", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "break=${breakBounds.top} and double=${doubleBounds.top} must use separate label lanes",
+            breakBounds.top != doubleBounds.top,
+        )
     }
 
     @Test

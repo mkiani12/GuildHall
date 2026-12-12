@@ -18,6 +18,7 @@ import com.example.games.shelem.model.ShelemSeatDraft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -320,6 +321,58 @@ class ShelemBotEndgameTest {
         val partner = ShelemBotEngine.choosePartnerCandidate(state, 0)
         assertNotEquals("the near-target rival must not be recruited", 1, partner)
         assertEquals("the safest useful partner wins the ranking", 2, partner)
+    }
+
+    @Test
+    fun fivePlayerMediumBotAvoidsAFrozenPartnerWithASmallBid() {
+        val base = match(5, 37L)
+        val declarer = base.playerAt(0)!!.copy(difficulty = ShelemDifficulty.MEDIUM)
+        val state = base.copy(
+            phase = ShelemPhase.PARTNER_SELECTION,
+            declarerSeat = 0,
+            partnerSeat = null,
+            solo = false,
+            seatScores = listOf(0, 230, 40, 30, 20),
+            players = listOf(declarer) + base.players.drop(1).mapIndexed { index, player ->
+                player.copy(
+                    difficulty = ShelemDifficulty.MEDIUM,
+                    bid = when (index) {
+                        // The frozen rival is deliberately the cheapest bidder.
+                        0 -> 100
+                        1 -> 120
+                        2 -> 110
+                        else -> 100
+                    },
+                )
+            },
+            partnerState = ShelemPartnerState(declarerSeat = 0),
+        )
+
+        val partner = ShelemBotEngine.choosePartnerCandidate(state, 0)
+        assertNotEquals("a frozen rival must never receive the declaring share", 1, partner)
+        assertEquals("the strongest safe bid should be recruited instead", 2, partner)
+    }
+
+    @Test
+    fun fivePlayerMediumBotGoesSoloWhenEveryPartnerIsFrozen() {
+        val base = match(5, 38L)
+        val declarer = base.playerAt(0)!!.copy(difficulty = ShelemDifficulty.MEDIUM)
+        val state = base.copy(
+            phase = ShelemPhase.PARTNER_SELECTION,
+            declarerSeat = 0,
+            partnerSeat = null,
+            solo = false,
+            seatScores = listOf(0, 230, 240, 250, 260),
+            players = listOf(declarer) + base.players.drop(1).map { player ->
+                player.copy(difficulty = ShelemDifficulty.MEDIUM, bid = 100)
+            },
+            partnerState = ShelemPartnerState(declarerSeat = 0),
+        )
+
+        assertNull(
+            "with every eligible partner frozen the bot must go solo",
+            ShelemBotEngine.choosePartnerCandidate(state, 0),
+        )
     }
 
     @Test

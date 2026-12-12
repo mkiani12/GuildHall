@@ -567,6 +567,17 @@ private data class ShelemTugThreshold(
 )
 
 /**
+ * A threshold tick plus the label lane it occupies. Two thresholds that are
+ * only a few table points apart (5P break 115 vs double 110) would otherwise
+ * print their numbers on top of each other.
+ */
+private data class ShelemPlacedThreshold(
+    val marker: ShelemTugThreshold,
+    val xPx: Float,
+    val lane: Int,
+)
+
+/**
  * Zero-centred live tug-of-war for the current hand.
  *
  * Geometry: the track is split at its exact midpoint by [testTag]
@@ -632,7 +643,10 @@ private fun ShelemLiveTugBar(
     )
 
     val barHeight = 8.dp
-    val widgetHeight = 28.dp
+    // Two label lanes sit under the bar; the contract state keeps the third
+    // line to itself so a secured/broken badge never covers a threshold.
+    val labelLaneHeight = 11.dp
+    val widgetHeight = 42.dp
     val markerHitWidth = 40.dp
     val haptics = rememberBoardHaptics()
 
@@ -701,6 +715,30 @@ private fun ShelemLiveTugBar(
         val density = LocalDensity.current
         val markerHitWidthPx = with(density) { markerHitWidth.toPx() }
         val barHeightPx = with(density) { barHeight.toPx() }
+        val labelLaneHeightPx = with(density) { labelLaneHeight.toPx() }
+        // Greedy label lanes: a marker stays on the first line where its 40dp
+        // hit box does not overlap the previous marker on that line. The bid
+        // and the two defender thresholds normally land on opposite halves,
+        // so two lanes are always enough for the close 110/115 pair.
+        val placements = remember(markers, widthPx, markerHitWidthPx) {
+            val positioned = markers.map { marker ->
+                val fraction = 0.5f +
+                    (if (marker.onViewerSide) 1f else -1f) *
+                    0.5f * (marker.value.toFloat() / safeTotal).coerceIn(0f, 1f)
+                marker to widthPx * fraction
+            }.sortedBy { it.second }
+            val laneEnds = mutableListOf<Float>()
+            positioned.map { (marker, x) ->
+                var lane = laneEnds.indexOfFirst { x - it >= markerHitWidthPx + 2f }
+                if (lane < 0) {
+                    lane = laneEnds.size
+                    laneEnds.add(x)
+                } else {
+                    laneEnds[lane] = x
+                }
+                ShelemPlacedThreshold(marker, x, lane.coerceAtMost(1))
+            }
+        }
 
         // Reaching the threshold must be unmistakable, not a hairline difference.
         if (contractSecured || contractBroken) {
@@ -815,12 +853,34 @@ private fun ShelemLiveTugBar(
         // Threshold ticks are drawn at their exact proportional x, then a
         // transparent hit target carries the label and opens the popover.
         Canvas(modifier = Modifier.fillMaxSize()) {
-            markers.forEach { marker ->
-                val fraction = 0.5f +
-                    (if (marker.onViewerSide) 1f else -1f) *
-                    0.5f * (marker.value.toFloat() / safeTotal).coerceIn(0f, 1f)
-                val x = widthPx * fraction
-                val endY = (barHeightPx + 8.dp.toPx()).coerceAtMost(size.height)
+            // Paint the narrow strip between contract break and double penalty.
+            // When the two thresholds are only 5 points apart this is the one
+            // place on the table where the hand flips from "lost" to "doubled".
+            val breakX = placements.firstOrNull {
+                it.marker.tag == "shelem_threshold_break"
+            }?.xPx
+            val doubleX = placements.firstOrNull {
+                it.marker.tag == "shelem_threshold_double"
+            }?.xPx
+            if (breakX != null && doubleX != null) {
+                val left = minOf(breakX, doubleX)
+                val right = maxOf(breakX, doubleX)
+                if (right - left > 0.5f) {
+                    drawRoundRect(
+                        color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.22f),
+                        topLeft = Offset(left, 0f),
+                        size = Size(right - left, barHeightPx),
+                        cornerRadius = CornerRadius(barHeightPx / 2f),
+                    )
+                }
+            }
+            placements.forEach { placed ->
+                val marker = placed.marker
+                val x = placed.xPx
+                // The tick reaches down to its own label lane, so two close
+                // numbers stay visibly tied to their exact table value.
+                val endY = (barHeightPx + labelLaneHeightPx * (placed.lane + 1))
+                    .coerceAtMost(size.height)
                 drawLine(
                     color = marker.color.copy(alpha = 0.95f),
                     start = Offset(x, 0f),
@@ -835,27 +895,26 @@ private fun ShelemLiveTugBar(
             }
         }
 
-        markers.forEach { marker ->
-            val fraction = 0.5f +
-                (if (marker.onViewerSide) 1f else -1f) *
-                0.5f * (marker.value.toFloat() / safeTotal).coerceIn(0f, 1f)
+        placements.forEach { placed ->
+            val marker = placed.marker
             // The tick itself stays exact; only the label/hit box is kept inside
             // the ribbon so an edge threshold remains readable and tappable.
-            val leftPx = (widthPx * fraction - markerHitWidthPx / 2f)
+            val leftPx = (placed.xPx - markerHitWidthPx / 2f)
                 .coerceIn(0f, (widthPx - markerHitWidthPx).coerceAtLeast(0f))
+            val topPx = barHeightPx + labelLaneHeightPx * placed.lane
             key(marker.tag) {
                 var expanded by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(leftPx.roundToInt(), 0) }
+                        .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
                         .width(markerHitWidth)
-                        .height(widgetHeight)
+                        .height(labelLaneHeight)
                         .clickable {
                             haptics.cardTap()
                             expanded = !expanded
                         }
                         .testTag(marker.tag),
-                    contentAlignment = Alignment.BottomCenter,
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = marker.label,

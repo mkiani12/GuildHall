@@ -140,15 +140,29 @@ internal object ShelemBotSimulator {
             return ShelemBotHeuristics.highest(ownTrumps) ?: ownTrumps.first()
         }
 
-        // Cash a top card in a suit where no opponent can beat it.
+        // Cash a top card only when the sampled world shows no way to beat it:
+        // no higher card in the suit, no unseen joker over a normal trump, and
+        // no void opponent who can ruff an off-suit cash.
         val topCards = legal.filter { !it.isSpecial && it.points > 0 }
             .sortedByDescending { it.points + it.normalStrength }
         topCards.firstOrNull { card ->
             val suit = card.suit ?: return@firstOrNull false
-            state.players.none { opponent ->
-                opponent.seat != player.seat &&
-                    opponent.teamId != player.teamId &&
+            val opponents = state.players.filter {
+                it.seat != player.seat && it.teamId != player.teamId
+            }
+            if (opponents.any { opponent ->
                     opponent.hand.any { it.suit == suit && it.normalStrength > card.normalStrength }
+                }
+            ) {
+                return@firstOrNull false
+            }
+            opponents.none { opponent ->
+                if (suit == state.trumpSuit) {
+                    opponent.hand.any { it.isSpecial }
+                } else {
+                    opponent.hand.none { it.suit == suit } &&
+                        opponent.hand.any { it.isSpecial || it.suit == state.trumpSuit }
+                }
             }
         }?.let { return it }
 

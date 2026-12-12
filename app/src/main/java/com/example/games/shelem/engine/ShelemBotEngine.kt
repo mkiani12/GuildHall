@@ -207,51 +207,49 @@ object ShelemBotEngine {
 
         // A monster hand can reasonably go alone, but a partner is usually
         // better in the five-player 3-vs-2 game. In the individual endgame a
-        // partner who is about to win would share the very points that push
-        // them over the target, so a strong enough hand chooses solo instead.
+        // partner receives the same contract delta as the declarer. Recruiting
+        // a frozen rival, or one already ahead who could cross the target this
+        // hand, is playing for their win; the shared delta never closes a gap
+        // to a rival who is far ahead either.
         val dangerousPartners = eligible.filter { candidate ->
-            standings.individual && (
-                state.seatScore(candidate.seat) >= state.rules.freezeThreshold ||
-                    state.seatScore(candidate.seat) > standings.botScore + 100
-                )
+            val score = state.seatScore(candidate.seat)
+            val ahead = score > standings.botScore
+            val frozen = state.rules.isFrozen(score)
+            val couldWinThisHand = score + (state.bidding?.highestBid ?: 0) >= state.rules.targetScore
+            frozen || (ahead && (couldWinThisHand || score > standings.botScore + 100))
         }
-        if (bot?.difficulty == ShelemDifficulty.HARD) {
-            val allPartnersDangerous = dangerousPartners.size == eligible.size
-            val soloEscape = standings.individual && allPartnersDangerous &&
-                estimate >= state.rules.maxBid - 70
-            if (estimate >= state.rules.maxBid - 20 || soloEscape) return null
+        val safeEligible = eligible.filterNot { it in dangerousPartners }
+        // If every possible partner benefits more than the bot, go alone
+        // instead of handing a rival the declaring share.
+        if (safeEligible.isEmpty()) return null
+
+        if (bot?.difficulty == ShelemDifficulty.HARD && estimate >= state.rules.maxBid - 20) {
+            return null
         }
 
         val previousHighest = state.bidding?.previousHighestBidderSeat
+        val safeSeats = safeEligible.map { it.seat }.toSet()
         val recommended = buildList {
-            previousHighest?.takeIf { candidate -> eligible.any { it.seat == candidate } }?.let(::add)
+            previousHighest?.takeIf { it in safeSeats }?.let(::add)
             (seat + 1) % state.seatCount
-            state.players
-                .filter { it.seat in eligible.map { p -> p.seat } }
-                .sortedByDescending { it.bid }
-                .forEach { add(it.seat) }
-        }.distinct().filter { candidate -> eligible.any { it.seat == candidate } }
+            safeEligible.sortedByDescending { it.bid }.forEach { add(it.seat) }
+        }.distinct().filter { it in safeSeats }
 
         return when (bot?.difficulty ?: ShelemDifficulty.MEDIUM) {
             ShelemDifficulty.HARD -> recommended.maxByOrNull { candidate ->
                 val bid = state.playerAt(candidate)?.bid ?: 0
                 val prior = if (candidate == previousHighest) 15 else 0
-                // Prefer a useful partner who is not already closing on the target.
-                val risk = if (!standings.individual) {
-                    0.0
-                } else {
-                    val score = state.seatScore(candidate)
-                    when {
-                        score >= state.rules.freezeThreshold -> 120.0
-                        score > standings.botScore + 100 -> 50.0 + (score - standings.botScore) / 5.0
-                        score > standings.botScore -> 15.0 + (score - standings.botScore) / 10.0
-                        else -> 0.0
-                    }
-                }
-                bid + prior - risk
-            } ?: eligible.random().seat
-            ShelemDifficulty.MEDIUM -> recommended.firstOrNull() ?: eligible.random().seat
-            ShelemDifficulty.EASY -> eligible.random().seat
+                // A frozen seat behind the bot is safe for the standings, but
+                // still a less useful partner than a live hand.
+                val frozenRisk = if (state.rules.isFrozen(state.seatScore(candidate))) 30.0 else 0.0
+                bid + prior - frozenRisk
+            } ?: safeEligible.random().seat
+            ShelemDifficulty.MEDIUM -> recommended.maxByOrNull { candidate ->
+                val bid = state.playerAt(candidate)?.bid ?: 0
+                val prior = if (candidate == previousHighest) 10 else 0
+                bid + prior
+            } ?: safeEligible.random().seat
+            ShelemDifficulty.EASY -> safeEligible.random().seat
         }
     }
 
@@ -329,9 +327,19 @@ object ShelemBotEngine {
     ): ShelemCard {
         val trick = state.currentTrick
         if (trick == null || trick.plays.isEmpty()) {
-            return legal.random(random)
+            // Even a careless lead should not throw a 5/10/Ace when a free
+            // low card is available.
+            val nonPoint = legal.filter { it.points == 0 }
+            val pool = if (nonPoint.isNotEmpty() && random.nextFloat() < 0.85f) nonPoint else legal
+            return pool.random(random)
         }
-        if (random.nextFloat() < 0.28f) return legal.random(random)
+        if (random.nextFloat() < 0.28f) {
+            // Keep the sloppy-trick chance, but bias it to non-point cards so
+            // an easy bot looks careless rather than actively generous.
+            val nonPoint = legal.filter { it.points == 0 }
+            val pool = if (nonPoint.isNotEmpty() && random.nextFloat() < 0.8f) nonPoint else legal
+            return pool.random(random)
+        }
         val currentWinner = ShelemBotHeuristics.trickWinnerPlay(state, trick.plays)
         val partnerWinning = currentWinner?.let {
             ShelemBotHeuristics.isScoringAlly(state, player.seat, it.seat)
@@ -418,74 +426,40 @@ object ShelemBotEngine {
         val ownTrumps = legal.filter { it.suit == state.trumpSuit && !it.isSpecial }
         val declaring = player.teamId == state.declaringTeam
         if (declaring && trumpsInPlay > 0 && ownTrumps.isNotEmpty()) {
-            return ShelemBotHeuristics.highest(ownTrumps) ?: ownTrumps.first()
+            // Drawing trumps with the top trump is only free when no unseen
+            // joker/Barcode can take it. Otherwise spend a 0-point trump (or
+            // fall through to a side lead) and keep the Ace/10 in hand.
+            val jokerThreat = knowledge.unseenCards.any { it.isSpecial }
+            val trumpLead = if (jokerThreat) {
+                ownTrumps.filter { it.points == 0 }.minByOrNull { it.normalStrength }
+            } else {
+                ShelemBotHeuristics.highest(ownTrumps)
+            }
+            if (trumpLead != null) return trumpLead
         }
         val avoidSuits = knowledge.voids
             .filterKeys { it != player.seat }
             .flatMap { it.value }
             .toSet()
-        // 5P-solo declarer has no partner: every known void here is a
-        // defender who can ruff, so skip a blind A/10 cash into those suits
-        // and fall through to the void-avoiding low lead below. Uses only
-        // the public solo flag and full-history inferred voids, never a
-        // hidden hand.
-        val isFiveSoloDeclarer = state.rules.playerCount == ShelemPlayerCount.FIVE &&
-            state.solo &&
-            player.teamId == state.declaringTeam
-        // 5P-partnered declaring side faces void-coordinated 3-way defense:
-        // skip a blind A/10 cash into a suit where any defender is known void
-        // from full trick history, falling through to the void-avoiding low
-        // lead. Uses only public teamIds and inferred voids, never a hidden hand.
-        val isFivePartneredDeclarer = state.rules.playerCount == ShelemPlayerCount.FIVE &&
-            !state.solo &&
-            player.teamId == state.declaringTeam
-        // 3P solo declarer faces 1-vs-2 void-coordinated ruffs: skip a blind
-        // A/10 cash into a suit where any defender is known void from full
-        // trick history, falling through to the void-avoiding low lead.
-        // Uses only public teamIds and inferred voids, never a hidden hand.
-        val isThreeDeclarer = state.rules.playerCount == ShelemPlayerCount.THREE &&
-            player.teamId == state.declaringTeam
-        val defenderVoidSuits = knowledge.voids
-            .filterKeys { seat -> state.playerAt(seat)?.teamId != player.teamId }
-            .flatMap { it.value }
-            .toSet()
         val isDefender = player.teamId != state.declaringTeam
-        val safeAces = legal.filter { it.rank?.id == "A" || it.rank?.id == "10" }
-            .filterNot { card ->
-                (isFiveSoloDeclarer && card.suit != null && card.suit in avoidSuits) ||
-                    (isFivePartneredDeclarer && card.suit != null && card.suit in defenderVoidSuits) ||
-                    (isThreeDeclarer && card.suit != null && card.suit in defenderVoidSuits)
+        // Cash only an Ace/10 that cannot be beaten by a higher card, cannot
+        // lose a normal-trump lead to an unseen joker/Barcode, and cannot be
+        // ruffed by a known-void opponent. Everything else falls through to
+        // the low, void-avoiding lead below instead of donating points.
+        val safeCashCards = legal
+            .filter { it.rank?.id == "A" || it.rank?.id == "10" }
+            .filterNot {
+                ShelemBotHeuristics.isCashLeadBeatable(state, player.seat, it, knowledge)
             }
-            .filter { card ->
-                // In an individual game a defender's 10 is only a "safe cash" when no unseen
-                // higher card can beat it. Otherwise leading it is a calculated risk handled
-                // by the probabilistic branch below, not an automatic donation.
-                if (!state.usesIndividualScores() || !isDefender || card.suit == null) {
-                    true
-                } else {
-                    val unseenHigher = knowledge.unseenCards.any { unseen ->
-                        unseen.suit == card.suit && unseen.normalStrength > card.normalStrength
-                    }
-                    // A declaring-side player known void in this suit may ruff the "safe"
-                    // cash if any trump is still unseen. That is the risk the defender has
-                    // to weigh, not a reason to assume the 10 is unbeatable.
-                    val declaringVoid = knowledge.voids.any { (seat, suits) ->
-                        state.playerAt(seat)?.teamId == state.declaringTeam && card.suit in suits
-                    }
-                    val unseenTrumps = knowledge.unseenCards.count { it.suit == state.trumpSuit }
-                    val canBeRuffed = card.suit != state.trumpSuit && declaringVoid && unseenTrumps > 0
-                    !unseenHigher && !canBeRuffed
-                }
-            }
-        if (safeAces.isNotEmpty()) {
-            return safeAces.minByOrNull { it.normalStrength } ?: safeAces.first()
+        if (safeCashCards.isNotEmpty()) {
+            return safeCashCards.minByOrNull { it.normalStrength } ?: safeCashCards.first()
         }
-        // An individual defender may take a calculated risk and lead a 5/10/Ace that is
-        // not proven safe. It sometimes wins the trick outright, and sometimes it draws
-        // a trump or a higher card; doing it every time would just donate points.
+        // An individual defender may take a calculated risk and lead a 5/10
+        // that is not proven safe. An Ace is too valuable to donate this way.
         if (state.usesIndividualScores() && isDefender && random.nextFloat() < 0.12f) {
-            val riskyPoint = legal.filter { !it.isSpecial && it.points > 0 }
-                .maxByOrNull { it.points + it.normalStrength }
+            val riskyPoint = legal.filter {
+                !it.isSpecial && it.points > 0 && it.rank?.id != "A"
+            }.maxByOrNull { it.points + it.normalStrength }
             if (riskyPoint != null) return riskyPoint
         }
         val candidates = legal.filter { !it.isSpecial && it.suit !in avoidSuits }

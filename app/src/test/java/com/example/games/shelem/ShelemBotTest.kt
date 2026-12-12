@@ -4,14 +4,22 @@ import com.example.games.shelem.engine.ShelemBotEngine
 import com.example.games.shelem.engine.ShelemBotKnowledge
 import com.example.games.shelem.engine.ShelemEngine
 import com.example.games.shelem.model.ShelemBidEntry
+import com.example.games.shelem.model.ShelemBiddingState
+import com.example.games.shelem.model.ShelemCard
 import com.example.games.shelem.model.ShelemDeckVariant
 import com.example.games.shelem.model.ShelemDifficulty
 import com.example.games.shelem.model.ShelemLobbyConfig
+import com.example.games.shelem.model.ShelemMatchState
 import com.example.games.shelem.model.ShelemPhase
+import com.example.games.shelem.model.ShelemPlay
 import com.example.games.shelem.model.ShelemPlayMode
+import com.example.games.shelem.model.ShelemPlayer
 import com.example.games.shelem.model.ShelemPlayerCount
+import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemRules
 import com.example.games.shelem.model.ShelemSeatDraft
+import com.example.games.shelem.model.ShelemSuit
+import com.example.games.shelem.model.ShelemTrick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -514,5 +522,151 @@ class ShelemBotTest {
             "An off-suit discard on a trump lead proves a trump void",
             knowledge.isVoid(3, com.example.games.shelem.model.ShelemSuit.SPADES),
         )
+    }
+
+    private fun card(suit: ShelemSuit, rank: ShelemRank) = ShelemCard.standard(suit, rank)
+
+    private fun playingState(
+        hands: List<List<ShelemCard>>,
+        difficulties: List<ShelemDifficulty>,
+        currentSeat: Int,
+        declarerSeat: Int = 0,
+        trumpSuit: ShelemSuit? = ShelemSuit.SPADES,
+        trick: ShelemTrick? = null,
+        firstLeadPending: Boolean = false,
+    ) = ShelemMatchState(
+        sessionId = "bot-point-card-safety",
+        rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS),
+        mode = ShelemPlayMode.PASS_AND_PLAY,
+        phase = ShelemPhase.PLAYING,
+        players = hands.mapIndexed { seat, hand ->
+            ShelemPlayer(
+                seat = seat,
+                id = "p$seat",
+                name = "P$seat",
+                teamId = seat % 2,
+                isBot = true,
+                difficulty = difficulties[seat],
+                isDeclarer = seat == declarerSeat,
+                hand = hand,
+            )
+        },
+        bidding = ShelemBiddingState(
+            currentSeat = currentSeat,
+            highestBid = 120,
+            highestBidderSeat = declarerSeat,
+        ),
+        declarerSeat = declarerSeat,
+        currentSeat = currentSeat,
+        currentTrick = trick,
+        trumpSuit = trumpSuit,
+        trumpEstablished = trumpSuit != null,
+        firstLeadPending = firstLeadPending,
+    )
+
+    @Test
+    fun mediumDeclarerKeepsTheTrumpAceWhenJokersAreStillUnseen() {
+        val state = playingState(
+            hands = listOf(
+                listOf(
+                    card(ShelemSuit.SPADES, ShelemRank.ACE),
+                    card(ShelemSuit.SPADES, ShelemRank.TWO),
+                    card(ShelemSuit.HEARTS, ShelemRank.THREE),
+                    card(ShelemSuit.CLUBS, ShelemRank.FOUR),
+                ),
+                listOf(card(ShelemSuit.DIAMONDS, ShelemRank.TWO)),
+                listOf(card(ShelemSuit.DIAMONDS, ShelemRank.THREE)),
+                listOf(card(ShelemSuit.DIAMONDS, ShelemRank.FOUR)),
+            ),
+            difficulties = List(4) { ShelemDifficulty.MEDIUM },
+            currentSeat = 0,
+        )
+
+        val choices = (0..12).map { seed ->
+            ShelemBotEngine.chooseCard(state, 0, Random(seed.toLong()))
+        }
+        assertTrue(
+            "The trump Ace must not be cashed while a joker can still take it",
+            choices.none { it == card(ShelemSuit.SPADES, ShelemRank.ACE).id },
+        )
+        assertTrue(
+            "The bot should draw with the free low trump instead",
+            choices.all { it == card(ShelemSuit.SPADES, ShelemRank.TWO).id },
+        )
+    }
+
+    @Test
+    fun defenderDiscardsTheTwoInsteadOfTheTenOnALostTrick() {
+        val aceOfSpades = card(ShelemSuit.SPADES, ShelemRank.ACE)
+        val trick = ShelemTrick(
+            index = 0,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(ShelemPlay(0, aceOfSpades)),
+            leadSuit = ShelemSuit.SPADES,
+            specialLead = false,
+        )
+        val state = playingState(
+            hands = listOf(
+                emptyList(),
+                listOf(
+                    card(ShelemSuit.HEARTS, ShelemRank.TEN),
+                    card(ShelemSuit.HEARTS, ShelemRank.TWO),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+            difficulties = List(4) { ShelemDifficulty.MEDIUM },
+            currentSeat = 1,
+            trick = trick,
+        )
+
+        (0..20).forEach { seed ->
+            assertEquals(
+                "A lost trick must not be fed a 10 when the 2 is legal",
+                card(ShelemSuit.HEARTS, ShelemRank.TWO).id,
+                ShelemBotEngine.chooseCard(state, 1, Random(seed.toLong())),
+            )
+        }
+    }
+
+    @Test
+    fun easyBotUsuallyKeepsItsTenWhenPartnerAlreadyWinsTheTrick() {
+        val trick = ShelemTrick(
+            index = 0,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(
+                ShelemPlay(0, card(ShelemSuit.HEARTS, ShelemRank.KING)),
+                ShelemPlay(1, card(ShelemSuit.HEARTS, ShelemRank.THREE)),
+            ),
+            leadSuit = ShelemSuit.HEARTS,
+            specialLead = false,
+        )
+        val state = playingState(
+            hands = listOf(
+                emptyList(),
+                emptyList(),
+                listOf(
+                    card(ShelemSuit.HEARTS, ShelemRank.TEN),
+                    card(ShelemSuit.HEARTS, ShelemRank.TWO),
+                ),
+                emptyList(),
+            ),
+            difficulties = List(4) { ShelemDifficulty.EASY },
+            currentSeat = 2,
+            trick = trick,
+        )
+        val ten = card(ShelemSuit.HEARTS, ShelemRank.TEN).id
+        val two = card(ShelemSuit.HEARTS, ShelemRank.TWO).id
+        var tens = 0
+        var twos = 0
+        (0..240).forEach { seed ->
+            when (ShelemBotEngine.chooseCard(state, 2, Random(seed.toLong()))) {
+                ten -> tens++
+                two -> twos++
+            }
+        }
+        assertTrue("the easy bot must not routinely donate its 10", twos > tens * 4)
     }
 }

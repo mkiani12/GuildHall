@@ -484,6 +484,41 @@ internal object ShelemBotHeuristics {
         return winner?.seat == seat
     }
 
+    /**
+     * True when leading [card] as a cash can donate its points to an opponent.
+     *
+     * A normal trump Ace or 10 is never "boss" while a joker/Barcode is still
+     * unseen: any special outranks every normal trump. An off-suit Ace/10 also
+     * becomes unsafe once a known-void opponent still holds a trump with which
+     * to ruff. A 10 with an unseen higher card of the same suit is unsafe too.
+     */
+    fun isCashLeadBeatable(
+        state: ShelemMatchState,
+        seat: Int,
+        card: ShelemCard,
+        knowledge: ShelemBotKnowledge,
+    ): Boolean {
+        if (card.isSpecial || card.suit == null) return true
+        val suit = card.suit
+        if (knowledge.unseenCards.any { it.suit == suit && it.normalStrength > card.normalStrength }) {
+            return true
+        }
+        if (suit == state.trumpSuit) {
+            // Any unseen special beats a normal trump outright.
+            return knowledge.unseenCards.any { it.isSpecial }
+        }
+        val unseenTrumps = knowledge.unseenCards.count {
+            it.isSpecial || it.suit == state.trumpSuit
+        }
+        if (unseenTrumps <= 0) return false
+        val opponentVoid = knowledge.voids.any { (otherSeat, suits) ->
+            otherSeat != seat &&
+                !isScoringAlly(state, seat, otherSeat) &&
+                suit in suits
+        }
+        return opponentVoid
+    }
+
     fun lowestNonPoint(cards: List<ShelemCard>): ShelemCard? =
         cards.minWithOrNull(
             compareBy<ShelemCard> { it.points }
