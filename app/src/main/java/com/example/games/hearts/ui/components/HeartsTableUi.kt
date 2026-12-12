@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -919,9 +920,24 @@ fun HeartsRoundTableStage(
                     )
                 }
             }
+
+            // Per-seat ready lock-in micro-glide: each ready player's facedown pass packet slides onto the felt lip
+            HeartsReadyPassSeatPackets(
+                state = state,
+                viewerSeat = viewerSeat,
+                seatCount = seatCount,
+                requiredPass = requiredPass,
+                geometry = geometry,
+                deckSkin = deckSkin,
+                strings = strings,
+                compact = isCompact || denseSeats,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(13f),
+            )
         }
 
-        // 2b. Simultaneous Curved Pass-Swap Flight Overlay across the crimson carpet
+        // 2b. Simultaneous Staggered Multi-Card Gliding Pass-Swap Overlay across the crimson carpet
         if (passSwapAnimation != null) {
             HeartsPassSwapFlightOverlay(
                 animation = passSwapAnimation,
@@ -953,6 +969,104 @@ fun HeartsRoundTableStage(
 }
 
 @Composable
+private fun HeartsReadyPassSeatPackets(
+    state: HeartsMatchState,
+    viewerSeat: Int,
+    seatCount: Int,
+    requiredPass: Int,
+    geometry: CompactEdgeTableGeometry,
+    deckSkin: ShelemDeckSkin,
+    strings: HeartsStringBundle,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val cardW = if (compact) 18.dp else 22.dp
+    val cardH = if (compact) 25.dp else 31.dp
+    val density = LocalDensity.current
+    val halfW = with(density) { (cardW + 8.dp).toPx() / 2f }
+    val halfH = with(density) { (cardH + 6.dp).toPx() / 2f }
+
+    Box(modifier = modifier.testTag("hearts_ready_pass_packets")) {
+        for (rel in 0 until seatCount) {
+            val seatIdx = (viewerSeat + rel) % seatCount
+            val isReady = state.playerAt(seatIdx)?.hasSubmittedPassFor(requiredPass) == true
+            if (!isReady) continue
+            val pt = geometry.seats.getOrNull(rel) ?: continue
+
+            key("hearts_ready_packet_${state.roundNumber}_$seatIdx") {
+                val glide = remember { Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    glide.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    )
+                }
+                val g = glide.value
+                // Glide from hand anchor partway toward the felt center staging lip
+                val targetX = pt.handAnchorX + (pt.cardLandingX - pt.handAnchorX) * 0.48f
+                val targetY = pt.handAnchorY + (pt.cardLandingY - pt.handAnchorY) * 0.48f
+                val curX = pt.handAnchorX + (targetX - pt.handAnchorX) * g
+                val curY = pt.handAnchorY + (targetY - pt.handAnchorY) * g
+                val visibleCards = requiredPass.coerceIn(2, 3)
+
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            translationX = curX - halfW
+                            translationY = curY - halfH
+                            rotationZ = pt.cardAngleDeg * 0.35f * g
+                            scaleX = 0.72f + 0.28f * g
+                            scaleY = 0.72f + 0.28f * g
+                            alpha = g.coerceIn(0f, 1f)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier.size(width = cardW + 8.dp, height = cardH + 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        for (idx in 0 until visibleCards) {
+                            val offset = idx - (visibleCards - 1) / 2f
+                            ShelemCardBack(
+                                deckSkin = deckSkin,
+                                width = cardW,
+                                height = cardH,
+                                modifier = Modifier.graphicsLayer {
+                                    translationX = offset * 3.2f
+                                    rotationZ = offset * 6f
+                                },
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = HeartsPalette.CleanHandEmerald,
+                            border = BorderStroke(1.dp, IvoryCardSurface),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(14.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = strings.digits(requiredPass),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                    ),
+                                    color = HeartsPalette.RubyCarpetBase,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeartsPassSwapFlightOverlay(
     animation: HeartsPassSwapAnimation,
     viewerSeat: Int,
@@ -967,106 +1081,242 @@ private fun HeartsPassSwapFlightOverlay(
         progress.snapTo(0f)
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 1_040, easing = FastOutSlowInEasing),
         )
     }
 
     val p = progress.value
     val seatCount = animation.seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS, geometry.seats.size)
-    val packetCardW = if (compact) 24.dp else 30.dp
-    val packetCardH = if (compact) 34.dp else 42.dp
+    val denseRing = seatCount >= 7
+    val cardW = when {
+        denseRing && compact -> 20.dp
+        denseRing || compact -> 24.dp
+        else -> 29.dp
+    }
+    val cardH = when {
+        denseRing && compact -> 28.dp
+        denseRing || compact -> 34.dp
+        else -> 41.dp
+    }
     val density = LocalDensity.current
-    val halfW = with(density) { (packetCardW + 10.dp).toPx() / 2f }
-    val halfH = with(density) { (packetCardH + 6.dp).toPx() / 2f }
-    val visibleStackCount = animation.cardCount.coerceIn(2, 4)
+    val halfW = with(density) { cardW.toPx() / 2f }
+    val halfH = with(density) { cardH.toPx() / 2f }
+    val cardsPerLeg = animation.cardCount.coerceIn(1, 6)
+    val legs = remember(animation.token, seatCount) {
+        animation.legs.ifEmpty {
+            HeartsPassSwapAnimation.buildFlightLegs(animation.direction, seatCount, animation.cardCount)
+        }
+    }
 
     Box(
         modifier = modifier.testTag("hearts_pass_swap_flight"),
     ) {
-        for (senderRel in 0 until seatCount) {
-            val senderSeat = (viewerSeat + senderRel) % seatCount
-            val recipientSeat = animation.direction.recipientSeat(senderSeat, seatCount)
-            if (recipientSeat == senderSeat) continue
-            val recipientRel = (recipientSeat - viewerSeat + seatCount) % seatCount
-            val fromPt = geometry.seats.getOrNull(senderRel) ?: continue
-            val toPt = geometry.seats.getOrNull(recipientRel) ?: continue
+        // 1. Sweeping directional guide ribbons + viewer arrival glow pulse
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val ribbonAlpha = sin(p * PI.toFloat()).coerceIn(0f, 1f)
+            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), phase = -p * 64f)
 
+            legs.forEach { leg ->
+                val senderRel = (leg.fromSeat - viewerSeat + seatCount) % seatCount
+                val recipientRel = (leg.toSeat - viewerSeat + seatCount) % seatCount
+                val fromPt = geometry.seats.getOrNull(senderRel) ?: return@forEach
+                val toPt = geometry.seats.getOrNull(recipientRel) ?: return@forEach
+
+                val isViewerOutgoing = leg.fromSeat == viewerSeat
+                val isViewerIncoming = leg.toSeat == viewerSeat
+
+                val midX = (fromPt.handAnchorX + toPt.handAnchorX) * 0.5f
+                val midY = (fromPt.handAnchorY + toPt.handAnchorY) * 0.5f
+                val pull = if (animation.direction == HeartsPassDirection.ACROSS) 0.22f else 0.54f
+                val ctrlX = midX + (geometry.cx - midX) * pull
+                val ctrlY = midY + (geometry.cy - midY) * pull
+
+                val arcPath = Path().apply {
+                    moveTo(fromPt.handAnchorX, fromPt.handAnchorY)
+                    quadraticTo(ctrlX, ctrlY, toPt.handAnchorX, toPt.handAnchorY)
+                }
+
+                when {
+                    isViewerOutgoing -> {
+                        drawPath(
+                            path = arcPath,
+                            color = HeartsPalette.PassSelectGold.copy(alpha = 0.52f * ribbonAlpha),
+                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dashEffect),
+                        )
+                    }
+                    isViewerIncoming -> {
+                        drawPath(
+                            path = arcPath,
+                            color = HeartsPalette.CleanHandEmerald.copy(alpha = 0.55f * ribbonAlpha),
+                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dashEffect),
+                        )
+                    }
+                    else -> {
+                        drawPath(
+                            path = arcPath,
+                            color = ShelemPalette.FiligreeGold.copy(alpha = 0.16f * ribbonAlpha),
+                            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    }
+                }
+            }
+
+            // Warm arrival halo at the viewer's hand anchor as incoming cards settle
+            if (p > 0.62f) {
+                val viewerPt = geometry.seats.firstOrNull()
+                if (viewerPt != null) {
+                    val arriveT = ((p - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                    val haloAlpha = sin(arriveT * PI.toFloat()).coerceIn(0f, 1f)
+                    val radius = (22.dp.toPx() + 44.dp.toPx() * arriveT)
+                    drawCircle(
+                        color = HeartsPalette.CleanHandEmerald.copy(alpha = 0.36f * haloAlpha),
+                        radius = radius,
+                        center = Offset(viewerPt.handAnchorX, viewerPt.handAnchorY),
+                        style = Stroke(width = 3.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = HeartsPalette.PassSelectGold.copy(alpha = 0.22f * haloAlpha),
+                        radius = radius * 0.68f,
+                        center = Offset(viewerPt.handAnchorX, viewerPt.handAnchorY),
+                    )
+                }
+            }
+        }
+
+        // 2. Individual staggered gliding cards flowing along smooth quadratic Bézier lanes
+        legs.forEach { leg ->
+            val senderRel = (leg.fromSeat - viewerSeat + seatCount) % seatCount
+            val recipientRel = (leg.toSeat - viewerSeat + seatCount) % seatCount
+            val fromPt = geometry.seats.getOrNull(senderRel) ?: return@forEach
+            val toPt = geometry.seats.getOrNull(recipientRel) ?: return@forEach
+
+            val isViewerPath = leg.fromSeat == viewerSeat || leg.toSeat == viewerSeat
             val startX = fromPt.handAnchorX
             val startY = fromPt.handAnchorY
             val endX = toPt.handAnchorX
             val endY = toPt.handAnchorY
 
-            // Pull quadratic Bézier control point gracefully toward the table center for sweeping curved arcs
             val midX = (startX + endX) * 0.5f
             val midY = (startY + endY) * 0.5f
-            val pull = if (animation.direction == HeartsPassDirection.ACROSS) 0.25f else 0.52f
-            val ctrlX = midX + (geometry.cx - midX) * pull
-            val ctrlY = midY + (geometry.cy - midY) * pull
+            val basePull = if (animation.direction == HeartsPassDirection.ACROSS) 0.22f else 0.54f
+            val baseCtrlX = midX + (geometry.cx - midX) * basePull
+            val baseCtrlY = midY + (geometry.cy - midY) * basePull
 
-            // Slight stagger per seat so packets flow like a coordinated wave across the felt
-            val seatOffset = (senderRel.toFloat() / seatCount.coerceAtLeast(1)) * 0.14f
-            val t = ((p - seatOffset) / (1f - seatOffset)).coerceIn(0f, 1f)
-            val inv = 1f - t
-            val curX = inv * inv * startX + 2f * inv * t * ctrlX + t * t * endX
-            val curY = inv * inv * startY + 2f * inv * t * ctrlY + t * t * endY
+            // Perpendicular normal so individual cards fan slightly into distinct silk-smooth lanes
+            val dx = endX - startX
+            val dy = endY - startY
+            val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+            val nx = -dy / len
+            val ny = dx / len
+            val laneSpreadPx = with(density) { (if (denseRing) 5.5.dp else 8.dp).toPx() }
 
-            val arcPeak = sin(t * PI.toFloat())
-            val scale = 0.86f + 0.28f * arcPeak
-            val spinDeg = (if (animation.direction == HeartsPassDirection.RIGHT) -1f else 1f) * (16f * arcPeak)
-            val packetAlpha = when {
-                t < 0.08f -> (t / 0.08f).coerceIn(0f, 1f)
-                t > 0.86f -> ((1f - t) / 0.14f).coerceIn(0f, 1f)
-                else -> 1f
-            }
+            // Subtle wave stagger per seat so the whole ring glides in a unified flow
+            val seatDelay = (senderRel.toFloat() / seatCount.coerceAtLeast(1)) * 0.09f
 
-            Box(
-                modifier = Modifier
-                    .graphicsLayer {
-                        translationX = curX - halfW
-                        translationY = curY - halfH
-                        rotationZ = spinDeg
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = packetAlpha
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier.size(width = packetCardW + 10.dp, height = packetCardH + 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    for (idx in 0 until visibleStackCount) {
-                        val centerOffset = idx - (visibleStackCount - 1) / 2f
+            for (cardIdx in 0 until cardsPerLeg) {
+                val cardFrac = if (cardsPerLeg <= 1) 0f else (cardIdx.toFloat() / (cardsPerLeg - 1)) - 0.5f
+                val cardDelay = seatDelay + cardIdx * (0.24f / cardsPerLeg.coerceAtLeast(1))
+                val flightWindow = (1f - cardDelay).coerceAtLeast(0.45f)
+                val rawT = ((p - cardDelay) / flightWindow).coerceIn(0f, 1f)
+                // Smoothstep ease-in-out per card for ultra-fluid departure and cushioned landing
+                val t = rawT * rawT * (3f - 2f * rawT)
+                val inv = 1f - t
+
+                val ctrlX = baseCtrlX + nx * (cardFrac * laneSpreadPx * 2.2f)
+                val ctrlY = baseCtrlY + ny * (cardFrac * laneSpreadPx * 2.2f)
+
+                val curX = inv * inv * startX + 2f * inv * t * ctrlX + t * t * endX
+                val curY = inv * inv * startY + 2f * inv * t * ctrlY + t * t * endY
+
+                // Tangent heading for gentle natural aerodynamic tilt during flight
+                val tanX = 2f * inv * (ctrlX - startX) + 2f * t * (endX - ctrlX)
+                val tanY = 2f * inv * (ctrlY - startY) + 2f * t * (endY - ctrlY)
+                val arcPeak = sin(t * PI.toFloat())
+                val bankSign = if (animation.direction.isRightward) -1f else 1f
+                val headingTilt = (kotlin.math.atan2(tanY, tanX) * (180f / PI.toFloat())) * 0.08f
+                val rotDeg = (bankSign * 14f + cardFrac * 18f) * arcPeak + headingTilt * arcPeak
+
+                val cardScale = (if (isViewerPath) 0.96f else 0.84f) + (if (isViewerPath) 0.24f else 0.16f) * arcPeak
+                val cardAlpha = when {
+                    rawT <= 0.01f -> 0f
+                    rawT < 0.10f -> (rawT / 0.10f).coerceIn(0f, 1f)
+                    rawT > 0.88f -> ((1f - rawT) / 0.12f).coerceIn(0f, 1f)
+                    else -> if (isViewerPath) 1f else 0.88f
+                }
+
+                if (cardAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .zIndex((if (isViewerPath) 12f else 4f) + cardIdx * 0.2f)
+                            .graphicsLayer {
+                                translationX = curX - halfW
+                                translationY = curY - halfH
+                                rotationZ = rotDeg
+                                scaleX = cardScale
+                                scaleY = cardScale
+                                alpha = cardAlpha
+                            },
+                    ) {
                         ShelemCardBack(
                             deckSkin = deckSkin,
-                            width = packetCardW,
-                            height = packetCardH,
-                            modifier = Modifier.graphicsLayer {
-                                translationX = centerOffset * 4.5f
-                                translationY = abs(centerOffset) * 1.4f
-                                rotationZ = centerOffset * 7f
+                            width = cardW,
+                            height = cardH,
+                            modifier = if (isViewerPath) {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = if (leg.toSeat == viewerSeat) {
+                                        HeartsPalette.CleanHandEmerald.copy(alpha = 0.85f)
+                                    } else {
+                                        HeartsPalette.PassSelectGold.copy(alpha = 0.85f)
+                                    },
+                                    shape = RoundedCornerShape(if (compact) 4.dp else 5.dp),
+                                )
+                            } else {
+                                Modifier
                             },
                         )
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = ShelemPalette.FiligreeGoldBright,
-                        border = BorderStroke(1.dp, HeartsPalette.RubyCarpetBase),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(16.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = strings.digits(animation.cardCount),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Black,
-                                ),
-                                color = HeartsPalette.RubyCarpetBase,
-                            )
-                        }
+                }
+            }
+        }
+
+        // 3. Crisp floating direction pill at center while cards glide across the oval ring
+        val bannerAlpha = sin(p * PI.toFloat()).coerceIn(0f, 1f)
+        if (bannerAlpha > 0.05f) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = HeartsPalette.DockGlassBg.copy(alpha = 0.92f),
+                border = BorderStroke(1.2.dp, HeartsPalette.PassSelectGold.copy(alpha = 0.85f)),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .zIndex(24f)
+                    .graphicsLayer {
+                        alpha = bannerAlpha
+                        scaleX = 0.92f + 0.08f * bannerAlpha
+                        scaleY = 0.92f + 0.08f * bannerAlpha
                     }
+                    .testTag("hearts_pass_flight_direction_pill"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = animation.direction.arrow,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                        color = HeartsPalette.PassSelectGold,
+                    )
+                    Text(
+                        text = if (strings.isPersian) {
+                            "انتقال ${strings.digits(animation.cardCount)} کارت · ${strings.passLabel(animation.direction)}"
+                        } else {
+                            "Passing ${animation.cardCount} · ${strings.passLabel(animation.direction)}"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = IvoryCardSurface,
+                    )
                 }
             }
         }

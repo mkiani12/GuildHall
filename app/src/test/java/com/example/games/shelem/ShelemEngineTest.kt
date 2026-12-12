@@ -829,4 +829,53 @@ class ShelemEngineTest {
             assertTrue(state.phase == ShelemPhase.HAND_SCORING || state.phase == ShelemPhase.MATCH_OVER)
         }
     }
+
+    @Test
+    fun shelemWidowCardIdsTrackDeclarerPickupsUntilBuriedOrPlayedAndRedactForOthers() {
+        var state = ShelemEngine.createMatch(config(4, false), "widow-origin-track", random = Random(123L))
+        assertTrue(state.widowCardIds.isEmpty())
+        val expectedWidowIds = state.widow.map { it.id }
+        assertEquals(4, expectedWidowIds.size)
+
+        // Win the bid with the opening bidder
+        val declarer = state.bidding!!.currentSeat
+        state = ShelemEngine.placeBid(state, declarer, 100).state
+        var guard = 0
+        while (state.phase == ShelemPhase.BIDDING && guard++ < 10) {
+            val cur = state.currentSeat ?: break
+            state = ShelemEngine.passBid(state, cur).state
+        }
+
+        assertEquals(ShelemPhase.WIDOW_DISCARD, state.phase)
+        assertEquals(declarer, state.declarerSeat)
+        assertEquals(expectedWidowIds.toSet(), state.widowCardIds.toSet())
+
+        // Redaction: declarer sees widowCardIds, non-declarers see emptyList()
+        val declarerView = ShelemStateCodec.decodeJson(ShelemStateCodec.encodeRedactedJson(state, viewerSeat = declarer))!!
+        val rivalSeat = (declarer + 1) % 4
+        val rivalView = ShelemStateCodec.decodeJson(ShelemStateCodec.encodeRedactedJson(state, viewerSeat = rivalSeat))!!
+        assertEquals(expectedWidowIds.toSet(), declarerView.widowCardIds.toSet())
+        assertTrue("Non-declarer must not see declarer's widowCardIds", rivalView.widowCardIds.isEmpty())
+
+        // Bury 2 widow cards + 2 original hand cards -> only the 2 unburied widow cards remain highlighted!
+        val declarerHand = state.playerAt(declarer)!!.hand
+        val buriedWidow = expectedWidowIds.take(2)
+        val keptWidow = expectedWidowIds.drop(2)
+        val originalToBury = declarerHand.map { it.id }.filterNot { it in expectedWidowIds }.take(2)
+        state = ShelemEngine.discardWidow(state, declarer, buriedWidow + originalToBury).state
+        assertEquals(ShelemPhase.SOLO_TRUMP, state.phase)
+        assertEquals(keptWidow.toSet(), state.widowCardIds.toSet())
+
+        // Declare the suit of the first kept widow card as Hokm so declarer can immediately lead it
+        val firstKeptWidowCard = state.playerAt(declarer)!!.hand.first { it.id == keptWidow.first() }
+        val trumpSuit = firstKeptWidowCard.suit ?: ShelemSuit.SPADES
+        state = ShelemEngine.declareSoloTrump(state, declarer, trumpSuit).state
+        assertEquals(ShelemPhase.PLAYING, state.phase)
+        assertEquals(keptWidow.toSet(), state.widowCardIds.toSet())
+
+        // Play the first kept widow card -> removed from widowCardIds while the second kept widow card stays highlighted!
+        val playedRes = ShelemEngine.playCard(state, declarer, firstKeptWidowCard.id)
+        assertTrue(playedRes.accepted)
+        assertEquals(setOf(keptWidow[1]), playedRes.state.widowCardIds.toSet())
+    }
 }

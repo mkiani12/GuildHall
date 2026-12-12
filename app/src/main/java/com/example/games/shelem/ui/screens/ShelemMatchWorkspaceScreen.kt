@@ -642,6 +642,18 @@ fun ShelemMatchWorkspaceScreen(
                             )
                         }
 
+                        val widowHighlightIds = remember(state.widowCardIds, state.declarerSeat, viewerSeat, state.phase) {
+                            if (viewerSeat == state.declarerSeat &&
+                                (state.phase == ShelemPhase.WIDOW_DISCARD ||
+                                    state.phase == ShelemPhase.SOLO_TRUMP ||
+                                    state.phase == ShelemPhase.PLAYING)
+                            ) {
+                                state.widowCardIds.toSet()
+                            } else {
+                                emptySet()
+                            }
+                        }
+
                         ShelemFannedHand(
                             cards = viewerHand,
                             legalCardIds = legalCardIds,
@@ -666,6 +678,9 @@ fun ShelemMatchWorkspaceScreen(
                                 }
                                 selectedBuryIds = next
                             },
+                            originHighlightedIds = widowHighlightIds,
+                            originBadgeLabel = if (strings.isPersian) "زمین" else "WIDOW",
+                            originAccentColor = ShelemPalette.FiligreeGoldBright,
                         )
                     }
                 }

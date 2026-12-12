@@ -1186,7 +1186,11 @@ fun DowColonyPhaseReportDialog(
                 ColonyReportRow(
                     label = strings.t("1. Pay Food", "۱. پرداخت غذا"),
                     value = if (report.starved) {
-                        strings.t("Starvation! (-1 Morale)", "گرسنگی! (۱- روحیه)")
+                        val lost = report.starvationMoraleLost.coerceAtLeast(1)
+                        strings.t(
+                            "Starvation! (-${strings.digit(lost)} Morale)",
+                            "گرسنگی! (${strings.digit(lost)}- روحیه)",
+                        )
                     } else {
                         strings.t("Paid ${strings.digit(report.foodPaid)} Food", "${strings.digit(report.foodPaid)} غذا پرداخت شد")
                     },
@@ -1197,7 +1201,7 @@ fun DowColonyPhaseReportDialog(
                     value = if (report.wasteMoraleLost > 0) {
                         strings.t("-${strings.digit(report.wasteMoraleLost)} Morale", "${strings.digit(report.wasteMoraleLost)}- روحیه")
                     } else {
-                        strings.t("Contained", "مهار شده")
+                        strings.t("Contained (${strings.digit(report.wasteCount)})", "مهار شده (${strings.digit(report.wasteCount)})")
                     },
                     alert = report.wasteMoraleLost > 0,
                 )
@@ -1218,6 +1222,18 @@ fun DowColonyPhaseReportDialog(
                     ),
                     alert = report.survivorsLost > 0,
                 )
+                if (report.roundAdvanced) {
+                    ColonyReportRow(
+                        label = strings.t("5. Next Round", "۵. دور بعدی"),
+                        value = strings.t(
+                            "Round ${strings.digit(report.nextRound)}/${strings.digit(report.maxRounds)}" +
+                                if (report.nextFirstPlayerName.isNotBlank()) " · ${report.nextFirstPlayerName}" else "",
+                            "دور ${strings.digit(report.nextRound)}/${strings.digit(report.maxRounds)}" +
+                                if (report.nextFirstPlayerName.isNotBlank()) " · ${report.nextFirstPlayerName}" else "",
+                        ),
+                        alert = false,
+                    )
+                }
 
                 if (report.summary.isNotBlank()) {
                     Text(

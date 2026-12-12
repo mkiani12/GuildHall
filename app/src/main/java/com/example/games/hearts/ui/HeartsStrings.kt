@@ -30,6 +30,10 @@ class HeartsStringBundle(val isPersian: Boolean) {
     val trickCancelled: String get() = if (isPersian) "دست حذف شد · ذخیره در بانک!" else "All Cancelled · Held in Kitty!"
     val cancelledBadge: String get() = if (isPersian) "حذف" else "VOID"
     val withheldKittyTitle: String get() = if (isPersian) "بانک معوق" else "Withheld Kitty"
+    val passedCardBadge: String get() = if (isPersian) "پاس" else "PASS"
+    val leadBadge: String get() = if (isPersian) "شروع" else "LEAD"
+    val winnerBadge: String get() = if (isPersian) "برنده" else "WIN"
+    val lastTrickButtonLabel: String get() = if (isPersian) "دست قبلی" else "Last Trick"
 
     val passCardsButton: String get() = passCardsButtonFor(HeartsMatchState.PASS_CARD_COUNT)
     val passWaiting: String get() = if (isPersian) "منتظر پاس بقیه بازیکنان..." else "Waiting for other players to pass..."

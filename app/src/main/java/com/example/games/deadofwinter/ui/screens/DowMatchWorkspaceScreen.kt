@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
@@ -75,7 +76,9 @@ import com.example.games.deadofwinter.ui.components.DowArchiveTab
 import com.example.games.deadofwinter.ui.components.DowBetrayerDockChip
 import com.example.games.deadofwinter.ui.components.DowBetrayerSecretPanel
 import com.example.games.deadofwinter.ui.components.DowBiteSpreadDialog
+import com.example.games.deadofwinter.ui.components.DowBotActionStageBanner
 import com.example.games.deadofwinter.ui.components.DowColonyPhaseReportDialog
+import com.example.games.deadofwinter.ui.components.DowColonyPhaseSequenceOverlay
 import com.example.games.deadofwinter.ui.components.DowCommandDeckPanel
 import com.example.games.deadofwinter.ui.components.DowCrisisBoardOverlay
 import com.example.games.deadofwinter.ui.components.DowCrisisResolutionLogSheet
@@ -148,9 +151,13 @@ fun DowMatchWorkspaceScreen(
             showCrisisResolutionLog -> showCrisisResolutionLog = false
             showBetrayerPanel -> showBetrayerPanel = false
             manualPanicOverlayOpen -> manualPanicOverlayOpen = false
-            manualExileOverlayOpen -> manualExileOverlayOpen = false
+            manualExileOverlayOpen -> {
+                manualExileOverlayOpen = false
+                viewModel.setManualExileOverlayOpen(false)
+            }
             uiState.lastExileVerdict != null -> viewModel.dismissExileVerdict()
             uiState.moraleTargetedExilePrompt != null -> viewModel.dismissMoraleExilePrompt()
+            uiState.colonyPhaseSequence != null -> viewModel.skipColonyPhaseSequence()
             manualCrisisOverlayOpen -> manualCrisisOverlayOpen = false
             uiState.crisisBoardOverlayRound != null -> viewModel.dismissCrisisBoardOverlay()
             inspectedLocationId != null -> inspectedLocationId = null
@@ -275,29 +282,15 @@ fun DowMatchWorkspaceScreen(
                 }
             }
 
-            if (uiState.isBotThinking && activePlayer?.isBot == true) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Default.SmartToy, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = strings.t("${activePlayer.name} is taking a turn…", "${activePlayer.name} در حال انجام نوبت است…"),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
+            DowBotActionStageBanner(
+                beat = uiState.activeBotBeat,
+                isBotThinking = uiState.isBotThinking,
+                activeBot = activePlayer?.takeIf { it.isBot },
+                animationsEnabled = uiState.animationsEnabled,
+                strings = strings,
+                onSkipBeat = viewModel::skipActiveBotBeat,
+                onToggleAnimations = viewModel::setAnimationsEnabled,
+            )
 
             DowExposureRollStrip(rolls = uiState.lastRolls, strings = strings)
 
@@ -403,7 +396,10 @@ fun DowMatchWorkspaceScreen(
                             onContainRaxxon = viewModel::containRaxxon,
                             onEndTurn = viewModel::endTurn,
                             onResolveColonyPhase = viewModel::resolveColonyPhase,
-                            onOpenExileCouncil = { manualExileOverlayOpen = true },
+                            onOpenExileCouncil = {
+                                manualExileOverlayOpen = true
+                                viewModel.setManualExileOverlayOpen(true)
+                            },
                             onToggleRest = viewModel::toggleSurvivorRest,
                             onOpenPanicDeck = { manualPanicOverlayOpen = true },
                             onPlayFoodCard = { itemId -> viewModel.playItem(itemId) },
@@ -424,6 +420,7 @@ fun DowMatchWorkspaceScreen(
                             },
                             onSelectSurvivor = viewModel::selectSurvivor,
                             onOpenCrisis = { manualCrisisOverlayOpen = true },
+                            highlightedLocationIds = uiState.activeBotBeat?.highlightedLocationIds().orEmpty(),
                             modifier = boardMod,
                         )
                     }
@@ -659,20 +656,34 @@ fun DowMatchWorkspaceScreen(
             strings = strings,
             onCallExileVote = { targetId, reason ->
                 manualExileOverlayOpen = false
+                viewModel.setManualExileOverlayOpen(false)
                 viewModel.voteToExile(targetId, reason)
             },
             onCastVote = viewModel::castExileVote,
             onDismiss = {
                 manualExileOverlayOpen = false
+                viewModel.setManualExileOverlayOpen(false)
                 if (uiState.moraleTargetedExilePrompt != null) viewModel.dismissMoraleExilePrompt()
                 if (uiState.lastExileVerdict != null) viewModel.dismissExileVerdict()
             },
         )
     }
 
-    // End-of-Round Starvation Penalty Overlay (triggers whenever Food Phase fails due to insufficient food)
+    // Step-by-Step Animated Colony Phase Storyboard (Food -> Waste -> Crisis -> Zombies -> Round Advance)
+    val colonySequence = uiState.colonyPhaseSequence
+    if (colonySequence != null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
+        DowColonyPhaseSequenceOverlay(
+            sequence = colonySequence,
+            strings = strings,
+            onNextStep = viewModel::advanceColonyPhaseStep,
+            onSkipAll = viewModel::skipColonyPhaseSequence,
+            onSwitchToCompactSummary = { viewModel.setAnimationsEnabled(false) },
+        )
+    }
+
+    // End-of-Round Starvation Penalty Overlay (legacy fallback when outside storyboard/compact summary)
     val starvationReport = uiState.starvationPenaltyReport
-    if (starvationReport != null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
+    if (starvationReport != null && colonySequence == null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
         DowStarvationPenaltyOverlay(
             state = state,
             report = starvationReport,
@@ -681,8 +692,9 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
+    // Compact Colony Phase Summary Dialog (shown when Bot & Colony Animations are opted out)
     val colonyReport = uiState.colonyReport
-    if (colonyReport != null && starvationReport == null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
+    if (colonyReport != null && colonySequence == null && starvationReport == null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
         DowColonyPhaseReportDialog(
             report = colonyReport,
             strings = strings,
@@ -692,6 +704,7 @@ fun DowMatchWorkspaceScreen(
 
     // Parchment Panic Deck Overlay — auto-opens when Colony noise exceeds threshold
     if ((state.activePanic != null || manualPanicOverlayOpen) &&
+        colonySequence == null &&
         starvationReport == null &&
         uiState.privacyCurtainForPlayerId == null &&
         !state.isOver()
@@ -710,6 +723,7 @@ fun DowMatchWorkspaceScreen(
 
     // Start-of-Round Parchment Crisis Board Overlay (auto-opens at round start or on-demand)
     val autoCrisisDue = uiState.crisisBoardOverlayRound != null &&
+        uiState.colonyPhaseSequence == null &&
         uiState.starvationPenaltyReport == null &&
         uiState.colonyReport == null &&
         state.activeCrossroads == null &&
@@ -808,6 +822,28 @@ fun DowMatchWorkspaceScreen(
                     onClick = { manualPanicOverlayOpen = true },
                 ),
             )
+            add(
+                GuildMenuActionItem(
+                    id = "dow_animations_toggle",
+                    title = strings.t("Bot & Colony Animations", "انیمیشن ربات‌ها و مرحله کلنی"),
+                    subtitle = if (uiState.animationsEnabled) {
+                        strings.t(
+                            "On — watch bot actions & step-by-step Colony Phase",
+                            "فعال — نمایش انیمیشن ربات‌ها و مرحله کلنی گام‌به‌گام",
+                        )
+                    } else {
+                        strings.t(
+                            "Off — fast bot turns & compact Colony summary",
+                            "خاموش — نوبت سریع ربات‌ها و خلاصه کوتاه کلنی",
+                        )
+                    },
+                    icon = Icons.Default.FastForward,
+                    accent = BurnishedGold,
+                    isToggle = true,
+                    checked = uiState.animationsEnabled,
+                    onClick = { viewModel.setAnimationsEnabled(!uiState.animationsEnabled) },
+                ),
+            )
             if (state.isBetrayalEnabled()) {
                 add(
                     GuildMenuActionItem(
@@ -816,7 +852,10 @@ fun DowMatchWorkspaceScreen(
                         subtitle = strings.t("Vote to banish a suspected betrayer", "رأی‌گیری برای تبعید خائن احتمالی"),
                         icon = Icons.Default.Gavel,
                         accent = DeadOfWinterPalette.ExilePurple,
-                        onClick = { manualExileOverlayOpen = true },
+                        onClick = {
+                            manualExileOverlayOpen = true
+                            viewModel.setManualExileOverlayOpen(true)
+                        },
                     ),
                 )
             }

@@ -723,7 +723,7 @@ fun HeartsTutorialScreen(
         if (strings.isPersian) {
             listOf(
                 Triple("۱. هارتس ۲ تا ۵ نفره · کمترین امتیاز برنده است", "از کارت‌های جریمه فرار کنید!", "هر کارت دل (♥) معادل ۱+ امتیاز و بی‌بی پیک (Q♠) معادل ۱۳+ امتیاز جریمه دارد. هارتس از ۲ نفره (با دسته ۲۶ کارتی کشیدنی) تا ۵ نفره قابل بازی است و کمترین امتیاز کل برنده می‌شود."),
-                Triple("۲. چرخه پاس دادن ۳ کارت", "چپ ← راست → روبه‌رو ↑ نگه‌داری", "ابتدای هر دست ۳ کارت خطرناک را هم‌زمان پاس دهید. در ۲ نفره پاس روبه‌رو و نگه‌داری یک‌درمیان انجام می‌شود؛ در ۳ نفره چپ-راست-نگه‌داری و در ۴ و ۵ نفره چرخه کامل ۴ مرحله‌ای."),
+                Triple("۲. پاس ۲۳٪ و چرخه تعمیم‌یافته N نفره", "راست → چپ → دومین راست → دومین چپ ... → نگه‌داری", "تعداد کارت‌های پاس در همه حالت‌ها ۲۳٪ اندازه دست (گردشده از ۰.۵ به بالا) است: کلاسیک ۳/۴/۳/۲ کارت و حذفی ۶/۵/۴/۳/۲ کارت. چرخه پاس از راست به بیرون متناوب است و کارت‌های دریافتی تا زمان بازی شدن با نشان «پاس» در دست شما متمایز می‌مانند."),
                 Triple("۳. قفل شروع دل و شکستن دل (♥)", "تا دل نشکند، شروع دست با دل ممنوع است!", "تا زمانی که نخستین کارت دل روی میز بازی نشود و افکت شکستن دل رخ ندهد، هیچ بازیکنی اجازه ندارد دست جدیدی را با کارت دل شروع کند (مگر تمام دستش دل باشد)."),
                 Triple("۴. سرباز خشت (۱۰− اختیاری)", "پاداش ویژه در تنظیمات مسابقه", "با فعال کردن گزینه سرباز خشت در تنظیمات، هر بازیکنی که کارت سرباز خشت (J♦) را ببرد ۱۰ امتیاز از جریمه آن دست خود کم می‌کند!"),
                 Triple("۵. تسخیر ماه (Shoot the Moon)", "همه ۲۶ امتیاز را بگیرید و ورق را برگردانید!", "اگر تمام ۱۳ کارت دل و بی‌بی پیک را یک‌جا بگیرید، ماه را تسخیر می‌کنید و می‌توانید بین ۲۶+ امتیاز برای همه رقبا یا ۲۶− امتیاز از خودتان انتخاب کنید."),
@@ -732,7 +732,7 @@ fun HeartsTutorialScreen(
         } else {
             listOf(
                 Triple("1. 2–5 Player Hearts · Lowest Score Wins", "Dodge penalty cards!", "Every Heart (♥) costs +1 point and the Queen of Spades (Q♠) costs +13 points. Play 2-player (13 cards each + 26-card Draw Stock), 3P, 4P, or 5P — the lowest total score wins!"),
-                Triple("2. Simultaneous 3-Card Passing", "Left ← Right → Across ↑ Hold", "Pass 3 dangerous cards before trick play. 2P alternates Swap/Hold, 3P rotates Left/Right/Hold, and 4P–5P follow the classic Left → Right → Across → Hold cycle."),
+                Triple("2. 23% Passing & Generalized N-Player Cycle", "Right → Left → 2nd Right → 2nd Left → … → Hold", "Pass counts scale at 23% of hand size (rounded half-up) across Classic (3/4/3/2) and Cancelling (6/5/4/3/2). Passing rotates outward from Right → Left → 2nd Right → 2nd Left → Across (even tables) → Hold, and received cards stay highlighted with a PASS badge until played."),
                 Triple("3. Strict Unbroken-Heart Lock & Shatter", "Hearts cannot lead until broken!", "Until a Heart is discarded off-suit and triggers the Hearts Broken shatter animation, no player may start a trick by leading a Heart (unless their hand contains only Hearts)."),
                 Triple("4. Optional Jack of Diamonds (-10)", "Omnibus Bonus Variant", "Toggle the Jack of Diamonds (-10) variant in Match Settings to add an exciting tug-of-war: whoever captures J♦ subtracts 10 points from their hand score!"),
                 Triple("5. Shooting the Moon", "Sweep all 26 penalty points!", "Capture all 13 Hearts plus the Queen of Spades in one hand to Shoot the Moon! You immediately choose to inflict +26 points on all rivals OR subtract 26 points from your own score."),

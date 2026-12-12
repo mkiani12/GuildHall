@@ -283,8 +283,8 @@ object HeartsEngine {
             if (idx == seat) {
                 p.copy(
                     hand = p.hand.filterNot { it.id == cardId },
-                    // Clear received highlight once the player starts playing cards
-                    receivedPassCardIds = emptyList(),
+                    // Keep remaining passed-card highlights until each passed card is played
+                    receivedPassCardIds = p.receivedPassCardIds.filterNot { it == cardId },
                 )
             } else {
                 p

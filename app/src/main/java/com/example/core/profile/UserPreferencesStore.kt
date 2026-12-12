@@ -40,6 +40,7 @@ class UserPreferencesStore(private val context: Context) {
         private val KEY_WALKIE_NOISE_CANCEL = booleanPreferencesKey("walkie_noise_cancel_enabled")
         private val KEY_SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
         private val KEY_THEME_MODE = stringPreferencesKey("app_theme_mode")
+        private val KEY_DOW_ANIMATIONS_ENABLED = booleanPreferencesKey("dow_animations_enabled")
 
         // Local Achievement Tracker keys
         private val KEY_ACHIEVEMENTS_UNLOCKED = stringSetPreferencesKey("achievements_unlocked_ids")
@@ -134,6 +135,10 @@ class UserPreferencesStore(private val context: Context) {
 
     val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
         AppThemeMode.fromKey(prefs[KEY_THEME_MODE])
+    }
+
+    val dowAnimationsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_DOW_ANIMATIONS_ENABLED] ?: true
     }
 
     val achievementState: Flow<LocalAchievementState> = context.dataStore.data.map { prefs ->
@@ -264,6 +269,12 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun saveThemeMode(mode: AppThemeMode) {
         context.dataStore.edit { prefs ->
             prefs[KEY_THEME_MODE] = mode.storageKey
+        }
+    }
+
+    suspend fun saveDowAnimationsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_DOW_ANIMATIONS_ENABLED] = enabled
         }
     }
 

@@ -85,12 +85,34 @@ data class HeartsDramaticCue(
     val detailValue: Int = 0,
 )
 
+data class HeartsPassFlightLeg(
+    val fromSeat: Int,
+    val toSeat: Int,
+    val cardCount: Int,
+)
+
 data class HeartsPassSwapAnimation(
     val token: Long,
     val direction: HeartsPassDirection,
     val seatCount: Int,
     val cardCount: Int,
-)
+    val legs: List<HeartsPassFlightLeg> = buildFlightLegs(direction, seatCount, cardCount),
+) {
+    companion object {
+        fun buildFlightLegs(
+            direction: HeartsPassDirection,
+            seatCount: Int,
+            cardCount: Int,
+        ): List<HeartsPassFlightLeg> {
+            if (direction == HeartsPassDirection.HOLD || cardCount <= 0 || seatCount <= 1) return emptyList()
+            return (0 until seatCount).mapNotNull { senderSeat ->
+                val recipientSeat = direction.recipientSeat(senderSeat, seatCount)
+                if (recipientSeat == senderSeat) null
+                else HeartsPassFlightLeg(fromSeat = senderSeat, toSeat = recipientSeat, cardCount = cardCount)
+            }
+        }
+    }
+}
 
 data class HeartsUiState(
     val localPlayerId: String = "",
@@ -776,7 +798,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         }
         playSfx(BoardSfx.TILE_PLACE)
         passSwapJob = viewModelScope.launch {
-            delay(760L)
+            delay(1_120L)
             _uiState.update { current ->
                 if (current.passSwapAnimation?.token != anim.token) return@update current
                 current.copy(

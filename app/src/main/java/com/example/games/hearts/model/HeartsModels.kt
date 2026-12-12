@@ -210,43 +210,77 @@ enum class HeartsPassDirection(
     val titleEn: String,
     val titleFa: String,
     val arrow: String,
+    val stepOffset: Int? = null,
 ) {
-    LEFT("Pass Left", "پاس به چپ", "←"),
-    RIGHT("Pass Right", "پاس به راست", "→"),
-    ACROSS("Pass Across", "پاس به روبه‌رو", "↑"),
-    HOLD("Hold (No Pass)", "بدون پاس (نگه‌داری)", "•"),
+    RIGHT("Pass Right", "پاس به راست", "→", stepOffset = 1),
+    LEFT("Pass Left", "پاس به چپ", "←", stepOffset = -1),
+    RIGHT_2("Pass 2nd Right", "پاس به دومین راست", "⇢", stepOffset = 2),
+    LEFT_2("Pass 2nd Left", "پاس به دومین چپ", "⇠", stepOffset = -2),
+    RIGHT_3("Pass 3rd Right", "پاس به سومین راست", "⋙", stepOffset = 3),
+    LEFT_3("Pass 3rd Left", "پاس به سومین چپ", "⋘", stepOffset = -3),
+    RIGHT_4("Pass 4th Right", "پاس به چهارمین راست", "»", stepOffset = 4),
+    LEFT_4("Pass 4th Left", "پاس به چهارمین چپ", "«", stepOffset = -4),
+    ACROSS("Pass Across", "پاس به روبه‌رو", "↑", stepOffset = null),
+    HOLD("Hold (No Pass)", "بدون پاس (نگه‌داری)", "•", stepOffset = 0),
     ;
 
+    val isRightward: Boolean get() = (stepOffset ?: 0) > 0
+
     /**
-     * Target seat receiving the 3 passed cards around our counter-clockwise table (2–10 seats).
+     * Target seat receiving the passed cards around our counter-clockwise table (2–10 seats).
+     * Relative to the viewer at South (seat 0):
+     * - +k steps counter-clockwise = k-th seat to your RIGHT
+     * - -k steps clockwise = k-th seat to your LEFT
+     * - ACROSS = +n/2 (opposite seat)
      */
     fun recipientSeat(fromSeat: Int, seatCount: Int = HeartsMatchState.DEFAULT_SEAT_COUNT): Int {
         val n = seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
         return when (this) {
             HOLD -> fromSeat
-            LEFT -> if (n == 2) (fromSeat + 1) % 2 else (fromSeat + n - 1) % n
-            RIGHT -> (fromSeat + 1) % n
             ACROSS -> (fromSeat + (n / 2).coerceAtLeast(1)) % n
+            else -> {
+                val offset = stepOffset ?: 0
+                if (n == 2 && offset != 0) {
+                    (fromSeat + 1) % 2
+                } else {
+                    ((fromSeat + offset) % n + n) % n
+                }
+            }
         }
     }
 
     companion object {
-        fun forRound(roundNumber: Int, seatCount: Int = HeartsMatchState.DEFAULT_SEAT_COUNT): HeartsPassDirection {
-            val idx = (roundNumber - 1).coerceAtLeast(0)
-            return when (seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)) {
-                2 -> if (idx % 2 == 0) ACROSS else HOLD
-                3 -> when (idx % 3) {
-                    0 -> LEFT
-                    1 -> RIGHT
-                    else -> HOLD
+        /**
+         * Generalized N-player passing rotation cycle (cycle length == seatCount):
+         * - 2P: Across -> Hold
+         * - 3P: Right -> Left -> Hold
+         * - 4P: Right -> Left -> Across -> Hold
+         * - 5P: Right -> Left -> 2nd Right -> 2nd Left -> Hold
+         * - 6P: Right -> Left -> 2nd Right -> 2nd Left -> Across -> Hold
+         * - 7P–10P: Right, Left, 2nd Right, 2nd Left, ..., Across (if even), Hold.
+         */
+        fun cycleFor(seatCount: Int): List<HeartsPassDirection> {
+            val n = seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
+            if (n == 2) return listOf(ACROSS, HOLD)
+            val rightSteps = listOf(RIGHT, RIGHT_2, RIGHT_3, RIGHT_4)
+            val leftSteps = listOf(LEFT, LEFT_2, LEFT_3, LEFT_4)
+            val maxPairs = ((n - 1) / 2).coerceAtMost(rightSteps.size)
+            return buildList {
+                for (k in 0 until maxPairs) {
+                    add(rightSteps[k])
+                    add(leftSteps[k])
                 }
-                else -> when (idx % 4) {
-                    0 -> LEFT
-                    1 -> RIGHT
-                    2 -> ACROSS
-                    else -> HOLD
+                if (n % 2 == 0) {
+                    add(ACROSS)
                 }
+                add(HOLD)
             }
+        }
+
+        fun forRound(roundNumber: Int, seatCount: Int = HeartsMatchState.DEFAULT_SEAT_COUNT): HeartsPassDirection {
+            val cycle = cycleFor(seatCount)
+            val idx = (roundNumber - 1).coerceAtLeast(0) % cycle.size
+            return cycle[idx]
         }
     }
 }
@@ -434,7 +468,7 @@ data class HeartsMatchState(
     val rules: HeartsRules,
     val roundNumber: Int = 1,
     val phase: HeartsPhase = HeartsPhase.PASSING,
-    val passDirection: HeartsPassDirection = HeartsPassDirection.LEFT,
+    val passDirection: HeartsPassDirection = HeartsPassDirection.RIGHT,
     val players: List<HeartsPlayer>,
     val drawStock: List<HeartsCard> = emptyList(),
     val openingLeadCardId: String = HeartsCard.TWO_OF_CLUBS_ID,
@@ -523,27 +557,39 @@ data class HeartsMatchState(
         const val JACK_OF_DIAMONDS_BONUS = -10
 
         /**
-         * Balanced pre-hand pass count matched to Classic 4-player Hearts (3 / 13 ≈ 23.1% of hand):
-         * - Classic (2–5P): always 3 cards.
-         * - Cancelling (4–10P): proportional to hand size:
-         *   4P (26 cards) -> 6 cards (23.1%)
-         *   5P (20 cards) -> 5 cards (25.0%)
-         *   6P (17 cards) -> 4 cards (23.5%)
-         *   7P (15 cards) -> 3 cards (20.0%)
-         *   8P (13 cards) -> 3 cards (23.1%)
-         *   9P (12 cards) -> 3 cards (25.0%)
-         *   10P (10 cards) -> 2 cards (20.0%)
+         * Initial dealt hand size per player for any Hearts variant and player count.
          */
-        fun passCardCountFor(variant: HeartsVariant, seatCount: Int): Int = when (variant) {
-            HeartsVariant.CLASSIC -> PASS_CARD_COUNT
-            HeartsVariant.CANCELLING -> when (seatCount.coerceIn(MIN_PLAYERS_CANCELLING, MAX_PLAYERS)) {
-                4 -> 6
-                5 -> 5
-                6 -> 4
-                7, 8, 9 -> 3
-                10 -> 2
-                else -> PASS_CARD_COUNT
+        fun dealtHandSizeFor(variant: HeartsVariant, seatCount: Int): Int = when (variant) {
+            HeartsVariant.CLASSIC -> when (seatCount.coerceIn(MIN_PLAYERS, MAX_PLAYERS_CLASSIC)) {
+                2 -> CARDS_PER_HAND // 13 dealt each (+ 26 in Draw Stock)
+                3 -> 17             // 51 cards (2♦ removed)
+                5 -> 10             // 50 cards (2♣ & 2♦ removed)
+                else -> 13          // 4P: 52 cards
             }
+            HeartsVariant.CANCELLING -> when (seatCount.coerceIn(MIN_PLAYERS_CANCELLING, MAX_PLAYERS)) {
+                4 -> 26  // 104 cards
+                5 -> 20  // 100 cards
+                6 -> 17  // 102 cards
+                7 -> 15  // 105 cards
+                8 -> 13  // 104 cards
+                9 -> 12  // 108 cards
+                10 -> 10 // 100 cards
+                else -> 13
+            }
+        }
+
+        /**
+         * Universal 23% pass-count formula extrapolated from classic 4-player Hearts (3 / 13 ≈ 23.1%)
+         * to every Classic (2–5P) and Cancelling (4–10P) table size using half-up rounding:
+         *   roundHalfUp(handSize * 0.23) = (handSize * 23 + 50) / 100
+         *
+         * Classic:    2P(13)->3, 3P(17, 3.91)->4, 4P(13, 2.99)->3, 5P(10, 2.30)->2
+         * Cancelling: 4P(26, 5.98)->6, 5P(20, 4.60)->5, 6P(17, 3.91)->4,
+         *             7P(15, 3.45)->3, 8P(13, 2.99)->3, 9P(12, 2.76)->3, 10P(10, 2.30)->2
+         */
+        fun passCardCountFor(variant: HeartsVariant, seatCount: Int): Int {
+            val handSize = dealtHandSizeFor(variant, seatCount)
+            return (((handSize * 23) + 50) / 100).coerceAtLeast(1)
         }
     }
 }

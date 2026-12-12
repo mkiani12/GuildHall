@@ -563,7 +563,12 @@ object ShelemEngine {
         val updatedPlayers = state.players.map {
             if (it.seat == declarerSeat) updatedDeclarer else it
         }
-        val logged = state.copy(players = updatedPlayers, discard = chosen).withLog(
+        val remainingWidowIds = state.widowCardIds.filterNot { it in chosenIds }
+        val logged = state.copy(
+            players = updatedPlayers,
+            discard = chosen,
+            widowCardIds = remainingWidowIds,
+        ).withLog(
             ShelemLogEntry(
                 id = newLogId(),
                 roundNumber = state.roundNumber,
@@ -810,6 +815,11 @@ object ShelemEngine {
 
         working = working.copy(
             players = updatedPlayers,
+            widowCardIds = if (seat == state.declarerSeat) {
+                state.widowCardIds.filterNot { it == card.id }
+            } else {
+                state.widowCardIds
+            },
             trumpSuit = trumpSuit,
             trumpEstablished = trumpEstablished,
             firstLeadPending = firstLeadPending,
@@ -1137,6 +1147,7 @@ object ShelemEngine {
                     players = updatedPlayers,
                     widow = emptyList(),
                     widowTaken = true,
+                    widowCardIds = state.widow.map { it.id },
                     phase = ShelemPhase.WIDOW_DISCARD,
                     currentSeat = declarerSeat,
                 ),
@@ -1238,6 +1249,7 @@ object ShelemEngine {
             widow = widow.toList(),
             discard = emptyList(),
             widowTaken = false,
+            widowCardIds = emptyList(),
             trumpSuit = null,
             trumpEstablished = false,
             firstLeadPending = false,
