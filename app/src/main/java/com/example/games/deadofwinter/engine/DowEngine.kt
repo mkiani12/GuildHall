@@ -470,7 +470,7 @@ object DowEngine {
         val survivor = player.survivorById(pending.survivorId)?.takeIf { !it.isDead }
 
         val equippedNow = equipImmediately && itemDef?.equippable == true && survivor != null
-        if (equippedNow && survivor != null) {
+        if (equippedNow) {
             player = player.copy(
                 survivors = player.survivors.map { sv ->
                     if (sv.instanceId == survivor.instanceId) {
@@ -481,7 +481,7 @@ object DowEngine {
             )
             s = replacePlayer(s, player)
             val survName = DowContent.survivorById(survivor.cardId)?.name ?: "survivor"
-            s = log(s, "${player.name} equips ${itemDef?.name ?: keptId} directly onto $survName from the Scavenger Deck.", "SCAVENGE")
+            s = log(s, "${player.name} equips ${itemDef.name} directly onto $survName from the Scavenger Deck.", "SCAVENGE")
         } else {
             player = player.copy(
                 hand = player.hand + keptId,
@@ -2234,15 +2234,16 @@ object DowEngine {
             }
         }
         // Lone wolf food.
-        if (s.loneWolf != null) {
+        val currentLoneWolf = s.loneWolf
+        if (currentLoneWolf != null) {
             val loneWolf = s.players.firstOrNull { it.isLoneWolf && !it.isEliminated }
             if (loneWolf != null) {
                 val need = ceil(loneWolf.livingSurvivors().size / 2.0).toInt()
-                s = if (s.loneWolf!!.food >= need) {
-                    s.copy(loneWolf = s.loneWolf!!.copy(food = s.loneWolf!!.food - need))
+                s = if (currentLoneWolf.food >= need) {
+                    s.copy(loneWolf = currentLoneWolf.copy(food = currentLoneWolf.food - need))
                 } else {
-                    val lost = s.loneWolf!!.morale - 1
-                    val copy = s.copy(loneWolf = s.loneWolf!!.copy(morale = (lost).coerceAtLeast(0)))
+                    val lost = currentLoneWolf.morale - 1
+                    val copy = s.copy(loneWolf = currentLoneWolf.copy(morale = lost.coerceAtLeast(0)))
                     if (lost <= 0) eliminateLoneWolf(copy, loneWolf.id) else copy
                 }
             }
@@ -2390,12 +2391,12 @@ object DowEngine {
             s = s.copy(colony = s.colony.copy(noise = 0))
         }
         // Raxxon containment.
-        if (s.raxxon != null) {
-            val raxxon = s.raxxon!!
-            if (raxxon.placedDice.size >= 2) {
+        val initialRaxxon = s.raxxon
+        if (initialRaxxon != null) {
+            if (initialRaxxon.placedDice.size >= 2) {
                 s = log(s, "Raxxon containment holds. The experiment is discarded.", "RAXXON")
             } else {
-                val experiment = DowModules.experimentById(raxxon.currentExperimentId)
+                val experiment = DowModules.experimentById(initialRaxxon.currentExperimentId)
                 if (experiment != null) {
                     val target = DowBoard.RAXXON
                     repeat(experiment.zombies) {
@@ -2404,11 +2405,12 @@ object DowEngine {
                     s = log(s, "Raxxon containment fails: ${experiment.nameEn}.", "RAXXON")
                 }
             }
-            val next = s.raxxon!!.experimentDeck.firstOrNull()
+            val updatedRaxxon = s.raxxon ?: initialRaxxon
+            val next = updatedRaxxon.experimentDeck.firstOrNull()
             s = s.copy(
-                raxxon = s.raxxon!!.copy(
-                    currentExperimentId = next ?: s.raxxon!!.currentExperimentId,
-                    experimentDeck = s.raxxon!!.experimentDeck.drop(if (next != null) 1 else 0),
+                raxxon = updatedRaxxon.copy(
+                    currentExperimentId = next ?: updatedRaxxon.currentExperimentId,
+                    experimentDeck = updatedRaxxon.experimentDeck.drop(if (next != null) 1 else 0),
                     placedDice = emptyList(),
                     containmentCode = List(2) { random.nextInt(1, 7) },
                 ),

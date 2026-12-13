@@ -50,7 +50,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -592,7 +592,7 @@ private fun PlayerQuickInspectStrip(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         QuickStatItem(
-                            icon = Icons.Default.TrendingUp,
+                            icon = Icons.AutoMirrored.Filled.TrendingUp,
                             text = "+${strings.formatUsd(projectedIncome)}${strings.perYearSuffix}",
                             tint = ChinatownPalette.Emerald_FF7BE0B8,
                         )

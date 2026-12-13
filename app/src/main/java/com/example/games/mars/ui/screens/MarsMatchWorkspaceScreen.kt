@@ -458,7 +458,7 @@ fun MarsMatchWorkspaceScreen(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         )
                     }
-                } ?: if (hasHexPlacementPrompt && activePrompt != null) {
+                } ?: if (hasHexPlacementPrompt) {
                     Surface(
                         color = MarsTokens.CopperPrimary,
                         modifier = Modifier

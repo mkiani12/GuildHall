@@ -91,8 +91,9 @@ class DowPanicAndRestTest {
             DowAction(senderId = p1.id, actionType = DowActionTypes.DRAW_PANIC_CARD),
         )
         assertTrue(drawOutcome.accepted)
-        assertTrue(drawOutcome.state.activePanic!!.drawn)
-        val drawnCardId = drawOutcome.state.activePanic!!.cardId
+        val activePanic = requireNotNull(drawOutcome.state.activePanic)
+        assertTrue(activePanic.drawn)
+        val drawnCardId = activePanic.cardId
         assertNotNull(DowPanicDeck.cardById(drawnCardId))
 
         // Resolve the Panic consequence

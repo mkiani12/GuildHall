@@ -823,8 +823,9 @@ class ShelemEngineTest {
         // The turn cursor never lands on a passed seat again this round.
         var guard = 0
         while (state.phase == ShelemPhase.BIDDING && guard++ < 20) {
-            val current = state.bidding!!.currentSeat
-            assertFalse("passed seat ${'$'}current must not be asked to bid", state.bidding!!.hasPassed(current))
+            val bidding = requireNotNull(state.bidding)
+            val current = bidding.currentSeat
+            assertFalse("passed seat ${'$'}current must not be asked to bid", bidding.hasPassed(current))
             state = ShelemEngine.passBid(state, current).state
         }
     }
@@ -976,11 +977,12 @@ class ShelemEngineTest {
             ).state
         }
         if (state.phase == ShelemPhase.PARTNER_SELECTION) {
-            val candidate = ShelemBotEngine.choosePartnerCandidate(state, state.declarerSeat!!)
+            val declarer = requireNotNull(state.declarerSeat)
+            val candidate = ShelemBotEngine.choosePartnerCandidate(state, declarer)
             state = if (candidate != null) {
-                ShelemEngine.proposePartner(state, state.declarerSeat!!, candidate).state
+                ShelemEngine.proposePartner(state, declarer, candidate).state
             } else {
-                ShelemEngine.goSolo(state, state.declarerSeat!!).state
+                ShelemEngine.goSolo(state, declarer).state
             }
         }
         if (state.phase == ShelemPhase.PARTNER_RESPONSE) {
@@ -988,11 +990,12 @@ class ShelemEngineTest {
             val accept = ShelemBotEngine.respondToPartnerRequest(state, candidate, random)
             state = ShelemEngine.respondPartner(state, candidate, accept).state
             if (state.phase == ShelemPhase.PARTNER_SELECTION) {
-                val again = ShelemBotEngine.choosePartnerCandidate(state, state.declarerSeat!!)
+                val declarer = requireNotNull(state.declarerSeat)
+                val again = ShelemBotEngine.choosePartnerCandidate(state, declarer)
                 state = if (again != null) {
-                    ShelemEngine.proposePartner(state, state.declarerSeat!!, again).state
+                    ShelemEngine.proposePartner(state, declarer, again).state
                 } else {
-                    ShelemEngine.goSolo(state, state.declarerSeat!!).state
+                    ShelemEngine.goSolo(state, declarer).state
                 }
                 if (state.phase == ShelemPhase.PARTNER_RESPONSE) {
                     val c2 = state.partnerState!!.pendingCandidateSeat!!
@@ -1037,11 +1040,12 @@ class ShelemEngineTest {
             state = ShelemEngine.reduce(state, ShelemAction.Pass(current), random = random).state
         }
         if (state.phase == ShelemPhase.PARTNER_SELECTION) {
-            val candidate = ShelemBotEngine.choosePartnerCandidate(state, state.declarerSeat!!)
+            val declarer = requireNotNull(state.declarerSeat)
+            val candidate = ShelemBotEngine.choosePartnerCandidate(state, declarer)
             state = if (candidate != null) {
-                ShelemEngine.proposePartner(state, state.declarerSeat!!, candidate).state
+                ShelemEngine.proposePartner(state, declarer, candidate).state
             } else {
-                ShelemEngine.goSolo(state, state.declarerSeat!!).state
+                ShelemEngine.goSolo(state, declarer).state
             }
         }
         if (state.phase == ShelemPhase.PARTNER_RESPONSE) {

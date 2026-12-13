@@ -71,7 +71,7 @@ class DowSimulationTest {
                     current.phaseEnum() == DowPhase.COLONY_PHASE -> DowAction(senderId = action.senderId, actionType = DowActionTypes.RESOLVE_COLONY_PHASE)
                     current.activePlayer()?.isBot == true -> DowAction(senderId = current.activePlayer()!!.id, actionType = DowActionTypes.END_TURN)
                     current.pendingExile?.waitingFor?.isNotEmpty() == true -> DowAction(
-                        senderId = current.pendingExile!!.waitingFor.first(),
+                        senderId = current.pendingExile.waitingFor.first(),
                         actionType = DowActionTypes.CAST_EXILE_VOTE,
                         voteYes = false,
                     )
@@ -223,9 +223,10 @@ class DowSimulationTest {
         )
         assertTrue(vote.accepted)
         // Bots vote automatically; the pending vote should resolve or await humans.
-        if (vote.state.pendingExile != null) {
+        val pendingExile = vote.state.pendingExile
+        if (pendingExile != null) {
             var pendingState = vote.state
-            vote.state.pendingExile!!.waitingFor.toList().forEach { voter ->
+            pendingExile.waitingFor.toList().forEach { voter ->
                 val cast = DowEngine.applyAction(
                     pendingState,
                     DowAction(senderId = voter, actionType = DowActionTypes.CAST_EXILE_VOTE, voteYes = true),

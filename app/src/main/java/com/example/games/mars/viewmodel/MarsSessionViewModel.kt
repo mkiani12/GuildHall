@@ -1314,7 +1314,6 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                     reconnectToNearbyMatch()
                 }
             }
-            else -> {}
         }
     }
 

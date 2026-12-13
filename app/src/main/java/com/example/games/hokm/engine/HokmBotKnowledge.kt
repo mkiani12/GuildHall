@@ -298,7 +298,7 @@ internal object HokmBotSimulator {
         val playedSeats = plays.map { it.seat }.toSet()
         val remainingOpps = (0 until 4).filter { it != seat && it !in playedSeats && (it % 2) != (seat % 2) }
 
-        if (partnerWinning && currentWinner != null) {
+        if (partnerWinning) {
             val oppCanBeat = remainingOpps.any { oppSeat ->
                 HokmEngine.legalCards(state, oppSeat).any { oppCard ->
                     state.trickWinner(plays + HokmPlay(oppSeat, oppCard))?.seat == oppSeat

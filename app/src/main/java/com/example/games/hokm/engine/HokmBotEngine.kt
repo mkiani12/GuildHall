@@ -202,7 +202,7 @@ object HokmBotEngine {
         val hand = knowledge.ownHand
 
         // 1. Partner is currently winning the trick
-        if (partnerWinning && currentWinner != null) {
+        if (partnerWinning) {
             val partnerCard = currentWinner.card
             val partnerCutWithTrump = trumpSuit != null && partnerCard.suit == trumpSuit && leadSuit != trumpSuit
             val oppVoidInLead = remainingOpponents.any { knowledge.isVoid(it, leadSuit) }

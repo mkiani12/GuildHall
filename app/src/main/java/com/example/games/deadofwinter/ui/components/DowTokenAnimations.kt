@@ -45,7 +45,7 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -114,7 +114,7 @@ fun DowClinkingTokenTray(
     val icon: ImageVector = when (kind) {
         DowPhysicalTokenKind.FOOD -> Icons.Default.Restaurant
         DowPhysicalTokenKind.FUEL -> Icons.Default.LocalGasStation
-        DowPhysicalTokenKind.NOISE -> Icons.Default.VolumeUp
+        DowPhysicalTokenKind.NOISE -> Icons.AutoMirrored.Filled.VolumeUp
     }
     val accent: Color = accentOverride ?: when (kind) {
         DowPhysicalTokenKind.FOOD -> DeadOfWinterPalette.SymbolFood
@@ -468,7 +468,7 @@ fun DowAnimatedNoiseBadge(
         modifier = modifier,
     ) {
         DowTokenPill(
-            icon = Icons.Default.VolumeUp,
+            icon = Icons.AutoMirrored.Filled.VolumeUp,
             valueText = strings.number(noise),
             tint = DeadOfWinterPalette.NoiseAmber,
             contentDescription = strings.noise,

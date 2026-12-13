@@ -42,7 +42,7 @@ import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -639,7 +639,7 @@ fun EndGameVictoryOverlay(
                                     modifier = Modifier.weight(1f),
                                 )
                                 WinnerStatCard(
-                                    icon = Icons.Default.TrendingUp,
+                                    icon = Icons.AutoMirrored.Filled.TrendingUp,
                                     accent = ImperialJade,
                                     label = strings.victoryStatYear6Income,
                                     value = "+${strings.formatShortUsd(winner.year6Income)}",

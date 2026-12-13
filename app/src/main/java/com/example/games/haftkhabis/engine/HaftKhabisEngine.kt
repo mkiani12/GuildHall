@@ -582,7 +582,7 @@ object HaftKhabisEngine {
             top,
         )
 
-        return if (canPlayDrawn && drawnCard != null) {
+        return if (canPlayDrawn) {
             HaftKhabisMoveResult.Accepted(
                 state.copy(
                     players = updatedPlayers,

@@ -471,8 +471,8 @@ fun MarsOfficialResourceCube(
                     val x = c.x + r * xOff
                     val p = Path().apply {
                         moveTo(x, c.y + r * 0.50f)
-                        quadraticBezierTo(x - r * 0.16f, c.y + r * 0.14f, x, c.y - r * 0.02f)
-                        quadraticBezierTo(x + r * 0.16f, c.y - r * 0.24f, x, c.y - r * 0.44f)
+                        quadraticTo(x - r * 0.16f, c.y + r * 0.14f, x, c.y - r * 0.02f)
+                        quadraticTo(x + r * 0.16f, c.y - r * 0.24f, x, c.y - r * 0.44f)
                     }
                     drawPath(p, color = MarsPalette.Gold_FFFFE46B, style = Stroke(width = sw, cap = StrokeCap.Round))
                     // Tiny upward arrowhead tip
@@ -759,8 +759,8 @@ private fun DrawScope.drawLightningPath(c: Offset, r: Float, color: Color) {
 private fun DrawScope.drawLeafPath(c: Offset, r: Float, color: Color, veinColor: Color) {
     val leaf = Path().apply {
         moveTo(c.x, c.y - r * 0.85f)
-        quadraticBezierTo(c.x + r * 0.82f, c.y - r * 0.18f, c.x, c.y + r * 0.65f)
-        quadraticBezierTo(c.x - r * 0.82f, c.y - r * 0.18f, c.x, c.y - r * 0.85f)
+        quadraticTo(c.x + r * 0.82f, c.y - r * 0.18f, c.x, c.y + r * 0.65f)
+        quadraticTo(c.x - r * 0.82f, c.y - r * 0.18f, c.x, c.y - r * 0.85f)
         close()
     }
     drawPath(leaf, color = color)

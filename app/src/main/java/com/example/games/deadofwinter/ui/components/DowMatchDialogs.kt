@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Layers
@@ -167,7 +167,7 @@ fun DowLocationInspectorDialog(
     val destinationFull = occupantsHere >= locationCapacity
     // The inspector must never hide the move action silently: when it cannot run, it says why.
     val canMoveHere = isMyTurn && actingSurvivor != null && !actingSurvivorHere
-    val canMoveNow = canMoveHere && !destinationFull && actingSurvivor?.movedThisTurn == false
+    val canMoveNow = canMoveHere && !destinationFull && !actingSurvivor.movedThisTurn
     val moveBlockedReason = when {
         !isMyTurn -> strings.t("Not your turn.", "نوبت شما نیست.")
         actingSurvivor == null -> strings.t(
@@ -464,7 +464,7 @@ fun DowLocationInspectorDialog(
                                 .heightIn(min = 48.dp)
                                 .testTag("dow_inspector_move_btn"),
                         ) {
-                            Icon(Icons.Default.DirectionsWalk, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Column {
                                 Text(
@@ -528,7 +528,7 @@ fun DowLocationInspectorDialog(
                             color = DeadOfWinterPalette.BiohazardCrimson,
                             modifier = Modifier.testTag("dow_inspector_no_survivor_hint"),
                         )
-                    } else if (isMyTurn && selectedSurvivorHere && selectedSurvivor != null) {
+                    } else if (isMyTurn && selectedSurvivorHere) {
                         // Search with Noise Boost selector (outer locations only)
                         if (!isColony && locState != null && locState.itemDeck.isNotEmpty()) {
                             Surface(
@@ -574,7 +574,7 @@ fun DowLocationInspectorDialog(
                                             onDismiss()
                                         },
                                         enabled = hasSelectedDie && selectedSurvivorDef != null &&
-                                            (selectedDieValue ?: 0) >= selectedSurvivorDef.search,
+                                            selectedDieValue >= selectedSurvivorDef.search,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)
@@ -616,7 +616,7 @@ fun DowLocationInspectorDialog(
                                         onDismiss()
                                     },
                                     enabled = hasSelectedDie && selectedSurvivorDef != null &&
-                                        (selectedDieValue ?: 0) >= selectedSurvivorDef.attack,
+                                        selectedDieValue >= selectedSurvivorDef.attack,
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("dow_inspector_attack_btn"),
@@ -634,7 +634,7 @@ fun DowLocationInspectorDialog(
                                         onAttackBandit()
                                         onDismiss()
                                     },
-                                    enabled = hasSelectedDie && (selectedDieValue ?: 0) >= 4,
+                                    enabled = hasSelectedDie && selectedDieValue >= 4,
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("dow_inspector_attack_bandit_btn"),

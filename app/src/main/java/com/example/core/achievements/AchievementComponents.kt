@@ -56,7 +56,7 @@ import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Style
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -125,7 +125,7 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.EMPIRE_ARCHITECT -> Icons.Default.Domain
     AchievementId.BLOCK_BARON -> Icons.Default.GridView
     AchievementId.FIRST_VICTORY -> Icons.Default.MilitaryTech
-    AchievementId.HIGH_ROLLER_YEAR -> Icons.Default.TrendingUp
+    AchievementId.HIGH_ROLLER_YEAR -> Icons.AutoMirrored.Filled.TrendingUp
     AchievementId.VETERAN_MERCHANT -> Icons.Default.AutoAwesome
     AchievementId.RISK_FIRST_CONQUEST -> Icons.Default.Flag
     AchievementId.RISK_CONTINENT_MARSHAL -> Icons.Default.Public

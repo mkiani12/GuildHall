@@ -1450,7 +1450,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val soloHumanTable = next.modeEnum() == GameMode.PASS_AND_PLAY &&
             next.players.count { !it.isBot && !it.isEliminated } == 1
         val botActor = sourceAction?.let { action -> next.playerById(action.senderId)?.takeIf { it.isBot } }
-        val botNotice = if (animationsEnabled && soloHumanTable && botActor != null && sourceAction != null) {
+        val botNotice = if (animationsEnabled && soloHumanTable && botActor != null) {
             val (labelEn, labelFa) = DowActionFeedback.label(sourceAction.actionType)
             val locationId = sourceAction.locationId
                 ?: sourceAction.destinationId

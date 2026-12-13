@@ -707,7 +707,7 @@ internal fun DiceCombatLabDrill(
                         val a = lastAttackDice.getOrNull(idx)
                         val d = lastDefendDice.getOrNull(idx)
                         val paired = a != null && d != null
-                        val atkWon = paired && a!! > d!!
+                        val atkWon = paired && a > d
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),

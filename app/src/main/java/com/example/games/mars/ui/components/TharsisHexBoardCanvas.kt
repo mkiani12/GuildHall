@@ -39,7 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Icon
@@ -444,7 +444,7 @@ fun TharsisHexBoardCanvas(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(
-                    imageVector = if (showLegend) Icons.Default.Close else Icons.Default.HelpOutline,
+                    imageVector = if (showLegend) Icons.Default.Close else Icons.AutoMirrored.Filled.HelpOutline,
                     contentDescription = if (isPersian) "راهنمای نقشه" else "Map Key",
                     tint = if (showLegend) IvoryCardSurface else MarsTokens.uiAccentGold,
                     modifier = Modifier.size(14.dp),
@@ -1413,7 +1413,7 @@ private fun DrawScope.drawPhobosArtwork(
                 (start.y + end.y) * 0.5f + sin(angle + 1.57f) * bodyRadius * 0.08f,
             )
             grooves.moveTo(start.x, start.y)
-            grooves.quadraticBezierTo(bend.x, bend.y, end.x, end.y)
+            grooves.quadraticTo(bend.x, bend.y, end.x, end.y)
         }
         drawPath(
             path = grooves,
@@ -2098,8 +2098,8 @@ private fun DrawScope.drawOfficialHexBonusCubes(
                 )
                 val leaf = Path().apply {
                     moveTo(c.x, c.y - half * 0.56f)
-                    quadraticBezierTo(c.x + half * 0.54f, c.y - half * 0.08f, c.x, c.y + half * 0.50f)
-                    quadraticBezierTo(c.x - half * 0.54f, c.y - half * 0.08f, c.x, c.y - half * 0.56f)
+                    quadraticTo(c.x + half * 0.54f, c.y - half * 0.08f, c.x, c.y + half * 0.50f)
+                    quadraticTo(c.x - half * 0.54f, c.y - half * 0.08f, c.x, c.y - half * 0.56f)
                     close()
                 }
                 drawPath(leaf, color = MarsPalette.Jade_FF0D3816)

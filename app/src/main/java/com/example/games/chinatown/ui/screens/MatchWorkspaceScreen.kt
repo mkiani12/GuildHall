@@ -849,7 +849,7 @@ fun MatchWorkspaceScreen(
     }
 
     if (showRoomChat && hasOnlineRoomChat) {
-        val roomCode = uiState.activeOnlineRoomCode ?: ""
+        val roomCode = uiState.activeOnlineRoomCode
         RoomChatModalSheet(
             roomCode = roomCode,
             currentUid = viewingPlayer.id,

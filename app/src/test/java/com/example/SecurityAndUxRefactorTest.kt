@@ -88,8 +88,9 @@ class SecurityAndUxRefactorTest {
         )
         val clean = NearbyConnectionsManager.sanitizeIncomingPacket(noisyPacket)
         assertTrue((clean.senderName?.length ?: 0) <= NearbyConnectionsManager.MAX_PLAYER_NAME_LENGTH)
-        assertFalse(clean.senderName!!.contains("|"))
-        assertFalse(clean.senderName!!.contains("\n"))
+        val cleanName = requireNotNull(clean.senderName)
+        assertFalse(cleanName.contains("|"))
+        assertFalse(cleanName.contains("\n"))
         assertEquals(29, clean.senderAvatarId)
         assertTrue((clean.noticeMessage?.length ?: 0) <= NearbyConnectionsManager.MAX_NOTICE_LENGTH)
 

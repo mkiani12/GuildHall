@@ -151,10 +151,11 @@ class ShelemBotTest {
             state = ShelemEngine.passBid(state, current).state
         }
         assertEquals(ShelemPhase.WIDOW_DISCARD, state.phase)
+        val declarerSeat = requireNotNull(state.declarerSeat)
         state = ShelemEngine.discardWidow(
             state,
-            state.declarerSeat!!,
-            ShelemBotEngine.chooseDiscard(state, state.declarerSeat!!),
+            declarerSeat,
+            ShelemBotEngine.chooseDiscard(state, declarerSeat),
         ).state
         // Four-player Shelem no longer declares Hokm after the bury:
         // the first suit lead sets trump.

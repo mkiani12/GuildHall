@@ -45,7 +45,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -905,7 +905,7 @@ private fun PortfolioSummaryRibbon(
             )
             if (projectedIncome > 0) {
                 PortfolioStatChip(
-                    icon = Icons.Default.TrendingUp,
+                    icon = Icons.AutoMirrored.Filled.TrendingUp,
                     text = "+${strings.formatShortUsd(projectedIncome)}",
                     tint = if (isDark) ChinatownPalette.Emerald_FF7BE0B8 else ImperialJade,
                 )

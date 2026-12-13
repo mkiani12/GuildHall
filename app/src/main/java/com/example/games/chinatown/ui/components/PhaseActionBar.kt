@@ -48,7 +48,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Button
@@ -567,7 +567,7 @@ fun PhaseActionBar(
                         PhaseActionTabPill(
                             selected = selectedTab == 2,
                             isDarkBar = isFullScreen || isDark,
-                            icon = Icons.Default.ReceiptLong,
+                            icon = Icons.AutoMirrored.Filled.ReceiptLong,
                             label = strings.tabLedger,
                             counter = unreadLedgerCount,
                             counterColor = MahoganyInk,

@@ -31,7 +31,7 @@ import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -370,7 +370,7 @@ fun DowEntranceSocketRow(
 fun DowNoiseBadge(noise: Int, strings: DowStrings) {
     if (noise <= 0) return
     DowTokenPill(
-        icon = Icons.Default.VolumeUp,
+        icon = Icons.AutoMirrored.Filled.VolumeUp,
         valueText = strings.number(noise),
         tint = DeadOfWinterPalette.NoiseAmber,
         contentDescription = strings.noise,

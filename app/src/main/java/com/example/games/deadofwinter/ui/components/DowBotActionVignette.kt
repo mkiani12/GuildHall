@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Dangerous
-import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.GpsFixed
@@ -144,7 +144,7 @@ internal data class DowBotActionVisual(
 )
 
 internal fun visualFor(notice: DowBotActionNotice): DowBotActionVisual = when (notice.actionType) {
-    DowActionTypes.MOVE -> DowBotActionVisual(Icons.Default.DirectionsWalk, DeadOfWinterPalette.GlacierIce)
+    DowActionTypes.MOVE -> DowBotActionVisual(Icons.AutoMirrored.Filled.DirectionsWalk, DeadOfWinterPalette.GlacierIce)
     DowActionTypes.ATTRACT -> DowBotActionVisual(Icons.Default.Campaign, DeadOfWinterPalette.BarricadeTimber, Icons.Default.Groups, ImperialJade)
     DowActionTypes.ATTACK_ZOMBIE -> DowBotActionVisual(Icons.Default.GpsFixed, DeadOfWinterPalette.BiohazardCrimson, Icons.Default.Biotech, DeadOfWinterPalette.WasteMoss)
     DowActionTypes.ATTACK_SURVIVOR -> DowBotActionVisual(Icons.Default.GpsFixed, DeadOfWinterPalette.BiohazardCrimson, Icons.Default.Person, DeadOfWinterPalette.MoraleHeart)

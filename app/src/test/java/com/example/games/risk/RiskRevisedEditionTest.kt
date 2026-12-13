@@ -791,9 +791,9 @@ class RiskRevisedEditionTest {
             revision = exactRolls.state.revision,
             map = RiskStateCodec.encodeStateToFirestoreMap(exactRolls.state),
         )
-        assertNotNull(firestoreRoundTrip?.lastBattleReport)
-        assertEquals(4, firestoreRoundTrip!!.lastBattleReport!!.requestedMaxRounds)
-        assertEquals(exactReport.roundRolls, firestoreRoundTrip.lastBattleReport!!.roundRolls)
+        val rtReport = requireNotNull(firestoreRoundTrip?.lastBattleReport)
+        assertEquals(4, rtReport.requestedMaxRounds)
+        assertEquals(exactReport.roundRolls, rtReport.roundRolls)
 
         // 2. Unlimited (maxRounds = null) until Dominate: strong attacker (20 vs 3) conquers target
         val dominateState = largeBattleState.copy(
@@ -815,9 +815,10 @@ class RiskRevisedEditionTest {
             random = Random(42),
         )
         assertTrue(dominateOutcome.accepted)
-        assertTrue(dominateOutcome.battleReport!!.conquered)
-        assertNull(dominateOutcome.battleReport!!.requestedMaxRounds)
-        assertEquals(0, dominateOutcome.battleReport!!.roundRolls.last().defenderArmiesAfter)
+        val dominateReport = requireNotNull(dominateOutcome.battleReport)
+        assertTrue(dominateReport.conquered)
+        assertNull(dominateReport.requestedMaxRounds)
+        assertEquals(0, dominateReport.roundRolls.last().defenderArmiesAfter)
 
         // 3. Unlimited (maxRounds = null) until No Attacking Troops Left: weak attacker (5 vs 40) drains down to 1 garrison army
         val outOfTroopsState = largeBattleState.copy(
@@ -839,9 +840,10 @@ class RiskRevisedEditionTest {
             random = Random(55),
         )
         assertTrue(depletedOutcome.accepted)
-        assertFalse(depletedOutcome.battleReport!!.conquered)
+        val depletedReport = requireNotNull(depletedOutcome.battleReport)
+        assertFalse(depletedReport.conquered)
         assertEquals(1, depletedOutcome.state.territories["alaska"]!!.armies)
-        assertEquals(1, depletedOutcome.battleReport!!.roundRolls.last().attackerArmiesAfter)
+        assertEquals(1, depletedReport.roundRolls.last().attackerArmiesAfter)
     }
 
     @Test
@@ -926,9 +928,9 @@ class RiskRevisedEditionTest {
             RiskPhase.OCCUPY,
             classicOutcome.state.phaseEnum(),
         )
-        assertNotNull(classicOutcome.state.pendingOccupy)
-        assertEquals(3, classicOutcome.state.pendingOccupy!!.minArmies)
-        assertEquals(9, classicOutcome.state.pendingOccupy!!.maxArmies)
+        val pendingOccupy = requireNotNull(classicOutcome.state.pendingOccupy)
+        assertEquals(3, pendingOccupy.minArmies)
+        assertEquals(9, pendingOccupy.maxArmies)
     }
 
     @Test
