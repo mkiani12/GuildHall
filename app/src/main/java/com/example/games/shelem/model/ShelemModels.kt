@@ -8,13 +8,14 @@ import kotlin.math.max
  *
  * The standard four-player game is played with a 52-card deck and fixed
  * partnerships. This module also contains the table's custom three-player
- * and five-player variants, optional jokers, and the five-player Barcode.
+ * and five-player variants. Jokers are optional on three- and four-player
+ * tables; the five-player table always plays the 55-card deck with both
+ * jokers and the Barcode.
  *
  * Card points are A = 10, 10 = 10, 5 = 5; every trick is worth 5 points.
- * The declarer's buried widow cards count as one extra trick. With two
- * jokers (black 15, red 20) and the custom three-player deal (16 cards
- * each + a six-card widow, with no phantom trick for the buried pile) the
- * total is 215 points.
+ * The declarer's buried widow cards always count as one extra trick. With
+ * two jokers (black 15, red 20) and the custom three-player deal (16 cards
+ * each + a six-card widow) the total is 220 points.
  */
 
 enum class ShelemSuit(
@@ -249,12 +250,13 @@ enum class ShelemPhase {
 @Immutable
 data class ShelemRules(
     val playerCount: ShelemPlayerCount = ShelemPlayerCount.FOUR,
-    val deckVariant: ShelemDeckVariant = ShelemDeckVariant.CLASSIC,
+    val deckVariant: ShelemDeckVariant = ShelemDeckVariant.JOKERS,
     val targetScore: Int = DEFAULT_TARGET_SCORE,
     val doubleNegativeEnabled: Boolean = true,
     val fivePlayerPartnerEnabled: Boolean = true,
     val freezeRuleEnabled: Boolean = false,
     val scoreSpreadWinEnabled: Boolean = false,
+    /** Lobby-configured opening bid for 3P and 5P tables; ignored at 4P. */
     val startingBid: Int = MINIMUM_BID,
     val bidStep: Int = DEFAULT_BID_STEP,
     val tableFeltId: String = DEFAULT_TABLE_FELT_ID,
@@ -272,9 +274,16 @@ data class ShelemRules(
 
     fun isFrozen(score: Int): Boolean = freezeRuleEnabled && score >= freezeThreshold
 
+    /**
+     * Jokers are optional on three- and four-player tables. A five-player
+     * table always needs them: its 55-card deck is the only way to deal ten
+     * cards each and still leave the required five-card widow.
+     */
     val usesJokers: Boolean
-        get() = deckVariant == ShelemDeckVariant.JOKERS
+        get() = deckVariant == ShelemDeckVariant.JOKERS ||
+            playerCount == ShelemPlayerCount.FIVE
 
+    /** The Barcode belongs to the five-player 55-card deck only. */
     val usesBarcode: Boolean
         get() = playerCount == ShelemPlayerCount.FIVE
 
@@ -286,8 +295,8 @@ data class ShelemRules(
     /**
      * Three-player custom deal: 54 cards -> 16 each + 6 on the table.
      * Classic 3-player cannot keep a six-card widow without removing cards,
-     * so it deals 15 each + 7. Four-player uses 12 + 4/6, five-player
-     * uses 10 + 3/5.
+     * so it deals 15 each + 7. Four-player uses 12 + 4/6. Five-player always
+     * uses the 55-card joker + Barcode deck: 10 each + 5 on the table.
      */
     val cardsPerPlayer: Int
         get() = when (playerCount) {
@@ -305,12 +314,12 @@ data class ShelemRules(
             (if (usesBarcode) ShelemCard.BARCODE_POINTS else 0)
 
     /**
-     * Four- and five-player Shelem counts the buried widow as a phantom
-     * trick. The custom three-player table deliberately does not; its 215
-     * total comes from 16 played tricks plus the 135 card points.
+     * Every table scores the buried widow as a phantom trick. A custom
+     * three-player joker deal therefore carries 17 tricks (16 played + the
+     * buried pile): 135 card points + 85 trick points = 220.
      */
     val discardCountsAsTrick: Boolean
-        get() = playerCount != ShelemPlayerCount.THREE
+        get() = true
 
     val totalTrickCount: Int
         get() = cardsPerPlayer + if (discardCountsAsTrick) 1 else 0
@@ -321,8 +330,23 @@ data class ShelemRules(
     val maxBid: Int
         get() = totalPoints
 
+    /**
+     * Four-player tables sync the opening bid to the deck instead of taking a
+     * lobby value: 120 with jokers in play, 100 on the classic deck. Three- and
+     * five-player tables keep the configurable [startingBid].
+     */
+    val syncedFourPlayerMinimumBid: Boolean
+        get() = playerCount == ShelemPlayerCount.FOUR
+
+    val effectiveMinimumBid: Int
+        get() = if (syncedFourPlayerMinimumBid) {
+            if (usesJokers) FOUR_PLAYER_JOKER_MINIMUM_BID else MINIMUM_BID
+        } else {
+            startingBid
+        }
+
     val minimumBid: Int
-        get() = startingBid.coerceAtMost(maxBid)
+        get() = effectiveMinimumBid.coerceAtMost(maxBid)
 
     val validBidAmounts: List<Int>
         get() {
@@ -343,10 +367,9 @@ data class ShelemRules(
      * defender total strictly exceeding `totalPoints / 2` is:
      *  - 4P Classic (165) -> 85+
      *  - 4P Jokers  (200) -> 105+
-     *  - 3P Classic (175) -> 90+
-     *  - 3P Jokers  (215) -> 110+
-     *  - 5P Classic (180) -> 95+  (Partner mode only; 5P Solo exempt)
-     *  - 5P Jokers  (215) -> 110+ (Partner mode only; 5P Solo exempt)
+     *  - 3P Classic (180) -> 95+
+     *  - 3P Jokers  (220) -> 115+
+     *  - 5P (215)         -> 110+ (Partner mode only; 5P Solo exempt)
      */
     val doubleNegativeDefendingThreshold: Int
         get() = ((totalPoints / 2) / 5) * 5 + 5
@@ -361,8 +384,15 @@ data class ShelemRules(
     val fivePlayerCouldPartner: Boolean
         get() = playerCount == ShelemPlayerCount.FIVE && fivePlayerPartnerEnabled
 
+    /**
+     * Short / standard / long match targets, scaled to the live points on this table:
+     * 2x, 4x and 6x [totalPoints]. A four-player joker table carries 200 points, so its
+     * long match lands on 1200; a classic 165-point table lands on 330 / 660 / 990.
+     * A five-player table carries 215 points and lands on 430 / 860 / 1290; the
+     * custom three-player joker table carries 220 and lands on 440 / 880 / 1320.
+     */
     val recommendedTargetScores: List<Int>
-        get() = listOf(330, 660, 1165)
+        get() = TARGET_TIER_MULTIPLIERS.map { tier -> totalPoints * tier }
 
     fun tableSummaryEn(): String = buildString {
         append(playerCount.seats)
@@ -390,8 +420,11 @@ data class ShelemRules(
 
     companion object {
         const val MINIMUM_BID = 100
+        const val FOUR_PLAYER_JOKER_MINIMUM_BID = 120
         const val DEFAULT_BID_STEP = 5
-        const val DEFAULT_TARGET_SCORE = 1165
+        const val DEFAULT_TARGET_SCORE = 1200
+        /** Short, standard and long match lengths as multiples of the table's points. */
+        val TARGET_TIER_MULTIPLIERS = listOf(2, 4, 6)
         const val FREEZE_MARGIN = 200
         const val DEFAULT_TABLE_FELT_ID = "PERSIAN_EMERALD"
 
@@ -399,7 +432,29 @@ data class ShelemRules(
 
         fun safeTargetScore(value: Int): Int =
             value.coerceIn(165, 10_000)
-    }
+    
+        /**
+         * Keeps the chosen match length (short / standard / long) when the table's point
+         * pool changes. The tier is found in the old table's classic OR joker ladder, so
+         * switching 3P classic to jokers moves 360/720/1080 to 440/880/1320 instead of
+         * leaving a stale target. A genuinely custom value is returned untouched.
+         */
+        fun syncedTargetScore(
+            currentTarget: Int,
+            oldCount: ShelemPlayerCount,
+            newCount: ShelemPlayerCount,
+            newVariant: ShelemDeckVariant,
+        ): Int {
+            val oldClassic = ShelemRules(oldCount, ShelemDeckVariant.CLASSIC).recommendedTargetScores
+            val oldJokers = ShelemRules(oldCount, ShelemDeckVariant.JOKERS).recommendedTargetScores
+            val tierIndex = oldClassic.indexOf(currentTarget)
+                .takeIf { it >= 0 }
+                ?: oldJokers.indexOf(currentTarget).takeIf { it >= 0 }
+                ?: return currentTarget
+            return ShelemRules(newCount, newVariant).recommendedTargetScores
+                .getOrElse(tierIndex) { currentTarget }
+        }
+}
 }
 
 @Immutable
@@ -612,6 +667,8 @@ data class ShelemMatchState(
     val widowPickedCardIds: Set<String> = emptySet(),
     val discard: List<ShelemCard> = emptyList(),
     val widowTaken: Boolean = false,
+    /** Card IDs currently held in the declarer's hand that came from the picked-up widow. */
+    val widowCardIds: List<String> = emptyList(),
     val trumpSuit: ShelemSuit? = null,
     val trumpEstablished: Boolean = false,
     val firstLeadPending: Boolean = false,
@@ -754,19 +811,23 @@ data class ShelemMatchState(
     fun liveDeclaringTrickPoints(): Int = declaringTeam?.let(::liveTrickPointsForTeam) ?: 0
 
     /**
-     * Live declaring-side points visible to [viewerSeat]. Includes the buried widow
-     * card points + phantom trick only for the declarer (or once the hand is scored)
-     * so buried cards are never leaked to defenders during play.
+     * Live declaring-side points visible to [viewerSeat]. The phantom trick for
+     * the buried widow is public once the bury exists, so every viewer starts
+     * the declaring side on at least 5. The buried card points are added only
+     * for the declarer (or once the hand is scored), so they never leak to
+     * defenders during play.
      */
     fun liveDeclaringVisiblePoints(viewerSeat: Int?): Int {
         val base = liveDeclaringTrickPoints()
+        val widowTrick = if (discard.isNotEmpty() && rules.discardCountsAsTrick) 5 else 0
         val revealed = phase == ShelemPhase.HAND_SCORING || phase == ShelemPhase.MATCH_OVER
         val canSeeBuried = revealed || (declarerSeat != null && viewerSeat == declarerSeat)
-        return if (canSeeBuried && discard.isNotEmpty()) {
-            base + discard.sumOf { it.points } + if (rules.discardCountsAsTrick) 5 else 0
+        val buriedCardPoints = if (canSeeBuried && discard.isNotEmpty()) {
+            discard.sumOf { it.points }
         } else {
-            base
+            0
         }
+        return base + widowTrick + buriedCardPoints
     }
 
     /**
@@ -786,8 +847,13 @@ data class ShelemMatchState(
         return liveDefendingEarned() > rules.totalPoints - bid
     }
 
-    fun isDoublePenaltyEligible(): Boolean =
-        rules.doubleNegativeEnabled && !(rules.playerCount == ShelemPlayerCount.FIVE && solo)
+    fun isDoublePenaltyEligible(): Boolean = rules.doubleNegativeEnabled && when (rules.playerCount) {
+        ShelemPlayerCount.FOUR -> true
+        // Only a partnered 5P declaring side can double; 3P has no partner and 5P solo
+        // is a lone declarer.
+        ShelemPlayerCount.FIVE -> !solo && partnerSeat != null
+        else -> false
+    }
 
     fun isDoublePenaltyLive(): Boolean {
         val bid = bidding?.highestBid ?: 0
@@ -901,42 +967,66 @@ object ShelemRulesText {
     }
 
     /**
-     * True when the hand must follow the led suit. Special trump cards
-     * (Black/Red Joker, 5P Barcode) never satisfy follow-suit, and a
-     * special-led trick has no led suit at all, so anything may be played.
+     * True when the hand must follow the led suit. A special-led trick has no
+     * led suit at all, so anything may be played.
+     *
+     * Jokers and the Barcode are trumps. When the trick is led in the trump
+     * suit they are cards of that suit: holding only a special still forces a
+     * trump follow. Against any other lead they never satisfy the led suit.
      */
     fun mustFollowSuit(
         hand: List<ShelemCard>,
         leadSuit: ShelemSuit?,
         specialLead: Boolean,
+        trumpSuit: ShelemSuit? = null,
     ): Boolean {
         if (specialLead || leadSuit == null) return false
+        if (specialFollowsLead(leadSuit, trumpSuit)) {
+            return hand.any { it.isSpecial || it.suit == leadSuit }
+        }
         return hand.any { !it.isSpecial && it.suit == leadSuit }
     }
+
+    /**
+     * Whether a special card counts as the led suit. Jokers and the Barcode are
+     * the highest trumps, so they follow a trick led in the trump suit; against
+     * any other lead they are still illegal while the hand can follow suit.
+     */
+    private fun specialFollowsLead(
+        leadSuit: ShelemSuit?,
+        trumpSuit: ShelemSuit?,
+    ): Boolean = leadSuit != null && trumpSuit != null && leadSuit == trumpSuit
 
     /** Cards the hand may legally play while following the trick's lead. */
     fun legalFollowCards(
         hand: List<ShelemCard>,
         leadSuit: ShelemSuit?,
         specialLead: Boolean,
+        trumpSuit: ShelemSuit? = null,
     ): List<ShelemCard> {
-        if (!mustFollowSuit(hand, leadSuit, specialLead)) return hand
-        return hand.filter { !it.isSpecial && it.suit == leadSuit }
+        if (!mustFollowSuit(hand, leadSuit, specialLead, trumpSuit)) return hand
+        val specialsFollow = specialFollowsLead(leadSuit, trumpSuit)
+        return hand.filter { card ->
+            if (card.isSpecial) specialsFollow else card.suit == leadSuit
+        }
     }
 
     /**
      * Whether [card] may be played into a trick that already has a lead.
-     * A holder of the led suit must play that suit, and a special card never
-     * counts as the led suit even if a decoded state gives it a stray suit id.
+     * A holder of the led suit must play that suit; specials only satisfy it
+     * when the led suit is trump. A decoded state can give a special a stray
+     * suit id, which never makes it a suit card.
      */
     fun canPlayOnLedTrick(
         card: ShelemCard,
         hand: List<ShelemCard>,
         leadSuit: ShelemSuit?,
         specialLead: Boolean,
+        trumpSuit: ShelemSuit? = null,
     ): Boolean {
-        if (!mustFollowSuit(hand, leadSuit, specialLead)) return true
-        return !card.isSpecial && card.suit == leadSuit
+        if (!mustFollowSuit(hand, leadSuit, specialLead, trumpSuit)) return true
+        if (card.isSpecial) return specialFollowsLead(leadSuit, trumpSuit)
+        return card.suit == leadSuit
     }
 
     /**

@@ -409,23 +409,33 @@ fun DowWoundFrostbiteTracker(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = statusColor.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.65f)),
+            DowStatusHint(
+                titleEn = "Injury severity",
+                titleFa = "شدت آسیب",
+                bodyEn = "This stamp summarizes total Wounds, Frostbite, and Despair against the printed wound limit. At the limit the survivor is FALLEN and cannot act. Current: $statusLabel.",
+                bodyFa = "این نشان مجموع زخم، سرمازدگی و ناامیدی را نسبت به سقف زخم چاپ‌شده نشان می‌دهد. با رسیدن به سقف، بازمانده افتاده و نمی‌تواند عمل کند. وضعیت فعلی: $statusLabel.",
+                strings = strings,
+                testTag = "dow_status_hint_severity_${survivor.instanceId}",
+                popoverTestTag = "dow_status_hint_popover_severity_${survivor.instanceId}",
             ) {
-                Text(
-                    text = statusLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.3.sp,
-                    ),
-                    color = statusColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = statusColor.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.65f)),
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.3.sp,
+                        ),
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
 
@@ -435,25 +445,55 @@ fun DowWoundFrostbiteTracker(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                InjuryCountPill(
-                    icon = Icons.Default.Favorite,
-                    label = "${strings.wounds}: ${strings.digit(survivor.wounds)}",
-                    accent = if (survivor.wounds > 0) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WeatheredInkMuted,
-                    highlighted = survivor.wounds > 0,
-                )
-                InjuryCountPill(
-                    icon = Icons.Default.AcUnit,
-                    label = "${strings.frostbite}: ${strings.digit(survivor.frostbite)}",
-                    accent = if (survivor.frostbite > 0) DeadOfWinterPalette.FrostbiteDeep else DeadOfWinterPalette.WeatheredInkMuted,
-                    highlighted = survivor.frostbite > 0,
-                )
-                if (survivor.despair > 0) {
+                DowStatusHint(
+                    titleEn = "Wounds",
+                    titleFa = "زخم",
+                    bodyEn = "Each Wound token counts toward the printed wound limit. When Wounds, Frostbite, and Despair together reach $limit, the survivor dies. This survivor has ${survivor.wounds} wound(s).",
+                    bodyFa = "هر ژتون زخم علیه سقف زخم چاپ‌شده حساب می‌شود. وقتی زخم، سرمازدگی و ناامیدی با هم به ${strings.digit(limit)} برسند، بازمانده می‌میرد. این بازمانده ${strings.digit(survivor.wounds)} زخم دارد.",
+                    strings = strings,
+                    testTag = "dow_status_hint_wounds_${survivor.instanceId}",
+                    popoverTestTag = "dow_status_hint_popover_wounds_${survivor.instanceId}",
+                ) {
                     InjuryCountPill(
-                        icon = Icons.Default.Warning,
-                        label = "${strings.despair}: ${strings.digit(survivor.despair)}",
-                        accent = DeadOfWinterPalette.DespairViolet,
-                        highlighted = true,
+                        icon = Icons.Default.Favorite,
+                        label = "${strings.wounds}: ${strings.digit(survivor.wounds)}",
+                        accent = if (survivor.wounds > 0) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.WeatheredInkMuted,
+                        highlighted = survivor.wounds > 0,
                     )
+                }
+                DowStatusHint(
+                    titleEn = "Frostbite",
+                    titleFa = "سرمازدگی",
+                    bodyEn = "Frostbite counts toward the wound limit and spreads +1 Wound at the start of this survivor's turn until it is healed. This survivor has ${survivor.frostbite} frostbite token(s).",
+                    bodyFa = "سرمازدگی جزو سقف زخم است و تا درمان نشود، آغاز هر نوبت این بازمانده +۱ زخم اضافه می‌کند. این بازمانده ${strings.digit(survivor.frostbite)} ژتون سرمازدگی دارد.",
+                    strings = strings,
+                    testTag = "dow_status_hint_frostbite_${survivor.instanceId}",
+                    popoverTestTag = "dow_status_hint_popover_frostbite_${survivor.instanceId}",
+                ) {
+                    InjuryCountPill(
+                        icon = Icons.Default.AcUnit,
+                        label = "${strings.frostbite}: ${strings.digit(survivor.frostbite)}",
+                        accent = if (survivor.frostbite > 0) DeadOfWinterPalette.FrostbiteDeep else DeadOfWinterPalette.WeatheredInkMuted,
+                        highlighted = survivor.frostbite > 0,
+                    )
+                }
+                if (survivor.despair > 0) {
+                    DowStatusHint(
+                        titleEn = "Despair",
+                        titleFa = "ناامیدی",
+                        bodyEn = "Despair counts toward the wound limit and is removed by specific abilities, items, and colony effects. This survivor has ${survivor.despair} despair token(s).",
+                        bodyFa = "ناامیدی جزو سقف زخم است و با توانایی‌ها، کالاها و اثرهای مشخص کلنی برداشته می‌شود. این بازمانده ${strings.digit(survivor.despair)} ژتون ناامیدی دارد.",
+                        strings = strings,
+                        testTag = "dow_status_hint_despair_${survivor.instanceId}",
+                        popoverTestTag = "dow_status_hint_popover_despair_${survivor.instanceId}",
+                    ) {
+                        InjuryCountPill(
+                            icon = Icons.Default.Warning,
+                            label = "${strings.despair}: ${strings.digit(survivor.despair)}",
+                            accent = DeadOfWinterPalette.DespairViolet,
+                            highlighted = true,
+                        )
+                    }
                 }
             }
         }

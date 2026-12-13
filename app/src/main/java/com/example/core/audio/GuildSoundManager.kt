@@ -17,6 +17,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
@@ -40,7 +41,7 @@ enum class BoardSfx(val fileName: String, val defaultVolume: Float) {
     WALKIE_KEY_ON("sfx_walkie_squelch_on.wav", 0.62f),
     WALKIE_ROGER_BEEP("sfx_walkie_roger_beep.wav", 0.60f),
     WALKIE_CALL_RING("sfx_walkie_call_ring.wav", 0.78f),
-    TRICK_SWEEP("sfx_shelem_trick_sweep.wav", 0.56f),
+    TRICK_SWEEP("sfx_shelem_trick_sweep.wav", 0.42f),
     CONTRACT_BROKEN("sfx_shelem_contract_broken.wav", 0.92f),
     DOUBLE_PENALTY("sfx_shelem_double_penalty.wav", 0.96f),
     DOW_MOVE("sfx_dow_snow_boot_step.wav", 0.58f),
@@ -178,7 +179,9 @@ class GuildSoundManager(context: Context) {
 
         scope.launch {
             runCatching {
-                val cacheDir = File(appContext.cacheDir, "chinatown_sfx_v2").apply { mkdirs() }
+                // Bump the folder version whenever a synthesized cue changes so the
+                // cached WAVs are regenerated instead of reusing the old sound.
+                val cacheDir = File(appContext.cacheDir, "chinatown_sfx_v3").apply { mkdirs() }
                 BoardSfx.entries.forEach { sfx ->
                     if (released) return@forEach
                     val wavFile = File(cacheDir, sfx.fileName)
@@ -872,26 +875,27 @@ private object ChinatownSfxSynthesizer {
     }
 
     private fun synthTrickSweep(): ShortArray {
-        val len = (SR * 0.28).toInt()
+        val dur = 0.42
+        val len = (SR * dur).toInt()
         val buf = DoubleArray(len)
         val rng = Random(404)
         var lp = 0.0
+        var lp2 = 0.0
         for (i in 0 until len) {
             val t = i.toDouble() / SR
-            val progress = t / 0.28
-            // Soft silk/felt card-slide envelope rising then tapering
-            val env = sin(PI * progress) * exp(-t * 2.8)
+            val progress = (t / dur).coerceIn(0.0, 1.0)
+            // Raised-cosine breath: a gentle swell with a long soft tail, so the
+            // cue reads as cards settling rather than a whoosh.
+            val env = (0.5 - 0.5 * cos(2.0 * PI * progress)) * (0.5 - 0.5 * cos(2.0 * PI * progress))
             val white = rng.nextDouble() * 2.0 - 1.0
-            // Sweeping low-pass friction noise simulating cards gliding across felt
-            val alpha = 0.08 + 0.16 * (1.0 - progress)
-            lp += alpha * (white - lp)
-            val snap = if (t > 0.19) {
-                val dt = t - 0.19
-                sin(TWO_PI * 760.0 * dt) * exp(-dt * 75.0) * 0.28
-            } else 0.0
-            buf[i] = lp * env * 1.15 + snap
+            // Two cascaded low-passes keep the slide dark and airy instead of hissy.
+            lp += 0.06 * (white - lp)
+            lp2 += 0.10 * (lp - lp2)
+            // Soft felt settle tone, low and slow; no transient click.
+            val settle = sin(TWO_PI * 196.0 * t) * exp(-t * 4.2) * 0.10
+            buf[i] = lp2 * env * 0.95 + settle
         }
-        return normalizeToPcm16(buf, peak = 0.68)
+        return normalizeToPcm16(buf, peak = 0.42)
     }
 
     private fun synthContractBroken(): ShortArray {

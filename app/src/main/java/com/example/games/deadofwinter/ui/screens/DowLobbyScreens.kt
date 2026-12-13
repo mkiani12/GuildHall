@@ -174,8 +174,22 @@ private fun DowMatchSettingsContent(
         DowContent.scenariosFor(uiState.settings)
     }
 
+
+/**
+ * Settings section header with an in-flow help question mark. The tip sits in the
+ * header row itself (never over the chips below) and explains every option in the
+ * section in plain language.
+ */
+
+
     // 1. Editions
-    GuildMenuSectionHeader(title = strings.t("INCLUDED EDITIONS", "نسخه‌های فعال"))
+    DowSettingsSectionHeader(
+        title = strings.t("INCLUDED EDITIONS", "نسخه‌های فعال"),
+        helpEn = "Each edition contributes the survivor, item and location cards it shipped with. Dead of Winter is the base game; The Long Night adds Raxxon, improvements, despair and more survivors; Warring Colonies adds the rival colony and its two-player duel cards; Promos adds standalone bonus survivors and items. Turning an edition off removes its cards from this match.",
+        helpFa = "هر نسخه کارت‌های بازمانده، کالا و مکان خودش را اضافه می‌کند. «زمستان مردگان» بازی پایه است؛ «شب طولانی» راکسون، بهسازی‌ها، ناامیدی و بازمانده‌های بیشتر می‌آورد؛ «مستعمره‌های متخاصم» مستعمره رقیب و کارت‌های دوئل دو نفره را اضافه می‌کند؛ «کارت‌های ویژه» بازمانده‌ها و کالاهای جایزه مستقل را. با خاموش کردن هر نسخه، کارت‌هایش از این مسابقه حذف می‌شود.",
+        strings = strings,
+        tipTag = "dow_help_editions",
+    )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -191,7 +205,13 @@ private fun DowMatchSettingsContent(
     }
 
     // 2. Scenario Picker & Briefing Preview
-    GuildMenuSectionHeader(title = "${strings.scenario.uppercase()} (${strings.digit(scenarios.size)})")
+    DowSettingsSectionHeader(
+        title = "${strings.scenario.uppercase()} (${strings.digit(scenarios.size)})",
+        helpEn = "A story sets the main objective, starting morale and the round limit. Random Story picks one compatible with the enabled editions. The briefing under the chips shows the exact goal text this match will use; the Hardcore Objective variant swaps in the tougher goal for the same story.",
+        helpFa = "داستان، هدف اصلی، روحیه شروع و سقف دورها را تعیین می‌کند. «داستان تصادفی» یکی از داستان‌های سازگار با نسخه‌های فعال را انتخاب می‌کند. خلاصه زیر گزینه‌ها متن دقیق هدف این مسابقه را نشان می‌دهد؛ با فعال بودن «هدف سخت‌گیرانه»، هدف دشوارتر همان داستان اعمال می‌شود.",
+        strings = strings,
+        tipTag = "dow_help_scenario",
+    )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -258,7 +278,13 @@ private fun DowMatchSettingsContent(
     }
 
     // 3. Variants
-    GuildMenuSectionHeader(title = strings.variants.uppercase())
+    DowSettingsSectionHeader(
+        title = strings.variants.uppercase(),
+        helpEn = "Possible Betrayer adds a hidden traitor with a separate objective. Full Co-op removes the traitor entirely. Prisoner's Dilemma is the two-player duel. Player Elimination lets dead players leave the table. Hardcore Objective uses the harder goal. Despair Tokens add despair markers that must be cleared. Lone Wolf gives one player a private solo objective. Morale Exile Trial automatically summons an exile vote whenever morale drops; leave it off and only the active player can call a banishment.",
+        helpFa = "«خیانتکار احتمالی» یک خائن پنهان با هدف جداگانه اضافه می‌کند. «همکاری کامل» خائن را کامل حذف می‌کند. «دوراهی زندانی» دوئل دو نفره است. «حذف بازیکن» به بازیکنان مرده اجازه خروج از میز می‌دهد. «هدف سخت‌گیرانه» هدف دشوارتر را اعمال می‌کند. «نشانه‌های ناامیدی» نشانه‌هایی اضافه می‌کند که باید پاک شوند. «گرگ تنها» به یک بازیکن هدف انفرادی خصوصی می‌دهد. «دادگاه تبعید روحیه» با هر افت روحیه خودکار رأی تبعید تشکیل می‌دهد؛ اگر خاموش باشد فقط بازیکن نوبت می‌تواند درخواست تبعید بدهد.",
+        strings = strings,
+        tipTag = "dow_help_variants",
+    )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -276,7 +302,13 @@ private fun DowMatchSettingsContent(
     }
 
     // 4. Expansion Modules
-    GuildMenuSectionHeader(title = strings.modules.uppercase())
+    DowSettingsSectionHeader(
+        title = strings.modules.uppercase(),
+        helpEn = "Raxxon adds the Raxxon search site, experimental items and the exposure deck. Improvements unlock colony upgrades paid for with action dice. Bandits adds roaming raiders that can rob survivors. Random Items widens the item variety found in every search deck.",
+        helpFa = "«راکسون» مکان جست‌وجوی راکسون، کالاهای آزمایشی و دسته مواجهه را اضافه می‌کند. «بهسازی‌ها» ارتقاهای کلنی را که با تاس اقدام پرداخت می‌شوند باز می‌کند. «راهزنان» مهاجمان دوره‌گردی اضافه می‌کند که می‌توانند بازمانده‌ها را غارت کنند. «کالاهای تصادفی» تنوع کالاهای هر دسته جست‌وجو را بیشتر می‌کند.",
+        strings = strings,
+        tipTag = "dow_help_modules",
+    )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -292,7 +324,13 @@ private fun DowMatchSettingsContent(
     }
 
     // 5. Narrative & Betrayal Rules
-    GuildMenuSectionHeader(title = strings.t("TABLE RULES", "قوانین میز"))
+    DowSettingsSectionHeader(
+        title = strings.t("TABLE RULES", "قوانین میز"),
+        helpEn = "These switches change how this table runs. Crossroads draws and triggers a private story card every turn. Guaranteed Betrayer forces one betrayer when the Betrayal variant is on. Mature Crossroads Stories allows darker card text. Action Focus Pulse zooms the affected site and survivor after each action; turn it off for a completely still board.",
+        helpFa = "این کلیدها رفتار همین میز را تغییر می‌دهند. «چهارراه» هر نوبت یک کارت داستانی خصوصی می‌کشد و فعال می‌کند. «خیانتکار قطعی» با فعال بودن حالت خیانت، وجود یک خائن را تضمین می‌کند. «کارت‌های چهارراه بزرگسال» متن‌های تیره‌تر را مجاز می‌کند. «پالس تمرکز اقدام» پس از هر اقدام مکان و بازمانده درگیر را بزرگ‌نمایی می‌کند؛ برای تخته کاملاً ثابت خاموشش کنید.",
+        strings = strings,
+        tipTag = "dow_help_table_rules",
+    )
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -307,12 +345,20 @@ private fun DowMatchSettingsContent(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = strings.t("Crossroads Narrative Deck", "دسته کارت‌های چهارراه"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                DowHelpTip(
+                    textEn = "When on, a private Crossroads watch card is drawn automatically at the start of each turn and triggers when its condition is met. Only the active player reads it.",
+                    textFa = "با فعال بودن، هر نوبت در آغاز یک کارت نگهبان چهارراه به‌صورت خودکار کشیده می‌شود و هنگام تحقق شرطش فعال می‌گردد. فقط بازیکن فعال آن را می‌خواند.",
+                    strings = strings,
+                    compact = true,
+                    testTag = "dow_help_crossroads_rule",
                 )
                 Switch(
                     checked = uiState.settings.crossroadsEnabled,
@@ -324,12 +370,20 @@ private fun DowMatchSettingsContent(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = strings.t("Guaranteed Betrayer", "خیانتکار قطعی"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DowHelpTip(
+                        textEn = "Only available with Possible Betrayer. It guarantees one player is the traitor instead of leaving the role to chance.",
+                        textFa = "فقط همراه «خیانتکار احتمالی» فعال است. تضمین می‌کند یک بازیکن خائن باشد، به‌جای اینکه نقش به شانس سپرده شود.",
+                        strings = strings,
+                        compact = true,
+                        testTag = "dow_help_betrayal_rule",
                     )
                     Switch(
                         checked = uiState.settings.betrayalGuaranteed,
@@ -341,12 +395,20 @@ private fun DowMatchSettingsContent(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = strings.t("Mature Crossroads Stories", "کارت‌های چهارراه بزرگسال"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                DowHelpTip(
+                    textEn = "Allows Crossroads cards with darker or more graphic story text. Turn it off for a milder deck.",
+                    textFa = "اجازه می‌دهد کارت‌های چهارراه با متن تیره‌تر یا خشن‌تر وارد شوند. برای دسته‌ای ملایم‌تر خاموشش کنید.",
+                    strings = strings,
+                    compact = true,
+                    testTag = "dow_help_mature_rule",
                 )
                 Switch(
                     checked = uiState.settings.matureContentEnabled,
@@ -378,6 +440,7 @@ private fun DowMatchSettingsContent(
                     textEn = "A short Risk-like camera pulse highlights the board location and survivor touched by the latest action, including bot turns. Tap anywhere to skip it; switch this off for a completely still board.",
                     textFa = "یک پالس کوتاه شبیه ریسک، مکان و بازمانده درگیر آخرین اقدام را برجسته می‌کند، حتی نوبت ربات‌ها. با لمس هرجا رد می‌شود؛ برای تخته کاملاً ثابت این گزینه را خاموش کنید.",
                     strings = strings,
+                    compact = true,
                     testTag = "dow_action_focus_help_tip",
                 )
                 Spacer(Modifier.width(4.dp))
@@ -480,7 +543,19 @@ fun DowPassAndPlayLobbyScreen(
 
             // Uncluttered Match Configuration Summary Card (opens Match Settings Sheet)
             item {
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        DowHelpTip(
+                            textEn = "Choose editions, a story, variants, modules, Crossroads, and the Action Focus Pulse. Everything here is applied when you start the match.",
+                            textFa = "نسخه‌ها، داستان، حالت‌ها، ماژول‌ها، چهارراه و پالس تمرکز اقدام را انتخاب کنید. همه این‌ها هنگام شروع مسابقه اعمال می‌شوند.",
+                            strings = strings,
+                            testTag = "dow_pnp_config_help_tip",
+                            compact = true,
+                        )
+                    }
                     GuildLobbySettingsSummaryCard(
                         title = strings.t("Match Settings & Scenario", "تنظیمات مسابقه و داستان"),
                         subtitle = strings.t("Editions, scenarios, variants, modules & rules", "نسخه‌ها، داستان‌ها، حالت‌ها و قوانین"),
@@ -488,13 +563,6 @@ fun DowPassAndPlayLobbyScreen(
                         customizeLabel = strings.t("Customize", "سفارشی‌سازی"),
                         summaryTestTag = "dow_pnp_settings_summary",
                         onClick = { showSettingsSheet = true },
-                    )
-                    DowHelpTip(
-                        textEn = "Choose editions, a story, variants, modules, Crossroads, and the Action Focus Pulse. Everything here is applied when you start the match.",
-                        textFa = "نسخه‌ها، داستان، حالت‌ها، ماژول‌ها، چهارراه و پالس تمرکز اقدام را انتخاب کنید. همه این‌ها هنگام شروع مسابقه اعمال می‌شوند.",
-                        strings = strings,
-                        testTag = "dow_pnp_config_help_tip",
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp),
                     )
                 }
             }
@@ -530,6 +598,7 @@ fun DowPassAndPlayLobbyScreen(
                             textEn = "Adds a fifth seat. Tap the Smart Bot badge on a seat to switch it between a human hot-seat player and a bot.",
                             textFa = "صندلی پنجم را اضافه می‌کند. برای تغییر بین بازیکن انسانی و ربات، نشان ربات روی صندلی را لمس کنید.",
                             strings = strings,
+                            compact = true,
                             testTag = "dow_pnp_add_help_tip",
                         )
                     }
@@ -808,6 +877,7 @@ fun DowNearbyLobbyScreen(
                         textEn = "Host Table opens a local Wi-Fi/Bluetooth room on this device. Find Table scans for nearby hosts. The host starts the match once seats are filled.",
                         textFa = "میزبانی میز یک اتاق محلی وای‌فای/بلوتوث روی این دستگاه باز می‌کند. جست‌وجوی میز میزبان‌های نزدیک را پیدا می‌کند. میزبان پس از پر شدن صندلی‌ها بازی را شروع می‌کند.",
                         strings = strings,
+                        compact = true,
                         testTag = "dow_nearby_mode_help_tip",
                     )
                 }
@@ -815,7 +885,19 @@ fun DowNearbyLobbyScreen(
 
             // Compact Settings & Voice Policy Summary Card
             item {
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        DowHelpTip(
+                            textEn = "Host-only settings: scenario, editions, modules and voice policy. Guests can review the same configuration before the match begins.",
+                            textFa = "تنظیمات مخصوص میزبان: داستان، نسخه‌ها، ماژول‌ها و سیاست صدا. مهمان‌ها می‌توانند پیش از شروع همان تنظیمات را ببینند.",
+                            strings = strings,
+                            testTag = "dow_nearby_config_help_tip",
+                            compact = true,
+                        )
+                    }
                     GuildLobbySettingsSummaryCard(
                         title = strings.t("Table Settings & Voice Policy", "تنظیمات میز و گفتگو"),
                         subtitle = strings.t("Scenario, editions, voice chat & prep stage", "داستان، نسخه‌ها، چت صوتی و آماده‌سازی"),
@@ -823,13 +905,6 @@ fun DowNearbyLobbyScreen(
                         customizeLabel = if (isHost) strings.t("Customize", "سفارشی‌سازی") else strings.t("View", "مشاهده"),
                         summaryTestTag = "dow_nearby_settings_summary",
                         onClick = { showSettingsSheet = true },
-                    )
-                    DowHelpTip(
-                        textEn = "Host-only settings: scenario, editions, modules and voice policy. Guests can review the same configuration before the match begins.",
-                        textFa = "تنظیمات مخصوص میزبان: داستان، نسخه‌ها، ماژول‌ها و سیاست صدا. مهمان‌ها می‌توانند پیش از شروع همان تنظیمات را ببینند.",
-                        strings = strings,
-                        testTag = "dow_nearby_config_help_tip",
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp),
                     )
                 }
             }
@@ -927,6 +1002,7 @@ fun DowNearbyLobbyScreen(
                                 textEn = "Seats an AI survivor. Bots use the selected difficulty and act automatically on their turns.",
                                 textFa = "یک بازمانده هوش مصنوعی اضافه می‌کند. ربات‌ها از سختی انتخابی استفاده می‌کنند و در نوبت خودکار عمل می‌کنند.",
                                 strings = strings,
+                                compact = true,
                                 testTag = "dow_nearby_add_help_tip",
                             )
                         }
@@ -1016,6 +1092,32 @@ fun DowNearbyLobbyScreen(
                 onBack()
             },
             onStay = { showHostLeaveDialog = false },
+        )
+    }
+}
+
+@Composable
+fun DowSettingsSectionHeader(
+    title: String,
+    helpEn: String,
+    helpFa: String,
+    strings: DowStrings,
+    tipTag: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            GuildMenuSectionHeader(title = title)
+        }
+        DowHelpTip(
+            textEn = helpEn,
+            textFa = helpFa,
+            strings = strings,
+            compact = true,
+            testTag = tipTag,
         )
     }
 }

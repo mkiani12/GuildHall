@@ -111,7 +111,10 @@ class DowRoundFlowAndExileTest {
         val base = DowEngine.createNewMatch(
             seats = sampleSeats(),
             mode = GameMode.PASS_AND_PLAY,
-            settings = DowGameSettings(variants = listOf(DowVariant.BETRAYAL.name), randomSeed = 1010L),
+            settings = DowGameSettings(
+                variants = listOf(DowVariant.BETRAYAL.name, DowVariant.MORALE_EXILE_TRIAL.name),
+                randomSeed = 1010L,
+            ),
             sessionId = "dow_exile_flow_test",
         ).copy(activeCrossroads = null)
 
@@ -173,5 +176,81 @@ class DowRoundFlowAndExileTest {
         assertTrue(exiledPlayer.isExiled)
         assertNotNull(exiledPlayer.exileObjectiveId)
         assertTrue(exiledPlayer.livingSurvivors().none { it.locationId == DowBoard.COLONY_ID })
+
+        // The log keeps the exile itself and appends the public verdict in the game's own wording.
+        assertTrue(afterP3.state.log.any { it.summary.contains("is exiled into the snow") })
+        val expectedVerdict = if (exiledPlayer.isBetrayer) {
+            "Exile verdict: ${exiledPlayer.name} was the Betrayer."
+        } else {
+            "Exile verdict: ${exiledPlayer.name} was not the Betrayer."
+        }
+        assertTrue(afterP3.state.log.any { it.summary == expectedVerdict })
+    }
+
+    @Test
+    fun moraleDropDoesNotSummonTrialWithoutTheHouseRule() {
+        val base = DowEngine.createNewMatch(
+            seats = sampleSeats(),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(variants = listOf(DowVariant.BETRAYAL.name), randomSeed = 1011L),
+            sessionId = "dow_no_morale_trial",
+        ).copy(activeCrossroads = null, activePlayerIndex = 0)
+        val beforeDrop = base.copy(colony = base.colony.copy(morale = 5))
+        val afterDrop = beforeDrop.copy(
+            colony = beforeDrop.colony.copy(morale = 3),
+            log = beforeDrop.log + com.example.games.deadofwinter.model.DowLogEntry(
+                id = "log_morale_hit_default_table",
+                round = beforeDrop.round,
+                summary = "Crisis failed (-2 morale)",
+                category = "MORALE",
+            ),
+        )
+
+        // The default betrayal table has no automatic trial on morale loss.
+        assertNull(DowColonyFlowEngine.detectMoraleTargetAlert(beforeDrop, afterDrop, viewerId = "p1"))
+
+        // A MORALE_TARGETED vote cannot bypass the turn restriction either.
+        val outcome = DowEngine.applyAction(
+            afterDrop,
+            DowAction(
+                senderId = "p1",
+                actionType = DowActionTypes.VOTE_TO_EXILE,
+                targetPlayerId = "p2",
+                exileReason = "MORALE_TARGETED",
+            ),
+        )
+        assertFalse(outcome.accepted)
+        assertNull(outcome.state.pendingExile)
+    }
+
+    @Test
+    fun onlyTheActivePlayerCanOpenAnExileCouncil() {
+        val state = DowEngine.createNewMatch(
+            seats = sampleSeats(),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(variants = listOf(DowVariant.BETRAYAL.name), randomSeed = 1012L),
+            sessionId = "dow_active_exile_only",
+        ).copy(activeCrossroads = null, activePlayerIndex = 0)
+        val active = state.activePlayer()!!
+        val inactive = state.players.first { it.id != active.id }
+
+        assertTrue(DowColonyFlowEngine.canCallExileCouncil(state, active.id))
+        assertFalse(DowColonyFlowEngine.canCallExileCouncil(state, inactive.id))
+
+        // The engine rejects a manual call from an inactive player...
+        val rejected = DowEngine.applyAction(
+            state,
+            DowAction(senderId = inactive.id, actionType = DowActionTypes.VOTE_TO_EXILE, targetPlayerId = active.id),
+        )
+        assertFalse(rejected.accepted)
+        assertNull(rejected.state.pendingExile)
+
+        // ...and accepts the active player's call.
+        val accepted = DowEngine.applyAction(
+            state,
+            DowAction(senderId = active.id, actionType = DowActionTypes.VOTE_TO_EXILE, targetPlayerId = inactive.id),
+        )
+        assertTrue(accepted.accepted)
+        assertNotNull(accepted.state.pendingExile)
     }
 }

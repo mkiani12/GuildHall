@@ -3,8 +3,11 @@ package com.example.games.deadofwinter
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.audio.BoardSfx
@@ -14,10 +17,14 @@ import com.example.core.profile.PixelAvatarCatalog
 import com.example.core.theme.GuildHallTheme
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.ui.components.DowScarcityBadge
+import com.example.games.deadofwinter.model.DowSymbol
+import com.example.games.deadofwinter.data.DowItems
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowAction
 import com.example.games.deadofwinter.model.DowActionOutcome
 import com.example.games.deadofwinter.model.DowActionTypes
+import com.example.games.deadofwinter.model.DowBotActionNotice
 import com.example.games.deadofwinter.model.DowActiveCrossroads
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowGameState
@@ -25,8 +32,11 @@ import com.example.games.deadofwinter.model.DowPlayEffect
 import com.example.games.deadofwinter.model.DowTriggerType
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDrawer
+import com.example.games.deadofwinter.ui.components.DowBotActionTicker
 import com.example.games.deadofwinter.ui.components.DowHelpTip
+import com.example.games.deadofwinter.ui.screens.DowSettingsSectionHeader
 import com.example.games.deadofwinter.ui.components.DowPhysicalSurvivorCard
+import com.example.games.deadofwinter.ui.components.DowStoryObjectiveDialog
 import com.example.games.deadofwinter.ui.components.DowSurvivorPortrait
 import com.example.games.deadofwinter.viewmodel.DowActionFeedback
 import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
@@ -273,9 +283,37 @@ class DowUxPolishTest {
         composeTestRule.onNodeWithTag("dow_survivor_ability_en_${survivor.instanceId}", useUnmergedTree = true)
             .assertExists()
             .assertTextContains(def.abilityText)
+        // One UI language per app: the Persian reading must not be printed alongside it.
+        composeTestRule.onNodeWithTag("dow_survivor_ability_fa_${survivor.instanceId}", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun footerSurvivorCardUsesTheActiveLanguageOnly() {
+        val state = match()
+        val p1 = state.players.first()
+        val survivor = p1.livingSurvivors().first()
+        val def = DowContent.survivorById(survivor.cardId)!!
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowPhysicalSurvivorCard(
+                    survivor = survivor,
+                    def = def,
+                    playerColorIndex = p1.colorIndex,
+                    selected = true,
+                    selectedDieValue = 6,
+                    strings = DowStrings(isPersian = true),
+                    onClick = {},
+                )
+            }
+        }
+
         composeTestRule.onNodeWithTag("dow_survivor_ability_fa_${survivor.instanceId}", useUnmergedTree = true)
             .assertExists()
             .assertTextContains(def.abilityTextFa)
+        composeTestRule.onNodeWithTag("dow_survivor_ability_en_${survivor.instanceId}", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test
@@ -332,6 +370,191 @@ class DowUxPolishTest {
         assertFalse(vm.uiState.value.settings.actionFocusEnabled)
         vm.setActionFocusEnabled(true)
         assertTrue(vm.uiState.value.settings.actionFocusEnabled)
+    }
+
+
+
+    @Test
+    fun soloBotTickerShowsATickAndTheActionThatJustHappened() {
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowBotActionTicker(
+                    notice = DowBotActionNotice(
+                        id = 1L,
+                        playerName = "آرش",
+                        labelEn = "Search",
+                        labelFa = "جست‌وجو",
+                        detailEn = "Grocery Store",
+                        detailFa = "فروشگاه",
+                    ),
+                    queuedCount = 2,
+                    strings = DowStrings(isPersian = false),
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_bot_action_ticker").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_bot_action_tick_icon", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Search", substring = true).assertExists()
+        composeTestRule.onNodeWithText("Grocery Store", substring = true).assertExists()
+    }
+
+    @Test
+    fun settingsSectionHelpTipExplainsTheOptionsInAPopover() {
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowSettingsSectionHeader(
+                    title = "INCLUDED EDITIONS",
+                    helpEn = "Each edition contributes its own survivor, item and location cards.",
+                    helpFa = "هر نسخه کارت‌های بازمانده، کالا و مکان خودش را اضافه می‌کند.",
+                    strings = DowStrings(isPersian = false),
+                    tipTag = "dow_help_editions",
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_help_editions").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dow_help_editions_popover").assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            "Each edition contributes its own survivor, item and location cards.",
+            substring = true,
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun locationDecksExposeTheirRealTypeScarcityOrder() {
+        fun top(locationId: String) = DowItems.deckDistribution(locationId).first()
+        assertEquals(
+            "Police Station is weapon-heavy",
+            DowSymbol.WEAPON to 12,
+            top(DowBoard.POLICE),
+        )
+        val police = DowItems.deckDistribution(DowBoard.POLICE)
+        assertTrue("bullets are the second most common there", police.any { it.first == DowSymbol.BULLET && it.second == 11 })
+        assertEquals(DowSymbol.FOOD to 10, top(DowBoard.GROCERY))
+        assertEquals(DowSymbol.FUEL to 9, top(DowBoard.GAS))
+        assertEquals(DowSymbol.MEDICINE to 11, top(DowBoard.HOSPITAL))
+        assertEquals(DowSymbol.TOOL, top(DowBoard.LIBRARY).first)
+        // Strictly descending order.
+        police.zipWithNext().forEach { (a, b) ->
+            assertTrue("deck order must be descending: $a then $b", a.second >= b.second)
+        }
+    }
+
+    @Test
+    fun scarcityStripShowsOnlyTheFixedPrintedIconOrder() {
+        val strings = DowStrings(isPersian = false)
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowScarcityBadge(
+                    locationId = DowBoard.POLICE,
+                    strings = strings,
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("dow_scarcity_badge_${DowBoard.POLICE}", useUnmergedTree = true)
+            .assertExists()
+        // Icons, not copy counts: the old strip printed 12 weapons and 11 ammo.
+        composeTestRule.onNodeWithText("12", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("11", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription(
+            "Scarcity: Weapon, Ammo, Tool, Medicine, Junk",
+        ).assertExists()
+
+        // Most common on the left, least common on the right.
+        val order = listOf(
+            DowSymbol.WEAPON,
+            DowSymbol.BULLET,
+            DowSymbol.TOOL,
+            DowSymbol.MEDICINE,
+            DowSymbol.JUNK,
+        )
+        val lefts = order.map { symbol ->
+            composeTestRule.onNodeWithTag(
+                "dow_scarcity_icon_${DowBoard.POLICE}_${symbol.name}",
+                useUnmergedTree = true,
+            ).assertExists().getUnclippedBoundsInRoot().left
+        }
+        lefts.zipWithNext().forEach { (left, right) ->
+            assertTrue("scarcity icons must stay sorted most to least", left < right)
+        }
+    }
+
+    @Test
+    fun scarcityOrderDoesNotChangeWhenAStationIsSearched() {
+        val state = match(seed = 771L)
+        val beforeOrder = DowItems.scarcityOrder(DowBoard.GROCERY)
+        assertEquals(
+            listOf(DowSymbol.FOOD, DowSymbol.JUNK, DowSymbol.SURVIVOR),
+            beforeOrder,
+        )
+        // Expansion sites resolve through their location definition too, not only the six
+        // original board ids (this used to come back empty for the graveyard).
+        assertEquals(
+            listOf(
+                DowSymbol.JUNK,
+                DowSymbol.TOOL,
+                DowSymbol.WEAPON,
+                DowSymbol.FOOD,
+                DowSymbol.FUEL,
+                DowSymbol.MEDICINE,
+            ),
+            DowItems.scarcityOrder(DowBoard.GRAVEYARD),
+        )
+        val beforeDeckSize = state.locations.getValue(DowBoard.GROCERY).itemDeck.size
+        val p1 = state.players.first()
+        val survivor = p1.livingSurvivors().first()
+
+        val search = DowEngine.applyAction(
+            state,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.SEARCH,
+                survivorId = survivor.instanceId,
+                dieIndex = 0,
+                noise = 0,
+            ),
+            Random(5),
+        )
+        assertTrue(search.accepted)
+        assertNotNull(search.state.pendingSearch)
+        val resolve = DowEngine.applyAction(
+            search.state,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.RESOLVE_SEARCH, keepIndex = 0),
+            Random(6),
+        )
+        assertTrue(resolve.accepted)
+
+        assertTrue(
+            "a search must actually consume the live deck",
+            resolve.state.locations.getValue(DowBoard.GROCERY).itemDeck.size < beforeDeckSize,
+        )
+        assertEquals(
+            "scarcity is the printed order, not the remaining deck",
+            beforeOrder,
+            DowItems.scarcityOrder(DowBoard.GROCERY),
+        )
+    }
+
+    @Test
+    fun storyObjectiveDialogShowsTheScenarioAndSharedGoal() {
+        val state = match()
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowStoryObjectiveDialog(
+                    state = state,
+                    strings = DowStrings(isPersian = false),
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_story_objective_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_story_goal_text", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("dow_story_progress_track", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("dow_story_rounds", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Story & Main Objective", substring = true).assertExists()
     }
 
     @Test

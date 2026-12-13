@@ -177,6 +177,18 @@ fun OnlineLoungeScreen(
     onSetShelemScoreSpreadWin: (Boolean) -> Unit = {},
     shelemTableTheme: com.example.games.shelem.ui.theme.ShelemTableTheme = com.example.games.shelem.ui.theme.ShelemTableTheme.PERSIAN_EMERALD,
     onSelectShelemTableTheme: (com.example.games.shelem.ui.theme.ShelemTableTheme) -> Unit = {},
+    hokmTargetScore: Int = com.example.games.hokm.model.HokmRules.DEFAULT_TARGET_SCORE,
+    onSelectHokmTargetScore: (Int) -> Unit = {},
+    hokmAllowBaamPush: Boolean = true,
+    onSetHokmAllowBaamPush: (Boolean) -> Unit = {},
+    hokmAllowNoTrumpModes: Boolean = false,
+    onSetHokmAllowNoTrumpModes: (Boolean) -> Unit = {},
+    heartsTargetScore: Int = com.example.games.hearts.model.HeartsRules.DEFAULT_TARGET_SCORE,
+    onSelectHeartsTargetScore: (Int) -> Unit = {},
+    heartsJackOfDiamondsBonus: Boolean = false,
+    onSetHeartsJackOfDiamondsBonus: (Boolean) -> Unit = {},
+    haftKhabisMatchMode: com.example.games.haftkhabis.model.HaftKhabisMatchMode = com.example.games.haftkhabis.model.HaftKhabisMatchMode.SINGLE_ROUND,
+    onSelectHaftKhabisMatchMode: (com.example.games.haftkhabis.model.HaftKhabisMatchMode) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -429,6 +441,18 @@ fun OnlineLoungeScreen(
                             onSetShelemScoreSpreadWin = onSetShelemScoreSpreadWin,
                             shelemTableTheme = shelemTableTheme,
                             onSelectShelemTableTheme = onSelectShelemTableTheme,
+                            hokmTargetScore = hokmTargetScore,
+                            onSelectHokmTargetScore = onSelectHokmTargetScore,
+                            hokmAllowBaamPush = hokmAllowBaamPush,
+                            onSetHokmAllowBaamPush = onSetHokmAllowBaamPush,
+                            hokmAllowNoTrumpModes = hokmAllowNoTrumpModes,
+                            onSetHokmAllowNoTrumpModes = onSetHokmAllowNoTrumpModes,
+                            heartsTargetScore = heartsTargetScore,
+                            onSelectHeartsTargetScore = onSelectHeartsTargetScore,
+                            heartsJackOfDiamondsBonus = heartsJackOfDiamondsBonus,
+                            onSetHeartsJackOfDiamondsBonus = onSetHeartsJackOfDiamondsBonus,
+                            haftKhabisMatchMode = haftKhabisMatchMode,
+                            onSelectHaftKhabisMatchMode = onSelectHaftKhabisMatchMode,
                             onInviteFriend = onInviteFriendToActiveRoom,
                             onSendRoomChat = onSendRoomChat,
                             onSetRoomChatOpen = onSetRoomChatOpen,
@@ -932,6 +956,18 @@ private fun OnlineWaitingRoomCard(
     onSetShelemScoreSpreadWin: (Boolean) -> Unit,
     shelemTableTheme: com.example.games.shelem.ui.theme.ShelemTableTheme,
     onSelectShelemTableTheme: (com.example.games.shelem.ui.theme.ShelemTableTheme) -> Unit,
+    hokmTargetScore: Int,
+    onSelectHokmTargetScore: (Int) -> Unit,
+    hokmAllowBaamPush: Boolean,
+    onSetHokmAllowBaamPush: (Boolean) -> Unit,
+    hokmAllowNoTrumpModes: Boolean,
+    onSetHokmAllowNoTrumpModes: (Boolean) -> Unit,
+    heartsTargetScore: Int,
+    onSelectHeartsTargetScore: (Int) -> Unit,
+    heartsJackOfDiamondsBonus: Boolean,
+    onSetHeartsJackOfDiamondsBonus: (Boolean) -> Unit,
+    haftKhabisMatchMode: com.example.games.haftkhabis.model.HaftKhabisMatchMode,
+    onSelectHaftKhabisMatchMode: (com.example.games.haftkhabis.model.HaftKhabisMatchMode) -> Unit,
     onInviteFriend: (friendUid: String, friendName: String) -> Unit,
     onSendRoomChat: (String) -> Unit,
     onSetRoomChatOpen: (Boolean) -> Unit,
@@ -1428,6 +1464,193 @@ private fun OnlineWaitingRoomCard(
                 }
             }
 
+            if (room.gameId == GameCatalog.HOKM_ID && isHost) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_hokm_options_panel"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) "تنظیمات میز حُکم (۴ نفره)" else "Hokm Table Rules (4P · 2v2)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            com.example.games.hokm.model.HokmRules.TARGET_SCORE_CHOICES.forEach { preset ->
+                                FilterChip(
+                                    selected = hokmTargetScore == preset,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectHokmTargetScore(preset)
+                                    },
+                                    label = {
+                                        Text(
+                                            if (strings.isPersian) "هدف ${strings.digits(preset)}" else "Goal $preset",
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("online_hokm_goal_$preset"),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "ادامه برای بام ۱۳–۰ در ۷–۰" else "7–0 Baam Push (13–0 Sweep)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = hokmAllowBaamPush,
+                                onCheckedChange = onSetHokmAllowBaamPush,
+                                modifier = Modifier.testTag("online_hokm_baam_switch"),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "سرس و نرس (بدون حکم)" else "Saras & Naras (No-Trump)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = hokmAllowNoTrumpModes,
+                                onCheckedChange = onSetHokmAllowNoTrumpModes,
+                                modifier = Modifier.testTag("online_hokm_notrump_switch"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (room.gameId == GameCatalog.HEARTS_ID && isHost) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_hearts_options_panel"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) "تنظیمات میز هارتس (۲ تا ۵ نفر)" else "Hearts Table Rules (2–5P)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            com.example.games.hearts.model.HeartsRules.TARGET_SCORE_CHOICES.forEach { preset ->
+                                FilterChip(
+                                    selected = heartsTargetScore == preset,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectHeartsTargetScore(preset)
+                                    },
+                                    label = {
+                                        Text(
+                                            if (strings.isPersian) "سقف ${strings.digits(preset)}" else "Goal $preset",
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("online_hearts_goal_$preset"),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "سرباز خشت (J♦ = ۱۰− امتیاز)" else "Jack of Diamonds Bonus (J♦ = -10)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = heartsJackOfDiamondsBonus,
+                                onCheckedChange = onSetHeartsJackOfDiamondsBonus,
+                                modifier = Modifier.testTag("online_hearts_jack_switch"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (room.gameId == GameCatalog.HAFT_KHABIS_ID && isHost) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_haft_khabis_options_panel"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) "تنظیمات میز هفت خبیث (۲ تا ۵ نفر)" else "Haft Khabis Table Rules (2–5P)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            com.example.games.haftkhabis.model.HaftKhabisMatchMode.entries.forEach { mode ->
+                                val label = when (mode) {
+                                    com.example.games.haftkhabis.model.HaftKhabisMatchMode.SINGLE_ROUND ->
+                                        if (strings.isPersian) "تک‌دست" else "Single"
+                                    com.example.games.haftkhabis.model.HaftKhabisMatchMode.POINTS_100 ->
+                                        if (strings.isPersian) "تا ۱۰۰" else "To 100"
+                                    com.example.games.haftkhabis.model.HaftKhabisMatchMode.POINTS_200 ->
+                                        if (strings.isPersian) "تا ۲۰۰" else "To 200"
+                                }
+                                FilterChip(
+                                    selected = haftKhabisMatchMode == mode,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onSelectHaftKhabisMatchMode(mode)
+                                    },
+                                    label = { Text(label) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("online_haft_khabis_mode_${mode.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (isHost) {
                 Button(
                     onClick = onStartOnlineMatch,
@@ -1446,6 +1669,9 @@ private fun OnlineWaitingRoomCard(
                         GameCatalog.MARS_ID -> if (strings.isPersian) "آغاز زمینی‌سازی مریخ" else "Launch Terraforming Mars"
                         GameCatalog.DEAD_OF_WINTER_ID -> if (strings.isPersian) "آغاز بقای کلونی" else "Launch Colony Survival"
                         GameCatalog.SHELEM_ID -> if (strings.isPersian) "پخش دست اول شلم" else "Deal First Shelem Hand"
+                        GameCatalog.HOKM_ID -> if (strings.isPersian) "قرعه تک و شروع حُکم" else "Draw Ace & Start Hokm"
+                        GameCatalog.HEARTS_ID -> if (strings.isPersian) "پخش دست اول هارتس" else "Deal First Hearts Hand"
+                        GameCatalog.HAFT_KHABIS_ID -> if (strings.isPersian) "پخش دست هفت خبیث" else "Deal Haft Khabis Hand"
                         else -> strings.dealYear1Label
                     }
                     Text(

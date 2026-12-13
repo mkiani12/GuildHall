@@ -512,7 +512,7 @@ private fun CrisisResolutionLedgerCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                SignedMoralePill(delta = record.moraleDelta, strings = strings)
+                SignedMoralePill(delta = record.moraleDelta, strings = strings, tagSuffix = record.id)
             }
 
             Row(
@@ -520,11 +520,29 @@ private fun CrisisResolutionLedgerCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = "$outcomeLabel · ${strings.ratio(record.score, record.needed)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = accent,
-                )
+                if (isFailed) {
+                    DowStatusHint(
+                        titleEn = "Failed crisis",
+                        titleFa = "شکست بحران",
+                        bodyEn = "A failed crisis means the colony missed the required contributions. This resolution finished at ${record.score} of ${record.needed} and cost ${record.moraleDelta} Morale. Apply the printed penalty (zombies and/or waste) shown on the card.",
+                        bodyFa = "شکست بحران یعنی کلنی کمک‌های لازم را نرسانده است. این حل با ${strings.digit(record.score)} از ${strings.digit(record.needed)} تمام شد و ${strings.digit(record.moraleDelta)} روحیه گرفت. جریمه چاپ‌شده (زامبی و/یا زباله) که روی کارت آمده اعمال می‌شود.",
+                        strings = strings,
+                        testTag = "dow_status_hint_crisis_failed_${record.id}",
+                        popoverTestTag = "dow_status_hint_popover_crisis_failed_${record.id}",
+                    ) {
+                        Text(
+                            text = "$outcomeLabel · ${strings.ratio(record.score, record.needed)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = accent,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "$outcomeLabel · ${strings.ratio(record.score, record.needed)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = accent,
+                    )
+                }
                 Text(
                     text = strings.t(
                         "Morale -> ${record.moraleAfter}",
@@ -623,7 +641,7 @@ private fun MoraleEventLedgerCard(
                     color = DeadOfWinterPalette.WeatheredInkMuted,
                 )
             }
-            SignedMoralePill(delta = record.delta, strings = strings)
+            SignedMoralePill(delta = record.delta, strings = strings, tagSuffix = record.id)
         }
     }
 }
@@ -655,6 +673,7 @@ private fun RoundTagPill(
 private fun SignedMoralePill(
     delta: Int,
     strings: DowStrings,
+    tagSuffix: String,
 ) {
     val bg = when {
         delta > 0 -> DeadOfWinterPalette.MoraleSafeJade
@@ -666,29 +685,47 @@ private fun SignedMoralePill(
         delta < 0 -> "−${strings.digit(abs(delta))}"
         else -> strings.digit(0)
     }
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = bg,
+    DowStatusHint(
+        titleEn = "Morale change",
+        titleFa = "تغییر روحیه",
+        bodyEn = when {
+            delta < 0 -> "Morale fell by ${abs(delta)}. The colony loses at 0 morale; failed crises, starvation, and waste are common causes."
+            delta > 0 -> "Morale rose by $delta. Positive morale keeps the colony alive but does not complete the main objective."
+            else -> "No morale change from this entry."
+        },
+        bodyFa = when {
+            delta < 0 -> "روحیه ${strings.digit(abs(delta))} کاهش یافت. کلنی با رسیدن روحیه به صفر می‌بازد؛ شکست بحران، قحطی و زباله از دلایل رایج هستند."
+            delta > 0 -> "روحیه ${strings.digit(delta)} افزایش یافت. روحیه مثبت کلنی را زنده نگه می‌دارد اما هدف اصلی را کامل نمی‌کند."
+            else -> "این مورد تغییری در روحیه ایجاد نکرد."
+        },
+        strings = strings,
+        testTag = "dow_status_hint_morale_delta_$tagSuffix",
+        popoverTestTag = "dow_status_hint_popover_morale_delta_$tagSuffix",
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = bg,
         ) {
-            Icon(
-                imageVector = Icons.Default.Favorite,
-                contentDescription = null,
-                tint = IvoryCardSurface,
-                modifier = Modifier.size(10.dp),
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Black,
-                    fontSize = 10.sp,
-                ),
-                color = IvoryCardSurface,
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Favorite,
+                    contentDescription = null,
+                    tint = IvoryCardSurface,
+                    modifier = Modifier.size(10.dp),
+                )
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp,
+                    ),
+                    color = IvoryCardSurface,
+                )
+            }
         }
     }
 }

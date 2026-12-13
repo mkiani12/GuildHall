@@ -2,6 +2,8 @@ package com.example.games.deadofwinter.ui.components
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -34,7 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,13 +58,18 @@ import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
 import kotlinx.coroutines.delay
 
+/** Strong ease-out shared by Dead of Winter's short UI transitions (160-220ms). */
+val DowMotionEaseOut: Easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+
 /**
  * Risk-like action focus camera for Dead of Winter.
  *
  * Whenever an action resolves (human or bot), the ViewModel publishes a short-lived focus target.
- * This overlay zooms in with a spring, pulses a gold ring around the affected survivor medallion,
- * names the affected board location, and clears itself after roughly 1.7 seconds. A tap anywhere
- * skips it immediately, and the lobby setting can disable the whole behaviour.
+ * This overlay enters with a 160ms fade + a 0.96 -> 1 scale, pulses a gold ring around the
+ * affected survivor medallion, names the affected board location, and clears itself after roughly
+ * 1.3 seconds. A new bot action can replace the current note mid-flight: the scale animates from
+ * the value already on screen instead of snapping back to its entrance value. The exit fade is
+ * 120ms so the board is never hard-cut underneath.
  */
 @Composable
 fun DowActionFocusPulse(
@@ -79,7 +85,7 @@ fun DowActionFocusPulse(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val zoom = remember { Animatable(1.24f) }
+    val pulseScale = remember { Animatable(0.96f) }
     val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
     val ringTransition = rememberInfiniteTransition(label = "dow_action_focus_ring")
     val ringState = ringTransition.animateFloat(
@@ -96,14 +102,18 @@ fun DowActionFocusPulse(
 
     LaunchedEffect(sequence) {
         if (animationsEnabled) {
-            zoom.animateTo(
+            // Entrance: the workspace fades the whole overlay in over 160ms while the note
+            // scales from 0.96 and settles with a calm spring. A new action that replaces this
+            // note restarts this effect from the scale already on screen, so it never snaps
+            // back to the entrance value.
+            pulseScale.animateTo(
                 targetValue = 1f,
                 // A focus camera settles calmly; bounce is for playful or drag interactions.
                 animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
             )
             delay(1_150L)
         } else {
-            zoom.snapTo(1f)
+            pulseScale.snapTo(1f)
             delay(900L)
         }
         onDismiss()
@@ -132,8 +142,8 @@ fun DowActionFocusPulse(
             modifier = Modifier
                 .padding(top = 96.dp, start = 18.dp, end = 18.dp)
                 .graphicsLayer {
-                    scaleX = zoom.value
-                    scaleY = zoom.value
+                    scaleX = pulseScale.value
+                    scaleY = pulseScale.value
                 },
             shape = RoundedCornerShape(18.dp),
             color = DeadOfWinterPalette.FrostTableSlate.copy(alpha = 0.96f),

@@ -1,6 +1,8 @@
 package com.example.games.shelem.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.fadeIn
@@ -15,6 +17,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import com.example.core.ui.GuildAnimatedCounterText
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -64,15 +68,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,14 +90,24 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.core.audio.rememberBoardHaptics
@@ -191,31 +209,42 @@ fun ShelemContractRiskRibbon(
     val sides = ShelemPenaltyGuide.sides(state)
     val trump = state.trumpSuit
     val showLiveHandScores = state.phase == ShelemPhase.PLAYING ||
+        state.phase == ShelemPhase.HAND_SCORING ||
+        state.phase == ShelemPhase.MATCH_OVER ||
         (state.completedTricks.isNotEmpty() && state.phase != ShelemPhase.BIDDING)
-    val liveDeclaring = state.liveDeclaringVisiblePoints(viewerSeat)
+    // The tug-of-war tracks points physically earned on the table this hand.
+    // The declaring side also owns the buried widow: its card points plus the
+    // phantom trick. Without that the bar stops just short of the bid line even
+    // when the contract is already fulfilled. Widow points stay hidden from the
+    // defenders, so only a viewer who has seen the burial (the declarer, or the
+    // end-of-hand reveal) counts them.
+    val widowRevealed = state.phase == ShelemPhase.HAND_SCORING || state.phase == ShelemPhase.MATCH_OVER
+    val viewerKnowsWidow = widowRevealed || viewerSeat == state.declarerSeat
+    val buriedCardPoints = state.discard.sumOf { it.points }
+    // The buried widow always banks one phantom trick (5 points) once the
+    // bury exists, so the declaring side starts the hand on 5 rather than 0.
+    // The buried card points stay secret until the hand is scored.
+    val widowTrickPoints = if (state.discard.isNotEmpty() && state.rules.discardCountsAsTrick) 5 else 0
+    val revealedWidowCardPoints = if (widowRevealed) buriedCardPoints else 0
+    // Solid fill = points physically won this hand plus the public widow
+    // trick. At scoring the full buried value becomes public. The declaring
+    // viewer additionally sees the still-hidden card points as a ghost.
+    val liveDeclaring = state.liveDeclaringTrickPoints()
+    val visibleDeclaringPoints = liveDeclaring + widowTrickPoints + revealedWidowCardPoints
+    val liveDeclaringWithWidow = liveDeclaring + widowTrickPoints + buriedCardPoints
     val liveDefending = state.liveDefendingEarned()
-    val breakThreshold = state.contractBreakDefendingThreshold() ?: 0
+    val breakThreshold = state.contractBreakDefendingThreshold()
     val doubleThreshold = state.rules.doubleNegativeDefendingThreshold
     val brokenLive = state.isContractBrokenLive()
     val doubleLive = state.isDoublePenaltyLive()
-    val doubleEligible = state.isDoublePenaltyEligible()
 
-    // Viewer-relative two-sided live bar: viewer side versus opponents.
+    // Viewer-relative live sides: viewer versus opponents.
     val viewerOnDeclaringSide = state.isDeclaringSeat(viewerSeat)
-    val viewerLivePoints = if (viewerOnDeclaringSide) liveDeclaring else liveDefending
-    val opponentLivePoints = if (viewerOnDeclaringSide) liveDefending else liveDeclaring
-    val liveTotal = viewerLivePoints + opponentLivePoints
-    val viewerShareTarget = if (liveTotal <= 0) 0.5f else viewerLivePoints.toFloat() / liveTotal
-    // Tricks land often, so this stays snappy: a strong ease-out under 200ms. The value
-    // retargets from its current position, so a new trick mid-tween reverses cleanly.
-    val viewerShare by animateFloatAsState(
-        targetValue = viewerShareTarget,
-        animationSpec = tween(
-            durationMillis = 180,
-            easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
-        ),
-        label = "shelem_live_score_share",
-    )
+    val contractSecuredLive = viewerOnDeclaringSide && viewerKnowsWidow &&
+        guide.bid > 0 && liveDeclaringWithWidow >= guide.bid
+    val viewerWidowGhostPoints = if (viewerOnDeclaringSide && !widowRevealed) buriedCardPoints else 0
+    val viewerLivePoints = if (viewerOnDeclaringSide) visibleDeclaringPoints else liveDefending
+    val opponentLivePoints = if (viewerOnDeclaringSide) liveDefending else visibleDeclaringPoints
     // Colour each side by its role, not by the viewer: gold always means declaring,
     // emerald always means defending, matching the contract pills above.
     val viewerBarColor = if (viewerOnDeclaringSide) {
@@ -236,17 +265,23 @@ fun ShelemContractRiskRibbon(
     }
     fun signed(value: Int): String = if (value > 0) "+$value" else "$value"
 
+    val ribbonBorderColor by animateColorAsState(
+        targetValue = when {
+            doubleLive -> ShelemPalette.DoubleNegDanger
+            brokenLive -> ShelemPalette.DoubleNegWarn
+            else -> ShelemPalette.HudPillBorder
+        },
+        animationSpec = tween(280),
+        label = "shelem_ribbon_border",
+    )
+
     Surface(
         onClick = onOpenScoreboard,
         shape = RoundedCornerShape(16.dp),
         color = ShelemPalette.HudPillDark,
         border = BorderStroke(
-            width = if (doubleLive || brokenLive) 1.4.dp else 1.dp,
-            color = when {
-                doubleLive -> ShelemPalette.DoubleNegDanger
-                brokenLive -> ShelemPalette.DoubleNegWarn
-                else -> ShelemPalette.HudPillBorder
-            },
+            width = if (doubleLive || brokenLive) 1.5.dp else 1.dp,
+            color = ribbonBorderColor,
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -289,15 +324,16 @@ fun ShelemContractRiskRibbon(
                             )
                         }
                     }
-                    Text(
-                        text = strings.digits(sides.left.headline),
+                    GuildAnimatedCounterText(
+                        numericValue = sides.left.headline,
+                        formattedText = strings.digits(sides.left.headline),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                         color = if (leftFrozen) ShelemPalette.FrozenIceAccent else IvoryCardSurface,
-                        maxLines = 1,
                     )
                 }
 
                 // Center Contract + Trump + Target pill
+                GuildChangePopBox(triggerKey = "${trump?.name}_${guide.bid}_${guide.slam}") {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = ShelemPalette.RoyalCarpetBase.copy(alpha = 0.88f),
@@ -374,6 +410,7 @@ fun ShelemContractRiskRibbon(
                         }
                     }
                 }
+                }
 
                 // Right standing pill
                 val rightFrozen = !state.usesIndividualScores() && state.isTeamFrozen(1)
@@ -404,135 +441,102 @@ fun ShelemContractRiskRibbon(
                             maxLines = 1,
                         )
                     }
-                    Text(
-                        text = strings.digits(sides.right.headline),
+                    GuildAnimatedCounterText(
+                        numericValue = sides.right.headline,
+                        formattedText = strings.digits(sides.right.headline),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                         color = if (rightFrozen) ShelemPalette.FrozenIceAccent else IvoryCardSurface,
-                        maxLines = 1,
                     )
                 }
             }
 
             // Live In-Hand Collected Points Telemetry Bar
             if (showLiveHandScores) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(
-                            when {
-                                doubleLive -> ShelemPalette.AlertDoubleBg.copy(alpha = 0.85f)
-                                brokenLive -> ShelemPalette.AlertBrokenBg.copy(alpha = 0.82f)
-                                else -> ShelemPalette.RoyalCarpetBase.copy(alpha = 0.78f)
-                            },
-                        )
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                        .testTag("shelem_live_hand_scores"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = if (strings.isPersian) {
-                            "امتیاز دست حاکم: ${strings.digits(liveDeclaring)}"
-                        } else {
-                            "Hand Decl: $liveDeclaring"
+                // Numeric live labels and the tug-of-war sit on physical sides
+                // (opponents left of zero, the viewer's side right). Force LTR so
+                // the Persian RTL layout never mirrors the physical zero point.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    val liveBarBg by animateColorAsState(
+                        targetValue = when {
+                            doubleLive -> ShelemPalette.AlertDoubleBg.copy(alpha = 0.85f)
+                            brokenLive -> ShelemPalette.AlertBrokenBg.copy(alpha = 0.82f)
+                            else -> ShelemPalette.RoyalCarpetBase.copy(alpha = 0.78f)
                         },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
-                        color = ShelemPalette.DeclarerCrownGold,
-                        maxLines = 1,
+                        animationSpec = tween(260),
+                        label = "shelem_live_hand_bg",
                     )
-
-                    val statusBadge = when {
-                        doubleLive -> if (strings.isPersian) "منفی ۲×!" else "2× PENALTY!"
-                        brokenLive -> if (strings.isPersian) "تعهد شکست!" else "BROKEN!"
-                        else -> null
-                    }
-                    if (statusBadge != null) {
-                        Text(
-                            text = statusBadge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
-                            color = if (doubleLive) ShelemPalette.LegalGlowGold else ShelemPalette.DoubleNegWarn,
-                            maxLines = 1,
-                        )
-                    }
-
-                    val defLabel = if (doubleEligible && doubleThreshold > 0) {
-                        if (strings.isPersian) {
-                            "مدافع: ${strings.digits(liveDefending)} / ${strings.digits(breakThreshold)} (۲×:${strings.digits(doubleThreshold)})"
-                        } else {
-                            "Def: $liveDefending/$breakThreshold (2×:$doubleThreshold)"
-                        }
-                    } else {
-                        if (strings.isPersian) {
-                            "مدافع: ${strings.digits(liveDefending)} / ${strings.digits(breakThreshold)}"
-                        } else {
-                            "Def: $liveDefending / $breakThreshold"
-                        }
-                    }
-                    Text(
-                        text = defLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
-                        color = when {
-                            doubleLive -> ShelemPalette.DoubleNegDanger
-                            brokenLive -> ShelemPalette.DoubleNegWarn
-                            else -> ShelemPalette.PartnerEmerald
-                        },
-                        maxLines = 1,
-                    )
-                }
-
-                // Two-sided smooth progress bar: viewer side versus opponents.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .testTag("shelem_live_side_progress_row"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = "${strings.yourSide} ${strings.digits(viewerLivePoints)}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Black),
-                        color = viewerBarColor,
-                        maxLines = 1,
-                    )
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(ShelemPalette.HudPillDark)
-                            .border(0.7.dp, ShelemPalette.HudPillBorder, RoundedCornerShape(999.dp))
-                            .testTag("shelem_live_side_progress_bar"),
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(liveBarBg)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                            .testTag("shelem_live_hand_scores"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        // Scale on the compositor instead of animating layout weights:
-                        // this bar retargets on every trick and must not re-measure.
-                        val share = viewerShare.coerceIn(0.02f, 0.98f)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = share
-                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                }
-                                .background(viewerBarColor),
+                        Text(
+                            text = "${strings.opponents} ${strings.digits(opponentLivePoints)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                            color = opponentBarColor,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("shelem_live_opponent_points"),
                         )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = 1f - share
-                                    transformOrigin = TransformOrigin(1f, 0.5f)
+
+                        val statusBadge = when {
+                            doubleLive -> if (strings.isPersian) "منفی ۲×!" else "2× PENALTY!"
+                            brokenLive -> if (strings.isPersian) "تعهد شکست!" else "BROKEN!"
+                            else -> null
+                        }
+                        Text(
+                            text = buildString {
+                                if (statusBadge != null) {
+                                    append(statusBadge)
+                                    append(" · ")
                                 }
-                                .background(opponentBarColor.copy(alpha = 0.9f)),
+                                append(strings.targetLabel)
+                                append(" ")
+                                append(strings.digits(state.rules.targetScore))
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
+                            color = when {
+                                doubleLive -> ShelemPalette.LegalGlowGold
+                                brokenLive -> ShelemPalette.DoubleNegWarn
+                                else -> ShelemPalette.FiligreeGoldMuted
+                            },
+                            maxLines = 1,
+                            modifier = Modifier.testTag("shelem_live_tug_target"),
+                        )
+
+                        Text(
+                            text = "${strings.yourSide} ${strings.digits(viewerLivePoints)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                            color = viewerBarColor,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("shelem_live_viewer_points"),
                         )
                     }
-                    Text(
-                        text = "${strings.opponents} ${strings.digits(opponentLivePoints)}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Black),
-                        color = opponentBarColor,
-                        maxLines = 1,
-                    )
+
+                    // Zero-centred live tug-of-war, re-keyed per hand so both
+                    // halves begin empty instead of tweening down from the last.
+                    key(state.roundNumber) {
+                        ShelemLiveTugBar(
+                            viewerPoints = viewerLivePoints,
+                            opponentPoints = opponentLivePoints,
+                            viewerIsDeclaring = viewerOnDeclaringSide,
+                            totalPoints = state.rules.totalPoints,
+                            bid = guide.bid,
+                            breakThreshold = breakThreshold,
+                            doubleThreshold = if (guide.doubleEnabled) doubleThreshold else null,
+                            viewerColor = viewerBarColor,
+                            opponentColor = opponentBarColor,
+                            contractSecured = contractSecuredLive,
+                            contractBroken = brokenLive,
+                            viewerGhostPoints = viewerWidowGhostPoints,
+                            strings = strings,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                 }
 
                 // Last-hand chip lives on its own line so its arrival never re-measures the bar.
@@ -566,6 +570,517 @@ fun ShelemContractRiskRibbon(
     }
 }
 
+/**
+ * One tappable threshold on the live tug-of-war. [value] is always expressed in
+ * table points; [onViewerSide] decides which half owns it (right = viewer,
+ * left = opponents), so the marker mirrors when the viewer defends.
+ */
+private data class ShelemTugThreshold(
+    val tag: String,
+    val label: String,
+    val title: String,
+    val body: String,
+    val value: Int,
+    val onViewerSide: Boolean,
+    val color: Color,
+)
+
+/**
+ * A threshold tick plus the label lane it occupies. Two thresholds that are
+ * only a few table points apart (5P break 115 vs double 110) would otherwise
+ * print their numbers on top of each other.
+ */
+private data class ShelemPlacedThreshold(
+    val marker: ShelemTugThreshold,
+    val xPx: Float,
+    val lane: Int,
+)
+
+/**
+ * Zero-centred live tug-of-war for the current hand.
+ *
+ * Geometry: the track is split at its exact midpoint by [testTag]
+ * `shelem_live_tug_zero_marker`. The viewer's side grows to the RIGHT from the
+ * centre and the opposing side grows to the LEFT. Each side is independent and
+ * normalised to the whole table:
+ *
+ *     fillFraction = (sidePoints / rules.totalPoints).coerceIn(0f, 1f)
+ *
+ * so a side needs every point on the table to fill its whole half, and both
+ * halves can be partially filled at the same time. Both start at 0 at hand
+ * start because the bar is re-keyed per round and the animation is a plain
+ * `tween` that Compose scales with the platform animator duration scale.
+ *
+ * Threshold marker x-fraction (0 = track start, 1 = track end):
+ *
+ *     fraction = 0.5 ± 0.5 * (value / totalPoints)
+ *
+ * with `+` when the threshold belongs to the viewer's side and `-` otherwise.
+ */
+@Composable
+private fun ShelemLiveTugBar(
+    viewerPoints: Int,
+    opponentPoints: Int,
+    viewerIsDeclaring: Boolean,
+    totalPoints: Int,
+    bid: Int,
+    breakThreshold: Int?,
+    doubleThreshold: Int?,
+    viewerColor: Color,
+    opponentColor: Color,
+    contractSecured: Boolean,
+    contractBroken: Boolean,
+    viewerGhostPoints: Int = 0,
+    strings: ShelemStringBundle,
+    modifier: Modifier = Modifier,
+) {
+    val safeTotal = totalPoints.coerceAtLeast(1)
+    val viewerTarget = (viewerPoints.toFloat() / safeTotal).coerceIn(0f, 1f)
+    val opponentTarget = (opponentPoints.toFloat() / safeTotal).coerceIn(0f, 1f)
+    // 200ms strong ease-out. animateFloatAsState drives frames through the
+    // recomposer's MotionDurationScale, so the platform animator scale (including
+    // "animations off") is honoured without a second manual multiplier.
+    val fillSpec = tween<Float>(
+        durationMillis = 200,
+        easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
+    )
+    val viewerFill by animateFloatAsState(
+        targetValue = viewerTarget,
+        animationSpec = fillSpec,
+        label = "shelem_tug_viewer_fill",
+    )
+    val opponentFill by animateFloatAsState(
+        targetValue = opponentTarget,
+        animationSpec = fillSpec,
+        label = "shelem_tug_opponent_fill",
+    )
+    val ghostTarget = (viewerGhostPoints.toFloat() / safeTotal).coerceIn(0f, 1f)
+    val viewerGhostFill by animateFloatAsState(
+        targetValue = ghostTarget,
+        animationSpec = fillSpec,
+        label = "shelem_tug_viewer_ghost",
+    )
+
+    val barHeight = 8.dp
+    // Two label lanes sit under the bar; the contract state keeps the third
+    // line to itself so a secured/broken badge never covers a threshold.
+    val labelLaneHeight = 11.dp
+    val widgetHeight = 42.dp
+    val markerHitWidth = 40.dp
+    val haptics = rememberBoardHaptics()
+
+    val contractLive = bid > 0
+    val markers = buildList {
+        if (contractLive) {
+            add(
+                ShelemTugThreshold(
+                    tag = "shelem_threshold_bid",
+                    label = strings.digits(bid),
+                    title = if (strings.isPersian) "خط تعهد" else "Bid line",
+                    body = if (strings.isPersian) {
+                        "حاکم باید ${strings.digits(bid)} از ${strings.digits(totalPoints)} امتیاز میز را بگیرد تا تعهد انجام شود."
+                    } else {
+                        "The declaring side must earn $bid of the table's $totalPoints points to make the contract."
+                    },
+                    value = bid,
+                    onViewerSide = viewerIsDeclaring,
+                    color = ShelemPalette.LegalGlowGold,
+                ),
+            )
+        }
+        breakThreshold?.takeIf { contractLive && it in 1..safeTotal }?.let { threshold ->
+            add(
+                ShelemTugThreshold(
+                    tag = "shelem_threshold_break",
+                    label = strings.digits(threshold),
+                    title = if (strings.isPersian) "شکست تعهد" else "Contract break",
+                    body = if (strings.isPersian) {
+                        "اگر مدافعان به ${strings.digits(threshold)} امتیاز برسند، تعهد ${strings.digits(bid)} می‌شکند."
+                    } else {
+                        "Defenders break the ${bid} bid once they reach $threshold points."
+                    },
+                    value = threshold,
+                    onViewerSide = !viewerIsDeclaring,
+                    color = ShelemPalette.DoubleNegWarn,
+                ),
+            )
+        }
+        doubleThreshold?.takeIf { contractLive && it in 1..safeTotal }?.let { threshold ->
+            add(
+                ShelemTugThreshold(
+                    tag = "shelem_threshold_double",
+                    label = strings.digits(threshold),
+                    title = if (strings.isPersian) "جریمه دوبرابر" else "Double penalty",
+                    body = if (strings.isPersian) {
+                        "اگر مدافعان بیش از نیمی از امتیاز میز (${strings.digits(threshold)}+) را بگیرند، جریمه حاکم دوبرابر می‌شود."
+                    } else {
+                        "Defenders reaching $threshold points (more than half of $totalPoints) double the declarer's penalty."
+                    },
+                    value = threshold,
+                    onViewerSide = !viewerIsDeclaring,
+                    color = ShelemPalette.DoubleNegDanger,
+                ),
+            )
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(widgetHeight)
+            .testTag("shelem_live_tug_bar"),
+    ) {
+        val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val density = LocalDensity.current
+        val markerHitWidthPx = with(density) { markerHitWidth.toPx() }
+        val barHeightPx = with(density) { barHeight.toPx() }
+        val labelLaneHeightPx = with(density) { labelLaneHeight.toPx() }
+        // Greedy label lanes: a marker stays on the first line where its 40dp
+        // hit box does not overlap the previous marker on that line. The bid
+        // and the two defender thresholds normally land on opposite halves,
+        // so two lanes are always enough for the close 110/115 pair.
+        val placements = remember(markers, widthPx, markerHitWidthPx) {
+            val positioned = markers.map { marker ->
+                val fraction = 0.5f +
+                    (if (marker.onViewerSide) 1f else -1f) *
+                    0.5f * (marker.value.toFloat() / safeTotal).coerceIn(0f, 1f)
+                marker to widthPx * fraction
+            }.sortedBy { it.second }
+            val laneEnds = mutableListOf<Float>()
+            positioned.map { (marker, x) ->
+                var lane = laneEnds.indexOfFirst { x - it >= markerHitWidthPx + 2f }
+                if (lane < 0) {
+                    lane = laneEnds.size
+                    laneEnds.add(x)
+                } else {
+                    laneEnds[lane] = x
+                }
+                ShelemPlacedThreshold(marker, x, lane.coerceAtMost(1))
+            }
+        }
+
+        // Reaching the threshold must be unmistakable, not a hairline difference.
+        if (contractSecured || contractBroken) {
+            Text(
+                text = if (contractSecured) {
+                    if (strings.isPersian) "تعهد تأمین شد ✓" else "Contract secured ✓"
+                } else {
+                    if (strings.isPersian) "تعهد شکست" else "Contract broken"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Black,
+                ),
+                color = if (contractSecured) ShelemPalette.PartnerEmerald else ShelemPalette.DoubleNegDanger,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .testTag("shelem_tug_contract_state"),
+            )
+        }
+
+        // Track, fills and the zero marker.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(barHeight)
+                .clip(RoundedCornerShape(999.dp))
+                .background(ShelemPalette.HudPillDark)
+                .border(0.7.dp, ShelemPalette.HudPillBorder, RoundedCornerShape(999.dp)),
+        ) {
+            // Opponent half: the left half of the track, growing leftwards from
+            // the centre (transform origin at its right edge).
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.5f)
+                    .testTag("shelem_live_tug_opponent_fill")
+                    .semantics {
+                        progressBarRangeInfo = ProgressBarRangeInfo(opponentFill, 0f..1f)
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = opponentFill
+                            alpha = if (opponentFill > 0.001f) 1f else 0f
+                            transformOrigin = TransformOrigin(1f, 0.5f)
+                        }
+                        .background(opponentColor.copy(alpha = 0.9f)),
+                )
+            }
+            // Banked widow segment: hidden points the declaring side already owns,
+            // drawn behind the live fill so it can satisfy the bid tick.
+            if (viewerGhostFill > 0.001f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.5f)
+                        .testTag("shelem_live_tug_viewer_ghost")
+                        .semantics {
+                            progressBarRangeInfo = ProgressBarRangeInfo(viewerGhostFill, 0f..1f)
+                        },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = viewerGhostFill
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
+                            .background(viewerColor.copy(alpha = 0.30f)),
+                    )
+                }
+            }
+
+            // Viewer half: the right half of the track, growing rightwards from
+            // the centre (transform origin at its left edge).
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.5f)
+                    .testTag("shelem_live_tug_viewer_fill")
+                    .semantics {
+                        progressBarRangeInfo = ProgressBarRangeInfo(viewerFill, 0f..1f)
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = viewerFill
+                            alpha = if (viewerFill > 0.001f) 1f else 0f
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
+                        .background(viewerColor),
+                )
+            }
+            // Exact zero for the viewer's side: the centre of the track.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(ShelemPalette.FiligreeGoldBright)
+                    .testTag("shelem_live_tug_zero_marker"),
+            )
+        }
+
+        // Threshold ticks are drawn at their exact proportional x, then a
+        // transparent hit target carries the label and opens the popover.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            // Paint the narrow strip between contract break and double penalty.
+            // When the two thresholds are only 5 points apart this is the one
+            // place on the table where the hand flips from "lost" to "doubled".
+            val breakX = placements.firstOrNull {
+                it.marker.tag == "shelem_threshold_break"
+            }?.xPx
+            val doubleX = placements.firstOrNull {
+                it.marker.tag == "shelem_threshold_double"
+            }?.xPx
+            if (breakX != null && doubleX != null) {
+                val left = minOf(breakX, doubleX)
+                val right = maxOf(breakX, doubleX)
+                if (right - left > 0.5f) {
+                    drawRoundRect(
+                        color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.22f),
+                        topLeft = Offset(left, 0f),
+                        size = Size(right - left, barHeightPx),
+                        cornerRadius = CornerRadius(barHeightPx / 2f),
+                    )
+                }
+            }
+            placements.forEach { placed ->
+                val marker = placed.marker
+                val x = placed.xPx
+                // The tick reaches down to its own label lane, so two close
+                // numbers stay visibly tied to their exact table value.
+                val endY = (barHeightPx + labelLaneHeightPx * (placed.lane + 1))
+                    .coerceAtMost(size.height)
+                drawLine(
+                    color = marker.color.copy(alpha = 0.95f),
+                    start = Offset(x, 0f),
+                    end = Offset(x, endY),
+                    strokeWidth = 1.4.dp.toPx(),
+                )
+                drawCircle(
+                    color = marker.color,
+                    radius = 1.8.dp.toPx(),
+                    center = Offset(x, 1.8.dp.toPx()),
+                )
+            }
+        }
+
+        placements.forEach { placed ->
+            val marker = placed.marker
+            // The tick itself stays exact; only the label/hit box is kept inside
+            // the ribbon so an edge threshold remains readable and tappable.
+            val leftPx = (placed.xPx - markerHitWidthPx / 2f)
+                .coerceIn(0f, (widthPx - markerHitWidthPx).coerceAtLeast(0f))
+            val topPx = barHeightPx + labelLaneHeightPx * placed.lane
+            key(marker.tag) {
+                var expanded by remember { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
+                        .width(markerHitWidth)
+                        .height(labelLaneHeight)
+                        .clickable {
+                            haptics.cardTap()
+                            expanded = !expanded
+                        }
+                        .testTag(marker.tag),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = marker.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.Black,
+                        ),
+                        color = marker.color,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (expanded) {
+                        ShelemThresholdPopover(
+                            title = marker.title,
+                            body = marker.body,
+                            strings = strings,
+                            testTag = marker.tag,
+                            onDismiss = { expanded = false },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Small parchment popover for a tug-of-war threshold, mirroring the DowHelpTip
+ * contract: a focusable [Popup] dismisses on outside tap, the first open fades
+ * and scales in over 170ms, and nothing in the ribbon re-measures.
+ */
+@Composable
+private fun ShelemThresholdPopover(
+    title: String,
+    body: String,
+    strings: ShelemStringBundle,
+    testTag: String,
+    onDismiss: () -> Unit,
+) {
+    val haptics = rememberBoardHaptics()
+    val positionProvider = remember {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                val x = (anchorBounds.center.x - popupContentSize.width / 2)
+                    .coerceAtMost(windowSize.width - popupContentSize.width)
+                    .coerceAtLeast(0)
+                val below = anchorBounds.bottom + 8
+                val y = if (below + popupContentSize.height <= windowSize.height) {
+                    below
+                } else {
+                    (anchorBounds.top - popupContentSize.height - 8).coerceAtLeast(0)
+                }
+                return IntOffset(x, y)
+            }
+        }
+    }
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        // The popover is outside the bar's forced-LTR scope: restore the natural
+        // paragraph direction for the parchment copy.
+        CompositionLocalProvider(
+            LocalLayoutDirection provides if (strings.isPersian) LayoutDirection.Rtl else LayoutDirection.Ltr,
+        ) {
+            var appeared by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { appeared = true }
+            AnimatedVisibility(
+                visible = appeared,
+                enter = fadeIn(tween(durationMillis = 170)) +
+                    scaleIn(initialScale = 0.94f, animationSpec = tween(durationMillis = 170)),
+                exit = ExitTransition.None,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ShelemPalette.CardIvoryTop,
+                    border = BorderStroke(1.4.dp, ShelemPalette.FiligreeGold),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .widthIn(min = 200.dp, max = 264.dp)
+                        .testTag("${testTag}_popover"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(ShelemPalette.WalnutRailMid, CircleShape),
+                            )
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = ShelemPalette.WalnutRailDark,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clickable {
+                                        haptics.cardTap()
+                                        onDismiss()
+                                    }
+                                    .testTag("${testTag}_close"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = strings.close,
+                                    tint = ShelemPalette.WalnutRailMid,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = body,
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                            color = ShelemPalette.WalnutRailDark,
+                        )
+                        Text(
+                            text = if (strings.isPersian) "برای بستن بیرون را لمس کنید." else "Tap outside to close.",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            color = ShelemPalette.FiligreeGoldMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 private data class OvalSeatPoint(
     val seatCenterX: Float,
     val seatCenterY: Float,
@@ -589,8 +1104,10 @@ private data class OvalTableGeometry(
 /**
  * Polar angles around the oval table (screen Y points downward: +90° = South / Viewer,
  * 0° = East, -90° = North, 180° = West). Counter-clockwise seating order for 3P, 4P, and 5P.
+ *
+ * Shared with the last-trick recap so a replayed trick sits exactly where it was played.
  */
-private fun seatAngleDegrees(relativeOffset: Int, seatCount: Int): Double = when (seatCount) {
+internal fun shelemSeatAngleDegrees(relativeOffset: Int, seatCount: Int): Double = when (seatCount) {
     3 -> when (relativeOffset) {
         0 -> 90.0    // South (You)
         1 -> -34.0   // Upper-Right
@@ -651,7 +1168,7 @@ private fun computeOvalTableGeometry(
     val cardRy = (feltRy * 0.54f).coerceAtMost(maxCardRy).coerceAtMost(cardRx * 1.12f)
 
     val seats = (0 until seatCount).map { offset ->
-        val rad = seatAngleDegrees(offset, seatCount) * PI / 180.0
+        val rad = shelemSeatAngleDegrees(offset, seatCount) * PI / 180.0
         val cosA = cos(rad).toFloat()
         val sinA = sin(rad).toFloat()
         val isSide = offset != 0 && abs(cosA) > 0.55f
@@ -698,6 +1215,79 @@ private fun computeOvalTableGeometry(
         feltRy = feltRy,
         seats = seats,
     )
+}
+
+private data class ShelemOpeningPromptLayout(
+    val maxWidthPx: Float,
+    val centerYPx: Float,
+)
+
+/**
+ * Collision-free placement for the centred opening prompt.
+ *
+ * Width: the prompt is horizontally centred, so it is capped to the narrowest
+ * corridor between the centre line and the inner edge of any seat plaque. A
+ * plaque that does not straddle the centre can then never be reached at any
+ * height. A plaque that *does* straddle the centre (the four-player North seat)
+ * cannot be avoided by narrowing, so its vertical band pushes the prompt below
+ * it (or above it) instead.
+ *
+ * Height: the downward drop is proportional to the real stage height and grows
+ * when the table is compact or the seat ring is dense (five players). The
+ * resulting centre is clamped between the top seat band and a bottom reserve
+ * that keeps the viewer's south pill and the hand dock clear.
+ */
+private fun computeShelemOpeningPromptLayout(
+    stageW: Float,
+    stageH: Float,
+    cx: Float,
+    cy: Float,
+    promptHeightPx: Float,
+    widthCapPx: Float,
+    compact: Boolean,
+    denseSeats: Boolean,
+    keepOut: List<Rect>,
+    bottomReservePx: Float,
+    gapPx: Float,
+): ShelemOpeningPromptLayout {
+    var corridorHalfPx = (stageW * 0.5f - gapPx).coerceAtLeast(gapPx)
+    keepOut.forEach { rect ->
+        when {
+            rect.right <= cx -> corridorHalfPx = minOf(corridorHalfPx, cx - rect.right)
+            rect.left >= cx -> corridorHalfPx = minOf(corridorHalfPx, rect.left - cx)
+        }
+    }
+    val corridorWidthPx = (corridorHalfPx * 2f - gapPx * 2f).coerceAtLeast(gapPx)
+    val maxWidthPx = minOf(widthCapPx, corridorWidthPx)
+
+    val dropFraction = when {
+        compact && denseSeats -> 0.24f
+        compact -> 0.17f
+        denseSeats -> 0.16f
+        else -> 0.10f
+    }
+    val minCenterY = promptHeightPx / 2f + gapPx
+    val maxCenterY = (stageH - bottomReservePx - promptHeightPx / 2f - gapPx)
+        .coerceAtLeast(minCenterY)
+    var centerY = (cy + stageH * dropFraction).coerceIn(minCenterY, maxCenterY)
+
+    val straddlers = keepOut.filter { it.left < cx && it.right > cx }.sortedBy { it.top }
+    repeat(2) {
+        straddlers.forEach { rect ->
+            val topEdge = centerY - promptHeightPx / 2f - gapPx
+            val bottomEdge = centerY + promptHeightPx / 2f + gapPx
+            if (bottomEdge > rect.top && topEdge < rect.bottom) {
+                val below = rect.bottom + gapPx + promptHeightPx / 2f
+                val above = rect.top - gapPx - promptHeightPx / 2f
+                centerY = when {
+                    below <= maxCenterY -> below
+                    above >= minCenterY -> above
+                    else -> centerY
+                }
+            }
+        }
+    }
+    return ShelemOpeningPromptLayout(maxWidthPx = maxWidthPx, centerYPx = centerY)
 }
 
 /**
@@ -779,6 +1369,58 @@ fun ShelemRoundTableStage(
                 cardHPx = cardHPx,
                 southPadPx = southPadPx,
                 clearancePx = clearancePx,
+            )
+        }
+
+        // Nominal plaque rectangles for the four/five rendered opponent seats.
+        // The actual seat cards are laid out inside these rectangles, so a prompt
+        // kept outside them can never cover a plaque or steal its taps.
+        val seatPlaqueKeepOuts = remember(geometry, stageW, stageH) {
+            geometry.seats.mapIndexedNotNull { offset, point ->
+                if (offset == 0) return@mapIndexedNotNull null
+                val left = (point.seatCenterX - point.plaqueWidthPx / 2f)
+                    .coerceIn(2f, (stageW - point.plaqueWidthPx - 2f).coerceAtLeast(2f))
+                val top = (point.seatCenterY - point.plaqueHeightPx / 2f)
+                    .coerceIn(2f, (stageH - point.plaqueHeightPx - 2f).coerceAtLeast(2f))
+                Rect(
+                    left = left,
+                    top = top,
+                    right = left + point.plaqueWidthPx,
+                    bottom = top + point.plaqueHeightPx,
+                )
+            }
+        }
+        // Conservative height budget: the prompt itself wraps to at most a few
+        // lines at the capped width, but a slightly larger box keeps the bottom
+        // clamp safe on tiny stages without changing the normal placement.
+        val promptHeightEstimatePx = with(density) { 160.dp.toPx() }
+        val promptWidthCapPx = with(density) { (if (compactTable) 198.dp else 236.dp).toPx() }
+        val promptBottomReservePx = with(density) { 34.dp.toPx() }
+        val promptGapPx = with(density) { 8.dp.toPx() }
+        val openingPromptLayout = remember(
+            geometry,
+            seatPlaqueKeepOuts,
+            stageW,
+            stageH,
+            compactTable,
+            seatCount,
+            promptHeightEstimatePx,
+            promptWidthCapPx,
+            promptBottomReservePx,
+            promptGapPx,
+        ) {
+            computeShelemOpeningPromptLayout(
+                stageW = stageW,
+                stageH = stageH,
+                cx = geometry.cx,
+                cy = geometry.cy,
+                promptHeightPx = promptHeightEstimatePx,
+                widthCapPx = promptWidthCapPx,
+                compact = compactTable,
+                denseSeats = seatCount >= 5,
+                keepOut = seatPlaqueKeepOuts,
+                bottomReservePx = promptBottomReservePx,
+                gapPx = promptGapPx,
             )
         }
 
@@ -960,6 +1602,13 @@ fun ShelemRoundTableStage(
                 val firstLeadDeclaresHokm = state.phase == ShelemPhase.PLAYING &&
                     state.firstLeadPending && state.trumpSuit == null
                 val openingHighlight = hokmOpening || firstLeadDeclaresHokm
+                // Placement is derived from the live stage height and the seat
+                // keep-out rectangles (see computeShelemOpeningPromptLayout):
+                // the drop grows on compact/dense tables, the width is capped to
+                // the corridor between the side plaques, and the centre is
+                // clamped above the viewer's south pill / hand-dock reserve.
+                val promptCenterY = if (openingHighlight) openingPromptLayout.centerYPx else geometry.cy
+                val promptMaxWidth = with(density) { openingPromptLayout.maxWidthPx.toDp() }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = ShelemPalette.HudPillDark.copy(alpha = 0.88f),
@@ -971,10 +1620,12 @@ fun ShelemRoundTableStage(
                         .offset {
                             IntOffset(
                                 (geometry.cx - stageW * 0.5f).roundToInt(),
-                                (geometry.cy - stageH * 0.5f).roundToInt(),
+                                (promptCenterY - stageH * 0.5f).roundToInt(),
                             )
                         }
-                        .align(Alignment.Center),
+                        .widthIn(max = promptMaxWidth)
+                        .align(Alignment.Center)
+                        .testTag("shelem_opening_prompt"),
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -996,6 +1647,8 @@ fun ShelemRoundTableStage(
                             },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = ShelemPalette.FiligreeGoldBright,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         if (firstLeadDeclaresHokm) {
                             Text(
@@ -1003,6 +1656,7 @@ fun ShelemRoundTableStage(
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 color = IvoryCardSurface.copy(alpha = 0.76f),
                                 textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                         if (activeName.isNotBlank()) {
@@ -1010,6 +1664,8 @@ fun ShelemRoundTableStage(
                                 text = if (strings.isPersian) "نوبت $activeName" else "$activeName's turn",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = IvoryCardSurface.copy(alpha = 0.88f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
@@ -1316,14 +1972,9 @@ private fun ShelemTableSeatNode(
     val isTeammate = state.rules.playerCount == com.example.games.shelem.model.ShelemPlayerCount.FOUR &&
         state.playerAt(viewerSeat)?.teamId == player.teamId
     val isFrozen = state.isSeatFrozen(player.seat)
-    val isFivePlayer = state.rules.playerCount == ShelemPlayerCount.FIVE &&
+    val isFivePlayer = state.rules.playerCount == com.example.games.shelem.model.ShelemPlayerCount.FIVE &&
         state.declarerSeat != null &&
         (state.solo || state.partnerSeat != null)
-    val fivePlayerMode = if (isFivePlayer) {
-        if (state.solo) strings.soloTeam else strings.partnerTeam
-    } else {
-        null
-    }
 
     val pulseTransition = rememberInfiniteTransition(label = "shelem_seat_pulse_${player.seat}")
     val pulseAlpha by pulseTransition.animateFloat(
@@ -1353,21 +2004,18 @@ private fun ShelemTableSeatNode(
         isFrozen -> ShelemPalette.FrozenIceAccent
         else -> ShelemPalette.seatAccent(player.seat)
     }
+    // Seat plaques show role and score only. The number of cards a rival holds is
+    // public at the table but it is noise under the avatar, so it is not shown.
     val subline = when {
-        isFivePlayer && state.solo && isDeclarer ->
-            if (strings.isPersian) "★ تنها·${strings.digits(player.handSize)}" else "★ Solo·${player.handSize}"
-        isFivePlayer && isDeclarer ->
-            if (strings.isPersian) "★ حاکم·${strings.digits(player.handSize)}" else "★ Decl·${player.handSize}"
-        isFivePlayer && isPartner ->
-            if (strings.isPersian) "شریک·${strings.digits(player.handSize)}" else "Partner·${player.handSize}"
-        isFivePlayer ->
-            if (strings.isPersian) "مدافع·${strings.digits(player.handSize)}" else "Defender·${player.handSize}"
-        isDeclarer -> if (strings.isPersian) "★ حاکم·${strings.digits(player.handSize)}" else "★ Decl·${player.handSize}"
-        isPartner -> if (strings.isPersian) "شریک·${strings.digits(player.handSize)}" else "Part·${player.handSize}"
-        isTeammate -> if (strings.isPersian) "یار·${strings.digits(player.handSize)}" else "Ally·${player.handSize}"
-        state.usesIndividualScores() ->
-            "${strings.digits(state.seatScore(player.seat))}·${strings.digits(player.handSize)}"
-        else -> if (strings.isPersian) "${strings.digits(player.handSize)} کارت" else "${player.handSize} cards"
+        isFivePlayer && state.solo && isDeclarer -> if (strings.isPersian) "★ تنها" else "★ Solo"
+        isFivePlayer && isDeclarer -> if (strings.isPersian) "★ حاکم" else "★ Decl"
+        isFivePlayer && isPartner -> if (strings.isPersian) "شریک" else "Partner"
+        isFivePlayer -> if (strings.isPersian) "مدافع" else "Defender"
+        isDeclarer -> if (strings.isPersian) "★ حاکم" else "★ Decl"
+        isPartner -> if (strings.isPersian) "شریک" else "Part"
+        isTeammate -> if (strings.isPersian) "یار" else "Ally"
+        state.usesIndividualScores() -> strings.digits(state.seatScore(player.seat))
+        else -> if (strings.isPersian) "مدافع" else "Defender"
     }
     val sublineColor = when {
         isDeclarer -> ShelemPalette.DeclarerCrownGold
@@ -1527,28 +2175,6 @@ private fun ShelemTableSeatNode(
                 hasPassed = hasPassed,
                 strings = strings,
             )
-        } else if (fivePlayerMode != null) {
-            // Five-player partner (3 vs 2) versus solo (1 vs 4) table badge.
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = ShelemPalette.HudPillDark,
-                border = BorderStroke(
-                    1.dp,
-                    if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
-                ),
-                modifier = Modifier.testTag("shelem_seat_mode_badge_${player.seat}"),
-            ) {
-                Text(
-                    text = fivePlayerMode,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 7.5.sp,
-                        fontWeight = FontWeight.Black,
-                    ),
-                    color = if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                )
-            }
         }
     }
 }
@@ -1568,16 +2194,9 @@ private fun ShelemViewerSouthAnchor(
     val isDeclarer = state.declarerSeat == player.seat
     val isPartner = !state.solo && state.partnerSeat == player.seat
     val isFrozen = state.isSeatFrozen(player.seat)
-    val fivePlayerMode = if (state.rules.playerCount == ShelemPlayerCount.FIVE &&
-        state.declarerSeat != null &&
-        (state.solo || state.partnerSeat != null)) {
-        if (state.solo) strings.soloTeam else strings.partnerTeam
-    } else {
-        null
-    }
 
     val hasContent = isBidding && (isHighestBidder || priorBid != null || hasPassed) ||
-        isDeclarer || isPartner || isFrozen || state.usesIndividualScores() || fivePlayerMode != null
+        isDeclarer || isPartner || isFrozen || state.usesIndividualScores()
     if (!hasContent) return
 
     Row(
@@ -1604,30 +2223,15 @@ private fun ShelemViewerSouthAnchor(
                     if (isDeclarer) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
                 ),
             ) {
-                val modeSuffix = fivePlayerMode?.let { " · $it" }.orEmpty()
                 Text(
                     text = if (isDeclarer) {
-                        if (strings.isPersian) "★ شما حاکمید$modeSuffix" else "★ You are Declarer$modeSuffix"
+                        if (strings.isPersian) "★ شما حاکمید" else "★ You are Declarer"
                     } else {
-                        if (strings.isPersian) "شما شریک هستید$modeSuffix" else "You are Partner$modeSuffix"
+                        if (strings.isPersian) "شما شریک هستید" else "You are Partner"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Black),
                     color = if (isDeclarer) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                )
-            }
-        } else if (fivePlayerMode != null) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = ShelemPalette.HudPillDark,
-                border = BorderStroke(1.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.65f)),
-                modifier = Modifier.testTag("shelem_viewer_team_mode"),
-            ) {
-                Text(
-                    text = fivePlayerMode,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                    color = if (state.solo) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }
@@ -1828,16 +2432,26 @@ fun ShelemFloatingActionDock(
             when (state.phase) {
                 ShelemPhase.BIDDING -> {
                     val bidding = state.bidding
-                    val submitEnabled = ShelemBiddingRules.canSubmit(bidDraft, state.rules, bidding, seat, canAct)
-                    val passEnabled = ShelemBiddingRules.passEnabled(bidding, seat, canAct)
-                    if (!canAct) {
+                    // Passing removes you from this auction for the rest of the round:
+                    // even if the turn cursor somehow lands here, no bid controls appear.
+                    val viewerPassed = bidding?.hasPassed(seat) == true
+                    val canBidNow = canAct && !viewerPassed
+                    val submitEnabled = ShelemBiddingRules.canSubmit(bidDraft, state.rules, bidding, seat, canBidNow)
+                    val passEnabled = ShelemBiddingRules.passEnabled(bidding, seat, canBidNow)
+                    if (!canBidNow) {
                         val activeName = state.playerAt(bidding?.currentSeat)?.name.orEmpty()
                         Text(
-                            text = if (strings.isPersian) "در انتظار پیشنهاد $activeName…" else "Waiting for $activeName to bid…",
+                            text = if (viewerPassed) {
+                                if (strings.isPersian) "شما این حراج را پاس کردید" else "You passed this auction"
+                            } else {
+                                if (strings.isPersian) "در انتظار پیشنهاد $activeName…" else "Waiting for $activeName to bid…"
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = ShelemPalette.FiligreeGoldBright,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("shelem_bid_passed_notice"),
                         )
                     } else {
                         Row(
@@ -2024,11 +2638,38 @@ fun ShelemFloatingActionDock(
                                             ringColor = ShelemPalette.PartnerEmerald,
                                             size = 24.dp,
                                         )
-                                        Text(
-                                            text = candidate.name,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = IvoryCardSurface,
-                                        )
+                                        // Who to partner with depends on how the auction went, so each
+                                        // candidate shows their final bid (or Pass) right here.
+                                        val lastBid = state.bidding?.latestBidForSeat(candidate.seat)
+                                        val passedOnly = lastBid == null &&
+                                            state.bidding?.hasPassed(candidate.seat) == true
+                                        val bidLabel = when {
+                                            lastBid != null -> if (strings.isPersian) {
+                                                "پیشنهاد ${strings.digits(lastBid)}"
+                                            } else {
+                                                "Bid $lastBid"
+                                            }
+                                            passedOnly -> if (strings.isPersian) "پاس" else "Passed"
+                                            else -> "—"
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text(
+                                                text = candidate.name,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = IvoryCardSurface,
+                                            )
+                                            Text(
+                                                text = bidLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                                                color = if (lastBid != null) {
+                                                    ShelemPalette.FiligreeGoldBright
+                                                } else {
+                                                    IvoryCardSurface.copy(alpha = 0.6f)
+                                                },
+                                                maxLines = 1,
+                                                modifier = Modifier.testTag("shelem_partner_bid_${candidate.seat}"),
+                                            )
+                                        }
                                     }
                                 }
                             }

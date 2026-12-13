@@ -3,7 +3,9 @@ package com.example.games.chinatown.ui.components
 import com.example.core.theme.ChinatownPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -376,38 +378,50 @@ fun PhaseActionBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .graphicsLayer {
-                                if (actionRequired) {
-                                    scaleX = attentionPulse
-                                    scaleY = attentionPulse
+                    GuildChangePopBox(triggerKey = phase, peakScale = 1.16f) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .graphicsLayer {
+                                    if (actionRequired) {
+                                        scaleX = attentionPulse
+                                        scaleY = attentionPulse
+                                    }
                                 }
-                            }
-                            .clip(CircleShape)
-                            .background(cueAccent.copy(alpha = if (isFullScreen || isDark) 0.28f else 0.16f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = phaseIcon,
-                            contentDescription = null,
-                            tint = if (isFullScreen || isDark) BurnishedGoldBright else cueAccent,
-                            modifier = Modifier.size(15.dp),
-                        )
+                                .clip(CircleShape)
+                                .background(cueAccent.copy(alpha = if (isFullScreen || isDark) 0.28f else 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = phaseIcon,
+                                contentDescription = null,
+                                tint = if (isFullScreen || isDark) BurnishedGoldBright else cueAccent,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                     }
 
-                    Text(
-                        text = cueTitle,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                        ),
-                        color = titleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    AnimatedContent(
+                        targetState = cueTitle,
+                        transitionSpec = {
+                            (slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(180)) togetherWith
+                                slideOutVertically(tween(140)) { -it / 3 } + fadeOut(tween(120)))
+                                .using(SizeTransform(clip = false))
+                        },
                         modifier = Modifier.weight(1f),
-                    )
+                        label = "chinatown_phase_cue_text",
+                    ) { titleText ->
+                        Text(
+                            text = titleText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                            ),
+                            color = titleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
 
                     if (ctaLabel != null && onCtaClick != null) {
                         Button(

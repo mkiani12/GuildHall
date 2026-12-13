@@ -193,6 +193,8 @@ data class SessionUiState(
     val localAvatarId: Int = 0,
     val localProfile: LocalProfileEntity? = null,
     val localMatchHistory: List<LocalMatchHistoryEntity> = emptyList(),
+    val hokmMatchRecords: List<com.example.games.hokm.stats.HokmMatchRecord> = emptyList(),
+    val hokmCareerStats: com.example.games.hokm.stats.HokmCareerStats = com.example.games.hokm.stats.HokmCareerStats(),
     val localPlayerId: String = "local_${UUID.randomUUID().toString().take(8)}",
     // Google Authentication state (authoritative gate for rewards, leaderboard, and online play)
     val isGoogleSignedIn: Boolean = false,
@@ -268,6 +270,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private val prefs = UserPreferencesStore(application)
     private val matchStore = ActiveMatchPersistenceStore(application)
     private val localStorageRepo = LocalProfileHistoryRepository(GuildHallDatabase.getInstance(application))
+    private val hokmStatsStore = com.example.games.hokm.stats.HokmStatsStore(application)
     val soundManager = GuildSoundManager(application)
     val nearbyManager = NearbyConnectionsManager.shared(application)
     val updateManager = GitHubUpdateManager()
@@ -338,6 +341,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     private var myRoomsJob: Job? = null
     private var historyJob: Job? = null
+    private var hokmHistoryJob: Job? = null
     private var activeRoomJob: Job? = null
     private var roomActionsJob: Job? = null
     private var onlineHeartbeatJob: Job? = null
@@ -441,6 +445,17 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             localStorageRepo.observeRecentMatches().collect { matches ->
                 _uiState.update { it.copy(localMatchHistory = matches) }
+            }
+        }
+        viewModelScope.launch {
+            hokmStatsStore.recordsFlow.collect { records ->
+                val aggregated = com.example.games.hokm.stats.HokmStatsAggregator.aggregate(records)
+                _uiState.update {
+                    it.copy(
+                        hokmMatchRecords = records,
+                        hokmCareerStats = aggregated,
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -922,6 +937,187 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordHokmMatchCompletion(completion: com.example.games.hokm.viewmodel.HokmMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateHokmMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = completion.wonMatch,
+            wonWithKot = completion.wonWithKot,
+            wonWithHakemKoti = completion.wonWithHakemKoti,
+            wonWithBaam = completion.wonWithBaam,
+            wonNoTrumpHand = completion.wonNoTrumpHand,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.games.hokm.model.HokmPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.games.hokm.model.HokmPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
+                com.example.games.hokm.model.HokmPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "hokm_${completion.sessionId}",
+                gameId = GameCatalog.HOKM_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.localTeamScore.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, 4),
+                playerCount = 4,
+                completedBusinesses = 0,
+            )
+            val detailedRecord = completion.matchRecord ?: com.example.games.hokm.stats.HokmMatchRecord(
+                matchId = completion.sessionId,
+                mode = completion.mode,
+                localPlayerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                wonMatch = completion.wonMatch,
+                localTeamScore = completion.localTeamScore.coerceAtLeast(0),
+                kotWins = if (completion.wonWithKot) 1 else 0,
+                hakemKotiWins = if (completion.wonWithHakemKoti) 1 else 0,
+                baamWins = if (completion.wonWithBaam) 1 else 0,
+                sarasHandsWon = if (completion.wonNoTrumpHand) 1 else 0,
+            )
+            hokmStatsStore.recordMatch(detailedRecord)
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.HOKM_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.localTeamScore.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, 4),
+                        playerCount = 4,
+                        completedBusinesses = 0,
+                    ),
+                )
+                getFirestoreRepo()?.archiveHokmMatchRecord(detailedRecord)?.onSuccess {
+                    hokmStatsStore.markSyncedToCloud(detailedRecord.matchId)
+                }
+            }
+        }
+    }
+
+    fun recordHeartsMatchCompletion(completion: com.example.games.hearts.viewmodel.HeartsMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateHeartsMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = completion.wonMatch,
+            cleanZeroHand = completion.cleanZeroHand,
+            dodgedQueenEntireMatch = completion.dodgedQueenEntireMatch,
+            shotTheMoon = completion.shotTheMoon,
+            capturedJackOfDiamonds = completion.capturedJackOfDiamonds,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.games.hearts.model.HeartsPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.games.hearts.model.HeartsPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
+                com.example.games.hearts.model.HeartsPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "hearts_${completion.sessionId}",
+                gameId = GameCatalog.HEARTS_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.localTotalScore.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, 5),
+                playerCount = completion.localRank.coerceIn(2, 5).coerceAtLeast(4),
+                completedBusinesses = 0,
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.HEARTS_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.localTotalScore.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, 5),
+                        playerCount = completion.localRank.coerceIn(2, 5).coerceAtLeast(4),
+                        completedBusinesses = 0,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun recordHaftKhabisMatchCompletion(completion: com.example.games.haftkhabis.viewmodel.HaftKhabisMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateHaftKhabisMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = completion.wonMatch,
+            chainedEvilSeven = completion.maxSevenStackPlayed,
+            caughtTakKartOpponent = completion.catchesMade > 0,
+            neverDrewSevenPenalty = completion.survivedBigSevenAndWon,
+            wonWithSpecialCard = completion.wonWithJackOrTwo,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.games.haftkhabis.model.HaftKhabisPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.games.haftkhabis.model.HaftKhabisPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
+                com.example.games.haftkhabis.model.HaftKhabisPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "haft_khabis_${completion.sessionId}",
+                gameId = GameCatalog.HAFT_KHABIS_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.localTotalPoints.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, 5),
+                playerCount = completion.localRank.coerceIn(2, 5),
+                completedBusinesses = 0,
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.HAFT_KHABIS_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.localTotalPoints.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, 5),
+                        playerCount = completion.localRank.coerceIn(2, 5),
+                        completedBusinesses = 0,
+                    ),
+                )
+            }
+        }
+    }
+
     fun recordMarsMatchCompletion(summary: com.example.games.mars.viewmodel.MarsMatchCompletionSummary) {
         val currentAch = _uiState.value.achievementState
         val evaluated = AchievementEvaluator.evaluateMarsMatchEnd(
@@ -1388,6 +1584,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun clearLocalMatchHistory() {
         viewModelScope.launch {
             localStorageRepo.clearMatchHistory()
+        }
+    }
+
+    fun clearLocalHokmHistory() {
+        viewModelScope.launch {
+            hokmStatsStore.clearLocalOnlyHistory()
         }
     }
 
@@ -2490,6 +2692,21 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
         }
+        hokmHistoryJob?.cancel()
+        hokmHistoryJob = viewModelScope.launch {
+            repo.observeHokmMatchRecords()
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                }
+                .collect { cloudRecords ->
+                    if (cloudRecords.isNotEmpty()) {
+                        hokmStatsStore.mergeCloudRecords(cloudRecords)
+                    }
+                }
+        }
         startFriendsObserversForSignedInUser(uid)
         startMissionsObserversForSignedInUser(uid)
         startDailyCoinObserver(uid)
@@ -2550,6 +2767,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         observedOnlineUid = null
         myRoomsJob?.cancel()
         historyJob?.cancel()
+        hokmHistoryJob?.cancel()
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
         stopChinatownOnlineLifecycleJobs()
@@ -2565,6 +2783,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         autoDeleteInFlightRoomCodes.clear()
         myRoomsJob = null
         historyJob = null
+        hokmHistoryJob = null
         activeRoomJob = null
         roomActionsJob = null
         roomChatJob = null

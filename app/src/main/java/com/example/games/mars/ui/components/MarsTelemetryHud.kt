@@ -1,6 +1,20 @@
 package com.example.games.mars.ui.components
 
 import com.example.core.theme.MarsPalette
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.getValue
+import com.example.core.ui.GuildAnimatedCounterText
+import com.example.core.ui.GuildChangePopBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -227,15 +241,25 @@ fun MarsTelemetryHud(
                                 isActive = active.id == viewingPlayer.id,
                                 isBot = active.isBot,
                             )
-                            Text(
-                                text = "${active.name} · ${strings.phaseLabel(state.phase)}",
-                                fontFamily = MarsTokens.bodyFont(strings.isPersian),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            AnimatedContent(
+                                targetState = "${active.name} · ${strings.phaseLabel(state.phase)}",
+                                transitionSpec = {
+                                    (slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(160)) togetherWith
+                                        slideOutVertically(tween(130)) { -it / 3 } + fadeOut(tween(110)))
+                                        .using(SizeTransform(clip = false))
+                                },
+                                label = "mars_active_phase_pill",
+                            ) { label ->
+                                Text(
+                                    text = label,
+                                    fontFamily = MarsTokens.bodyFont(strings.isPersian),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 } else {
@@ -370,50 +394,58 @@ fun MarsTelemetryHud(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    // Personal TR Globe + Rating
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        MarsTrGlobeIcon(size = 18.dp)
-                        Text(
-                            text = "${viewingPlayer.tr}",
-                            fontFamily = MarsTokens.telemetryMonoFont(),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
-                            color = MarsTokens.uiAccentGold,
-                        )
+                    // Personal TR Globe + Rating (rolling odometer)
+                    GuildChangePopBox(triggerKey = viewingPlayer.tr, peakScale = 1.12f) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            MarsTrGlobeIcon(size = 18.dp)
+                            GuildAnimatedCounterText(
+                                numericValue = viewingPlayer.tr,
+                                formattedText = "${viewingPlayer.tr}",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Black,
+                                ),
+                                color = MarsTokens.uiAccentGold,
+                            )
+                        }
                     }
 
                     // Live Total Victory Points Badge (tapping row opens full per-source breakdown)
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = BurnishedGold.copy(alpha = if (isDark) 0.20f else 0.14f),
-                        border = BorderStroke(0.9.dp, BurnishedGold),
-                        modifier = Modifier
-                            .semantics(mergeDescendants = true) {}
-                            .testTag("mars_hud_live_vp_badge"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    GuildChangePopBox(triggerKey = liveSelfVp, peakScale = 1.12f) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = BurnishedGold.copy(alpha = if (isDark) 0.20f else 0.14f),
+                            border = BorderStroke(0.9.dp, BurnishedGold),
+                            modifier = Modifier
+                                .semantics(mergeDescendants = true) {}
+                                .testTag("mars_hud_live_vp_badge"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.EmojiEvents,
-                                contentDescription = strings.vpSectionTitle,
-                                tint = MarsTokens.uiAccentGold,
-                                modifier = Modifier.size(11.dp),
-                            )
-                            Text(
-                                text = "$liveSelfVp VP",
-                                fontFamily = MarsTokens.telemetryMonoFont(),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                color = MarsTokens.uiAccentGold,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = strings.vpSectionTitle,
+                                    tint = MarsTokens.uiAccentGold,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                GuildAnimatedCounterText(
+                                    numericValue = liveSelfVp,
+                                    formattedText = "$liveSelfVp VP",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                    ),
+                                    color = MarsTokens.uiAccentGold,
+                                )
+                            }
                         }
                     }
 
@@ -425,13 +457,15 @@ fun MarsTelemetryHud(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         MarsOfficialResourceCube(type = MarsResourceType.MC, size = 16.dp)
-                        Text(
-                            text = "${if (mcIncomePerGen >= 0) "+" else ""}$mcIncomePerGen/${if (strings.isPersian) "نسل" else "g"}",
-                            fontFamily = MarsTokens.telemetryMonoFont(),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                        GuildAnimatedCounterText(
+                            numericValue = mcIncomePerGen,
+                            formattedText = "${if (mcIncomePerGen >= 0) "+" else ""}$mcIncomePerGen/${if (strings.isPersian) "نسل" else "g"}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = MarsTokens.telemetryMonoFont(),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
                             color = MarsTokens.uiAccentGold,
-                            maxLines = 1,
                         )
                     }
 
@@ -465,30 +499,35 @@ fun MarsTelemetryHud(
                     }
 
                     // Global Terraforming Completion Gilded Badge
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = BurnishedGold.copy(alpha = if (isDark) 0.22f else 0.16f),
-                        border = BorderStroke(0.9.dp, BurnishedGold),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    GuildChangePopBox(triggerKey = overallGlobalPct, peakScale = 1.12f) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = BurnishedGold.copy(alpha = if (isDark) 0.22f else 0.16f),
+                            border = BorderStroke(0.9.dp, BurnishedGold),
                         ) {
-                            Text(
-                                text = if (strings.isPersian) "مریخ" else "TERRA",
-                                fontFamily = MarsTokens.telemetryMonoFont(),
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MarsTokens.uiAccentGold,
-                            )
-                            Text(
-                                text = "$overallGlobalPct%",
-                                fontFamily = MarsTokens.telemetryMonoFont(),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                color = if (overallGlobalPct == 100) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.onSurface,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = if (strings.isPersian) "مریخ" else "TERRA",
+                                    fontFamily = MarsTokens.telemetryMonoFont(),
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MarsTokens.uiAccentGold,
+                                )
+                                GuildAnimatedCounterText(
+                                    numericValue = overallGlobalPct,
+                                    formattedText = "$overallGlobalPct%",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = MarsTokens.telemetryMonoFont(),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                    ),
+                                    color = if (overallGlobalPct == 100) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                     }
                 }
@@ -591,13 +630,15 @@ fun CopperTemperatureTracker(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     MarsThermometerIcon(size = 14.dp)
-                    Text(
-                        text = "${temperature}°C",
-                        fontFamily = MarsTokens.telemetryMonoFont(),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
+                    GuildAnimatedCounterText(
+                        numericValue = temperature,
+                        formattedText = "${temperature}°C",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = MarsTokens.telemetryMonoFont(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                        ),
                         color = if (isMaxed) MarsTokens.uiAccentGold else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
                     )
                 }
                 if (isMaxed) {
@@ -617,7 +658,12 @@ fun CopperTemperatureTracker(
                 }
             }
 
-            // 19-Step Graduated Thermal Track + Countdown Gap Highlight + 3 Milestone Markers (-24, -20, 0)
+            // 19-Step Graduated Thermal Track + Smooth Spring Fill + 3 Milestone Markers (-24, -20, 0)
+            val animatedTempProgress by animateFloatAsState(
+                targetValue = progress.coerceIn(0f, 1f),
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                label = "mars_temp_progress_fill",
+            )
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -635,7 +681,7 @@ fun CopperTemperatureTracker(
 
                 // Highlight exact remaining segment from current temperature to next unclaimed bonus
                 if (bonus.nextBonusTemp != null) {
-                    val curX = size.width * progress
+                    val curX = size.width * animatedTempProgress
                     val targetX = size.width * ((bonus.nextBonusTemp - MarsRulesEngine.MIN_TEMP).toFloat() / 38f)
                     if (targetX > curX) {
                         drawRect(
@@ -647,7 +693,7 @@ fun CopperTemperatureTracker(
                 }
 
                 // Current filled gradient bar
-                val fillW = (size.width * progress).coerceAtLeast(if (progress > 0f) barH else 0f)
+                val fillW = (size.width * animatedTempProgress).coerceAtLeast(if (animatedTempProgress > 0f) barH else 0f)
                 if (fillW > 0f) {
                     drawRoundRect(
                         brush = Brush.horizontalGradient(
@@ -833,13 +879,15 @@ fun CopperOxygenTracker(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     MarsOxygenBadgeIcon(size = 14.dp)
-                    Text(
-                        text = "$oxygen%",
-                        fontFamily = MarsTokens.telemetryMonoFont(),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
+                    GuildAnimatedCounterText(
+                        numericValue = oxygen,
+                        formattedText = "$oxygen%",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = MarsTokens.telemetryMonoFont(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                        ),
                         color = if (isMaxed) MarsTokens.uiJadeAccent else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
                     )
                 }
                 if (isMaxed) {

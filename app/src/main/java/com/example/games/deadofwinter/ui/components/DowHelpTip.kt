@@ -68,6 +68,8 @@ fun DowHelpTip(
     testTag: String = "dow_help_tip",
     titleEn: String = "How this works",
     titleFa: String = "این بخش چطور کار می‌کند",
+    /** Compact footprint for dense rows (chips, buttons); roomy rows keep the full target. */
+    compact: Boolean = false,
 ) {
     val haptics = rememberBoardHaptics()
     var expanded by remember { mutableStateOf(false) }
@@ -96,11 +98,15 @@ fun DowHelpTip(
         }
     }
 
-    Box(modifier = modifier.size(48.dp), contentAlignment = Alignment.Center) {
-        // 48dp invisible touch target around the 32dp visual, so it stays thumb-friendly.
+    val outerSize = if (compact) 36.dp else 48.dp
+    val visualSize = if (compact) 26.dp else 32.dp
+    val iconSize = if (compact) 15.dp else 17.dp
+
+    Box(modifier = modifier.size(outerSize), contentAlignment = Alignment.Center) {
+        // The touch target wraps the visual and stays inside the row's footprint.
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(outerSize)
                 .clickable {
                     haptics.cardTap()
                     expanded = !expanded
@@ -109,7 +115,7 @@ fun DowHelpTip(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(visualSize),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f),
                 border = BorderStroke(1.1.dp, BurnishedGold.copy(alpha = 0.75f)),
@@ -119,7 +125,7 @@ fun DowHelpTip(
                         imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                         contentDescription = strings.t("Help", "راهنما"),
                         tint = BurnishedGold,
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(iconSize),
                     )
                 }
             }

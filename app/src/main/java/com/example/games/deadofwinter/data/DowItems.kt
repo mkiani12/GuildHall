@@ -398,4 +398,49 @@ object DowItems {
         DowItemKind.EXPERIMENT -> 3
         DowItemKind.JUNK -> 0
     }
+
+    /**
+     * The real composition of one location's search deck, ordered from most to least
+     * common: the printed scarcity order for that site. Counts come from the same
+     * templates that build the live deck, so the UI can never drift from the game.
+     */
+    fun deckDistribution(deckId: String): List<Pair<DowSymbol, Int>> {
+        // Template counts use compact deck keys ("POLICE"); board locations use full ids
+        // ("police_station"). Accept either so the UI cannot silently show an empty strip.
+        val deckKey = normalizeDeckKey(deckId)
+        val totals = mutableMapOf<DowSymbol, Int>()
+        templates.forEach { template ->
+            val copies = template.counts[deckKey] ?: 0
+            if (copies <= 0) return@forEach
+            template.symbols.distinct().forEach { symbol ->
+                totals[symbol] = (totals[symbol] ?: 0) + copies
+            }
+        }
+        return totals.entries
+            .sortedWith(compareByDescending<Map.Entry<DowSymbol, Int>> { it.value }.thenBy { it.key.ordinal })
+            .map { it.key to it.value }
+    }
+
+    /**
+     * Printed scarcity order for a site, most common first and least common last.
+     *
+     * This is captured once from the deck's starting composition and is deliberately
+     * independent of the live location deck. Searching draws cards, but the strip must keep
+     * showing the same order — it communicates scarcity, never how many cards are left.
+     */
+    fun scarcityOrder(deckId: String): List<DowSymbol> =
+        printedScarcityOrder[normalizeDeckKey(deckId)].orEmpty()
+
+    private val printedScarcityOrder: Map<String, List<DowSymbol>> by lazy {
+        listOf(
+            "GROCERY", "SCHOOL", "GAS", "POLICE", "HOSPITAL", "LIBRARY", "GRAVEYARD",
+            "RAXXON", "BANDIT", "LONE_WOLF", "SCAVENGER",
+        ).associateWith { key -> deckDistribution(key).map { it.first } }
+    }
+
+    private fun normalizeDeckKey(deckId: String): String {
+        // Board locations carry their own deck key ("graveyard" -> "GRAVEYARD"), so resolve
+        // through the full location catalog instead of a hand-maintained six-site list.
+        return DowBoard.allLocations.firstOrNull { it.id == deckId }?.deck ?: deckId
+    }
 }

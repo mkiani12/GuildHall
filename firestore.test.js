@@ -2203,5 +2203,447 @@ test("Shelem (3-5P) online room, BIDDING creation, SHELEM_ACTION, phase progress
   );
 });
 
+test("Hokm Royal (hokm_classic): online room lifecycle, HOKM_ACTION queue, Kot/Baam phases, and match archive", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const hokmRoom = "HOKM04";
 
+  // 1. Create Hokm online room in HAKEM_SELECTION phase
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(hokmRoom).set(
+      makeRoomPayload({
+        gameId: "hokm_classic",
+        roomCode: hokmRoom,
+        phase: "HAKEM_SELECTION",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts IN_PROGRESS match
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(hokmRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(hokmRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "HAKEM_SELECTION",
+      revision: 1,
+      boardState: { stateJson: "{\"roundNumber\":1,\"phase\":\"HAKEM_SELECTION\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Seated member Bob submits HOKM_ACTION; unregistered action and outsider denied
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(hokmRoom)
+      .collection("actions")
+      .doc("hokm_act_1")
+      .set({
+        roomId: hokmRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "HOKM_ACTION",
+        payload: { action: { type: "declare_trump", seat: 1, mode: "S" } },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(hokmRoom)
+      .collection("actions")
+      .doc("hokm_bad_act")
+      .set({
+        roomId: hokmRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "HOKM_CHEAT_ACTION",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(hokmRoom).get());
+
+  // 4. Advance across all Hokm phases (TRUMP_SELECTION, PLAYING, BAAM_DECISION, HAND_SUMMARY) -> MATCH_OVER
+  const phases = [
+    "TRUMP_SELECTION",
+    "PLAYING",
+    "BAAM_DECISION",
+    "HAND_SUMMARY",
+  ];
+  for (let i = 0; i < phases.length; i++) {
+    await assertSucceeds(
+      aliceDb.collection("onlineRooms").doc(hokmRoom).update({
+        phase: phases[i],
+        revision: i + 2,
+        boardState: { stateJson: JSON.stringify({ phase: phases[i] }) },
+        updatedAt: nowPast(1300 - i * 50),
+      })
+    );
+  }
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(hokmRoom).update({
+      status: "FINISHED",
+      year: 3,
+      phase: "MATCH_OVER",
+      revision: phases.length + 2,
+      boardState: { stateJson: "{\"phase\":\"MATCH_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 5. Archiving a Hokm match record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("hokm_match_1")
+      .set({
+        gameId: "hokm_classic",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Team A",
+        finalCash: 7,
+        rank: 1,
+        playerCount: 4,
+        completedBusinesses: 0,
+        createdAt: nowPast(400),
+      })
+  );
+
+  // 6. Detailed Hokm career match history ledger (users/{uid}/hokmMatches/{matchId})
+  const detailDocRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("hokmMatches")
+    .doc("hokm_detail_1");
+  await assertSucceeds(
+    detailDocRef.set({
+      matchId: "hokm_detail_1",
+      mode: "ONLINE",
+      wonMatch: true,
+      localTeamScore: 7,
+      opponentTeamScore: 2,
+      targetScore: 7,
+      handsPlayed: 4,
+      handsWon: 3,
+      tricksWon: 31,
+      tricksLost: 16,
+      kotWins: 1,
+      hakemKotiWins: 1,
+      baamWins: 0,
+      recordJson: JSON.stringify({ matchId: "hokm_detail_1", wonMatch: true }),
+      createdAt: nowPast(300),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("hokmMatches").get()
+  );
+  // Cross-user access denied
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("hokmMatches").get()
+  );
+  // Update denied (immutable archive)
+  await assertFails(
+    detailDocRef.update({ kotWins: 5 })
+  );
+  // Mismatched matchId denied
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("hokmMatches")
+      .doc("hokm_detail_bad")
+      .set({
+        matchId: "wrong_id",
+        mode: "ONLINE",
+        wonMatch: true,
+        localTeamScore: 7,
+        opponentTeamScore: 0,
+        targetScore: 7,
+        handsPlayed: 1,
+        handsWon: 1,
+        tricksWon: 13,
+        tricksLost: 0,
+        kotWins: 0,
+        hakemKotiWins: 0,
+        baamWins: 1,
+        recordJson: "{}",
+        createdAt: nowPast(200),
+      })
+  );
+  // Owner delete allowed
+  await assertSucceeds(detailDocRef.delete());
+});
+
+test("Hearts Royal (hearts_classic): online room lifecycle, HEARTS_ACTION queue, Passing & Moon phases, and match archive", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const heartsRoom = "HRTS04";
+
+  // 1. Create Hearts online room in PASSING phase
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(heartsRoom).set(
+      makeRoomPayload({
+        gameId: "hearts_classic",
+        roomCode: heartsRoom,
+        phase: "PASSING",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts IN_PROGRESS match
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(heartsRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(heartsRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "PASSING",
+      revision: 1,
+      boardState: { stateJson: "{\"roundNumber\":1,\"phase\":\"PASSING\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Seated member Bob submits HEARTS_ACTION; unregistered action and outsider denied
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(heartsRoom)
+      .collection("actions")
+      .doc("hearts_act_1")
+      .set({
+        roomId: heartsRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "HEARTS_ACTION",
+        payload: { action: { kind: "SUBMIT_PASS", seat: 1, cardIds: ["S_Q", "S_K", "H_A"] } },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(heartsRoom)
+      .collection("actions")
+      .doc("hearts_bad_act")
+      .set({
+        roomId: heartsRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "HEARTS_CHEAT_ACTION",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(heartsRoom).get());
+
+  // 4. Advance across all Hearts phases (PLAYING, MOON_DECISION, HAND_SUMMARY) -> MATCH_OVER
+  const phases = ["PLAYING", "MOON_DECISION", "HAND_SUMMARY"];
+  for (let i = 0; i < phases.length; i++) {
+    await assertSucceeds(
+      aliceDb.collection("onlineRooms").doc(heartsRoom).update({
+        phase: phases[i],
+        revision: i + 2,
+        boardState: { stateJson: JSON.stringify({ phase: phases[i] }) },
+        updatedAt: nowPast(1300 - i * 50),
+      })
+    );
+  }
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(heartsRoom).update({
+      status: "FINISHED",
+      year: 5,
+      phase: "MATCH_OVER",
+      revision: phases.length + 2,
+      boardState: { stateJson: "{\"phase\":\"MATCH_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 5. Archiving a Hearts match record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("hearts_match_1")
+      .set({
+        gameId: "hearts_classic",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 18,
+        rank: 1,
+        playerCount: 4,
+        completedBusinesses: 0,
+        createdAt: nowPast(400),
+      })
+  );
+});
+
+test("Haft Khabis Royal (haft_khabis): online room lifecycle, HAFT_KHABIS_ACTION queue, Suit/Target phases, and match archive", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const hkRoom = "HK7702";
+
+  // 1. Create Haft Khabis online room in PLAYING phase
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(hkRoom).set(
+      makeRoomPayload({
+        gameId: "haft_khabis",
+        roomCode: hkRoom,
+        phase: "PLAYING",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts IN_PROGRESS match
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(hkRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(hkRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "PLAYING",
+      revision: 1,
+      boardState: { stateJson: "{\"roundNumber\":1,\"phase\":\"PLAYING\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Seated member Bob submits HAFT_KHABIS_ACTION; unregistered action and outsider denied
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(hkRoom)
+      .collection("actions")
+      .doc("hk_act_1")
+      .set({
+        roomId: hkRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "HAFT_KHABIS_ACTION",
+        payload: { action: { kind: "PLAY_CARD", seat: 1, cardId: "H_7" } },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(hkRoom)
+      .collection("actions")
+      .doc("hk_bad_act")
+      .set({
+        roomId: hkRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "HAFT_KHABIS_CHEAT",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(hkRoom).get());
+
+  // 4. Advance across all Haft Khabis phases (CHOOSE_SUIT, CHOOSE_TARGET, PLAYING, ROUND_SUMMARY) -> MATCH_OVER
+  const phases = ["CHOOSE_SUIT", "CHOOSE_TARGET", "PLAYING", "ROUND_SUMMARY"];
+  for (let i = 0; i < phases.length; i++) {
+    await assertSucceeds(
+      aliceDb.collection("onlineRooms").doc(hkRoom).update({
+        phase: phases[i],
+        revision: i + 2,
+        boardState: { stateJson: JSON.stringify({ phase: phases[i] }) },
+        updatedAt: nowPast(1300 - i * 50),
+      })
+    );
+  }
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(hkRoom).update({
+      status: "FINISHED",
+      year: 2,
+      phase: "MATCH_OVER",
+      revision: phases.length + 2,
+      boardState: { stateJson: "{\"phase\":\"MATCH_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 5. Archiving a Haft Khabis match record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("hk_match_1")
+      .set({
+        gameId: "haft_khabis",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 0,
+        rank: 1,
+        playerCount: 5,
+        completedBusinesses: 0,
+        createdAt: nowPast(400),
+      })
+  );
+});
 
