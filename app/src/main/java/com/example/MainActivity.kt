@@ -315,6 +315,11 @@ fun GuildHallApp(
         dowViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
     }
     LaunchedEffect(dowViewModel) {
+        dowViewModel.dailyMissionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(dowViewModel) {
         dowViewModel.matchCompletions.collect { summary ->
             viewModel.recordDowMatchCompletion(summary)
         }

@@ -64,7 +64,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material3.AlertDialog
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -2096,29 +2096,62 @@ fun RiskSecretMissionDialog(
     onDismiss: () -> Unit,
 ) {
     val mission = player.secretMissionId?.let { RiskWorldAtlas.missionById[it] }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.MilitaryTech, contentDescription = null, tint = BurnishedGold) },
-        title = { Text(strings.secretDossierTitle) },
-        text = {
+    GuildEdgeToEdgeDialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.6.dp, BurnishedGold),
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 440.dp)
+                .padding(horizontal = 16.dp),
+        ) {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = player.name,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = riskFactionColor(player.colorIndex),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = BurnishedGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MilitaryTech,
+                            contentDescription = null,
+                            tint = BurnishedGold,
+                            modifier = Modifier.padding(8.dp).size(20.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.secretDossierTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = player.name,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = riskFactionColor(player.colorIndex),
+                        )
+                    }
+                }
                 if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS && mission != null) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(1.2.dp, BurnishedGold),
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Text(
                                 text = mission.title(strings.isPersian),
@@ -2133,14 +2166,27 @@ fun RiskSecretMissionDialog(
                         }
                     }
                 } else {
-                    Text(strings.worldDominationGoal, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = strings.worldDominationGoal,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(strings.closeBtn, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(strings.closeBtn) }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -2148,14 +2194,41 @@ fun RiskRulesAndContinentsDialog(
     strings: RiskStringBundle,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(strings.continentBonusesTitle) },
-        text = {
+    GuildEdgeToEdgeDialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.6.dp, BurnishedGold),
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 16.dp),
+        ) {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                        contentDescription = null,
+                        tint = BurnishedGold,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = strings.continentBonusesTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                HorizontalDivider(color = BurnishedGold.copy(alpha = 0.35f))
                 RiskContinent.entries.forEach { continent ->
                     val count = RiskWorldAtlas.territoriesByContinent[continent]?.size ?: 0
                     Row(
@@ -2172,7 +2245,7 @@ fun RiskRulesAndContinentsDialog(
                                 modifier = Modifier
                                     .size(12.dp)
                                     .clip(CircleShape)
-                                    .background(Color(continent.tintHex))
+                                    .background(Color(continent.tintHex)),
                             )
                             Text(
                                 text = "${continent.title(strings.isPersian)} (${strings.digits(count)})",
@@ -2197,12 +2270,22 @@ fun RiskRulesAndContinentsDialog(
                 HorizontalDivider()
                 Text(strings.revisedRulesTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
                 Text(strings.revisedRulesBody, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(strings.closeBtn, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(strings.closeBtn) }
-        },
-    )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -3011,39 +3094,58 @@ fun RiskCommandersRosterSheet(
     }
 
     pendingKickPlayer?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingKickPlayer = null },
-            title = {
-                Text(
-                    text = strings.replaceWithBotConfirmTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                )
-            },
-            text = {
-                Text(
-                    text = strings.replaceWithBotConfirmBody(target.name, state.defaultBotDifficultyEnum()),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptics.cardTap()
-                        onKickPlayerToBot(target.id)
-                        pendingKickPlayer = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
-                    modifier = Modifier.testTag("risk_confirm_kick_btn"),
+        GuildEdgeToEdgeDialog(onDismissRequest = { pendingKickPlayer = null }) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.6.dp, LacquerRed.copy(alpha = 0.85f)),
+                shadowElevation = 12.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .padding(horizontal = 16.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(strings.confirmKickBtn, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = strings.replaceWithBotConfirmTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = strings.replaceWithBotConfirmBody(target.name, state.defaultBotDifficultyEnum()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        OutlinedButton(
+                            onClick = { pendingKickPlayer = null },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(strings.cancelBtn)
+                        }
+                        Button(
+                            onClick = {
+                                haptics.cardTap()
+                                onKickPlayerToBot(target.id)
+                                pendingKickPlayer = null
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("risk_confirm_kick_btn"),
+                        ) {
+                            Text(strings.confirmKickBtn, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingKickPlayer = null }) {
-                    Text(strings.cancelBtn)
-                }
-            },
-        )
+            }
+        }
     }
 }
 

@@ -40,6 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.model.DowPlayerState
@@ -64,12 +67,10 @@ val DowMotionEaseOut: Easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 /**
  * Risk-like action focus camera for Dead of Winter.
  *
- * Whenever an action resolves (human or bot), the ViewModel publishes a short-lived focus target.
- * This overlay enters with a 160ms fade + a 0.96 -> 1 scale, pulses a gold ring around the
- * affected survivor medallion, names the affected board location, and clears itself after roughly
- * 1.3 seconds. A new bot action can replace the current note mid-flight: the scale animates from
- * the value already on screen instead of snapping back to its entrance value. The exit fade is
- * 120ms so the board is never hard-cut underneath.
+ * Whenever an opponent action resolves (bot or remote human), the ViewModel publishes a short-lived
+ * focus target. This overlay enters with a 160ms fade + a 0.96 -> 1 scale, pulses a gold ring
+ * around the affected survivor medallion, names the affected board location, and clears itself
+ * after roughly 1.3 seconds without ever consuming touch events underneath.
  */
 @Composable
 fun DowActionFocusPulse(
@@ -85,9 +86,9 @@ fun DowActionFocusPulse(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
     val pulseScale = remember { Animatable(0.96f) }
     val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
-    // Composite-only alpha for the ring; skip creating the infinite transition when animators are off.
     val ringPulse = if (animationsEnabled) {
         val ringTransition = rememberInfiniteTransition(label = "dow_action_focus_ring")
         ringTransition.animateFloat(
@@ -105,13 +106,8 @@ fun DowActionFocusPulse(
 
     LaunchedEffect(sequence) {
         if (animationsEnabled) {
-            // Entrance: the workspace fades the whole overlay in over 160ms while the note
-            // scales from 0.96 and settles with a calm spring. A new action that replaces this
-            // note restarts this effect from the scale already on screen, so it never snaps
-            // back to the entrance value.
             pulseScale.animateTo(
                 targetValue = 1f,
-                // A focus camera settles calmly; bounce is for playful or drag interactions.
                 animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
             )
             delay(1_150L)
@@ -125,11 +121,25 @@ fun DowActionFocusPulse(
     val locationName = locationId?.let { DowBoard.nameFor(it, strings.isPersian) } ?: strings.colony
     val survivorCard = survivor?.let { DowContent.survivorById(it.cardId) }
     val survivorName = survivorCard?.let { if (strings.isPersian) it.nameFa else it.name }
+    val surfaceBg = if (isDark) {
+        DeadOfWinterPalette.FrostTableSlate.copy(alpha = 0.95f)
+    } else {
+        Color(0xF6F4F9FD)
+    }
+    val titleColor = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF102231)
+    val subtitleColor = if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF2D5976)
+    val labelAccent = if (isDark) BurnishedGoldBright else BurnishedGold
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.24f))
+            .background(
+                if (isDark) {
+                    DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.16f)
+                } else {
+                    Color(0x140E2131)
+                },
+            )
             // Observe the first touch and dismiss, but never consume it: the next tap must
             // still reach the board underneath. Choreography never blocks interaction.
             .pointerInput(sequence) {
@@ -143,15 +153,24 @@ fun DowActionFocusPulse(
     ) {
         Surface(
             modifier = Modifier
-                .padding(top = 96.dp, start = 18.dp, end = 18.dp)
+                .padding(top = 122.dp, start = 18.dp, end = 18.dp)
                 .graphicsLayer {
                     scaleX = pulseScale.value
                     scaleY = pulseScale.value
                 },
             shape = RoundedCornerShape(18.dp),
-            color = DeadOfWinterPalette.FrostTableSlate.copy(alpha = 0.96f),
-            border = BorderStroke(2.dp, BurnishedGold),
-            shadowElevation = 14.dp,
+            color = surfaceBg,
+            border = BorderStroke(
+                width = 1.8.dp,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        BurnishedGold.copy(alpha = 0.92f),
+                        BurnishedGoldBright.copy(alpha = 0.95f),
+                        DeadOfWinterPalette.GlacierIce.copy(alpha = 0.78f),
+                    ),
+                ),
+            ),
+            shadowElevation = if (isDark) 14.dp else 8.dp,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -165,7 +184,7 @@ fun DowActionFocusPulse(
                             .graphicsLayer { alpha = ringPulse }
                             .border(
                                 width = 2.dp,
-                                color = BurnishedGoldBright,
+                                color = labelAccent,
                                 shape = CircleShape,
                             )
                             .padding(3.dp),
@@ -183,14 +202,20 @@ fun DowActionFocusPulse(
                             modifier = Modifier
                                 .size(46.dp)
                                 .clip(CircleShape)
-                                .background(DeadOfWinterPalette.CrossroadsHeaderAmber)
-                                .border(1.5.dp, BurnishedGoldBright, CircleShape),
+                                .background(
+                                    if (isDark) {
+                                        DeadOfWinterPalette.CrossroadsHeaderAmber
+                                    } else {
+                                        BurnishedGold.copy(alpha = 0.16f)
+                                    },
+                                )
+                                .border(1.5.dp, labelAccent, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CenterFocusStrong,
                                 contentDescription = null,
-                                tint = BurnishedGoldBright,
+                                tint = labelAccent,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -208,12 +233,12 @@ fun DowActionFocusPulse(
                             fontWeight = FontWeight.Black,
                             letterSpacing = 0.7.sp,
                         ),
-                        color = BurnishedGoldBright,
+                        color = labelAccent,
                     )
                     Text(
                         text = survivorName ?: (owner?.name ?: strings.colony),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = DeadOfWinterPalette.SnowdriftPaper,
+                        color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -224,13 +249,13 @@ fun DowActionFocusPulse(
                         Icon(
                             imageVector = Icons.Default.LocationOn,
                             contentDescription = null,
-                            tint = DeadOfWinterPalette.GlacierIce,
+                            tint = subtitleColor,
                             modifier = Modifier.size(12.dp),
                         )
                         Text(
                             text = locationName,
                             style = MaterialTheme.typography.labelSmall,
-                            color = DeadOfWinterPalette.GlacierIce,
+                            color = subtitleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

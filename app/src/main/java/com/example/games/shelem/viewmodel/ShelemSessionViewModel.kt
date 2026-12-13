@@ -190,6 +190,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private var disconnectGraceJob: Job? = null
     private val grandSlamSessions = mutableSetOf<String>()
     private val doubleNegDefenderSessions = mutableSetOf<String>()
+    private val recordedContractMissionKeys = mutableSetOf<String>()
+    private val recordedTrickMissionKeys = mutableSetOf<String>()
     private val contractBrokenAlertedHands = mutableSetOf<String>()
     private val doublePenaltyAlertedHands = mutableSetOf<String>()
     private var isPersianLanguage: Boolean = Locale.getDefault().language.equals("fa", ignoreCase = true)
@@ -1891,6 +1893,12 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         if (onDeclaringSide && summary.slam && summary.contractMade) {
             grandSlamSessions.add(state.sessionId)
         }
+        if (onDeclaringSide && summary.contractMade) {
+            val contractKey = "${state.sessionId}_r${summary.roundNumber}"
+            if (recordedContractMissionKeys.add(contractKey)) {
+                _missionEvents.tryEmit(MissionEvent.ShelemContractFulfilled(count = 1))
+            }
+        }
         if (!onDeclaringSide && summary.doubleNegative) {
             doubleNegDefenderSessions.add(state.sessionId)
         }
@@ -1929,6 +1937,21 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
 
     private fun startTrickHoldAndSweep(next: ShelemMatchState) {
         val completedTrick = next.lastTrick ?: return
+        val localPlayer = next.players.firstOrNull {
+            it.id == _uiState.value.localPlayerId || it.id == currentUid()
+        }
+        val trickWinnerSeat = completedTrick.winnerSeat
+        val trickWinner = next.playerAt(trickWinnerSeat)
+        val localWonTrick = localPlayer != null && trickWinner != null && (
+            trickWinner.id == localPlayer.id ||
+                (next.rules.playerCount == ShelemPlayerCount.FOUR && trickWinner.teamId == localPlayer.teamId)
+            )
+        if (localWonTrick) {
+            val trickKey = "${next.sessionId}_r${next.roundNumber}_t${next.completedTricks.size}"
+            if (recordedTrickMissionKeys.add(trickKey)) {
+                _missionEvents.tryEmit(MissionEvent.ShelemTricksWon(count = 1))
+            }
+        }
         botTurnJob?.cancel()
         trickHoldJob?.cancel()
         _uiState.update {

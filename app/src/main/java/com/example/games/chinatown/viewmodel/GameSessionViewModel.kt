@@ -933,6 +933,22 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         completedBusinesses = 0,
                     ),
                 )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.SHELEM_ID,
+                            won = completion.wonMatch,
+                            playerCount = completion.playerCount,
+                            rank = completion.localRank,
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
             }
         }
     }

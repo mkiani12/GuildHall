@@ -493,6 +493,84 @@ fun AdvanceCreateRoomDialog(
                                 )
                             }
                         }
+                        GameCatalog.DEAD_OF_WINTER_ID -> {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("advance_dow_info_card"),
+                            ) {
+                                Text(
+                                    text = if (fa) {
+                                        "بقای نیمه‌همکاری کلنی با کارت‌های چهارراه، بحران مخفی و امکان خائن · ۲ تا ۵ بازیکن (صندلی‌های خالی با بات هوشمند پر می‌شوند)"
+                                    } else {
+                                        "Semi-cooperative colony survival with Crossroads, secret objectives & Betrayer tension · 2–5 players (open seats can be filled with AI bots)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
+                        GameCatalog.SHELEM_ID -> {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("advance_shelem_info_card"),
+                            ) {
+                                Text(
+                                    text = if (fa) {
+                                        "شلم رسمی با خوانش، زمین (بانک)، حکم و جوکر · پشتیبانی از میزهای ۳ نفره، ۴ نفره تیمی و ۵ نفره (میزبان قوانین را در اتاق تنظیم می‌کند)"
+                                    } else {
+                                        "Authentic Persian Shelem with bidding, widow exchange, trumps & optional Jokers · Supports 3P, 4P Partnership & 5P tables"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
+                        GameCatalog.HOKM_ID,
+                        GameCatalog.HEARTS_ID,
+                        GameCatalog.HAFT_KHABIS_ID -> {
+                            val summaryText = when (selectedGameId) {
+                                GameCatalog.HOKM_ID -> if (fa) {
+                                    "حکم ۴ نفره تیمی با کُت، حاکم‌کُتی و بام · جای صندلی‌های خالی با بات پر می‌شود"
+                                } else {
+                                    "4-Player Partnership Hokm with Kot, Hakem-Koti & Baam · Open seats auto-fill with smart bots"
+                                }
+                                GameCatalog.HEARTS_ID -> if (fa) {
+                                    "هارتس کلاسیک با پاس کارت، بی‌بی پیک و شلیک به ماه · ۴ بازیکن روی میز مخملی"
+                                } else {
+                                    "Classic 4-Player Hearts with card passing, Queen of Spades & Shoot the Moon"
+                                }
+                                else -> if (fa) {
+                                    "هفت خبیث پرتحرک با کارت‌های جریمه و تغییر خال · ۲ تا ۵ بازیکن"
+                                } else {
+                                    "Fast-paced Haft Khabis with stackable draw penalties & wild suit calls · 2–5 players"
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("advance_card_game_info_card"),
+                            ) {
+                                Text(
+                                    text = summaryText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
                     }
 
                     if (selectedGameId != null) {

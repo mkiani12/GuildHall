@@ -56,7 +56,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.widthIn
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.core.audio.rememberBoardHaptics
 import com.example.games.mars.data.MarsCardSpec
 import com.example.games.mars.data.MarsCorpCatalog
@@ -723,13 +724,15 @@ fun MarsPaymentAllocatorDialog(
             allowPsychrophiles,
         )
 
-    Dialog(onDismissRequest = onDismiss) {
+    GuildEdgeToEdgeDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.8.dp, BurnishedGold),
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 16.dp)
                 .testTag("mars_payment_dialog"),
         ) {
             Column(

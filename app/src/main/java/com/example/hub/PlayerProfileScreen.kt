@@ -530,9 +530,17 @@ private fun OwnAuthenticatedProfileContent(
     val strings = LocalAppStrings.current
     val avatarSpec = remember(avatarId) { PixelAvatarCatalog.specFor(avatarId) }
 
-    // Compute overall and per-game win rates dynamically from GameCatalog + authoritative leaderboard + match history
-    val totalMatches = maxOf(leaderboardEntry?.onlineMatches ?: 0, cloudMatches.size)
-    val totalWins = maxOf(leaderboardEntry?.onlineWins ?: 0, cloudMatches.count { it.rank == 1 })
+    // Compute overall and per-game win rates dynamically from GameCatalog + authoritative leaderboard + cloud & local match history
+    val totalMatches = maxOf(
+        leaderboardEntry?.onlineMatches ?: 0,
+        cloudMatches.size,
+        localMatches.size,
+    )
+    val totalWins = maxOf(
+        leaderboardEntry?.onlineWins ?: 0,
+        cloudMatches.count { it.rank == 1 },
+        localMatches.count { it.rank == 1 },
+    )
     val overallWinRate = if (totalMatches > 0) (totalWins * 100) / totalMatches else 0
 
     data class GameWinStat(
@@ -544,7 +552,7 @@ private fun OwnAuthenticatedProfileContent(
         val accent: Color,
     )
 
-    val perGameStats = remember(leaderboardEntry, cloudMatches, hokmStats, strings.isPersian) {
+    val perGameStats = remember(leaderboardEntry, cloudMatches, localMatches, hokmStats, strings.isPersian) {
         GameCatalog.allGames.mapIndexed { idx, descriptor ->
             val lbMatches = when (descriptor.gameId) {
                 GameCatalog.RISK_ID -> leaderboardEntry?.riskMatches ?: 0
@@ -560,8 +568,16 @@ private fun OwnAuthenticatedProfileContent(
                 GameCatalog.HOKM_ID -> hokmStats.matchesWon
                 else -> 0
             }
-            val matches = maxOf(lbMatches, cloudMatches.count { it.gameId == descriptor.gameId })
-            val wins = maxOf(lbWins, cloudMatches.count { it.gameId == descriptor.gameId && it.rank == 1 })
+            val matches = maxOf(
+                lbMatches,
+                cloudMatches.count { it.gameId == descriptor.gameId },
+                localMatches.count { it.gameId == descriptor.gameId },
+            )
+            val wins = maxOf(
+                lbWins,
+                cloudMatches.count { it.gameId == descriptor.gameId && it.rank == 1 },
+                localMatches.count { it.gameId == descriptor.gameId && it.rank == 1 },
+            )
             val rate = if (matches > 0) (wins * 100) / matches else 0
             val accent = when (idx % 3) {
                 0 -> LacquerRed

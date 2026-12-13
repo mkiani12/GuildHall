@@ -34,6 +34,7 @@ data class DowBotActionBeat(
     val actorName: String,
     val actorColorIndex: Int,
     val actorAvatarId: Int,
+    val actorIsBot: Boolean = true,
     val survivorNameEn: String? = null,
     val survivorNameFa: String? = null,
     val originLocationId: String? = null,
@@ -175,17 +176,18 @@ object DowPacingDirector {
     }
 
     /**
-     * Converts a newly executed bot action into an intuitive animated visual beat for the
-     * floating Bot Action Stage and synchronized board highlights.
+     * Converts a newly executed opponent action (bot or remote human) into an animated visual beat
+     * for the Compact Frosted Stage Banner and synchronized board highlights.
      */
     fun extractBotActionBeat(
         previous: DowGameState,
         action: DowAction,
         outcome: DowActionOutcome,
         token: Long = System.nanoTime(),
+        allowRemoteHuman: Boolean = false,
     ): DowBotActionBeat? {
         val actor = previous.playerById(action.senderId) ?: previous.activePlayer() ?: return null
-        if (!actor.isBot) return null
+        if (!actor.isBot && !allowRemoteHuman) return null
 
         val prevSurvivor = action.survivorId?.let { actor.survivorById(it) }
             ?: actor.livingSurvivors().firstOrNull()
@@ -212,7 +214,7 @@ object DowPacingDirector {
             else -> DowBoard.locationById(id)?.nameFa ?: id
         }
 
-        return when (action.actionType) {
+        val beat = when (action.actionType) {
             DowActionTypes.MOVE -> {
                 val destId = action.destinationId ?: prevLocId
                 DowBotActionBeat(
@@ -222,6 +224,7 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     survivorNameEn = survNameEn,
                     survivorNameFa = survNameFa,
                     originLocationId = prevLocId,
@@ -235,6 +238,28 @@ object DowPacingDirector {
                 )
             }
 
+            DowActionTypes.ATTRACT -> {
+                val targetLoc = action.locationId ?: prevLocId
+                DowBotActionBeat(
+                    id = token,
+                    kind = DowBotActionKind.MOVE,
+                    actorId = actor.id,
+                    actorName = actor.name,
+                    actorColorIndex = actor.colorIndex,
+                    actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
+                    survivorNameEn = survNameEn,
+                    survivorNameFa = survNameFa,
+                    originLocationId = targetLoc,
+                    destinationLocationId = prevLocId,
+                    headlineEn = "${survNameEn ?: actor.name} lured zombies toward ${locEn(prevLocId)}",
+                    headlineFa = "${survNameFa ?: actor.name} زامبی‌ها را به ${locFa(prevLocId)} کشاند",
+                    detailEn = "${locEn(targetLoc)} → ${locEn(prevLocId)}",
+                    detailFa = "${locFa(targetLoc)} ← ${locFa(prevLocId)}",
+                    durationMs = 1_200L,
+                )
+            }
+
             DowActionTypes.ATTACK_ZOMBIE -> {
                 val killed = (-zombieDelta).coerceAtLeast(1)
                 DowBotActionBeat(
@@ -244,6 +269,7 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     survivorNameEn = survNameEn,
                     survivorNameFa = survNameFa,
                     destinationLocationId = prevLocId,
@@ -265,6 +291,7 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     survivorNameEn = survNameEn,
                     survivorNameFa = survNameFa,
                     destinationLocationId = prevLocId,
@@ -277,7 +304,7 @@ object DowPacingDirector {
                 )
             }
 
-            DowActionTypes.SEARCH, DowActionTypes.RESOLVE_SEARCH -> {
+            DowActionTypes.SEARCH, DowActionTypes.RESOLVE_SEARCH, DowActionTypes.REPEAT_SEARCH -> {
                 val lured = zombieDelta > 0
                 DowBotActionBeat(
                     id = token,
@@ -286,6 +313,7 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     survivorNameEn = survNameEn,
                     survivorNameFa = survNameFa,
                     destinationLocationId = prevLocId,
@@ -307,7 +335,7 @@ object DowPacingDirector {
                 )
             }
 
-            DowActionTypes.BARRICADE -> {
+            DowActionTypes.BARRICADE, DowActionTypes.BUILD_IMPROVEMENT -> {
                 DowBotActionBeat(
                     id = token,
                     kind = DowBotActionKind.BARRICADE,
@@ -315,14 +343,23 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     survivorNameEn = survNameEn,
                     survivorNameFa = survNameFa,
                     destinationLocationId = prevLocId,
                     barricadeDelta = 1,
                     headlineEn = "${survNameEn ?: actor.name} fortified ${locEn(prevLocId)}",
                     headlineFa = "${survNameFa ?: actor.name} در ${locFa(prevLocId)} سنگر ساخت",
-                    detailEn = "+1 Barricade placed",
-                    detailFa = "+۱ سنگر دفاعی اضافه شد",
+                    detailEn = if (action.actionType == DowActionTypes.BUILD_IMPROVEMENT) {
+                        "Colony improvement constructed"
+                    } else {
+                        "+1 Barricade placed"
+                    },
+                    detailFa = if (action.actionType == DowActionTypes.BUILD_IMPROVEMENT) {
+                        "بهسازی کلنی ساخته شد"
+                    } else {
+                        "+۱ سنگر دفاعی اضافه شد"
+                    },
                     durationMs = 1_100L,
                 )
             }
@@ -335,6 +372,7 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     survivorNameEn = survNameEn,
                     survivorNameFa = survNameFa,
                     destinationLocationId = DowBoard.COLONY_ID,
@@ -355,6 +393,7 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     destinationLocationId = DowBoard.COLONY_ID,
                     cardsDelta = count,
                     headlineEn = "${actor.name} added $count facedown card${if (count > 1) "s" else ""} to Crisis",
@@ -365,7 +404,7 @@ object DowPacingDirector {
                 )
             }
 
-            DowActionTypes.PLAY_ITEM -> {
+            DowActionTypes.PLAY_ITEM, DowActionTypes.SPEND_FOOD, DowActionTypes.HAND_OFF -> {
                 val item = action.itemId?.let(DowContent::itemById)
                 val itemNameEn = item?.name ?: "a supply card"
                 val itemNameFa = item?.nameFa ?: "یک کارت تدارکات"
@@ -376,11 +415,20 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     survivorNameEn = survNameEn,
                     survivorNameFa = survNameFa,
                     destinationLocationId = action.locationId ?: prevLocId,
-                    headlineEn = "${actor.name} used $itemNameEn",
-                    headlineFa = "${actor.name} از $itemNameFa استفاده کرد",
+                    headlineEn = when (action.actionType) {
+                        DowActionTypes.SPEND_FOOD -> "${actor.name} spent food for an extra die boost"
+                        DowActionTypes.HAND_OFF -> "${actor.name} handed off $itemNameEn"
+                        else -> "${actor.name} used $itemNameEn"
+                    },
+                    headlineFa = when (action.actionType) {
+                        DowActionTypes.SPEND_FOOD -> "${actor.name} برای تقویت تاس غذا مصرف کرد"
+                        DowActionTypes.HAND_OFF -> "${actor.name} کارت $itemNameFa را تحویل داد"
+                        else -> "${actor.name} از $itemNameFa استفاده کرد"
+                    },
                     detailEn = if (zombieDelta > 0) "+$zombieDelta zombies arrived!" else "Supply action resolved",
                     detailFa = if (zombieDelta > 0) "+$zombieDelta زامبی اضافه شد!" else "کارت تدارکات اجرا شد",
                     zombieDelta = zombieDelta,
@@ -388,7 +436,7 @@ object DowPacingDirector {
                 )
             }
 
-            DowActionTypes.USE_ABILITY -> {
+            DowActionTypes.USE_ABILITY, DowActionTypes.CONTAIN_RAXXON, DowActionTypes.RAID_RAXXON -> {
                 DowBotActionBeat(
                     id = token,
                     kind = DowBotActionKind.USE_ABILITY,
@@ -396,6 +444,7 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     survivorNameEn = survNameEn,
                     survivorNameFa = survNameFa,
                     destinationLocationId = prevLocId,
@@ -416,6 +465,7 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     headlineEn = "${actor.name} called an Exile Vote on $targetName",
                     headlineFa = "${actor.name} درخواست رأی‌گیری تبعید برای $targetName داد",
                     detailEn = "Colony Council convened — game paused for your vote",
@@ -434,6 +484,7 @@ object DowPacingDirector {
                     actorName = actor.name,
                     actorColorIndex = actor.colorIndex,
                     actorAvatarId = actor.avatarId,
+                    actorIsBot = actor.isBot,
                     headlineEn = if (enteringColony) {
                         "${actor.name} ended turn — Colony Phase next"
                     } else {
@@ -467,6 +518,7 @@ object DowPacingDirector {
                         actorName = actor.name,
                         actorColorIndex = actor.colorIndex,
                         actorAvatarId = actor.avatarId,
+                        actorIsBot = actor.isBot,
                         destinationLocationId = prevLocId,
                         zombieDelta = zombieDelta,
                         headlineEn = "+$zombieDelta zombies arrived near ${locEn(prevLocId)}",
@@ -478,6 +530,174 @@ object DowPacingDirector {
                 }
             }
         }
+        return beat
+    }
+
+    /**
+     * Synthesizes a compact visual beat on non-host Online/Nearby clients from a board state diff
+     * whenever another player (bot or remote human) takes an action.
+     */
+    fun extractRemoteStateBeat(
+        previous: DowGameState,
+        next: DowGameState,
+        localPlayerId: String,
+        token: Long = System.nanoTime(),
+    ): DowBotActionBeat? {
+        if (previous.sessionId != next.sessionId || next.revision <= previous.revision) return null
+        val actor = previous.activePlayer() ?: return null
+        if (actor.id == localPlayerId) return null
+
+        fun locEn(id: String?): String = when {
+            id == null || id == DowBoard.COLONY_ID -> "Colony"
+            else -> DowBoard.locationById(id)?.nameEn ?: id
+        }
+
+        fun locFa(id: String?): String = when {
+            id == null || id == DowBoard.COLONY_ID -> "کلنی"
+            else -> DowBoard.locationById(id)?.nameFa ?: id
+        }
+
+        val prevActor = previous.playerById(actor.id) ?: actor
+        val nextActor = next.playerById(actor.id) ?: actor
+
+        // 1. Check if one of the actor's survivors moved to a new location
+        val movedPair = prevActor.survivors.firstNotNullOfOrNull { prevSurv ->
+            val updated = nextActor.survivorById(prevSurv.instanceId)
+            if (updated != null && updated.locationId != prevSurv.locationId) prevSurv to updated else null
+        }
+        if (movedPair != null) {
+            val (before, after) = movedPair
+            val def = next.survivorCard(after.cardId)
+            return DowBotActionBeat(
+                id = token,
+                kind = DowBotActionKind.MOVE,
+                actorId = actor.id,
+                actorName = actor.name,
+                actorColorIndex = actor.colorIndex,
+                actorAvatarId = actor.avatarId,
+                actorIsBot = actor.isBot,
+                survivorNameEn = def?.name,
+                survivorNameFa = def?.nameFa,
+                originLocationId = before.locationId,
+                destinationLocationId = after.locationId,
+                headlineEn = "${def?.name ?: actor.name} moved to ${locEn(after.locationId)}",
+                headlineFa = "${def?.nameFa ?: actor.name} به ${locFa(after.locationId)} رفت",
+                detailEn = "${locEn(before.locationId)} → ${locEn(after.locationId)}",
+                detailFa = "${locFa(before.locationId)} ← ${locFa(after.locationId)}",
+                durationMs = 1_300L,
+            )
+        }
+
+        // 2. Check zombie delta (combat elimination or lure arrival)
+        val zombieDelta = totalZombies(next) - totalZombies(previous)
+        if (zombieDelta < 0) {
+            val locId = nextActor.livingSurvivors().firstOrNull()?.locationId ?: DowBoard.COLONY_ID
+            return DowBotActionBeat(
+                id = token,
+                kind = DowBotActionKind.ATTACK_ZOMBIE,
+                actorId = actor.id,
+                actorName = actor.name,
+                actorColorIndex = actor.colorIndex,
+                actorAvatarId = actor.avatarId,
+                actorIsBot = actor.isBot,
+                destinationLocationId = locId,
+                zombieDelta = zombieDelta,
+                headlineEn = "${actor.name} eliminated ${-zombieDelta} zombie at ${locEn(locId)}",
+                headlineFa = "${actor.name} تعداد ${-zombieDelta} زامبی را در ${locFa(locId)} نابود کرد",
+                detailEn = locEn(locId),
+                detailFa = locFa(locId),
+                durationMs = 1_250L,
+            )
+        }
+        if (zombieDelta > 0) {
+            val locId = nextActor.livingSurvivors().firstOrNull()?.locationId ?: DowBoard.COLONY_ID
+            return DowBotActionBeat(
+                id = token,
+                kind = DowBotActionKind.ZOMBIE_SPAWN,
+                actorId = actor.id,
+                actorName = actor.name,
+                actorColorIndex = actor.colorIndex,
+                actorAvatarId = actor.avatarId,
+                actorIsBot = actor.isBot,
+                destinationLocationId = locId,
+                zombieDelta = zombieDelta,
+                headlineEn = "+$zombieDelta zombies approached ${locEn(locId)}",
+                headlineFa = "+$zombieDelta زامبی به ${locFa(locId)} نزدیک شدند",
+                detailEn = actor.name,
+                detailFa = actor.name,
+                durationMs = 1_150L,
+            )
+        }
+
+        // 3. Crisis contribution
+        val crisisDelta = next.crisisContributions.size - previous.crisisContributions.size
+        if (crisisDelta > 0) {
+            return DowBotActionBeat(
+                id = token,
+                kind = DowBotActionKind.ADD_TO_CRISIS,
+                actorId = actor.id,
+                actorName = actor.name,
+                actorColorIndex = actor.colorIndex,
+                actorAvatarId = actor.avatarId,
+                actorIsBot = actor.isBot,
+                destinationLocationId = DowBoard.COLONY_ID,
+                cardsDelta = crisisDelta,
+                headlineEn = "${actor.name} contributed $crisisDelta card${if (crisisDelta > 1) "s" else ""} to Crisis",
+                headlineFa = "${actor.name} تعداد $crisisDelta کارت به بحران اضافه کرد",
+                detailEn = "Sealed contribution awaiting Colony Phase",
+                detailFa = "کمک مخفی تا مرحله کلنی محفوظ می‌ماند",
+                durationMs = 1_100L,
+            )
+        }
+
+        // 4. Waste cleaned
+        if (next.colony.waste.size < previous.colony.waste.size) {
+            return DowBotActionBeat(
+                id = token,
+                kind = DowBotActionKind.CLEAN_WASTE,
+                actorId = actor.id,
+                actorName = actor.name,
+                actorColorIndex = actor.colorIndex,
+                actorAvatarId = actor.avatarId,
+                actorIsBot = actor.isBot,
+                destinationLocationId = DowBoard.COLONY_ID,
+                headlineEn = "${actor.name} cleaned the Waste Pile",
+                headlineFa = "${actor.name} انبوه زباله را پاکسازی کرد",
+                detailEn = locEn(DowBoard.COLONY_ID),
+                detailFa = locFa(DowBoard.COLONY_ID),
+                durationMs = 1_050L,
+            )
+        }
+
+        // 5. Turn ended / passed to next player
+        if (next.activePlayerIndex != previous.activePlayerIndex || next.phase != previous.phase) {
+            val nextName = next.activePlayer()?.name
+            val enteringColony = next.phaseEnum() == DowPhase.COLONY_PHASE
+            return DowBotActionBeat(
+                id = token,
+                kind = DowBotActionKind.END_TURN,
+                actorId = actor.id,
+                actorName = actor.name,
+                actorColorIndex = actor.colorIndex,
+                actorAvatarId = actor.avatarId,
+                actorIsBot = actor.isBot,
+                headlineEn = if (enteringColony) {
+                    "${actor.name} ended turn — Colony Phase next"
+                } else {
+                    "${actor.name} ended turn"
+                },
+                headlineFa = if (enteringColony) {
+                    "نوبت ${actor.name} پایان یافت — مرحله کلنی"
+                } else {
+                    "نوبت ${actor.name} پایان یافت"
+                },
+                detailEn = nextName?.let { "Up next: $it" }.orEmpty(),
+                detailFa = nextName?.let { "نوبت بعدی: $it" }.orEmpty(),
+                durationMs = 700L,
+            )
+        }
+
+        return null
     }
 
     private fun totalZombies(state: DowGameState): Int =

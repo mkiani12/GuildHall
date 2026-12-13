@@ -78,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -456,86 +457,204 @@ fun ShelemContractRiskRibbon(
                 // (opponents left of zero, the viewer's side right). Force LTR so
                 // the Persian RTL layout never mirrors the physical zero point.
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    val liveBarBg by animateColorAsState(
+                    val liveCardBg by animateColorAsState(
                         targetValue = when {
-                            doubleLive -> ShelemPalette.AlertDoubleBg.copy(alpha = 0.85f)
-                            brokenLive -> ShelemPalette.AlertBrokenBg.copy(alpha = 0.82f)
-                            else -> ShelemPalette.RoyalCarpetBase.copy(alpha = 0.78f)
+                            doubleLive -> ShelemPalette.AlertDoubleBg.copy(alpha = 0.90f)
+                            brokenLive -> ShelemPalette.AlertBrokenBg.copy(alpha = 0.86f)
+                            contractSecuredLive -> ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.92f)
+                            else -> ShelemPalette.RoyalCarpetBase.copy(alpha = 0.88f)
                         },
                         animationSpec = tween(260),
                         label = "shelem_live_hand_bg",
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(liveBarBg)
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                            .testTag("shelem_live_hand_scores"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "${strings.opponents} ${strings.digits(opponentLivePoints)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
-                            color = opponentBarColor,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("shelem_live_opponent_points"),
-                        )
-
-                        val statusBadge = when {
-                            doubleLive -> if (strings.isPersian) "منفی ۲×!" else "2× PENALTY!"
-                            brokenLive -> if (strings.isPersian) "تعهد شکست!" else "BROKEN!"
-                            else -> null
+                    val brassFrameBrush = remember(doubleLive, brokenLive, contractSecuredLive) {
+                        when {
+                            doubleLive -> Brush.horizontalGradient(
+                                listOf(
+                                    ShelemPalette.DoubleNegDanger,
+                                    ShelemPalette.LegalGlowGold,
+                                    ShelemPalette.DoubleNegDanger,
+                                ),
+                            )
+                            brokenLive -> Brush.horizontalGradient(
+                                listOf(
+                                    ShelemPalette.DoubleNegWarn,
+                                    ShelemPalette.FiligreeGoldBright,
+                                    ShelemPalette.DoubleNegWarn,
+                                ),
+                            )
+                            contractSecuredLive -> Brush.horizontalGradient(
+                                listOf(
+                                    ShelemPalette.PartnerEmerald,
+                                    ShelemPalette.FiligreeGoldBright,
+                                    ShelemPalette.PartnerEmerald,
+                                ),
+                            )
+                            else -> Brush.horizontalGradient(
+                                listOf(
+                                    ShelemPalette.FiligreeGoldMuted,
+                                    ShelemPalette.FiligreeGoldBright,
+                                    ShelemPalette.FiligreeGold,
+                                    ShelemPalette.FiligreeGoldBright,
+                                    ShelemPalette.FiligreeGoldMuted,
+                                ),
+                            )
                         }
-                        Text(
-                            text = buildString {
-                                if (statusBadge != null) {
-                                    append(statusBadge)
-                                    append(" · ")
-                                }
-                                append(strings.targetLabel)
-                                append(" ")
-                                append(strings.digits(state.rules.targetScore))
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
-                            color = when {
-                                doubleLive -> ShelemPalette.LegalGlowGold
-                                brokenLive -> ShelemPalette.DoubleNegWarn
-                                else -> ShelemPalette.FiligreeGoldMuted
-                            },
-                            maxLines = 1,
-                            modifier = Modifier.testTag("shelem_live_tug_target"),
-                        )
-
-                        Text(
-                            text = "${strings.yourSide} ${strings.digits(viewerLivePoints)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
-                            color = viewerBarColor,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("shelem_live_viewer_points"),
-                        )
                     }
 
-                    // Zero-centred live tug-of-war, re-keyed per hand so both
-                    // halves begin empty instead of tweening down from the last.
-                    key(state.roundNumber) {
-                        ShelemLiveTugBar(
-                            viewerPoints = viewerLivePoints,
-                            opponentPoints = opponentLivePoints,
-                            viewerIsDeclaring = viewerOnDeclaringSide,
-                            totalPoints = state.rules.totalPoints,
-                            bid = guide.bid,
-                            breakThreshold = breakThreshold,
-                            doubleThreshold = if (guide.doubleEnabled) doubleThreshold else null,
-                            viewerColor = viewerBarColor,
-                            opponentColor = opponentBarColor,
-                            contractSecured = contractSecuredLive,
-                            contractBroken = brokenLive,
-                            viewerGhostPoints = viewerWidowGhostPoints,
-                            strings = strings,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = liveCardBg,
+                        border = BorderStroke(1.3.dp, brassFrameBrush),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("shelem_contract_meter_frame"),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .drawBehind {
+                                    // Subtle handcrafted brass corner rivets
+                                    val inset = 4.5.dp.toPx()
+                                    val r = 1.3.dp.toPx()
+                                    val corners = listOf(
+                                        Offset(inset, inset),
+                                        Offset(size.width - inset, inset),
+                                        Offset(inset, size.height - inset),
+                                        Offset(size.width - inset, size.height - inset),
+                                    )
+                                    corners.forEach { pt ->
+                                        drawCircle(
+                                            color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.55f),
+                                            radius = r,
+                                            center = pt,
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("shelem_live_hand_scores"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(opponentBarColor),
+                                    )
+                                    Text(
+                                        text = "${strings.opponents} ${strings.digits(opponentLivePoints)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                        color = opponentBarColor,
+                                        maxLines = 1,
+                                        modifier = Modifier.testTag("shelem_live_opponent_points"),
+                                    )
+                                }
+
+                                val statusBadge = when {
+                                    doubleLive -> if (strings.isPersian) "منفی ۲×!" else "2× PENALTY!"
+                                    brokenLive -> if (strings.isPersian) "تعهد شکست!" else "BROKEN!"
+                                    else -> null
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = ShelemPalette.HudPillDark.copy(alpha = 0.92f),
+                                    border = BorderStroke(
+                                        0.8.dp,
+                                        when {
+                                            doubleLive -> ShelemPalette.DoubleNegDanger
+                                            brokenLive -> ShelemPalette.DoubleNegWarn
+                                            else -> ShelemPalette.FiligreeGold.copy(alpha = 0.65f)
+                                        },
+                                    ),
+                                ) {
+                                    Text(
+                                        text = buildString {
+                                            if (statusBadge != null) {
+                                                append(statusBadge)
+                                                append(" · ")
+                                            }
+                                            if (guide.bid > 0) {
+                                                append(if (strings.isPersian) "تعهد " else "Bid ")
+                                                append(strings.digits(guide.bid))
+                                                append(" · ")
+                                            }
+                                            append(strings.targetLabel)
+                                            append(" ")
+                                            append(strings.digits(state.rules.targetScore))
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Black,
+                                        ),
+                                        color = when {
+                                            doubleLive -> ShelemPalette.LegalGlowGold
+                                            brokenLive -> ShelemPalette.DoubleNegWarn
+                                            else -> ShelemPalette.FiligreeGoldBright
+                                        },
+                                        maxLines = 1,
+                                        modifier = Modifier
+                                            .padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                            .testTag("shelem_live_tug_target"),
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "${strings.yourSide} ${strings.digits(viewerLivePoints)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                        color = viewerBarColor,
+                                        maxLines = 1,
+                                        modifier = Modifier.testTag("shelem_live_viewer_points"),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(viewerBarColor),
+                                    )
+                                }
+                            }
+
+                            // Zero-centred live tug-of-war, re-keyed per hand so both
+                            // halves begin empty instead of tweening down from the last.
+                            key(state.roundNumber) {
+                                ShelemLiveTugBar(
+                                    viewerPoints = viewerLivePoints,
+                                    opponentPoints = opponentLivePoints,
+                                    viewerIsDeclaring = viewerOnDeclaringSide,
+                                    totalPoints = state.rules.totalPoints,
+                                    bid = guide.bid,
+                                    breakThreshold = breakThreshold,
+                                    doubleThreshold = if (guide.doubleEnabled) doubleThreshold else null,
+                                    viewerColor = viewerBarColor,
+                                    opponentColor = opponentBarColor,
+                                    contractSecured = contractSecuredLive,
+                                    contractBroken = brokenLive,
+                                    viewerGhostPoints = viewerWidowGhostPoints,
+                                    strings = strings,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -661,12 +780,13 @@ private fun ShelemLiveTugBar(
         label = "shelem_tug_viewer_ghost",
     )
 
-    val barHeight = 8.dp
-    // Two label lanes sit under the bar; the contract state keeps the third
-    // line to itself so a secured/broken badge never covers a threshold.
-    val labelLaneHeight = 11.dp
-    val widgetHeight = 42.dp
-    val markerHitWidth = 40.dp
+    val barHeight = 11.dp
+    // Two label lanes sit cleanly under the brass track; the contract status pill
+    // keeps its own dedicated bottom slot so it never collides with a threshold pill.
+    val labelLaneHeight = 14.dp
+    val statusSlotHeight = if (contractSecured || contractBroken) 18.dp else 0.dp
+    val widgetHeight = barHeight + 3.dp + labelLaneHeight * 2 + statusSlotHeight
+    val markerHitWidth = 42.dp
     val haptics = rememberBoardHaptics()
 
     val contractLive = bid > 0
@@ -734,11 +854,10 @@ private fun ShelemLiveTugBar(
         val density = LocalDensity.current
         val markerHitWidthPx = with(density) { markerHitWidth.toPx() }
         val barHeightPx = with(density) { barHeight.toPx() }
+        val trackGapPx = with(density) { 3.dp.toPx() }
         val labelLaneHeightPx = with(density) { labelLaneHeight.toPx() }
-        // Greedy label lanes: a marker stays on the first line where its 40dp
-        // hit box does not overlap the previous marker on that line. The bid
-        // and the two defender thresholds normally land on opposite halves,
-        // so two lanes are always enough for the close 110/115 pair.
+        // Greedy label lanes: a marker stays on the first line where its hit box
+        // does not overlap the previous marker on that line.
         val placements = remember(markers, widthPx, markerHitWidthPx) {
             val positioned = markers.map { marker ->
                 val fraction = 0.5f +
@@ -748,7 +867,7 @@ private fun ShelemLiveTugBar(
             }.sortedBy { it.second }
             val laneEnds = mutableListOf<Float>()
             positioned.map { (marker, x) ->
-                var lane = laneEnds.indexOfFirst { x - it >= markerHitWidthPx + 2f }
+                var lane = laneEnds.indexOfFirst { x - it >= markerHitWidthPx + 3f }
                 if (lane < 0) {
                     lane = laneEnds.size
                     laneEnds.add(x)
@@ -759,36 +878,61 @@ private fun ShelemLiveTugBar(
             }
         }
 
-        // Reaching the threshold must be unmistakable, not a hairline difference.
+        // Unmistakable gilded status pill when contract is secured or broken.
         if (contractSecured || contractBroken) {
-            Text(
-                text = if (contractSecured) {
-                    if (strings.isPersian) "تعهد تأمین شد ✓" else "Contract secured ✓"
-                } else {
-                    if (strings.isPersian) "تعهد شکست" else "Contract broken"
-                },
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.5.sp,
-                    fontWeight = FontWeight.Black,
-                ),
-                color = if (contractSecured) ShelemPalette.PartnerEmerald else ShelemPalette.DoubleNegDanger,
+            val badgeAccent = if (contractSecured) ShelemPalette.PartnerEmerald else ShelemPalette.DoubleNegDanger
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = badgeAccent.copy(alpha = 0.22f),
+                border = BorderStroke(0.9.dp, badgeAccent.copy(alpha = 0.9f)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .testTag("shelem_tug_contract_state"),
-            )
+            ) {
+                Text(
+                    text = if (contractSecured) {
+                        if (strings.isPersian) "تعهد تأمین شد ✓" else "Contract secured ✓"
+                    } else {
+                        if (strings.isPersian) "تعهد شکست ✕" else "Contract broken ✕"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                    ),
+                    color = if (contractSecured) ShelemPalette.PartnerEmerald else IvoryCardSurface,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp),
+                )
+            }
         }
 
-        // Track, fills and the zero marker.
+        // Recessed brass-rimmed trough, jewel gradient fills, and central gold zero pin.
+        val trackShape = RoundedCornerShape(999.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(barHeight)
-                .clip(RoundedCornerShape(999.dp))
-                .background(ShelemPalette.HudPillDark)
-                .border(0.7.dp, ShelemPalette.HudPillBorder, RoundedCornerShape(999.dp)),
+                .clip(trackShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            ShelemPalette.RoyalCarpetBase.copy(alpha = 0.95f),
+                            ShelemPalette.HudPillDark,
+                        ),
+                    ),
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.7f),
+                            ShelemPalette.FiligreeGoldBright.copy(alpha = 0.95f),
+                            ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.7f),
+                        ),
+                    ),
+                    shape = trackShape,
+                ),
         ) {
-            // Opponent half: the left half of the track, growing leftwards from
-            // the centre (transform origin at its right edge).
+            // Opponent half: grows leftwards from center.
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -807,11 +951,18 @@ private fun ShelemLiveTugBar(
                             alpha = if (opponentFill > 0.001f) 1f else 0f
                             transformOrigin = TransformOrigin(1f, 0.5f)
                         }
-                        .background(opponentColor.copy(alpha = 0.9f)),
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    opponentColor,
+                                    opponentColor.copy(alpha = 0.78f),
+                                ),
+                            ),
+                        ),
                 )
             }
-            // Banked widow segment: hidden points the declaring side already owns,
-            // drawn behind the live fill so it can satisfy the bid tick.
+
+            // Banked widow ghost segment: translucent band with crisp diagonal hatch lines.
             if (viewerGhostFill > 0.001f) {
                 Box(
                     modifier = Modifier
@@ -830,13 +981,25 @@ private fun ShelemLiveTugBar(
                                 scaleX = viewerGhostFill
                                 transformOrigin = TransformOrigin(0f, 0.5f)
                             }
-                            .background(viewerColor.copy(alpha = 0.30f)),
+                            .background(viewerColor.copy(alpha = 0.28f))
+                            .drawBehind {
+                                val step = 6.dp.toPx()
+                                var x = -size.height
+                                while (x < size.width + size.height) {
+                                    drawLine(
+                                        color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.35f),
+                                        start = Offset(x, size.height),
+                                        end = Offset(x + size.height, 0f),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                    x += step
+                                }
+                            },
                     )
                 }
             }
 
-            // Viewer half: the right half of the track, growing rightwards from
-            // the centre (transform origin at its left edge).
+            // Viewer half: grows rightwards from center with luminous jewel gradient.
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -855,26 +1018,39 @@ private fun ShelemLiveTugBar(
                             alpha = if (viewerFill > 0.001f) 1f else 0f
                             transformOrigin = TransformOrigin(0f, 0.5f)
                         }
-                        .background(viewerColor),
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    viewerColor.copy(alpha = 0.85f),
+                                    viewerColor,
+                                ),
+                            ),
+                        ),
                 )
             }
-            // Exact zero for the viewer's side: the centre of the track.
+
+            // Top specular glass highlight along the brass channel
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .align(Alignment.TopCenter)
+                    .background(Color.White.copy(alpha = 0.14f)),
+            )
+
+            // Exact zero center brass pin
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .width(2.dp)
+                    .width(2.5.dp)
                     .fillMaxHeight()
                     .background(ShelemPalette.FiligreeGoldBright)
                     .testTag("shelem_live_tug_zero_marker"),
             )
         }
 
-        // Threshold ticks are drawn at their exact proportional x, then a
-        // transparent hit target carries the label and opens the popover.
+        // Precision diamond milestone ticks & danger-zone tint on the track.
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Paint the narrow strip between contract break and double penalty.
-            // When the two thresholds are only 5 points apart this is the one
-            // place on the table where the hand flips from "lost" to "doubled".
             val breakX = placements.firstOrNull {
                 it.marker.tag == "shelem_threshold_break"
             }?.xPx
@@ -886,7 +1062,7 @@ private fun ShelemLiveTugBar(
                 val right = maxOf(breakX, doubleX)
                 if (right - left > 0.5f) {
                     drawRoundRect(
-                        color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.22f),
+                        color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.28f),
                         topLeft = Offset(left, 0f),
                         size = Size(right - left, barHeightPx),
                         cornerRadius = CornerRadius(barHeightPx / 2f),
@@ -896,31 +1072,33 @@ private fun ShelemLiveTugBar(
             placements.forEach { placed ->
                 val marker = placed.marker
                 val x = placed.xPx
-                // Keep the tick inside the track: the label below is centred on
-                // the same x, so the number stays tied to its exact table value
-                // without the vertical line striking through its digits.
-                val endY = barHeightPx
                 drawLine(
-                    color = marker.color.copy(alpha = 0.95f),
+                    color = marker.color.copy(alpha = 0.96f),
                     start = Offset(x, 0f),
-                    end = Offset(x, endY),
-                    strokeWidth = 1.4.dp.toPx(),
+                    end = Offset(x, barHeightPx),
+                    strokeWidth = 1.6.dp.toPx(),
                 )
-                drawCircle(
-                    color = marker.color,
-                    radius = 1.8.dp.toPx(),
-                    center = Offset(x, 1.8.dp.toPx()),
-                )
+                // Miniature brass-style diamond jewel sitting at the top edge of the tick
+                val d = 2.6.dp.toPx()
+                val cy = barHeightPx * 0.5f
+                val diamond = Path().apply {
+                    moveTo(x, cy - d)
+                    lineTo(x + d * 0.85f, cy)
+                    lineTo(x, cy + d)
+                    lineTo(x - d * 0.85f, cy)
+                    close()
+                }
+                drawPath(diamond, color = marker.color)
+                drawPath(diamond, color = ShelemPalette.HudPillDark.copy(alpha = 0.75f), style = Stroke(width = 0.7.dp.toPx()))
             }
         }
 
+        // Clean pill-framed threshold callouts (tappable for explanation popover)
         placements.forEach { placed ->
             val marker = placed.marker
-            // The tick itself stays exact; only the label/hit box is kept inside
-            // the ribbon so an edge threshold remains readable and tappable.
             val leftPx = (placed.xPx - markerHitWidthPx / 2f)
                 .coerceIn(0f, (widthPx - markerHitWidthPx).coerceAtLeast(0f))
-            val topPx = barHeightPx + labelLaneHeightPx * placed.lane
+            val topPx = barHeightPx + trackGapPx + labelLaneHeightPx * placed.lane
             key(marker.tag) {
                 var expanded by remember { mutableStateOf(false) }
                 Box(
@@ -935,18 +1113,24 @@ private fun ShelemLiveTugBar(
                         .testTag(marker.tag),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = marker.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.sp,
-                            lineHeight = 10.sp,
-                            fontWeight = FontWeight.Black,
-                        ),
-                        color = marker.color,
-                        maxLines = 1,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = ShelemPalette.HudPillDark.copy(alpha = 0.88f),
+                        border = BorderStroke(0.7.dp, marker.color.copy(alpha = 0.75f)),
+                    ) {
+                        Text(
+                            text = marker.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                lineHeight = 10.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                            color = marker.color,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 0.5.dp),
+                        )
+                    }
                     if (expanded) {
                         ShelemThresholdPopover(
                             title = marker.title,

@@ -73,7 +73,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.widthIn
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.ui.BeveledLacquerCtaButton
@@ -564,7 +565,7 @@ fun MarsPhaseTrackerDetailDialog(
         )
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    GuildEdgeToEdgeDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -572,6 +573,8 @@ fun MarsPhaseTrackerDetailDialog(
             shadowElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 16.dp)
                 .testTag("mars_phase_detail_dialog"),
         ) {
             Column(

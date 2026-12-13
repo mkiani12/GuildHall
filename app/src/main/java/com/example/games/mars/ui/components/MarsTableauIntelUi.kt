@@ -50,7 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.widthIn
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -600,13 +601,15 @@ fun MarsProjectCardInspectDialog(
     val catColor = MarsTokens.categoryColor(card.category)
     val vpText = formatVpBadge(card.vpFormula)
 
-    Dialog(onDismissRequest = onDismiss) {
+    GuildEdgeToEdgeDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = MarsPalette.Navy_FF1E222B,
             border = BorderStroke(2.dp, MarsTokens.CopperBright),
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 16.dp)
                 .heightIn(max = 560.dp)
                 .testTag("mars_card_inspect_dialog_${card.id}"),
         ) {

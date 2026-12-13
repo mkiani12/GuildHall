@@ -75,7 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
@@ -1153,7 +1153,7 @@ fun MarsRulesCodexDialog(
         listOf("Core Rules", "Projects & VP", "$corpCount Corps")
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    GuildEdgeToEdgeDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -1161,6 +1161,8 @@ fun MarsRulesCodexDialog(
             shadowElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 480.dp)
+                .padding(horizontal = 16.dp)
                 .testTag("mars_rules_codex"),
         ) {
             Column(

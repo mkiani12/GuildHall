@@ -78,7 +78,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.widthIn
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.zIndex
 import com.example.core.achievements.EndGameAchievementPopupDialog
 import com.example.core.achievements.UnlockedBadgeAward
@@ -1168,13 +1169,16 @@ private fun MarsNonHexPromptDialog(
 ) {
     var sellSelection by remember(prompt) { mutableStateOf(setOf<String>()) }
 
-    Dialog(onDismissRequest = { if (prompt.optional) viewModel.skipOptionalPrompt(player.id) }) {
+    GuildEdgeToEdgeDialog(onDismissRequest = { if (prompt.optional) viewModel.skipOptionalPrompt(player.id) }) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.5.dp, BurnishedGold),
             shadowElevation = 10.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 16.dp),
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),

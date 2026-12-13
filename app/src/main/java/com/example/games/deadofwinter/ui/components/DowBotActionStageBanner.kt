@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,7 +57,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -72,6 +75,7 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.engine.DowBotActionBeat
 import com.example.games.deadofwinter.engine.DowBotActionKind
@@ -82,9 +86,9 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Live floating Bot Action Stage banner shown during Dead of Winter bot turns.
+ * Compact Frosted Stage Banner shown during Dead of Winter opponent turns (bots and remote players).
  * - Renders bespoke animated micro-visualizations for survivor movement, zombie combat,
- *   scavenging searches, barricades, waste cleanup, crisis contributions, and zombie arrivals.
+ *   scavenging searches, barricades, waste cleanup, crisis contributions, items, and zombie arrivals.
  * - Includes a 1-tap Skip Beat button and quick opt-out Fast Mode toggle so players always
  *   remain in full control of pacing.
  */
@@ -101,8 +105,23 @@ fun DowBotActionStageBanner(
 ) {
     if (beat == null && !(isBotThinking && activeBot?.isBot == true)) return
 
+    val isDark = LocalIsDarkTheme.current
+    val frostedSurface = if (isDark) {
+        DeadOfWinterPalette.FrostTableSlate.copy(alpha = 0.96f)
+    } else {
+        Color(0xFFF3F8FC)
+    }
+    val frostedInset = if (isDark) {
+        DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.88f)
+    } else {
+        Color(0xFFE3EEF6)
+    }
+    val headlineColor = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF102231)
+    val detailColor = if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF335974)
+    val goldAccent = if (isDark) BurnishedGoldBright else BurnishedGold
+
     if (beat != null) {
-        val accent = beatAccentColor(beat.kind)
+        val accent = beatAccentColor(beat.kind, isDark)
         val progress = remember(beat.id) { Animatable(0f) }
         LaunchedEffect(beat.id) {
             progress.snapTo(0f)
@@ -129,11 +148,32 @@ fun DowBotActionStageBanner(
         ) { current ->
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = DeadOfWinterPalette.FrostTableSlate,
-                border = BorderStroke(1.5.dp, accent.copy(alpha = 0.85f)),
-                shadowElevation = 6.dp,
+                color = frostedSurface,
+                border = BorderStroke(
+                    width = 1.4.dp,
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            accent.copy(alpha = 0.90f),
+                            goldAccent.copy(alpha = 0.65f),
+                            accent.copy(alpha = 0.78f),
+                        ),
+                    ),
+                ),
+                shadowElevation = if (isDark) 7.dp else 4.dp,
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            // Subtle top frosted glass sheen
+                            drawLine(
+                                color = Color.White.copy(alpha = if (isDark) 0.14f else 0.75f),
+                                start = Offset(12.dp.toPx(), 1.dp.toPx()),
+                                end = Offset(size.width - 12.dp.toPx(), 1.dp.toPx()),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        },
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -146,7 +186,7 @@ fun DowBotActionStageBanner(
                             ringColor = DeadOfWinterPalette.standeeColor(current.actorColorIndex),
                             size = 34.dp,
                             isActive = true,
-                            isBot = true,
+                            isBot = current.actorIsBot,
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -165,18 +205,38 @@ fun DowBotActionStageBanner(
                                 Text(
                                     text = if (strings.isPersian) current.headlineFa else current.headlineEn,
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = DeadOfWinterPalette.SnowdriftPaper,
+                                    color = headlineColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
+                                Surface(
+                                    shape = RoundedCornerShape(5.dp),
+                                    color = accent.copy(alpha = if (isDark) 0.20f else 0.14f),
+                                    border = BorderStroke(0.75.dp, accent.copy(alpha = 0.50f)),
+                                ) {
+                                    Text(
+                                        text = if (current.actorIsBot) {
+                                            strings.t("BOT", "بات")
+                                        } else {
+                                            strings.t("ALLY", "هم‌تیمی")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Black,
+                                            letterSpacing = 0.4.sp,
+                                        ),
+                                        color = accent,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    )
+                                }
                             }
                             val detail = if (strings.isPersian) current.detailFa else current.detailEn
                             if (detail.isNotBlank()) {
                                 Text(
                                     text = detail,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = DeadOfWinterPalette.GlacierIce,
+                                    color = detailColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -185,7 +245,7 @@ fun DowBotActionStageBanner(
 
                         // Exposure die outcome pill when relevant
                         current.exposureFace?.let { face ->
-                            ExposureOutcomeMiniChip(face = face, strings = strings)
+                            ExposureOutcomeMiniChip(face = face, strings = strings, isDark = isDark)
                         }
 
                         // Skip current beat button (min 48dp touch target)
@@ -198,13 +258,13 @@ fun DowBotActionStageBanner(
                             Icon(
                                 imageVector = Icons.Default.SkipNext,
                                 contentDescription = strings.t("Skip animation", "رد کردن انیمیشن"),
-                                tint = BurnishedGoldBright,
+                                tint = goldAccent,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
                     }
 
-                    // Bespoke micro-scene strip (Move glide track, Attack slash, Search glint, Zombie pulse)
+                    // Bespoke micro-scene strip for every major opponent action
                     when (current.kind) {
                         DowBotActionKind.MOVE -> {
                             BotMoveGlideStrip(
@@ -213,6 +273,7 @@ fun DowBotActionStageBanner(
                                 colorIndex = current.actorColorIndex,
                                 progress = progress.value,
                                 strings = strings,
+                                isDark = isDark,
                             )
                         }
                         DowBotActionKind.ATTACK_ZOMBIE, DowBotActionKind.ATTACK_BANDIT -> {
@@ -221,6 +282,7 @@ fun DowBotActionStageBanner(
                                 zombieDelta = current.zombieDelta,
                                 progress = progress.value,
                                 strings = strings,
+                                isDark = isDark,
                             )
                         }
                         DowBotActionKind.ZOMBIE_SPAWN -> {
@@ -229,6 +291,24 @@ fun DowBotActionStageBanner(
                                 zombieDelta = current.zombieDelta.coerceAtLeast(1),
                                 progress = progress.value,
                                 strings = strings,
+                                isDark = isDark,
+                            )
+                        }
+                        DowBotActionKind.SEARCH,
+                        DowBotActionKind.BARRICADE,
+                        DowBotActionKind.CLEAN_WASTE,
+                        DowBotActionKind.ADD_TO_CRISIS,
+                        DowBotActionKind.PLAY_ITEM,
+                        DowBotActionKind.USE_ABILITY -> {
+                            BotActionBadgeStrip(
+                                kind = current.kind,
+                                locationId = current.destinationLocationId,
+                                cardsDelta = current.cardsDelta,
+                                barricadeDelta = current.barricadeDelta,
+                                accent = accent,
+                                progress = progress.value,
+                                strings = strings,
+                                isDark = isDark,
                             )
                         }
                         else -> Unit
@@ -240,7 +320,7 @@ fun DowBotActionStageBanner(
                             .fillMaxWidth()
                             .height(3.dp),
                         color = accent,
-                        trackColor = DeadOfWinterPalette.FrostTableNight,
+                        trackColor = frostedInset,
                     )
                 }
             }
@@ -262,21 +342,22 @@ fun DowBotActionStageBanner(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 2.dp)
                 .testTag("dow_bot_thinking_strip"),
-            shape = RoundedCornerShape(10.dp),
-            color = DeadOfWinterPalette.FrostTableSlate,
-            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+            shape = RoundedCornerShape(11.dp),
+            color = frostedSurface,
+            border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.55f)),
+            shadowElevation = if (isDark) 4.dp else 2.dp,
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.SmartToy,
                     contentDescription = null,
-                    tint = BurnishedGoldBright.copy(alpha = dotAlpha),
+                    tint = goldAccent.copy(alpha = dotAlpha),
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
@@ -286,32 +367,34 @@ fun DowBotActionStageBanner(
                         strings.t("${activeBot.name} acting (Fast Mode)…", "${activeBot.name} در حال بازی (حالت سریع)…")
                     },
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = DeadOfWinterPalette.SnowdriftPaper,
+                    color = headlineColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Surface(
                     onClick = { onToggleAnimations(!animationsEnabled) },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(9.dp),
                     color = if (animationsEnabled) {
-                        DeadOfWinterPalette.FrostTableNight
+                        frostedInset
                     } else {
-                        BurnishedGold.copy(alpha = 0.25f)
+                        BurnishedGold.copy(alpha = if (isDark) 0.25f else 0.18f)
                     },
-                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
-                    modifier = Modifier.testTag("dow_quick_anim_toggle"),
+                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("dow_quick_anim_toggle"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.FastForward,
                             contentDescription = null,
-                            tint = BurnishedGoldBright,
-                            modifier = Modifier.size(13.dp),
+                            tint = goldAccent,
+                            modifier = Modifier.size(14.dp),
                         )
                         Text(
                             text = if (animationsEnabled) {
@@ -319,8 +402,8 @@ fun DowBotActionStageBanner(
                             } else {
                                 strings.t("Fast ON", "سریع فعال")
                             },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
-                            color = BurnishedGoldBright,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
+                            color = goldAccent,
                         )
                     }
                 }
@@ -336,11 +419,13 @@ private fun BotMoveGlideStrip(
     colorIndex: Int,
     progress: Float,
     strings: DowStrings,
+    isDark: Boolean,
 ) {
     val standeeColor = DeadOfWinterPalette.standeeColor(colorIndex)
     val eased = FastOutSlowInEasing.transform((progress * 1.18f).coerceIn(0f, 1f))
     val originLabel = locationLabel(originId, strings)
     val destLabel = locationLabel(destinationId, strings)
+    val trackColor = if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF2E6B8A)
 
     Row(
         modifier = Modifier
@@ -349,7 +434,7 @@ private fun BotMoveGlideStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LocationMiniTag(label = originLabel, highlighted = eased < 0.35f)
+        LocationMiniTag(label = originLabel, highlighted = eased < 0.35f, isDark = isDark)
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -364,7 +449,7 @@ private fun BotMoveGlideStrip(
                 val curX = startX + (endX - startX) * eased
                 // Frosted trail background
                 drawLine(
-                    color = DeadOfWinterPalette.GlacierIce.copy(alpha = 0.28f),
+                    color = trackColor.copy(alpha = 0.28f),
                     start = Offset(startX, y),
                     end = Offset(endX, y),
                     strokeWidth = 3.dp.toPx(),
@@ -373,7 +458,7 @@ private fun BotMoveGlideStrip(
                 )
                 // Active traveled frosted cyan ribbon
                 drawLine(
-                    color = DeadOfWinterPalette.GlacierIce,
+                    color = trackColor,
                     start = Offset(startX, y),
                     end = Offset(curX, y),
                     strokeWidth = 3.2.dp.toPx(),
@@ -398,7 +483,7 @@ private fun BotMoveGlideStrip(
                 )
             }
         }
-        LocationMiniTag(label = destLabel, highlighted = eased >= 0.72f)
+        LocationMiniTag(label = destLabel, highlighted = eased >= 0.72f, isDark = isDark)
     }
 }
 
@@ -408,8 +493,10 @@ private fun BotCombatPulseStrip(
     zombieDelta: Int,
     progress: Float,
     strings: DowStrings,
+    isDark: Boolean,
 ) {
     val strikeFlash = sin((progress * 1.4f).coerceIn(0f, 1f) * PI.toFloat())
+    val badgeInk = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF6B1019)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -417,11 +504,11 @@ private fun BotCombatPulseStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LocationMiniTag(label = locationLabel(locationId, strings), highlighted = true)
+        LocationMiniTag(label = locationLabel(locationId, strings), highlighted = true, isDark = isDark)
         Spacer(Modifier.weight(1f))
         Surface(
             shape = RoundedCornerShape(8.dp),
-            color = DeadOfWinterPalette.BiohazardCrimson.copy(alpha = 0.22f + 0.28f * strikeFlash),
+            color = DeadOfWinterPalette.BiohazardCrimson.copy(alpha = (if (isDark) 0.22f else 0.14f) + 0.24f * strikeFlash),
             border = BorderStroke(1.dp, DeadOfWinterPalette.BiohazardCrimson),
             modifier = Modifier.graphicsLayer {
                 val s = 1f + 0.08f * strikeFlash
@@ -435,7 +522,7 @@ private fun BotCombatPulseStrip(
                     "${strings.digit(zombieDelta.coerceAtMost(-1))} زامبی نابود شد",
                 ),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                color = DeadOfWinterPalette.SnowdriftPaper,
+                color = badgeInk,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
@@ -448,8 +535,10 @@ private fun BotZombieArrivalStrip(
     zombieDelta: Int,
     progress: Float,
     strings: DowStrings,
+    isDark: Boolean,
 ) {
     val pulse = sin((progress * 2f).coerceIn(0f, 1f) * PI.toFloat())
+    val badgeInk = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF6B1019)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -457,11 +546,11 @@ private fun BotZombieArrivalStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LocationMiniTag(label = locationLabel(locationId, strings), highlighted = true)
+        LocationMiniTag(label = locationLabel(locationId, strings), highlighted = true, isDark = isDark)
         Spacer(Modifier.weight(1f))
         Surface(
             shape = RoundedCornerShape(8.dp),
-            color = DeadOfWinterPalette.BiohazardCrimson.copy(alpha = 0.28f + 0.26f * pulse),
+            color = DeadOfWinterPalette.BiohazardCrimson.copy(alpha = (if (isDark) 0.28f else 0.14f) + 0.22f * pulse),
             border = BorderStroke(1.dp, DeadOfWinterPalette.BiohazardCrimson),
         ) {
             Row(
@@ -472,7 +561,7 @@ private fun BotZombieArrivalStrip(
                 Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = null,
-                    tint = BurnishedGoldBright,
+                    tint = if (isDark) BurnishedGoldBright else DeadOfWinterPalette.BiohazardCrimson,
                     modifier = Modifier.size(13.dp),
                 )
                 Text(
@@ -481,7 +570,7 @@ private fun BotZombieArrivalStrip(
                         "+${strings.digit(zombieDelta)} زامبی اضافه شد",
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                    color = DeadOfWinterPalette.SnowdriftPaper,
+                    color = badgeInk,
                 )
             }
         }
@@ -489,23 +578,105 @@ private fun BotZombieArrivalStrip(
 }
 
 @Composable
-private fun LocationMiniTag(label: String, highlighted: Boolean) {
+private fun BotActionBadgeStrip(
+    kind: DowBotActionKind,
+    locationId: String?,
+    cardsDelta: Int,
+    barricadeDelta: Int,
+    accent: Color,
+    progress: Float,
+    strings: DowStrings,
+    isDark: Boolean,
+) {
+    val shimmer = sin((progress * 1.5f).coerceIn(0f, 1f) * PI.toFloat())
+    val badgeText = when (kind) {
+        DowBotActionKind.SEARCH -> strings.t("Scavenged Supplies", "تدارکات یافت شد")
+        DowBotActionKind.BARRICADE -> strings.t(
+            "+${strings.digit(barricadeDelta.coerceAtLeast(1))} Barricade",
+            "+${strings.digit(barricadeDelta.coerceAtLeast(1))} سنگر",
+        )
+        DowBotActionKind.CLEAN_WASTE -> strings.t("Waste Cleared", "زباله پاکسازی شد")
+        DowBotActionKind.ADD_TO_CRISIS -> strings.t(
+            "+${strings.digit(cardsDelta.coerceAtLeast(1))} Sealed Crisis",
+            "+${strings.digit(cardsDelta.coerceAtLeast(1))} کارت بحران",
+        )
+        DowBotActionKind.PLAY_ITEM -> strings.t("Item Played", "کالا استفاده شد")
+        DowBotActionKind.USE_ABILITY -> strings.t("Ability Activated", "مهارت فعال شد")
+        else -> return
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        LocationMiniTag(label = locationLabel(locationId, strings), highlighted = true, isDark = isDark)
+        Spacer(Modifier.weight(1f))
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = accent.copy(alpha = (if (isDark) 0.18f else 0.12f) + 0.16f * shimmer),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.85f)),
+            modifier = Modifier.graphicsLayer {
+                val s = 1f + 0.04f * shimmer
+                scaleX = s
+                scaleY = s
+            },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = beatIcon(kind),
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF102231),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationMiniTag(label: String, highlighted: Boolean, isDark: Boolean) {
+    val goldAccent = if (isDark) BurnishedGoldBright else BurnishedGold
     Surface(
         shape = RoundedCornerShape(7.dp),
         color = if (highlighted) {
-            BurnishedGold.copy(alpha = 0.22f)
-        } else {
+            BurnishedGold.copy(alpha = if (isDark) 0.22f else 0.16f)
+        } else if (isDark) {
             DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.85f)
+        } else {
+            Color(0xFFE3EEF6)
         },
         border = BorderStroke(
             width = 1.dp,
-            color = if (highlighted) BurnishedGoldBright else DeadOfWinterPalette.FrostTableBorder,
+            color = if (highlighted) {
+                goldAccent
+            } else if (isDark) {
+                DeadOfWinterPalette.FrostTableBorder
+            } else {
+                Color(0xFFB3CADB)
+            },
         ),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
-            color = if (highlighted) BurnishedGoldBright else DeadOfWinterPalette.SnowdriftPaper,
+            color = if (highlighted) {
+                if (isDark) BurnishedGoldBright else Color(0xFF6B4C08)
+            } else if (isDark) {
+                DeadOfWinterPalette.SnowdriftPaper
+            } else {
+                Color(0xFF1A3448)
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
@@ -514,26 +685,26 @@ private fun LocationMiniTag(label: String, highlighted: Boolean) {
 }
 
 @Composable
-private fun ExposureOutcomeMiniChip(face: String, strings: DowStrings) {
+private fun ExposureOutcomeMiniChip(face: String, strings: DowStrings, isDark: Boolean) {
     val (label, bg, border) = when (face) {
         DowExposureFace.BLANK.name -> Triple(
             strings.t("Safe", "امن"),
-            ImperialJade.copy(alpha = 0.22f),
+            ImperialJade.copy(alpha = if (isDark) 0.22f else 0.15f),
             ImperialJade,
         )
         DowExposureFace.WOUND.name -> Triple(
             strings.t("Wound", "زخم"),
-            DeadOfWinterPalette.NoiseAmber.copy(alpha = 0.25f),
+            DeadOfWinterPalette.NoiseAmber.copy(alpha = if (isDark) 0.25f else 0.16f),
             DeadOfWinterPalette.NoiseAmber,
         )
         DowExposureFace.FROSTBITE.name -> Triple(
             strings.t("Frost", "سرما"),
-            DeadOfWinterPalette.GlacierIce.copy(alpha = 0.25f),
-            DeadOfWinterPalette.GlacierIce,
+            DeadOfWinterPalette.GlacierIce.copy(alpha = if (isDark) 0.25f else 0.20f),
+            if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF2E6B8A),
         )
         DowExposureFace.BITTEN.name -> Triple(
             strings.t("BITTEN", "گاز!"),
-            DeadOfWinterPalette.BiohazardCrimson.copy(alpha = 0.45f),
+            DeadOfWinterPalette.BiohazardCrimson.copy(alpha = if (isDark) 0.45f else 0.22f),
             DeadOfWinterPalette.BiohazardCrimson,
         )
         else -> return
@@ -546,7 +717,7 @@ private fun ExposureOutcomeMiniChip(face: String, strings: DowStrings) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.5.sp),
-            color = DeadOfWinterPalette.SnowdriftPaper,
+            color = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF102231),
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
         )
     }
@@ -557,10 +728,10 @@ private fun locationLabel(id: String?, strings: DowStrings): String = when {
     else -> DowBoard.locationById(id)?.let { if (strings.isPersian) it.nameFa else it.nameEn } ?: id
 }
 
-private fun beatAccentColor(kind: DowBotActionKind): Color = when (kind) {
-    DowBotActionKind.MOVE -> DeadOfWinterPalette.GlacierIce
+private fun beatAccentColor(kind: DowBotActionKind, isDark: Boolean): Color = when (kind) {
+    DowBotActionKind.MOVE -> if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF256A8A)
     DowBotActionKind.ATTACK_ZOMBIE, DowBotActionKind.ATTACK_BANDIT, DowBotActionKind.ZOMBIE_SPAWN -> DeadOfWinterPalette.BiohazardCrimson
-    DowBotActionKind.SEARCH, DowBotActionKind.PLAY_ITEM, DowBotActionKind.USE_ABILITY -> BurnishedGoldBright
+    DowBotActionKind.SEARCH, DowBotActionKind.PLAY_ITEM, DowBotActionKind.USE_ABILITY -> if (isDark) BurnishedGoldBright else BurnishedGold
     DowBotActionKind.BARRICADE -> DeadOfWinterPalette.BarricadeTimber
     DowBotActionKind.CLEAN_WASTE -> ImperialJade
     DowBotActionKind.ADD_TO_CRISIS -> DeadOfWinterPalette.CrisisHeaderCrimson

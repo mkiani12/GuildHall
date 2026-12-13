@@ -75,8 +75,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.ui.GuildEdgeToEdgeDialog
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -419,7 +417,7 @@ fun MarsTelemetryLogDialog(
 
     // 6. Full Parchment Card Inspector Modal on Card Tap
     inspectedCardSpec?.let { spec ->
-        Dialog(onDismissRequest = { inspectedCardSpec = null }) {
+        GuildEdgeToEdgeDialog(onDismissRequest = { inspectedCardSpec = null }) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -427,6 +425,8 @@ fun MarsTelemetryLogDialog(
                 shadowElevation = 12.dp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 460.dp)
+                    .padding(horizontal = 16.dp)
                     .testTag("mars_log_card_inspector_dialog"),
             ) {
                 Column(

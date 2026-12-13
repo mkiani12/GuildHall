@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.audio.BoardSfx
 import com.example.core.audio.GuildSoundManager
+import com.example.core.missions.MissionEvent
 import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
 import com.example.core.multiplayer.firebase.OnlineActionEnvelope
 import com.example.core.multiplayer.firebase.OnlineRoomSummary
@@ -222,6 +223,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _missionEvents = MutableSharedFlow<DowMissionEvent>(extraBufferCapacity = 32)
     val missionEvents: SharedFlow<DowMissionEvent> = _missionEvents.asSharedFlow()
+
+    private val _dailyMissionEvents = MutableSharedFlow<MissionEvent>(extraBufferCapacity = 32)
+    val dailyMissionEvents: SharedFlow<MissionEvent> = _dailyMissionEvents.asSharedFlow()
 
     private val _matchCompletions = MutableSharedFlow<DowMatchCompletionSummary>(extraBufferCapacity = 8)
     val matchCompletions: SharedFlow<DowMatchCompletionSummary> = _matchCompletions.asSharedFlow()
@@ -633,6 +637,18 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         botBeatJob?.cancel()
         _uiState.update { it.copy(activeBotBeat = null) }
         maybeScheduleBotTurn()
+    }
+
+    private fun scheduleBeatAutoClear(beat: DowBotActionBeat?) {
+        botBeatJob?.cancel()
+        if (beat == null) return
+        botBeatJob = viewModelScope.launch {
+            delay(beat.durationMs.coerceAtLeast(350L))
+            _uiState.update { current ->
+                if (current.activeBotBeat?.id == beat.id) current.copy(activeBotBeat = null) else current
+            }
+            maybeScheduleBotTurn()
+        }
     }
 
     fun advanceColonyPhaseStep() {
@@ -1507,6 +1523,24 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         // feedback, and a blocking overlay would eat their next tap. When a Crossroads auto-
         // opens, the modal is the single lead for that moment, so suppress the pulse too.
         val actedByViewer = sourceAction?.senderId == viewer && next.playerById(viewer)?.isBot != true
+        val stageBeat = if (
+            animationsEnabled &&
+            previous != null &&
+            sourceAction != null &&
+            !actedByViewer &&
+            !next.isOver() &&
+            !(autoCrossroads.changed && next.activeCrossroads != null)
+        ) {
+            DowPacingDirector.extractBotActionBeat(
+                previous = previous,
+                action = sourceAction,
+                outcome = outcome,
+                token = ++focusSequence,
+                allowRemoteHuman = sourceAction.senderId != viewer,
+            )
+        } else {
+            null
+        }
         val focus = if (
             animationsEnabled && next.settings.actionFocusEnabled &&
             sourceAction != null &&
@@ -1522,6 +1556,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             null
         }
+        val effectiveBotNotice = if (stageBeat != null) null else botNotice
         _uiState.update {
             it.copy(
                 gameState = next,
@@ -1536,13 +1571,19 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 abilityDicePickerIndices = emptyList(),
                 lastRolls = outcome.rolls,
                 searchReveal = outcome.searchCards,
+                activeBotBeat = when {
+                    next.isOver() || !animationsEnabled -> null
+                    stageBeat != null -> stageBeat
+                    sourceAction != null -> null
+                    else -> it.activeBotBeat
+                },
                 actionFocus = if (sourceAction != null) focus else it.actionFocus,
-                botActionNotices = if (botNotice != null) {
-                    (it.botActionNotices + botNotice).takeLast(6)
+                botActionNotices = if (effectiveBotNotice != null) {
+                    (it.botActionNotices + effectiveBotNotice).takeLast(6)
                 } else {
                     it.botActionNotices
                 },
-                botActionNoticeBeatsMs = if (botNotice != null) {
+                botActionNoticeBeatsMs = if (effectiveBotNotice != null) {
                     (it.botActionNoticeBeatsMs + botBeatMs).takeLast(6)
                 } else {
                     it.botActionNoticeBeatsMs
@@ -1582,6 +1623,28 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 isBotThinking = false,
                 selectedSurvivorId = it.selectedSurvivorId?.takeIf { id -> next.players.any { p -> p.survivors.any { s -> s.instanceId == id } } },
             )
+        }
+        if (stageBeat != null) {
+            scheduleBeatAutoClear(stageBeat)
+        } else if (sourceAction != null) {
+            botBeatJob?.cancel()
+        }
+        if (actedByViewer) {
+            when (sourceAction.actionType) {
+                DowActionTypes.ATTACK_ZOMBIE -> {
+                    val prevZombies = previous?.let(DowActionFeedback::totalZombies) ?: 0
+                    val nextZombies = DowActionFeedback.totalZombies(next)
+                    val killed = (prevZombies - nextZombies).coerceAtLeast(1)
+                    _dailyMissionEvents.tryEmit(MissionEvent.DowZombiesEliminated(count = killed))
+                }
+                DowActionTypes.SEARCH, DowActionTypes.RESOLVE_SEARCH, DowActionTypes.REPEAT_SEARCH -> {
+                    _dailyMissionEvents.tryEmit(MissionEvent.DowSuppliesScavenged(count = 1))
+                }
+                DowActionTypes.ADD_TO_CRISIS -> {
+                    val added = sourceAction.cardIds.size.coerceAtLeast(1)
+                    _dailyMissionEvents.tryEmit(MissionEvent.DowCrisisContributed(count = added))
+                }
+            }
         }
         outcome.rolls.forEach { roll ->
             if (roll.face == DowExposureFace.BITTEN.name) playSfx(BoardSfx.TRADE_REJECTED)
@@ -2008,11 +2071,26 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                         val newCrisisRevealed = decoded.currentCrisisId != null && !decoded.isOver() &&
                             (current == null || decoded.round > current.round || decoded.currentCrisisId != current.currentCrisisId)
                         val nearbyMoraleAlert = DowColonyFlowEngine.detectMoraleTargetAlert(current, decoded, _uiState.value.localPlayerId)
+                        val nearbyRemoteBeat = if (current != null && _uiState.value.animationsEnabled && !decoded.isOver()) {
+                            DowPacingDirector.extractRemoteStateBeat(
+                                previous = current,
+                                next = decoded,
+                                localPlayerId = _uiState.value.localPlayerId,
+                                token = ++focusSequence,
+                            )
+                        } else {
+                            null
+                        }
                         _uiState.update {
                             it.copy(
                                 gameState = decoded,
                                 viewingPlayerId = it.localPlayerId,
                                 privacyCurtainForPlayerId = null,
+                                activeBotBeat = when {
+                                    decoded.isOver() || !it.animationsEnabled -> null
+                                    nearbyRemoteBeat != null -> nearbyRemoteBeat
+                                    else -> it.activeBotBeat
+                                },
                                 crisisBoardOverlayRound = when {
                                     decoded.isOver() -> null
                                     newCrisisRevealed -> decoded.round
@@ -2025,6 +2103,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                                 },
                                 isBotThinking = false,
                             )
+                        }
+                        if (nearbyRemoteBeat != null) {
+                            scheduleBeatAutoClear(nearbyRemoteBeat)
                         }
                         if (current != null) {
                             DowActionFeedback.sfxFor(current, decoded, null, DowActionOutcome(decoded)).forEach(::playSfx)
@@ -2235,11 +2316,26 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val newOnlineCrisisRevealed = decoded.currentCrisisId != null && !decoded.isOver() &&
             (current == null || decoded.round > current.round || decoded.currentCrisisId != current.currentCrisisId)
         val onlineMoraleAlert = DowColonyFlowEngine.detectMoraleTargetAlert(current, decoded, uid)
+        val onlineRemoteBeat = if (current != null && _uiState.value.animationsEnabled && !decoded.isOver()) {
+            DowPacingDirector.extractRemoteStateBeat(
+                previous = current,
+                next = decoded,
+                localPlayerId = uid,
+                token = ++focusSequence,
+            )
+        } else {
+            null
+        }
         _uiState.update {
             it.copy(
                 gameState = decoded,
                 viewingPlayerId = uid,
                 privacyCurtainForPlayerId = null,
+                activeBotBeat = when {
+                    decoded.isOver() || !it.animationsEnabled -> null
+                    onlineRemoteBeat != null -> onlineRemoteBeat
+                    else -> it.activeBotBeat
+                },
                 crisisBoardOverlayRound = when {
                     decoded.isOver() -> null
                     newOnlineCrisisRevealed -> decoded.round
@@ -2252,6 +2348,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 },
                 isBotThinking = false,
             )
+        }
+        if (onlineRemoteBeat != null) {
+            scheduleBeatAutoClear(onlineRemoteBeat)
         }
         if (current != null) {
             DowActionFeedback.sfxFor(current, decoded, null, DowActionOutcome(decoded)).forEach(::playSfx)

@@ -28,6 +28,11 @@ enum class MissionObjectiveType {
     MARS_PLAY_PROJECTS,
     MARS_RAISE_TERRAFORM,
     MARS_CLAIM_MILESTONE,
+    DOW_ELIMINATE_ZOMBIES,
+    DOW_SCAVENGE_SUPPLIES,
+    DOW_CONTRIBUTE_CRISIS,
+    SHELEM_WIN_TRICKS,
+    SHELEM_FULFILL_CONTRACT,
 }
 
 data class DailyMissionTemplate(
@@ -175,6 +180,31 @@ sealed interface MissionEvent {
     data class MarsMilestoneClaimed(
         val count: Int = 1,
         override val gameId: String = GameCatalog.MARS_ID,
+    ) : MissionEvent
+
+    data class DowZombiesEliminated(
+        val count: Int = 1,
+        override val gameId: String = GameCatalog.DEAD_OF_WINTER_ID,
+    ) : MissionEvent
+
+    data class DowSuppliesScavenged(
+        val count: Int = 1,
+        override val gameId: String = GameCatalog.DEAD_OF_WINTER_ID,
+    ) : MissionEvent
+
+    data class DowCrisisContributed(
+        val count: Int = 1,
+        override val gameId: String = GameCatalog.DEAD_OF_WINTER_ID,
+    ) : MissionEvent
+
+    data class ShelemTricksWon(
+        val count: Int = 1,
+        override val gameId: String = GameCatalog.SHELEM_ID,
+    ) : MissionEvent
+
+    data class ShelemContractFulfilled(
+        val count: Int = 1,
+        override val gameId: String = GameCatalog.SHELEM_ID,
     ) : MissionEvent
 }
 
@@ -499,6 +529,130 @@ object DailyMissionCatalog {
             titleFa = "معمار مریخ",
             descEn = "Win 1 match of Terraforming Mars (Multiplayer or 14-Gen Solo).",
             descFa = "در ۱ مسابقه زمینی‌سازی مریخ (چندنفره یا تک‌نفره ۱۴ نسلی) پیروز شوید.",
+        ),
+
+        // DEAD OF WINTER DAILY MISSIONS
+        DailyMissionTemplate(
+            id = "dow_eliminate_4_zombies",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+            objectiveType = MissionObjectiveType.DOW_ELIMINATE_ZOMBIES,
+            difficulty = MissionDifficulty.EASY,
+            target = 4,
+            coinReward = 65,
+            titleEn = "Perimeter Sweeper",
+            titleFa = "پاکساز حصار کلنی",
+            descEn = "Eliminate 4 zombies across your Dead of Winter turns.",
+            descFa = "۴ زامبی را در نوبت‌های خود در زمستان مرگبار نابود کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "dow_scavenge_4_supplies",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+            objectiveType = MissionObjectiveType.DOW_SCAVENGE_SUPPLIES,
+            difficulty = MissionDifficulty.EASY,
+            target = 4,
+            coinReward = 60,
+            titleEn = "Frostbite Scavenger",
+            titleFa = "جستجوگر یخبندان",
+            descEn = "Complete 4 location searches in Dead of Winter.",
+            descFa = "۴ بار مکان‌های بیرونی را در زمستان مرگبار جستجو کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "dow_contribute_3_crisis",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+            objectiveType = MissionObjectiveType.DOW_CONTRIBUTE_CRISIS,
+            difficulty = MissionDifficulty.MEDIUM,
+            target = 3,
+            coinReward = 100,
+            titleEn = "Colony Quartermaster",
+            titleFa = "تدارکاتچی کلنی",
+            descEn = "Contribute 3 supply cards to active Crisis objectives.",
+            descFa = "۳ کارت تدارکات به بحران‌های فعال کلنی اضافه کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "dow_play_1_match",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+            objectiveType = MissionObjectiveType.PLAY_MATCH,
+            difficulty = MissionDifficulty.MEDIUM,
+            target = 1,
+            coinReward = 115,
+            titleEn = "Winter Watch",
+            titleFa = "نگهبان زمستان",
+            descEn = "Finish 1 full match of Dead of Winter.",
+            descFa = "۱ مسابقه کامل زمستان مرگبار را به پایان برسانید.",
+        ),
+        DailyMissionTemplate(
+            id = "dow_win_1_match",
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+            objectiveType = MissionObjectiveType.WIN_MATCH,
+            difficulty = MissionDifficulty.EPIC,
+            target = 1,
+            coinReward = 175,
+            titleEn = "Colony Survivor",
+            titleFa = "بازمانده کلنی",
+            descEn = "Achieve your objective and win 1 match of Dead of Winter.",
+            descFa = "هدف خود را محقق کرده و ۱ مسابقه زمستان مرگبار را ببرید.",
+        ),
+
+        // SHELEM DAILY MISSIONS
+        DailyMissionTemplate(
+            id = "shelem_win_6_tricks",
+            gameId = GameCatalog.SHELEM_ID,
+            objectiveType = MissionObjectiveType.SHELEM_WIN_TRICKS,
+            difficulty = MissionDifficulty.EASY,
+            target = 6,
+            coinReward = 60,
+            titleEn = "Trick Collector",
+            titleFa = "دست‌جمع‌کن",
+            descEn = "Win 6 tricks at the Shelem card table.",
+            descFa = "۶ دست را در میز بازی شلم ببرید.",
+        ),
+        DailyMissionTemplate(
+            id = "shelem_play_1_match",
+            gameId = GameCatalog.SHELEM_ID,
+            objectiveType = MissionObjectiveType.PLAY_MATCH,
+            difficulty = MissionDifficulty.EASY,
+            target = 1,
+            coinReward = 70,
+            titleEn = "Card Parlor Regular",
+            titleFa = "یار همیشگی میز شلم",
+            descEn = "Complete 1 full match of Shelem.",
+            descFa = "۱ مسابقه کامل شلم را به پایان برسانید.",
+        ),
+        DailyMissionTemplate(
+            id = "shelem_fulfill_2_contracts",
+            gameId = GameCatalog.SHELEM_ID,
+            objectiveType = MissionObjectiveType.SHELEM_FULFILL_CONTRACT,
+            difficulty = MissionDifficulty.MEDIUM,
+            target = 2,
+            coinReward = 105,
+            titleEn = "Bold Bidder",
+            titleFa = "خواننده جسور",
+            descEn = "Make your bid contract 2 times as declarer in Shelem.",
+            descFa = "۲ بار خوانش خود را در شلم با موفقیت کامل کنید.",
+        ),
+        DailyMissionTemplate(
+            id = "shelem_fulfill_4_contracts",
+            gameId = GameCatalog.SHELEM_ID,
+            objectiveType = MissionObjectiveType.SHELEM_FULFILL_CONTRACT,
+            difficulty = MissionDifficulty.EPIC,
+            target = 4,
+            coinReward = 155,
+            titleEn = "Master of the Contract",
+            titleFa = "استاد خوانش",
+            descEn = "Fulfill 4 declared contracts across your Shelem hands.",
+            descFa = "۴ قرارداد خوانش را در دست‌های شلم با موفقیت به سرانجام برسانید.",
+        ),
+        DailyMissionTemplate(
+            id = "shelem_win_1_match",
+            gameId = GameCatalog.SHELEM_ID,
+            objectiveType = MissionObjectiveType.WIN_MATCH,
+            difficulty = MissionDifficulty.EPIC,
+            target = 1,
+            coinReward = 170,
+            titleEn = "Shelem Sovereign",
+            titleFa = "سلطان شلم",
+            descEn = "Win 1 match of Shelem (3P, 4P Partnership, or 5P).",
+            descFa = "۱ مسابقه شلم (۳ نفره، ۴ نفره تیمی یا ۵ نفره) را ببرید.",
         ),
     )
 
@@ -918,6 +1072,26 @@ object DailyMissionManager {
         }
         MissionObjectiveType.MARS_CLAIM_MILESTONE -> when (event) {
             is MissionEvent.MarsMilestoneClaimed -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.DOW_ELIMINATE_ZOMBIES -> when (event) {
+            is MissionEvent.DowZombiesEliminated -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.DOW_SCAVENGE_SUPPLIES -> when (event) {
+            is MissionEvent.DowSuppliesScavenged -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.DOW_CONTRIBUTE_CRISIS -> when (event) {
+            is MissionEvent.DowCrisisContributed -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.SHELEM_WIN_TRICKS -> when (event) {
+            is MissionEvent.ShelemTricksWon -> event.count.coerceAtLeast(0)
+            else -> 0
+        }
+        MissionObjectiveType.SHELEM_FULFILL_CONTRACT -> when (event) {
+            is MissionEvent.ShelemContractFulfilled -> event.count.coerceAtLeast(0)
             else -> 0
         }
     }

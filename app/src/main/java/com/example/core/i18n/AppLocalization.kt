@@ -535,12 +535,30 @@ interface AppStrings {
     fun matchHistorySubtext(gameId: String, completedBusinesses: Int): String = when (gameId) {
         GameCatalog.RISK_ID -> "${digits(completedBusinesses)} $matchMetricTerritoriesSuffix"
         GameCatalog.MARS_ID -> "TR ${digits(completedBusinesses)}"
+        GameCatalog.DEAD_OF_WINTER_ID -> if (isPersian) {
+            "${digits(completedBusinesses)} زامبی"
+        } else {
+            "${digits(completedBusinesses)} zombies"
+        }
+        GameCatalog.SHELEM_ID -> if (isPersian) "میز شلم" else "Shelem Table"
+        GameCatalog.HOKM_ID -> if (isPersian) "میز حکم" else "Hokm Table"
+        GameCatalog.HEARTS_ID -> if (isPersian) "میز هارتس" else "Hearts Table"
+        GameCatalog.HAFT_KHABIS_ID -> if (isPersian) "میز هفت خبیث" else "Haft Khabis"
         else -> "${digits(completedBusinesses)} $completedShopsUnit"
     }
 
     fun matchHistoryScoreHeadline(gameId: String, completedBusinesses: Int, finalCash: Int): String = when (gameId) {
         GameCatalog.RISK_ID -> "${digits(completedBusinesses)} $matchMetricTerritoriesSuffix"
         GameCatalog.MARS_ID -> "${digits(finalCash / 1000)} $matchMetricVpSuffix"
+        GameCatalog.DEAD_OF_WINTER_ID,
+        GameCatalog.SHELEM_ID,
+        GameCatalog.HOKM_ID,
+        GameCatalog.HEARTS_ID,
+        GameCatalog.HAFT_KHABIS_ID -> if (isPersian) {
+            "${digits(finalCash)} امتیاز"
+        } else {
+            "${digits(finalCash)} pts"
+        }
         else -> formatUsd(finalCash)
     }
 
