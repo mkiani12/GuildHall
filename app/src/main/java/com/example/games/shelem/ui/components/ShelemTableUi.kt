@@ -896,10 +896,10 @@ private fun ShelemLiveTugBar(
             placements.forEach { placed ->
                 val marker = placed.marker
                 val x = placed.xPx
-                // The tick reaches down to its own label lane, so two close
-                // numbers stay visibly tied to their exact table value.
-                val endY = (barHeightPx + labelLaneHeightPx * (placed.lane + 1))
-                    .coerceAtMost(size.height)
+                // Keep the tick inside the track: the label below is centred on
+                // the same x, so the number stays tied to its exact table value
+                // without the vertical line striking through its digits.
+                val endY = barHeightPx
                 drawLine(
                     color = marker.color.copy(alpha = 0.95f),
                     start = Offset(x, 0f),
