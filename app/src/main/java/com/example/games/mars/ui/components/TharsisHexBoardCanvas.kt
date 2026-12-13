@@ -406,13 +406,17 @@ fun TharsisHexBoardCanvas(
         OrbitalMoonDock(
             phobosHex = phobosHex,
             ganymedeHex = ganymedeHex,
+            stanfordHex = stanfordHex,
             players = players,
             validHighlightHexIds = validHighlightHexIds,
             selectedHexId = selectedHexId,
             isPersian = isPersian,
             beaconPulse = beaconPulse,
             orbitSpin = orbitSpin,
-            onHexTapped = onHexTapped,
+            onHexTapped = { hex ->
+                haptics.cardTap()
+                onHexTapped(hex)
+            },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(8.dp)
@@ -756,6 +760,7 @@ private val ORBITAL_STAR_FIELD = listOf(
 private fun OrbitalMoonDock(
     phobosHex: MarsHexSpace?,
     ganymedeHex: MarsHexSpace?,
+    stanfordHex: MarsHexSpace? = null,
     players: List<MarsPlayerState>,
     validHighlightHexIds: Set<String>,
     selectedHexId: String?,
@@ -765,7 +770,7 @@ private fun OrbitalMoonDock(
     onHexTapped: (MarsHexSpace) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (phobosHex == null && ganymedeHex == null) return
+    if (phobosHex == null && ganymedeHex == null && stanfordHex == null) return
 
     BoxWithConstraints(modifier = modifier) {
         val shortBoard = maxHeight < 240.dp
@@ -821,6 +826,21 @@ private fun OrbitalMoonDock(
                         modifier = Modifier.testTag("mars_orbital_moon_ganymede"),
                     )
                 }
+            }
+            // Stanford remains a docked orbital platform rather than a moon medallion.
+            stanfordHex?.let { stanford ->
+                OrbitalPlatformChip(
+                    label = if (isPersian) "استنفورد" else "STANFORD",
+                    ownerColor = stanford.ownerId
+                        ?.let { id -> players.firstOrNull { it.id == id } }
+                        ?.let { Color(it.colorHex) },
+                    highlighted = stanford.id in validHighlightHexIds,
+                    selected = stanford.id == selectedHexId,
+                    onClick = { onHexTapped(stanford) },
+                    modifier = Modifier
+                        .width(dockWidth)
+                        .testTag("mars_orbital_chip_stanford"),
+                )
             }
         }
     }
@@ -889,6 +909,61 @@ private fun OrbitalDockHeader(
                         listOf(MarsTokens.CopperBright.copy(alpha = 0.55f), MarsTokens.CopperPrimary.copy(alpha = 0.18f), Color.Transparent)
                     },
                 ),
+            )
+        }
+    }
+}
+
+/**
+ * Compact owner-tinted chip for orbital platforms that have no moon artwork (Stanford).
+ */
+@Composable
+private fun OrbitalPlatformChip(
+    label: String,
+    ownerColor: Color?,
+    highlighted: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = LocalIsDarkTheme.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = when {
+            ownerColor != null -> ownerColor.copy(alpha = if (isDark) 0.34f else 0.22f)
+            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+        },
+        border = BorderStroke(
+            width = if (highlighted || selected) 2.dp else 1.1.dp,
+            color = when {
+                highlighted || selected -> MarsTokens.CopperBright
+                ownerColor != null -> ownerColor
+                else -> MarsTokens.CopperPrimary.copy(alpha = 0.7f)
+            },
+        ),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(ownerColor ?: MarsTokens.DustMuted.copy(alpha = 0.45f))
+                    .border(0.7.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp)),
+            )
+            Text(
+                text = label,
+                fontFamily = MarsTokens.telemetryMonoFont(),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
