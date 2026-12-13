@@ -18,6 +18,7 @@ android {
     targetSdk = 36
     versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
     versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    manifestPlaceholders["appLabel"] = "@string/app_name"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -55,6 +56,16 @@ android {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
+    }
+    // Side-by-side install used to test the Mars orbital-moon build on a phone without replacing
+    // the user's existing GuildHall installation.
+    create("moontest") {
+      initWith(getByName("debug"))
+      applicationIdSuffix = ".guildhallmoons"
+      versionNameSuffix = "-moons"
+      manifestPlaceholders["appLabel"] = "guildhall-moons"
+      signingConfig = signingConfigs.getByName("debugConfig")
+      matchingFallbacks += listOf("debug")
     }
   }
   compileOptions {
