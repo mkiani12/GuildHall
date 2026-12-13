@@ -1476,7 +1476,7 @@ fun ShelemRoundTableStage(
                         }
                     }
                     val highest = state.bidding?.highestBid ?: 0
-                    val highestName = state.bidding?.highestBidderSeat?.let { state.playerAt(it)?.name }
+                    val highestName = state.bidding?.highestBidderSeat?.let { state.playerAt(it)?.name }?.let(strings::seatName)
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = if (highest > 0) ShelemPalette.BidLeaderBg else ShelemPalette.HudPillDark,
@@ -1547,7 +1547,7 @@ fun ShelemRoundTableStage(
                 }
                 val leadSuit = displayedTrick?.leadSuit
                 val winnerName = if (heldCompletedTrick != null && winnerSeat != null) {
-                    state.playerAt(winnerSeat)?.name
+                    state.playerAt(winnerSeat)?.name?.let(strings::seatName)
                 } else {
                     null
                 }
@@ -1597,7 +1597,7 @@ fun ShelemRoundTableStage(
                 }
             } else {
                 // Idle / awaiting next lead prompt centered cleanly on the felt
-                val activeName = state.playerAt(state.currentSeat)?.name.orEmpty()
+                val activeName = state.playerAt(state.currentSeat)?.name?.let(strings::seatName).orEmpty()
                 val hokmOpening = state.phase == ShelemPhase.PLAYING && state.firstLeadPending && state.trumpSuit != null
                 val firstLeadDeclaresHokm = state.phase == ShelemPhase.PLAYING &&
                     state.firstLeadPending && state.trumpSuit == null
@@ -2053,7 +2053,7 @@ private fun ShelemTableSeatNode(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = player.name,
+                            text = strings.seatName(player.name),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = if (compact) 9.sp else 9.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -2114,7 +2114,7 @@ private fun ShelemTableSeatNode(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = player.name,
+                                text = strings.seatName(player.name),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = if (compact) 9.5.sp else 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -2439,7 +2439,7 @@ fun ShelemFloatingActionDock(
                     val submitEnabled = ShelemBiddingRules.canSubmit(bidDraft, state.rules, bidding, seat, canBidNow)
                     val passEnabled = ShelemBiddingRules.passEnabled(bidding, seat, canBidNow)
                     if (!canBidNow) {
-                        val activeName = state.playerAt(bidding?.currentSeat)?.name.orEmpty()
+                        val activeName = state.playerAt(bidding?.currentSeat)?.name?.let(strings::seatName).orEmpty()
                         Text(
                             text = if (viewerPassed) {
                                 if (strings.isPersian) "شما این حراج را پاس کردید" else "You passed this auction"
@@ -2597,7 +2597,7 @@ fun ShelemFloatingActionDock(
                 ShelemPhase.PARTNER_SELECTION -> {
                     val ps = state.partnerState
                     if (!canAct || ps == null) {
-                        val declarerName = state.declarer?.name.orEmpty()
+                        val declarerName = state.declarer?.name?.let(strings::seatName).orEmpty()
                         Text(
                             text = if (strings.isPersian) "$declarerName در حال انتخاب شریک ۵نفره…" else "$declarerName is choosing a 5-player partner…",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -2654,7 +2654,7 @@ fun ShelemFloatingActionDock(
                                         }
                                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                             Text(
-                                                text = candidate.name,
+                                                text = strings.seatName(candidate.name),
                                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = IvoryCardSurface,
                                             )
@@ -2701,9 +2701,9 @@ fun ShelemFloatingActionDock(
                 }
 
                 ShelemPhase.PARTNER_RESPONSE -> {
-                    val declarerName = state.declarer?.name.orEmpty()
+                    val declarerName = state.declarer?.name?.let(strings::seatName).orEmpty()
                     if (!canAct) {
-                        val candidateName = state.playerAt(state.partnerState?.pendingCandidateSeat)?.name.orEmpty()
+                        val candidateName = state.playerAt(state.partnerState?.pendingCandidateSeat)?.name?.let(strings::seatName).orEmpty()
                         Text(
                             text = if (strings.isPersian) "در انتظار پاسخ $candidateName به دعوت شراکت…" else "Waiting for $candidateName to answer partner invite…",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -2768,7 +2768,7 @@ fun ShelemFloatingActionDock(
                     val needed = state.rules.widowSize
                     val ready = selectedBuryIds.size == needed
                     if (!canAct) {
-                        val declarerName = state.declarer?.name.orEmpty()
+                        val declarerName = state.declarer?.name?.let(strings::seatName).orEmpty()
                         Text(
                             text = if (strings.isPersian) "$declarerName در حال دفن ${strings.digits(needed)} کارت زمین…" else "$declarerName is burying $needed widow cards…",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -2840,7 +2840,7 @@ fun ShelemFloatingActionDock(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     } else if (!canAct) {
-                        val declarerName = state.declarer?.name.orEmpty()
+                        val declarerName = state.declarer?.name?.let(strings::seatName).orEmpty()
                         Text(
                             text = if (strings.isPersian) "$declarerName در حال اعلام خال حکم…" else "$declarerName is declaring Hokm…",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),

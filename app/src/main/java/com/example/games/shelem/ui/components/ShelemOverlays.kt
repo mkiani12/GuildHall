@@ -210,8 +210,8 @@ fun ShelemHandSummaryDialog(
     onDealNextHand: () -> Unit,
 ) {
     val haptics = rememberBoardHaptics()
-    val declarerName = state.playerAt(summary.declarerSeat)?.name.orEmpty()
-    val partnerName = summary.partnerSeat?.let { state.playerAt(it)?.name }
+    val declarerName = state.playerAt(summary.declarerSeat)?.name?.let(strings::seatName).orEmpty()
+    val partnerName = summary.partnerSeat?.let { state.playerAt(it)?.name }?.let(strings::seatName)
     val outcomeBadge = when {
         summary.slam && summary.contractMade -> if (strings.isPersian) "شلم کبیر موفق!" else "GRAND SHELEM MADE!"
         summary.contractMade -> if (strings.isPersian) "تعهد با موفقیت تکمیل شد" else "Contract Fulfilled"
@@ -413,7 +413,7 @@ fun ShelemHandSummaryDialog(
                                 size = 28.dp,
                             )
                             Text(
-                                text = player.name,
+                                text = strings.seatName(player.name),
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
@@ -549,11 +549,11 @@ fun ShelemMatchOverDialog(
 ) {
     val haptics = rememberBoardHaptics()
     val winnerTitle = if (state.usesIndividualScores()) {
-        val winner = state.winnerSeat?.let { state.playerAt(it) }
-        if (strings.isPersian) "قهرمان میز: ${winner?.name.orEmpty()}" else "Champion: ${winner?.name.orEmpty()}"
+        val winnerName = state.winnerSeat?.let { state.playerAt(it)?.name }?.let(strings::seatName).orEmpty()
+        if (strings.isPersian) "قهرمان میز: $winnerName" else "Champion: $winnerName"
     } else {
         val team = state.winnerTeam ?: 0
-        val names = state.players.filter { it.teamId == team }.joinToString(" & ") { it.name }
+        val names = state.players.filter { it.teamId == team }.joinToString(" & ") { strings.seatName(it.name) }
         if (strings.isPersian) "تیم برنده: $names" else "Winning Team: $names"
     }
 
@@ -619,7 +619,7 @@ fun ShelemMatchOverDialog(
                             isActive = idx == 0,
                         )
                         Text(
-                            text = player.name,
+                            text = strings.seatName(player.name),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.weight(1f),
                         )
@@ -648,7 +648,7 @@ fun ShelemMatchOverDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = members.joinToString(" & ") { it.name },
+                                    text = members.joinToString(" & ") { strings.seatName(it.name) },
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 )
                                 Text(
@@ -876,7 +876,7 @@ fun ShelemScoreboardDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(player.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+                                Text(strings.seatName(player.name), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
                                 if (seatFrozen) {
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
@@ -919,7 +919,7 @@ fun ShelemScoreboardDialog(
                 }
             } else {
                 listOf(0, 1).forEach { teamId ->
-                    val members = state.players.filter { it.teamId == teamId }.joinToString(" & ") { it.name }
+                    val members = state.players.filter { it.teamId == teamId }.joinToString(" & ") { strings.seatName(it.name) }
                     val teamFrozen = state.isTeamFrozen(teamId)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -1123,9 +1123,9 @@ private fun ShelemPastRoundsLedgerContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         rounds.asReversed().forEach { summary ->
-            val declarerName = state.playerAt(summary.declarerSeat)?.name
+            val declarerName = state.playerAt(summary.declarerSeat)?.name?.let(strings::seatName)
                 ?: if (strings.isPersian) "صندلی ${strings.digits(summary.declarerSeat + 1)}" else "Seat ${summary.declarerSeat + 1}"
-            val partnerName = summary.partnerSeat?.let { state.playerAt(it)?.name }
+            val partnerName = summary.partnerSeat?.let { state.playerAt(it)?.name }?.let(strings::seatName)
             val declaringTeam = summary.declaringTeam
             val defendingTeam = 1 - declaringTeam
             val declEarned = summary.teamEarnedPoints.getOrElse(declaringTeam) { 0 }
@@ -1280,7 +1280,7 @@ private fun ShelemPastRoundsLedgerContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = player.name + if (wasFrozen) (if (strings.isPersian) " ❄" else " (Frozen)") else "",
+                                        text = strings.seatName(player.name) + if (wasFrozen) (if (strings.isPersian) " ❄" else " (Frozen)") else "",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -1303,7 +1303,7 @@ private fun ShelemPastRoundsLedgerContent(
                             }
                         } else {
                             listOf(0, 1).forEach { teamId ->
-                                val members = state.players.filter { it.teamId == teamId }.joinToString(" & ") { it.name }
+                                val members = state.players.filter { it.teamId == teamId }.joinToString(" & ") { strings.seatName(it.name) }
                                 val delta = summary.teamScoreDelta.getOrElse(teamId) { 0 }
                                 val total = summary.cumulativeScores.getOrElse(teamId) { 0 }
                                 val sign = if (delta > 0) "+" else ""
@@ -1357,7 +1357,7 @@ fun ShelemLastTrickDialog(
     onDismiss: () -> Unit,
     viewerSeat: Int = 0,
 ) {
-    val winnerName = state.playerAt(lastTrick.winnerSeat)?.name.orEmpty()
+    val winnerName = state.playerAt(lastTrick.winnerSeat)?.name?.let(strings::seatName).orEmpty()
     ShelemModalDialogFrame(
         title = if (strings.isPersian) "دست قبلی (#${strings.digits(lastTrick.index + 1)})" else "Last Trick (#${lastTrick.index + 1})",
         subtitle = if (strings.isPersian) "برنده: $winnerName · +${strings.digits(lastTrick.points)} امتیاز" else "Won by $winnerName · +${lastTrick.points} pts",
@@ -1676,8 +1676,9 @@ fun ShelemPrivacyHandoverOverlay(
                     size = 64.dp,
                     isActive = true,
                 )
+                val displayPlayerName = strings.seatName(player.name)
                 Text(
-                    text = if (strings.isPersian) "دستگاه را به ${player.name} بدهید" else "Pass Device to ${player.name}",
+                    text = if (strings.isPersian) "دستگاه را به $displayPlayerName بدهید" else "Pass Device to $displayPlayerName",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
                     color = IvoryCardSurface,
                     textAlign = TextAlign.Center,
@@ -1710,7 +1711,7 @@ fun ShelemPrivacyHandoverOverlay(
                     Icon(Icons.Default.Visibility, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (strings.isPersian) "نمایش کارت‌های ${player.name}" else "Reveal ${player.name}'s Hand",
+                        text = if (strings.isPersian) "نمایش کارت‌های $displayPlayerName" else "Reveal $displayPlayerName's Hand",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                     )
                 }
@@ -1818,7 +1819,7 @@ private fun ShelemLastTrickSpatialTable(
             ) {
                 if (!nameBelow) {
                     ShelemLastTrickName(
-                        name = player.name,
+                        name = strings.seatName(player.name),
                         order = playIndex + 1,
                         orderTag = "${tagPrefix}_order_$playIndex",
                         isWinner = isWinner,
@@ -1839,7 +1840,7 @@ private fun ShelemLastTrickSpatialTable(
                 )
                 if (nameBelow) {
                     ShelemLastTrickName(
-                        name = player.name,
+                        name = strings.seatName(player.name),
                         order = playIndex + 1,
                         orderTag = "${tagPrefix}_order_$playIndex",
                         isWinner = isWinner,
@@ -1962,7 +1963,7 @@ private fun ShelemLastTrickContent(
         return
     }
 
-    val winnerName = trick.winnerSeat?.let { state.playerAt(it)?.name }.orEmpty()
+    val winnerName = trick.winnerSeat?.let { state.playerAt(it)?.name }?.let(strings::seatName).orEmpty()
     Column(
         modifier = modifier
             .fillMaxWidth()

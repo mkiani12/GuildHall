@@ -2,6 +2,7 @@ package com.example.games.deadofwinter
 
 import com.example.core.multiplayer.model.GameMode
 import com.example.core.multiplayer.model.LobbySeat
+import com.example.games.deadofwinter.engine.DowColonyPhaseSequence
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.*
 import com.example.games.deadofwinter.viewmodel.DowPresentationGate
@@ -17,21 +18,23 @@ class DowPresentationGateTest {
     ))
 
     @Test fun humanVoteStopsBotsEvenInFastMode() {
-        val ui = ui().copy(cinematicEnabled = false)
+        val ui = ui().copy(animationsEnabled = false)
+        val state = requireNotNull(ui.gameState)
         val ballot = DowPendingExile("bot", "bot", waitingFor = listOf("human", "bot"))
-        assertTrue(DowPresentationGate.blocksBots(ui.copy(gameState = ui.gameState!!.copy(pendingExile = ballot))))
-        assertFalse(DowPresentationGate.blocksBots(ui.copy(gameState = ui.gameState!!.copy(pendingExile = ballot.copy(waitingFor = listOf("bot"))))))
+        assertTrue(DowPresentationGate.blocksBots(ui.copy(gameState = state.copy(pendingExile = ballot))))
+        assertFalse(DowPresentationGate.blocksBots(ui.copy(gameState = state.copy(pendingExile = ballot.copy(waitingFor = listOf("bot"))))))
     }
 
     @Test fun visibleActionMustFinishBeforeBoardAdvances() {
         val ui = ui().copy(botActionNotices = listOf(DowBotActionNotice(1, "Bot", "Move", "حرکت")))
         assertTrue(DowPresentationGate.blocksBots(ui))
-        assertFalse(DowPresentationGate.blocksBots(ui.copy(cinematicEnabled = false)))
+        assertFalse(DowPresentationGate.blocksBots(ui.copy(animationsEnabled = false)))
     }
 
-    @Test fun reportsAndInspectionsPauseFastModeToo() {
-        val ui = ui().copy(cinematicEnabled = false)
+    @Test fun reportsSequenceAndInspectionsPauseBots() {
+        val ui = ui().copy(animationsEnabled = false)
         assertTrue(DowPresentationGate.blocksBots(ui.copy(colonyReport = DowColonyReport())))
+        assertTrue(DowPresentationGate.blocksBots(ui.copy(colonyPhaseSequence = DowColonyPhaseSequence(1L, DowColonyReport()))))
         assertTrue(DowPresentationGate.blocksBots(ui.copy(crisisBoardOverlayRound = 1)))
         assertTrue(DowPresentationGate.blocksBots(ui.copy(presentationPaused = true)))
         assertFalse(DowPresentationGate.blocksBots(ui))
@@ -39,12 +42,14 @@ class DowPresentationGateTest {
 
     @Test fun humanCrossroadsCannotBeSkippedByActiveBot() {
         val ui = ui()
-        assertTrue(DowPresentationGate.blocksBots(ui.copy(gameState = ui.gameState!!.copy(
+        val state = requireNotNull(ui.gameState)
+        assertTrue(DowPresentationGate.blocksBots(ui.copy(gameState = state.copy(
             activeCrossroads = DowActiveCrossroads("card", "human", DowActionTypes.MOVE),
         ))))
     }
+
     @Test fun starvationCollapseOnlyPresentsTheFoodStep() {
-        val base = ui().gameState!!
+        val base = requireNotNull(ui().gameState)
         val colony = base.copy(
             phase = DowPhase.COLONY_PHASE.name,
             currentCrisisId = null,
@@ -61,5 +66,4 @@ class DowPresentationGateTest {
         assertEquals(1, report.frames.size)
         assertEquals(outcome.state, report.frames.single())
     }
-
 }

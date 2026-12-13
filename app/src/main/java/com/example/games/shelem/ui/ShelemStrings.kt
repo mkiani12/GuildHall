@@ -1,5 +1,6 @@
 package com.example.games.shelem.ui
 
+import com.example.games.shelem.model.ShelemBotNames
 import com.example.games.shelem.model.ShelemDifficulty
 import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlayerCount
@@ -21,6 +22,8 @@ class ShelemStringBundle(val isPersian: Boolean) {
         if (isPersian) ShelemRulesText.toPersianDigits(value) else value.toString()
 
     fun number(value: Int): String = digits(value)
+
+    fun seatName(rawName: String): String = ShelemBotNames.displayName(rawName, isPersian)
 
     val title: String get() = t("Shelem", "شلم")
     val subtitle: String get() = t(

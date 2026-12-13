@@ -532,7 +532,7 @@ fun ShelemNearbyLobbyScreen(
                                 size = 34.dp,
                             )
                             Text(
-                                text = seat.name,
+                                text = strings.seatName(seat.name),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                 modifier = Modifier.weight(1f),
                             )

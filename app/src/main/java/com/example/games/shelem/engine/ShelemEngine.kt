@@ -467,7 +467,7 @@ object ShelemEngine {
                     accepted.copy(
                         phase = ShelemPhase.PLAYING,
                         currentSeat = declarerSeat,
-                        partnerState = state.partnerState?.copy(
+                        partnerState = partnerState.copy(
                             pendingCandidateSeat = null,
                             partnerSeat = seat,
                             solo = false,

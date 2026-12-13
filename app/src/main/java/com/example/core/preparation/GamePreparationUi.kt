@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import com.example.core.theme.HubPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -96,6 +95,7 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.HubPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
@@ -992,7 +992,11 @@ fun GamePreparationMapDock(
                         .fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF281512), MahoganyInk, Color(0xFF22110E)),
+                                colors = listOf(
+                                    HubPalette.Mahogany_FF281512,
+                                    MahoganyInk,
+                                    HubPalette.Mahogany_FF22110E,
+                                ),
                             ),
                         )
                         .border(1.dp, BurnishedGold.copy(alpha = 0.6f))

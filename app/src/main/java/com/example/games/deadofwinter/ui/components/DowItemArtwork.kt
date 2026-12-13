@@ -56,7 +56,7 @@ fun DowItemArtwork(item: DowItemDef, modifier: Modifier = Modifier) {
             lineTo(0f, size.height)
             close()
         }
-        drawPath(drift, Color(0xFFE9EEF2).copy(alpha = 0.92f))
+        drawPath(drift, DeadOfWinterPalette.ItemSnowDrift.copy(alpha = 0.92f))
         drawPath(drift, scene.ink.copy(alpha = 0.18f), style = Stroke(width = 1.2f))
 
         when (item.kind) {
@@ -109,75 +109,75 @@ private data class ItemScene(
 
 private fun sceneFor(kind: DowItemKind): ItemScene = when (kind) {
     DowItemKind.FOOD -> ItemScene(
-        skyTop = Color(0xFF35424B),
-        skyBottom = Color(0xFF6E7B72),
+        skyTop = DeadOfWinterPalette.ItemFoodSkyTop,
+        skyBottom = DeadOfWinterPalette.ItemFoodSkyBottom,
         ink = DeadOfWinterPalette.WeatheredInk,
-        body = Color(0xFFB8C1A6),
-        highlight = Color(0xFFE5E9D6),
+        body = DeadOfWinterPalette.ItemFoodBody,
+        highlight = DeadOfWinterPalette.ItemFoodHighlight,
         glow = DeadOfWinterPalette.SymbolFood,
     )
     DowItemKind.FUEL -> ItemScene(
-        skyTop = Color(0xFF3A342B),
-        skyBottom = Color(0xFF6B5C46),
+        skyTop = DeadOfWinterPalette.ItemFuelSkyTop,
+        skyBottom = DeadOfWinterPalette.ItemFuelSkyBottom,
         ink = DeadOfWinterPalette.WeatheredInk,
-        body = Color(0xFFC0603A),
-        highlight = Color(0xFFE8A075),
+        body = DeadOfWinterPalette.ItemFuelBody,
+        highlight = DeadOfWinterPalette.ItemFuelHighlight,
         glow = DeadOfWinterPalette.StarvationRust,
     )
     DowItemKind.MEDICINE -> ItemScene(
-        skyTop = Color(0xFF2F3F45),
-        skyBottom = Color(0xFF5C7B7B),
+        skyTop = DeadOfWinterPalette.ItemMedicineSkyTop,
+        skyBottom = DeadOfWinterPalette.ItemMedicineSkyBottom,
         ink = DeadOfWinterPalette.WeatheredInk,
-        body = Color(0xFFDDE7E4),
-        highlight = Color(0xFFFFFFFF),
+        body = DeadOfWinterPalette.ItemMedicineBody,
+        highlight = DeadOfWinterPalette.ItemMedicineHighlight,
         glow = DeadOfWinterPalette.GlacierIce,
     )
     DowItemKind.WEAPON -> ItemScene(
-        skyTop = Color(0xFF2C2F35),
-        skyBottom = Color(0xFF575B63),
-        ink = Color(0xFF1A1D21),
-        body = Color(0xFF4A4F57),
-        highlight = Color(0xFF9AA2AC),
+        skyTop = DeadOfWinterPalette.ItemWeaponSkyTop,
+        skyBottom = DeadOfWinterPalette.ItemWeaponSkyBottom,
+        ink = DeadOfWinterPalette.ItemWeaponInk,
+        body = DeadOfWinterPalette.ItemWeaponBody,
+        highlight = DeadOfWinterPalette.ItemWeaponHighlight,
         glow = DeadOfWinterPalette.BiohazardCrimson,
     )
     DowItemKind.TOOL -> ItemScene(
-        skyTop = Color(0xFF33403C),
-        skyBottom = Color(0xFF5D6F65),
+        skyTop = DeadOfWinterPalette.ItemToolSkyTop,
+        skyBottom = DeadOfWinterPalette.ItemToolSkyBottom,
         ink = DeadOfWinterPalette.WeatheredInk,
-        body = Color(0xFF8A8F94),
-        highlight = Color(0xFFCED4D8),
+        body = DeadOfWinterPalette.ItemToolBody,
+        highlight = DeadOfWinterPalette.ItemToolHighlight,
         glow = DeadOfWinterPalette.MoraleSafeJade,
     )
     DowItemKind.BULLET -> ItemScene(
-        skyTop = Color(0xFF3B352C),
-        skyBottom = Color(0xFF6E604A),
+        skyTop = DeadOfWinterPalette.ItemBulletSkyTop,
+        skyBottom = DeadOfWinterPalette.ItemBulletSkyBottom,
         ink = DeadOfWinterPalette.WeatheredInk,
-        body = Color(0xFFC9A24A),
-        highlight = Color(0xFFF0DA9A),
-        glow = Color(0xFFE3C270),
+        body = DeadOfWinterPalette.ItemBulletBody,
+        highlight = DeadOfWinterPalette.ItemBulletHighlight,
+        glow = DeadOfWinterPalette.ItemBulletGlow,
     )
     DowItemKind.SURVIVOR -> ItemScene(
-        skyTop = Color(0xFF30353F),
-        skyBottom = Color(0xFF5F6874),
+        skyTop = DeadOfWinterPalette.ItemSurvivorSkyTop,
+        skyBottom = DeadOfWinterPalette.ItemSurvivorSkyBottom,
         ink = DeadOfWinterPalette.WeatheredInk,
-        body = Color(0xFF7A8A99),
-        highlight = Color(0xFFBFC9D2),
+        body = DeadOfWinterPalette.ItemSurvivorBody,
+        highlight = DeadOfWinterPalette.ItemSurvivorHighlight,
         glow = DeadOfWinterPalette.GlacierIce,
     )
     DowItemKind.EXPERIMENT -> ItemScene(
-        skyTop = Color(0xFF2E2A3A),
-        skyBottom = Color(0xFF5D4E70),
+        skyTop = DeadOfWinterPalette.ItemExperimentSkyTop,
+        skyBottom = DeadOfWinterPalette.ItemExperimentSkyBottom,
         ink = DeadOfWinterPalette.WeatheredInk,
-        body = Color(0xFF9ED7C4),
-        highlight = Color(0xFFD8F3E8),
+        body = DeadOfWinterPalette.ItemExperimentBody,
+        highlight = DeadOfWinterPalette.ItemExperimentHighlight,
         glow = DeadOfWinterPalette.DespairViolet,
     )
     DowItemKind.JUNK -> ItemScene(
-        skyTop = Color(0xFF34312C),
-        skyBottom = Color(0xFF645E54),
+        skyTop = DeadOfWinterPalette.ItemJunkSkyTop,
+        skyBottom = DeadOfWinterPalette.ItemJunkSkyBottom,
         ink = DeadOfWinterPalette.WeatheredInk,
-        body = Color(0xFF8C8478),
-        highlight = Color(0xFFC4BCAE),
+        body = DeadOfWinterPalette.ItemJunkBody,
+        highlight = DeadOfWinterPalette.ItemJunkHighlight,
         glow = DeadOfWinterPalette.SymbolJunk,
     )
 }

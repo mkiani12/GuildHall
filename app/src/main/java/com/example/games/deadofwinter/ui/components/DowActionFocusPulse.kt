@@ -87,18 +87,21 @@ fun DowActionFocusPulse(
 ) {
     val pulseScale = remember { Animatable(0.96f) }
     val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
-    val ringTransition = rememberInfiniteTransition(label = "dow_action_focus_ring")
-    val ringState = ringTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "dow_action_focus_ring_alpha",
-    )
-    // Composite-only alpha for the ring; animating a border colour would repaint each frame.
-    val ringPulse = if (animationsEnabled) ringState.value else 0.85f
+    // Composite-only alpha for the ring; skip creating the infinite transition when animators are off.
+    val ringPulse = if (animationsEnabled) {
+        val ringTransition = rememberInfiniteTransition(label = "dow_action_focus_ring")
+        ringTransition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "dow_action_focus_ring_alpha",
+        ).value
+    } else {
+        0.85f
+    }
 
     LaunchedEffect(sequence) {
         if (animationsEnabled) {

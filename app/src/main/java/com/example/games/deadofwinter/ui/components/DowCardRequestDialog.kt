@@ -45,16 +45,23 @@ import com.example.games.deadofwinter.ui.DowStrings
  * Equipped cards are public and are listed with the survivor carrying them. Whatever is chosen
  * moves to the requester's hand and is unequipped if it was attached.
  */
+private data class DowCardRequestSelection(
+    val itemId: String,
+    val fromSurvivorId: String?,
+)
+
 @Composable
 fun DowCardRequestDialog(
     requesterName: String,
     locationName: String,
     targetPlayer: DowPlayerState,
     strings: DowStrings,
-    onGive: (String) -> Unit,
+    onGive: (itemId: String, fromSurvivorId: String?) -> Unit,
     onDecline: () -> Unit,
 ) {
-    var selectedItemId by remember { mutableStateOf<String?>(null) }
+    var selectedChoice by remember(targetPlayer.id, requesterName, locationName) {
+        mutableStateOf<DowCardRequestSelection?>(null)
+    }
     val equippedEntries = targetPlayer.livingSurvivors().flatMap { survivor ->
         survivor.equippedItemIds.map { survivor.instanceId to it }
     }
@@ -117,14 +124,15 @@ fun DowCardRequestDialog(
                             targetPlayer.hand.forEach { itemId ->
                                 val item = DowContent.itemById(itemId) ?: return@forEach
                                 val name = if (strings.isPersian) item.nameFa else item.name
+                                val choice = DowCardRequestSelection(itemId = itemId, fromSurvivorId = null)
                                 DowCardRequestRow(
                                     name = name,
                                     detail = (if (strings.isPersian) item.textFa else item.text)
                                         .ifBlank { if (strings.isPersian) item.equipTextFa else item.equipText },
-                                    selected = selectedItemId == itemId,
+                                    selected = selectedChoice == choice,
                                     modifier = Modifier.testTag("dow_request_give_$itemId"),
                                     onClick = {
-                                        selectedItemId = if (selectedItemId == itemId) null else itemId
+                                        selectedChoice = if (selectedChoice == choice) null else choice
                                     },
                                 )
                             }
@@ -142,16 +150,17 @@ fun DowCardRequestDialog(
                                     ?.let { DowContent.survivorById(it.cardId) }
                                     ?.let { if (strings.isPersian) it.nameFa else it.name }
                                     .orEmpty()
+                                val choice = DowCardRequestSelection(itemId = itemId, fromSurvivorId = survivorId)
                                 DowCardRequestRow(
                                     name = name,
                                     detail = strings.t(
                                         "Equipped by $holder",
                                         "تجهیز‌شده روی $holder",
                                     ),
-                                    selected = selectedItemId == itemId,
+                                    selected = selectedChoice == choice,
                                     modifier = Modifier.testTag("dow_request_give_equipped_${survivorId}_$itemId"),
                                     onClick = {
-                                        selectedItemId = if (selectedItemId == itemId) null else itemId
+                                        selectedChoice = if (selectedChoice == choice) null else choice
                                     },
                                 )
                             }
@@ -166,16 +175,18 @@ fun DowCardRequestDialog(
                             onClick = onDecline,
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("dow_request_decline"),
                         ) {
                             Text(strings.t("Decline", "رد درخواست"))
                         }
                         Button(
-                            onClick = { selectedItemId?.let(onGive) },
-                            enabled = selectedItemId != null,
+                            onClick = { selectedChoice?.let { onGive(it.itemId, it.fromSurvivorId) } },
+                            enabled = selectedChoice != null,
                             colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("dow_request_give_confirm"),
                         ) {
                             Text(strings.t("Give card", "دادن کارت"), maxLines = 1)
@@ -208,6 +219,7 @@ private fun DowCardRequestRow(
         ),
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick),
     ) {
         Column(

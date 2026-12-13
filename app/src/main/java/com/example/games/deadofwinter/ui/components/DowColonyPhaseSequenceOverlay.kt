@@ -178,7 +178,7 @@ fun DowColonyPhaseSequenceOverlay(
                                 border = BorderStroke(1.dp, accent),
                             ) {
                                 Text(
-                                    text = "${strings.digit(sequence.stepNumber)} / ${strings.digit(DowColonyPhaseStep.TOTAL_STEPS)}",
+                                    text = "${strings.digit(sequence.stepNumber)} / ${strings.digit(sequence.totalSteps)}",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
                                     color = accent,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -186,7 +186,7 @@ fun DowColonyPhaseSequenceOverlay(
                             }
                         }
 
-                        // 5-Step Segmented Milestone Rail
+                        // Segmented Milestone Rail
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -194,7 +194,7 @@ fun DowColonyPhaseSequenceOverlay(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            DowColonyPhaseStep.entries.forEach { step ->
+                            DowColonyPhaseStep.entries.take(sequence.totalSteps).forEach { step ->
                                 val isDone = step.index < sequence.step.index
                                 val isCurrent = step == sequence.step
                                 val pillColor = when {

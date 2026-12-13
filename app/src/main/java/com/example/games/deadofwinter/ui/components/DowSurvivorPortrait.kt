@@ -3,20 +3,6 @@ package com.example.games.deadofwinter.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -28,23 +14,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.profile.PixelAvatarCatalog
-import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
+import kotlin.random.Random
 
 /**
- * Deterministic, locally generated survivor portraits for Dead of Winter.
+ * Deterministic, built-in illustrated survivor portraits for Dead of Winter.
  *
- * The roster ships as printable card definitions, not as portrait art. To keep every survivor
- * unmistakable on the table without importing copyrighted faces, each survivor card id maps to a
- * stable entry in the existing 32x32 [PixelAvatarCatalog]. The existing initials convention is
- * kept as a small heraldic badge so names always remain legible at a glance.
+ * Each survivor card id produces a stable painterly portrait (skin, hair, headwear, winter coat,
+ * scarf, and snowfall vignette) backed by [DeadOfWinterPalette], paired with a heraldic initials
+ * badge so every survivor stays recognizable at a glance across the board and drawers.
  */
 object DowSurvivorPortrait {
     val palette: List<Int> = PixelAvatarCatalog.all.indices.toList()
@@ -64,13 +58,6 @@ object DowSurvivorPortrait {
             .ifBlank { "S" }
 }
 
-/**
- * Original illustrated survivor portrait used when no real photo is supplied.
- *
- * Deterministic per card id: skin, hair, headwear, coat and scarf are drawn as simple
- * painterly shapes inside a winter vignette, so the roster reads as people at a glance
- * rather than pixel sprites.
- */
 @Composable
 private fun DowSurvivorIllustratedPortrait(
     cardId: String,
@@ -81,19 +68,19 @@ private fun DowSurvivorIllustratedPortrait(
     modifier: Modifier = Modifier,
 ) {
     val traits = remember(cardId) {
-        val rng = kotlin.random.Random(cardId.hashCode())
+        val rng = Random(cardId.hashCode())
         DowPortraitTraits(
-            skin = SKIN_TONES[rng.nextInt(SKIN_TONES.size)],
-            hair = HAIR_COLORS[rng.nextInt(HAIR_COLORS.size)],
-            coat = COAT_COLORS[rng.nextInt(COAT_COLORS.size)],
-            scarf = SCARF_COLORS[rng.nextInt(SCARF_COLORS.size)],
+            skin = DeadOfWinterPalette.PortraitSkinTones[rng.nextInt(DeadOfWinterPalette.PortraitSkinTones.size)],
+            hair = DeadOfWinterPalette.PortraitHairColors[rng.nextInt(DeadOfWinterPalette.PortraitHairColors.size)],
+            coat = DeadOfWinterPalette.PortraitCoatColors[rng.nextInt(DeadOfWinterPalette.PortraitCoatColors.size)],
+            scarf = DeadOfWinterPalette.PortraitScarfColors[rng.nextInt(DeadOfWinterPalette.PortraitScarfColors.size)],
             hairStyle = rng.nextInt(4),
             headwear = rng.nextInt(3),
             beard = rng.nextFloat() < 0.35f,
         )
     }
     val flecks = remember(cardId) {
-        val rng = kotlin.random.Random(cardId.hashCode() * 31)
+        val rng = Random(cardId.hashCode() * 31)
         List(12) { rng.nextFloat() to rng.nextFloat() }
     }
 
@@ -101,21 +88,26 @@ private fun DowSurvivorIllustratedPortrait(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .border(if (selected) 2.4.dp else 1.6.dp, standeeColor, CircleShape),
+            .border(if (selected) 2.4.dp else 1.6.dp, standeeColor, CircleShape)
+            .semantics { contentDescription = displayName },
     ) {
         val w = this.size.width
         val h = this.size.height
 
         // Winter backdrop with a low sun.
-        drawRect(brush = Brush.verticalGradient(listOf(Color(0xFF3A4A57), Color(0xFF8FA6B2))))
+        drawRect(
+            brush = Brush.verticalGradient(
+                listOf(DeadOfWinterPalette.PortraitSkyTop, DeadOfWinterPalette.PortraitSkyBottom),
+            ),
+        )
         drawCircle(
-            color = Color(0xFFF3E3C3).copy(alpha = 0.42f),
+            color = DeadOfWinterPalette.PortraitSunGlow.copy(alpha = 0.42f),
             radius = w * 0.34f,
             center = Offset(w * 0.76f, h * 0.20f),
         )
         drawRect(
             brush = Brush.verticalGradient(
-                listOf(Color.Transparent, Color(0xFFE7EEF3).copy(alpha = 0.9f)),
+                listOf(Color.Transparent, DeadOfWinterPalette.PortraitSnowMist.copy(alpha = 0.9f)),
                 startY = h * 0.58f,
                 endY = h,
             ),
@@ -268,12 +260,12 @@ private fun DowSurvivorIllustratedPortrait(
         // Face: eyes, brows, nose, mouth or beard.
         val eyeY = headCenter.y + headRy * 0.02f
         drawOval(
-            color = Color(0xFF2A211C),
+            color = DeadOfWinterPalette.PortraitEyeInk,
             topLeft = Offset(headCenter.x - headRx * 0.52f, eyeY - headRy * 0.06f),
             size = Size(headRx * 0.22f, headRy * 0.12f),
         )
         drawOval(
-            color = Color(0xFF2A211C),
+            color = DeadOfWinterPalette.PortraitEyeInk,
             topLeft = Offset(headCenter.x + headRx * 0.30f, eyeY - headRy * 0.06f),
             size = Size(headRx * 0.22f, headRy * 0.12f),
         )
@@ -301,7 +293,7 @@ private fun DowSurvivorIllustratedPortrait(
             )
         } else {
             drawLine(
-                color = Color(0xFF5A3A32).copy(alpha = 0.75f),
+                color = DeadOfWinterPalette.PortraitMouthInk.copy(alpha = 0.75f),
                 start = Offset(headCenter.x - headRx * 0.16f, headCenter.y + headRy * 0.46f),
                 end = Offset(headCenter.x + headRx * 0.16f, headCenter.y + headRy * 0.46f),
                 strokeWidth = headRy * 0.07f,
@@ -335,55 +327,11 @@ private data class DowPortraitTraits(
     val beard: Boolean,
 )
 
-private val SKIN_TONES = listOf(
-    Color(0xFFF1C9A5),
-    Color(0xFFE0AE83),
-    Color(0xFFC68B63),
-    Color(0xFF9A6A4A),
-    Color(0xFF6F4A33),
-)
-private val HAIR_COLORS = listOf(
-    Color(0xFF2B211C),
-    Color(0xFF4A342A),
-    Color(0xFF6E4A2E),
-    Color(0xFF8C8C8C),
-    Color(0xFFB9935A),
-)
-private val COAT_COLORS = listOf(
-    Color(0xFF3E4A3A),
-    Color(0xFF2F3D4A),
-    Color(0xFF5A3E32),
-    Color(0xFF3A3A3E),
-    Color(0xFF6B5B45),
-)
-private val SCARF_COLORS = listOf(
-    Color(0xFF8E3B3B),
-    Color(0xFF3C5C6B),
-    Color(0xFF7A6A3A),
-    Color(0xFF4A3C5A),
-)
-
 /**
- * Larger portrait medallion used on the board, the Colony roster and the footer Survivors tab.
- * Wraps [PixelAvatarMedallion] and adds the existing initials heraldry plus an optional influence
- * badge, all in [DeadOfWinterPalette] pigments.
+ * Portrait medallion used on the board, the Colony roster, and the footer Survivors tab.
+ * Combines the illustrated winter portrait with the heraldic initials plate and optional
+ * influence badge.
  */
-/**
- * Optional real portrait for a survivor.
- *
- * If a drawable named `img_dow_survivor_<cardId>` is present (for example a scan of your own
- * physical card), it is used verbatim; otherwise the generated heraldic medallion is shown.
- * Nothing is bundled by default, so the app never ships third-party artwork.
- */
-@Composable
-private fun survivorPortraitPainter(cardId: String): Painter? {
-    val context = LocalContext.current
-    val resId = androidx.compose.runtime.remember(cardId) {
-        context.resources.getIdentifier("img_dow_survivor_$cardId", "drawable", context.packageName)
-    }
-    return if (resId != 0) painterResource(resId) else null
-}
-
 @Composable
 fun DowSurvivorPortraitMedallion(
     cardId: String,
@@ -396,7 +344,6 @@ fun DowSurvivorPortraitMedallion(
 ) {
     val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
     val initials = DowSurvivorPortrait.initialsFor(displayName)
-    val avatarId = DowSurvivorPortrait.avatarIdFor(cardId)
 
     Box(
         modifier = modifier
@@ -404,27 +351,13 @@ fun DowSurvivorPortraitMedallion(
             .testTag("dow_survivor_portrait_$cardId"),
         contentAlignment = Alignment.Center,
     ) {
-        val portrait = survivorPortraitPainter(cardId)
-        if (portrait != null) {
-            Image(
-                painter = portrait,
-                contentDescription = displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(size)
-                    .clip(CircleShape)
-                    .border(2.dp, standeeColor, CircleShape)
-                    .testTag("dow_survivor_photo_$cardId"),
-            )
-        } else {
-            DowSurvivorIllustratedPortrait(
-                cardId = cardId,
-                displayName = displayName,
-                standeeColor = standeeColor,
-                size = size,
-                selected = selected,
-            )
-        }
+        DowSurvivorIllustratedPortrait(
+            cardId = cardId,
+            displayName = displayName,
+            standeeColor = standeeColor,
+            size = size,
+            selected = selected,
+        )
 
         // Heraldic initials plate keeps the existing name-initials system readable at any size.
         Surface(
@@ -495,27 +428,13 @@ fun DowSurvivorPortraitDisc(
             .testTag("dow_survivor_portrait_disc_$cardId"),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        val portrait = survivorPortraitPainter(cardId)
-        if (portrait != null) {
-            Image(
-                painter = portrait,
-                contentDescription = displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(size)
-                    .clip(CircleShape)
-                    .border(1.4.dp, standeeColor, CircleShape)
-                    .testTag("dow_survivor_photo_disc_$cardId"),
-            )
-        } else {
-            DowSurvivorIllustratedPortrait(
-                cardId = cardId,
-                displayName = displayName,
-                standeeColor = standeeColor,
-                size = size,
-                selected = selected,
-            )
-        }
+        DowSurvivorIllustratedPortrait(
+            cardId = cardId,
+            displayName = displayName,
+            standeeColor = standeeColor,
+            size = size,
+            selected = selected,
+        )
         Surface(
             shape = CircleShape,
             color = standeeColor,

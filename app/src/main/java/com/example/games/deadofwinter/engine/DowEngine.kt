@@ -1512,23 +1512,40 @@ object DowEngine {
             s = log(s, "${target.name} declines ${requester.name}'s request.", "CARD")
             return DowActionOutcome(state = s, newLogEntries = s.log.takeLast(2))
         }
-        val inHand = itemId in target.hand
-        val holder = target.livingSurvivors().firstOrNull { itemId in it.equippedItemIds }
-        if (!inHand && holder == null) return reject(state, "That card is not in ${target.name}'s hand or gear.")
-        val resolved = giveRequestedCard(state, request, itemId)
+        val fromSurvivorId = action.survivorId?.takeIf { it.isNotBlank() }
+        if (fromSurvivorId != null) {
+            val chosenHolder = target.livingSurvivors().firstOrNull {
+                it.instanceId == fromSurvivorId && itemId in it.equippedItemIds
+            }
+            if (chosenHolder == null) {
+                return reject(state, "That equipped card is no longer on the selected survivor.")
+            }
+        } else {
+            val inHand = itemId in target.hand
+            val holder = target.livingSurvivors().firstOrNull { itemId in it.equippedItemIds }
+            if (!inHand && holder == null) return reject(state, "That card is not in ${target.name}'s hand or gear.")
+        }
+        val resolved = giveRequestedCard(state, request, itemId, fromSurvivorId)
         return DowActionOutcome(state = resolved, newLogEntries = resolved.log.takeLast(2))
     }
 
     /** Move the chosen card from the target to the requester's hand, clearing the request. */
-    private fun giveRequestedCard(state: DowGameState, request: DowPendingCardRequest, itemId: String): DowGameState {
+    private fun giveRequestedCard(
+        state: DowGameState,
+        request: DowPendingCardRequest,
+        itemId: String,
+        fromSurvivorId: String? = null,
+    ): DowGameState {
         val target = state.playerById(request.targetPlayerId) ?: return state.copy(pendingCardRequest = null)
         val requester = state.playerById(request.requesterId) ?: return state.copy(pendingCardRequest = null)
-        val updatedTarget = if (itemId in target.hand) {
+        val updatedTarget = if (fromSurvivorId == null && itemId in target.hand) {
             target.copy(hand = target.hand - itemId)
         } else {
+            val holderId = fromSurvivorId
+                ?: target.livingSurvivors().firstOrNull { itemId in it.equippedItemIds }?.instanceId
             target.copy(
                 survivors = target.survivors.map { survivor ->
-                    if (itemId in survivor.equippedItemIds) {
+                    if (survivor.instanceId == holderId && itemId in survivor.equippedItemIds) {
                         survivor.copy(equippedItemIds = survivor.equippedItemIds - itemId)
                     } else {
                         survivor
@@ -1537,7 +1554,8 @@ object DowEngine {
             )
         }
         var s = replacePlayer(state, updatedTarget)
-        s = replacePlayer(s, s.playerById(requester.id)!!.copy(hand = s.playerById(requester.id)!!.hand + itemId))
+        val currentRequester = s.playerById(requester.id) ?: requester
+        s = replacePlayer(s, currentRequester.copy(hand = currentRequester.hand + itemId))
         s = s.copy(pendingCardRequest = null)
         val itemName = DowContent.itemById(itemId)?.name ?: "a card"
         s = log(s, "${target.name} gives $itemName to ${requester.name}.", "CARD")

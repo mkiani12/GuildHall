@@ -2,22 +2,27 @@ package com.example.games.deadofwinter.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.theme.BurnishedGold
-import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.games.deadofwinter.engine.DowEngine
@@ -77,8 +81,11 @@ fun DowStoryObjectiveDialog(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .background(DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.62f))
+                .clickable { onDismiss() }
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 24.dp)
                 .testTag("dow_story_objective_overlay"),
             contentAlignment = Alignment.Center,
@@ -87,6 +94,7 @@ fun DowStoryObjectiveDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 640.dp)
+                    .clickable(enabled = false) {}
                     .testTag("dow_story_objective_dialog"),
                 shape = RoundedCornerShape(20.dp),
                 color = DeadOfWinterPalette.SnowdriftPaper,
@@ -151,6 +159,18 @@ fun DowStoryObjectiveDialog(
                                     color = DeadOfWinterPalette.WeatheredInk,
                                 )
                             }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("dow_story_objective_close"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = strings.close,
+                                tint = DeadOfWinterPalette.WeatheredInkMuted,
+                            )
                         }
                     }
 

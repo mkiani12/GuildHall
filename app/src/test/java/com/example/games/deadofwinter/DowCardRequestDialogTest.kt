@@ -55,7 +55,8 @@ class DowCardRequestDialogTest {
                 if (index == 0) survivor.copy(equippedItemIds = listOf(gearCard)) else survivor
             },
         )
-        var given: String? = null
+        var givenItemId: String? = null
+        var givenFromSurvivorId: String? = "UNSET"
         var declined = false
         composeTestRule.setContent {
             GuildHallTheme(darkTheme = false) {
@@ -64,7 +65,10 @@ class DowCardRequestDialogTest {
                     locationName = "Grocery Store",
                     targetPlayer = prepared,
                     strings = DowStrings(isPersian = false),
-                    onGive = { given = it },
+                    onGive = { id, survivorId ->
+                        givenItemId = id
+                        givenFromSurvivorId = survivorId
+                    },
                     onDecline = { declined = true },
                 )
             }
@@ -73,13 +77,51 @@ class DowCardRequestDialogTest {
         composeTestRule.onNodeWithTag("dow_card_request_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_request_give_$handCard").assertExists().performClick()
         composeTestRule.onNodeWithTag("dow_request_give_confirm").assertIsEnabled().performClick()
-        assertEquals(handCard, given)
+        assertEquals(handCard, givenItemId)
+        assertEquals(null, givenFromSurvivorId)
 
-        // Equipped gear is listed too; the receiver unequips it on transfer.
+        // Equipped gear is listed too; tapping it passes the owning survivor's id.
         val survivorId = prepared.survivors.first().instanceId
-        composeTestRule.onNodeWithTag("dow_request_give_equipped_${survivorId}_$gearCard").assertExists()
+        composeTestRule.onNodeWithTag("dow_request_give_equipped_${survivorId}_$gearCard").assertExists().performClick()
         composeTestRule.onNodeWithText("Equipped by", substring = true).assertExists()
+        composeTestRule.onNodeWithTag("dow_request_give_confirm").assertIsEnabled().performClick()
+        assertEquals(gearCard, givenItemId)
+        assertEquals(survivorId, givenFromSurvivorId)
         assertTrue(!declined)
+    }
+
+    @Test
+    fun `same item in hand and equipped passes distinct survivor source`() {
+        val base = state()
+        val target = base.players[1]
+        val flashlight = itemId("Flashlight")
+        val survivorId = target.survivors.first().instanceId
+        val prepared = target.copy(
+            hand = listOf(flashlight),
+            survivors = target.survivors.mapIndexed { index, survivor ->
+                if (index == 0) survivor.copy(equippedItemIds = listOf(flashlight)) else survivor
+            },
+        )
+        val picks = mutableListOf<Pair<String, String?>>()
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                DowCardRequestDialog(
+                    requesterName = "Aria",
+                    locationName = "Colony",
+                    targetPlayer = prepared,
+                    strings = DowStrings(isPersian = false),
+                    onGive = { id, fromSurvivor -> picks += id to fromSurvivor },
+                    onDecline = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dow_request_give_equipped_${survivorId}_$flashlight").performClick()
+        composeTestRule.onNodeWithTag("dow_request_give_confirm").performClick()
+        composeTestRule.onNodeWithTag("dow_request_give_$flashlight").performClick()
+        composeTestRule.onNodeWithTag("dow_request_give_confirm").performClick()
+
+        assertEquals(listOf(flashlight to survivorId, flashlight to null), picks)
     }
 
     @Test
@@ -93,7 +135,7 @@ class DowCardRequestDialogTest {
                     locationName = "Colony",
                     targetPlayer = target,
                     strings = DowStrings(isPersian = false),
-                    onGive = {},
+                    onGive = { _, _ -> },
                     onDecline = { declined = true },
                 )
             }

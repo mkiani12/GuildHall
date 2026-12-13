@@ -320,6 +320,94 @@ class DowCardTransferAndRequestTest {
     }
 
     @Test
+    fun givingEquippedGearWithDuplicateCopiesOnlyRemovesFromOneSurvivor() {
+        val base = prepared()
+        val flashlight = itemId("Flashlight")
+        val p2 = base.playerById("p2")!!
+        assertTrue(p2.survivors.size >= 2)
+        val s0 = p2.survivors[0].copy(equippedItemIds = listOf(flashlight))
+        val s1 = p2.survivors[1].copy(equippedItemIds = listOf(flashlight))
+        val dualState = base.copy(
+            players = base.players.map { player ->
+                if (player.id == "p2") {
+                    player.copy(
+                        hand = emptyList(),
+                        survivors = listOf(s0, s1) + player.survivors.drop(2),
+                    )
+                } else {
+                    player
+                }
+            },
+        )
+        val p1SurvivorId = dualState.playerById("p1")!!.survivors.first().instanceId
+        val pending = DowEngine.applyAction(
+            dualState,
+            DowAction(
+                senderId = "p1",
+                actionType = DowActionTypes.REQUEST_CARD,
+                survivorId = p1SurvivorId,
+                targetPlayerId = "p2",
+            ),
+        ).state
+
+        val give = DowEngine.applyAction(
+            pending,
+            DowAction(
+                senderId = "p2",
+                actionType = DowActionTypes.RESPOND_CARD_REQUEST,
+                survivorId = s1.instanceId,
+                itemId = flashlight,
+            ),
+        )
+        assertTrue(give.errorMessage, give.accepted)
+        val p2After = give.state.playerById("p2")!!
+        assertTrue(p2After.survivorById(s0.instanceId)!!.equippedItemIds.contains(flashlight))
+        assertFalse(p2After.survivorById(s1.instanceId)!!.equippedItemIds.contains(flashlight))
+        assertTrue(give.state.playerById("p1")!!.hand.contains(flashlight))
+    }
+
+    @Test
+    fun givingEquippedCopyPreservesSameItemInHand() {
+        val base = prepared()
+        val flashlight = itemId("Flashlight")
+        val p2 = base.playerById("p2")!!
+        val holderId = p2.survivors.first().instanceId
+        val bothCopiesState = base.copy(
+            players = base.players.map { player ->
+                if (player.id == "p2") {
+                    player.copy(hand = listOf(flashlight))
+                } else {
+                    player
+                }
+            },
+        )
+        val p1SurvivorId = bothCopiesState.playerById("p1")!!.survivors.first().instanceId
+        val pending = DowEngine.applyAction(
+            bothCopiesState,
+            DowAction(
+                senderId = "p1",
+                actionType = DowActionTypes.REQUEST_CARD,
+                survivorId = p1SurvivorId,
+                targetPlayerId = "p2",
+            ),
+        ).state
+
+        val give = DowEngine.applyAction(
+            pending,
+            DowAction(
+                senderId = "p2",
+                actionType = DowActionTypes.RESPOND_CARD_REQUEST,
+                survivorId = holderId,
+                itemId = flashlight,
+            ),
+        )
+        assertTrue(give.errorMessage, give.accepted)
+        val p2After = give.state.playerById("p2")!!
+        assertTrue(p2After.hand.contains(flashlight))
+        assertFalse(p2After.survivorById(holderId)!!.equippedItemIds.contains(flashlight))
+    }
+
+    @Test
     fun cardIdsUsedByTheseTestsExist() {
         listOf("Hunting Knife", "Flashlight", "Painkillers", "Canned Food", "Bag of Cans").forEach { name ->
             assertNotNull("missing item $name", DowContent.items.firstOrNull { it.name == name })

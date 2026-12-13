@@ -98,7 +98,7 @@ fun DowHelpTip(
         }
     }
 
-    val outerSize = if (compact) 36.dp else 48.dp
+    val outerSize = 48.dp
     val visualSize = if (compact) 26.dp else 32.dp
     val iconSize = if (compact) 15.dp else 17.dp
 
@@ -138,12 +138,14 @@ fun DowHelpTip(
                 properties = PopupProperties(focusable = true),
             ) {
                 var appeared by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { appeared = true }
-                val firstOpen = !hasShownOnce
-                LaunchedEffect(Unit) { hasShownOnce = true }
+                val animateEntrance = remember { !hasShownOnce }
+                LaunchedEffect(Unit) {
+                    appeared = true
+                    hasShownOnce = true
+                }
                 AnimatedVisibility(
                     visible = appeared,
-                    enter = if (firstOpen) {
+                    enter = if (animateEntrance) {
                         fadeIn(tween(durationMillis = 160)) +
                             scaleIn(
                                 initialScale = 0.96f,

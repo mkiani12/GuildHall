@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -139,6 +142,18 @@ fun DowItemInfoDialog(
                                 }
                             }
                         }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("dow_item_info_close"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = strings.close,
+                                tint = DeadOfWinterPalette.WeatheredInkMuted,
+                            )
+                        }
                     }
 
                     if (effect.isNotBlank()) {
@@ -158,9 +173,9 @@ fun DowItemInfoDialog(
                     }
 
                     val bonuses = buildList {
-                        if (item.attackBonus != 0) add("+${item.attackBonus} ${strings.t("Attack", "حمله")}")
-                        if (item.searchBonus != 0) add("+${item.searchBonus} ${strings.t("Search", "جست‌وجو")}")
-                        if (item.influenceBonus != 0) add("+${item.influenceBonus} ${strings.t("Influence", "نفوذ")}")
+                        if (item.attackBonus != 0) add("+${strings.digit(item.attackBonus)} ${strings.t("Attack", "حمله")}")
+                        if (item.searchBonus != 0) add("+${strings.digit(item.searchBonus)} ${strings.t("Search", "جست‌وجو")}")
+                        if (item.influenceBonus != 0) add("+${strings.digit(item.influenceBonus)} ${strings.t("Influence", "نفوذ")}")
                     }
                     if (bonuses.isNotEmpty()) {
                         Text(

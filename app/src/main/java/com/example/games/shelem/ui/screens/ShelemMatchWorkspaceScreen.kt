@@ -626,7 +626,7 @@ fun ShelemMatchWorkspaceScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = viewerPlayer.name,
+                                    text = strings.seatName(viewerPlayer.name),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                                     color = if (isViewerTurn) ShelemPalette.LegalGlowGold else IvoryCardSurface,
                                     maxLines = 1,

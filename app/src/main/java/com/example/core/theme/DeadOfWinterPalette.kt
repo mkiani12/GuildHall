@@ -72,6 +72,86 @@ object DeadOfWinterPalette {
         Color(0xFF814BA6), // Dusk plum
     )
 
+    // Item card illustration pigments
+    val ItemSnowDrift = Color(0xFFE9EEF2)
+    val ItemFoodSkyTop = Color(0xFF35424B)
+    val ItemFoodSkyBottom = Color(0xFF6E7B72)
+    val ItemFoodBody = Color(0xFFB8C1A6)
+    val ItemFoodHighlight = Color(0xFFE5E9D6)
+    val ItemFuelSkyTop = Color(0xFF3A342B)
+    val ItemFuelSkyBottom = Color(0xFF6B5C46)
+    val ItemFuelBody = Color(0xFFC0603A)
+    val ItemFuelHighlight = Color(0xFFE8A075)
+    val ItemMedicineSkyTop = Color(0xFF2F3F45)
+    val ItemMedicineSkyBottom = Color(0xFF5C7B7B)
+    val ItemMedicineBody = Color(0xFFDDE7E4)
+    val ItemMedicineHighlight = Color(0xFFFFFFFF)
+    val ItemWeaponSkyTop = Color(0xFF2C2F35)
+    val ItemWeaponSkyBottom = Color(0xFF575B63)
+    val ItemWeaponInk = Color(0xFF1A1D21)
+    val ItemWeaponBody = Color(0xFF4A4F57)
+    val ItemWeaponHighlight = Color(0xFF9AA2AC)
+    val ItemToolSkyTop = Color(0xFF33403C)
+    val ItemToolSkyBottom = Color(0xFF5D6F65)
+    val ItemToolBody = Color(0xFF8A8F94)
+    val ItemToolHighlight = Color(0xFFCED4D8)
+    val ItemBulletSkyTop = Color(0xFF3B352C)
+    val ItemBulletSkyBottom = Color(0xFF6E604A)
+    val ItemBulletBody = Color(0xFFC9A24A)
+    val ItemBulletHighlight = Color(0xFFF0DA9A)
+    val ItemBulletGlow = Color(0xFFE3C270)
+    val ItemSurvivorSkyTop = Color(0xFF30353F)
+    val ItemSurvivorSkyBottom = Color(0xFF5F6874)
+    val ItemSurvivorBody = Color(0xFF7A8A99)
+    val ItemSurvivorHighlight = Color(0xFFBFC9D2)
+    val ItemExperimentSkyTop = Color(0xFF2E2A3A)
+    val ItemExperimentSkyBottom = Color(0xFF5D4E70)
+    val ItemExperimentBody = Color(0xFF9ED7C4)
+    val ItemExperimentHighlight = Color(0xFFD8F3E8)
+    val ItemJunkSkyTop = Color(0xFF34312C)
+    val ItemJunkSkyBottom = Color(0xFF645E54)
+    val ItemJunkBody = Color(0xFF8C8478)
+    val ItemJunkHighlight = Color(0xFFC4BCAE)
+
+    // Illustrated survivor portrait pigments
+    val PortraitSkyTop = Color(0xFF3A4A57)
+    val PortraitSkyBottom = Color(0xFF8FA6B2)
+    val PortraitSunGlow = Color(0xFFF3E3C3)
+    val PortraitSnowMist = Color(0xFFE7EEF3)
+    val PortraitEyeInk = Color(0xFF2A211C)
+    val PortraitMouthInk = Color(0xFF5A3A32)
+
+    val PortraitSkinTones: List<Color> = listOf(
+        Color(0xFFF1C9A5),
+        Color(0xFFE0AE83),
+        Color(0xFFC68B63),
+        Color(0xFF9A6A4A),
+        Color(0xFF6F4A33),
+    )
+
+    val PortraitHairColors: List<Color> = listOf(
+        Color(0xFF2B211C),
+        Color(0xFF4A342A),
+        Color(0xFF6E4A2E),
+        Color(0xFF8C8C8C),
+        Color(0xFFB9935A),
+    )
+
+    val PortraitCoatColors: List<Color> = listOf(
+        Color(0xFF3E4A3A),
+        Color(0xFF2F3D4A),
+        Color(0xFF5A3E32),
+        Color(0xFF3A3A3E),
+        Color(0xFF6B5B45),
+    )
+
+    val PortraitScarfColors: List<Color> = listOf(
+        Color(0xFF8E3B3B),
+        Color(0xFF3C5C6B),
+        Color(0xFF7A6A3A),
+        Color(0xFF4A3C5A),
+    )
+
     fun standeeColor(index: Int): Color =
         PlayerStandeeColors[Math.floorMod(index, PlayerStandeeColors.size)]
 }

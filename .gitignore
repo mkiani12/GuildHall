@@ -24,4 +24,6 @@ google-services.json
 /release-dist
 *-debug.log
 /public/assets/aistudio/
+/dow-pics/
+/out/
 

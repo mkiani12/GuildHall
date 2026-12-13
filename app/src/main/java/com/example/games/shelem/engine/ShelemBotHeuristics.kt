@@ -312,15 +312,12 @@ internal object ShelemBotHeuristics {
     }
 
     fun highCardPoints(cards: List<ShelemCard>): Int = cards.sumOf { card ->
-        when (card.rank) {
-            null -> 0
-            else -> when (card.rank!!.id) {
-                "A" -> 4
-                "K" -> 3
-                "Q" -> 2
-                "J" -> 1
-                else -> 0
-            }
+        when (card.rank?.id) {
+            "A" -> 4
+            "K" -> 3
+            "Q" -> 2
+            "J" -> 1
+            else -> 0
         }
     }
 

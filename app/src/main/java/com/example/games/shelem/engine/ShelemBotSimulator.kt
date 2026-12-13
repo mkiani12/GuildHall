@@ -58,13 +58,11 @@ internal object ShelemBotSimulator {
 
         val player = state.playerAt(seat) ?: return legal.random(random)
         val trick = state.currentTrick
-        val leading = trick == null || trick.plays.isEmpty()
-
-        if (leading) {
+        if (trick == null || trick.plays.isEmpty()) {
             return chooseLead(state, player, legal, random)
         }
 
-        val plays = trick!!.plays
+        val plays = trick.plays
         val currentWinner = ShelemBotHeuristics.trickWinnerPlay(state, plays)
         val partnerWinning = currentWinner != null &&
             ShelemBotHeuristics.isScoringAlly(state, seat, currentWinner.seat)

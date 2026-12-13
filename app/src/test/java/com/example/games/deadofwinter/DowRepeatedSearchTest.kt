@@ -203,32 +203,35 @@ class DowRepeatedSearchTest {
     @Test
     fun firstDrawUsesTheExistingNoiseBehaviourAndSpendsExactlyOneDie() {
         val fixture = fixture()
-        val before = fixture.state.playerById(fixture.player.id)!!
+        val before = requireNotNull(fixture.state.playerById(fixture.player.id))
         val (searched, cards) = search(fixture, noise = 0, dieIndex = 0)
+        val pending = requireNotNull(searched.pendingSearch)
 
         assertEquals(1, cards.size)
-        assertEquals(1, searched.pendingSearch!!.drawnItemIds.size)
-        assertEquals("The first draw must not add repeat noise", 0, searched.pendingSearch!!.noiseAdded)
+        assertEquals(1, pending.drawnItemIds.size)
+        assertEquals("The first draw must not add repeat noise", 0, pending.noiseAdded)
         assertEquals(
             "The first search counts as draw 1",
             1,
             DowEngine.searchDrawsUsedThisTurn(searched, fixture.player.id, DowBoard.GROCERY),
         )
-        assertSpentSelectedDie(before, searched.playerById(fixture.player.id)!!, dieIndex = 0)
+        assertSpentSelectedDie(before, requireNotNull(searched.playerById(fixture.player.id)), dieIndex = 0)
 
         val resolved = resolve(fixture, searched)
+        val noiseRoll = requireNotNull(resolved.lastNoiseDieRoll)
         assertEquals(0, resolved.locations.getValue(DowBoard.GROCERY).noise)
-        assertEquals(0, resolved.lastNoiseDieRoll!!.noiseTokensUsed)
-        assertFalse(resolved.lastNoiseDieRoll!!.zombieLured)
+        assertEquals(0, noiseRoll.noiseTokensUsed)
+        assertFalse(noiseRoll.zombieLured)
     }
 
     @Test
     fun firstDrawKeepsTheExistingNoiseBoostBehaviour() {
         val fixture = fixture()
         val (searched, cards) = search(fixture, noise = 1, dieIndex = 0)
+        val pending = requireNotNull(searched.pendingSearch)
         assertEquals("The chosen +1 noise boost still draws a second card", 2, cards.size)
-        assertEquals(1, searched.pendingSearch!!.noiseAdded)
-        assertEquals(2, searched.pendingSearch!!.drawnItemIds.size)
+        assertEquals(1, pending.noiseAdded)
+        assertEquals(2, pending.drawnItemIds.size)
     }
 
     @Test
@@ -236,27 +239,28 @@ class DowRepeatedSearchTest {
         val fixture = fixture()
         val (searched, _) = search(fixture, noise = 0, dieIndex = 0)
         var state = resolve(fixture, searched)
-        val unusedBefore = state.playerById(fixture.player.id)!!.unusedDice
+        val unusedBefore = requireNotNull(state.playerById(fixture.player.id)).unusedDice
 
         val (repeated, cards) = repeatDraw(fixture, state)
+        val repeatedPending = requireNotNull(repeated.pendingSearch)
         assertEquals(1, cards.size)
-        assertEquals(1, repeated.pendingSearch!!.drawnItemIds.size)
-        assertEquals("A repeat draw adds 1 noise token", 1, repeated.pendingSearch!!.noiseAdded)
+        assertEquals(1, repeatedPending.drawnItemIds.size)
+        assertEquals("A repeat draw adds 1 noise token", 1, repeatedPending.noiseAdded)
         assertEquals(
             "A repeat draw must not spend another action die",
             unusedBefore,
-            repeated.playerById(fixture.player.id)!!.unusedDice,
+            requireNotNull(repeated.playerById(fixture.player.id)).unusedDice,
         )
         assertEquals(
             2,
             DowEngine.searchDrawsUsedThisTurn(repeated, fixture.player.id, DowBoard.GROCERY),
         )
 
-        val drawnId = repeated.pendingSearch!!.drawnItemIds.single()
+        val drawnId = repeatedPending.drawnItemIds.single()
         state = resolve(fixture, repeated)
         assertEquals(1, state.locations.getValue(DowBoard.GROCERY).noise)
-        assertEquals(1, state.lastNoiseDieRoll!!.noiseTokensUsed)
-        assertTrue(state.playerById(fixture.player.id)!!.hand.contains(drawnId))
+        assertEquals(1, requireNotNull(state.lastNoiseDieRoll).noiseTokensUsed)
+        assertTrue(requireNotNull(state.playerById(fixture.player.id)).hand.contains(drawnId))
     }
 
     @Test

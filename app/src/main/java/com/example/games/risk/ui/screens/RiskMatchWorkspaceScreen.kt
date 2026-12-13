@@ -289,22 +289,20 @@ fun RiskMatchWorkspaceScreen(
     }
 
     val diceBattleEvent = if (shouldShowDiceOverlay) activeBattle else latchedDiceBattleEvent
-    val isDiceSimulationPending = diceBattleEvent != null &&
-        resolvedMapBattleEvent?.eventId != diceBattleEvent.eventId
-
-    val displayState = if (isDiceSimulationPending && diceBattleEvent?.preBattleState != null) {
-        diceBattleEvent.preBattleState
-    } else {
-        state
+    val pendingDiceBattleEvent = diceBattleEvent?.takeIf {
+        resolvedMapBattleEvent?.eventId != it.eventId
     }
+    val isDiceSimulationPending = pendingDiceBattleEvent != null
+
+    val displayState = pendingDiceBattleEvent?.preBattleState ?: state
     val displayPhase = displayState.phaseEnum()
     val displayActivePlayer = displayState.activePlayer()
     val displayViewingPlayer = displayState.playerById(uiState.viewingPlayerId) ?: displayActivePlayer
-    val displayUiState = if (isDiceSimulationPending) {
+    val displayUiState = if (pendingDiceBattleEvent != null) {
         uiState.copy(
             gameState = displayState,
-            selectedOriginId = diceBattleEvent?.report?.fromTerritoryId ?: uiState.selectedOriginId,
-            selectedTargetId = diceBattleEvent?.report?.toTerritoryId ?: uiState.selectedTargetId,
+            selectedOriginId = pendingDiceBattleEvent.report.fromTerritoryId,
+            selectedTargetId = pendingDiceBattleEvent.report.toTerritoryId,
             lastConqueredTerritoryId = null,
         )
     } else {

@@ -103,7 +103,7 @@ fun DowStatusHint(
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable {
                 haptics.cardTap()
                 expanded = !expanded
@@ -120,12 +120,14 @@ fun DowStatusHint(
                 properties = PopupProperties(focusable = true),
             ) {
                 var appeared by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { appeared = true }
-                val firstOpen = !hasShownOnce
-                LaunchedEffect(Unit) { hasShownOnce = true }
+                val animateEntrance = remember { !hasShownOnce }
+                LaunchedEffect(Unit) {
+                    appeared = true
+                    hasShownOnce = true
+                }
                 AnimatedVisibility(
                     visible = appeared,
-                    enter = if (firstOpen) {
+                    enter = if (animateEntrance) {
                         fadeIn(tween(durationMillis = 160)) +
                             scaleIn(
                                 initialScale = 0.96f,
@@ -179,7 +181,7 @@ fun DowStatusHint(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(48.dp)
                                         .clickable { expanded = false }
                                         .testTag("${popoverTestTag}_close"),
                                     contentAlignment = Alignment.Center,

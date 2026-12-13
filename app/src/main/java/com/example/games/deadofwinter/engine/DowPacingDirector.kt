@@ -75,10 +75,17 @@ data class DowColonyPhaseSequence(
     val report: DowColonyReport,
     val step: DowColonyPhaseStep = DowColonyPhaseStep.FOOD,
 ) {
-    val isLastStep: Boolean get() = step == DowColonyPhaseStep.ROUND_ADVANCE
-    val stepNumber: Int get() = step.index + 1
+    val totalSteps: Int
+        get() = report.completedSteps.coerceIn(1, DowColonyPhaseStep.TOTAL_STEPS)
+    val lastStepIndex: Int
+        get() = (totalSteps - 1).coerceIn(0, DowColonyPhaseStep.entries.lastIndex)
+    val isLastStep: Boolean
+        get() = step.index >= lastStepIndex
+    val stepNumber: Int
+        get() = (step.index + 1).coerceAtMost(totalSteps)
 
     fun advanceOrNull(): DowColonyPhaseSequence? {
+        if (isLastStep) return null
         val next = step.nextOrNull() ?: return null
         return copy(step = next)
     }

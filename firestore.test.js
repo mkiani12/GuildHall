@@ -2647,3 +2647,113 @@ test("Haft Khabis Royal (haft_khabis): online room lifecycle, HAFT_KHABIS_ACTION
   );
 });
 
+test("Dead of Winter extended online actions (repeat search, card request, panic, rest, scavenger gear) succeed for room members and reject outsiders/unknown types", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const dowRoom = "DOW777";
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).set(
+      makeRoomPayload({
+        gameId: "dead_of_winter",
+        roomCode: dowRoom,
+        phase: "PLAYER_TURNS",
+      })
+    )
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(dowRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1800),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(dowRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "PLAYER_TURNS",
+      revision: 1,
+      boardState: { dowStateJson: "{\"round\":1,\"phase\":\"PLAYER_TURNS\"}" },
+      updatedAt: nowPast(1700),
+    })
+  );
+
+  const extendedDowActions = [
+    "DOW_REPEAT_SEARCH",
+    "DOW_REQUEST_CARD",
+    "DOW_RESPOND_CARD_REQUEST",
+    "DOW_DRAW_PANIC_CARD",
+    "DOW_RESOLVE_PANIC",
+    "DOW_TOGGLE_REST",
+    "DOW_DRAW_SCAVENGER_GEAR",
+    "DOW_RESOLVE_SCAVENGER_GEAR",
+  ];
+  for (let i = 0; i < extendedDowActions.length; i++) {
+    const actionType = extendedDowActions[i];
+    await assertSucceeds(
+      bobDb
+        .collection("onlineRooms")
+        .doc(dowRoom)
+        .collection("actions")
+        .doc(`dow_ext_${i + 1}`)
+        .set({
+          roomId: dowRoom,
+          senderUid: BOB_UID,
+          hostUid: ALICE_UID,
+          memberUids: [ALICE_UID, BOB_UID],
+          actionType,
+          payload: { json: JSON.stringify({ senderId: BOB_UID, actionType }) },
+          processed: false,
+          createdAt: nowPast(1500 - i * 10),
+          updatedAt: nowPast(1500 - i * 10),
+        })
+    );
+  }
+
+  // Invalid actionType and outsider write must still be rejected
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(dowRoom)
+      .collection("actions")
+      .doc("dow_invalid_act")
+      .set({
+        roomId: dowRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "DOW_FORGE_WIN",
+        payload: { json: "{}" },
+        processed: false,
+        createdAt: nowPast(1200),
+        updatedAt: nowPast(1200),
+      })
+  );
+  await assertFails(
+    carolDb
+      .collection("onlineRooms")
+      .doc(dowRoom)
+      .collection("actions")
+      .doc("dow_outsider_act")
+      .set({
+        roomId: dowRoom,
+        senderUid: CAROL_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "DOW_REQUEST_CARD",
+        payload: { json: "{}" },
+        processed: false,
+        createdAt: nowPast(1200),
+        updatedAt: nowPast(1200),
+      })
+  );
+});
+
+

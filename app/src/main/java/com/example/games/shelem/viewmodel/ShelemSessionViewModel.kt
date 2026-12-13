@@ -10,6 +10,7 @@ import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
 import com.example.core.multiplayer.firebase.OnlineRoomSummary
 import com.example.core.multiplayer.nearby.NearbyConnectionsManager
 import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.i18n.AppLanguage
 import com.example.core.profile.UserPreferencesStore
 import com.example.core.registry.GameCatalog
 import com.example.core.storage.ActiveMatchPersistenceStore
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
@@ -190,8 +192,37 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private val doubleNegDefenderSessions = mutableSetOf<String>()
     private val contractBrokenAlertedHands = mutableSetOf<String>()
     private val doublePenaltyAlertedHands = mutableSetOf<String>()
+    private var isPersianLanguage: Boolean = Locale.getDefault().language.equals("fa", ignoreCase = true)
 
     init {
+        viewModelScope.launch {
+            prefs.appLanguage.collect { language ->
+                val isPersian = when (language) {
+                    AppLanguage.PERSIAN -> true
+                    AppLanguage.ENGLISH -> false
+                    AppLanguage.SYSTEM -> Locale.getDefault().language.equals("fa", ignoreCase = true)
+                }
+                isPersianLanguage = isPersian
+                _uiState.update { current ->
+                    current.copy(
+                        passAndPlaySeats = current.passAndPlaySeats.map { seat ->
+                            if (seat.isBot) {
+                                seat.copy(name = ShelemBotNames.displayName(seat.name, isPersian))
+                            } else {
+                                seat
+                            }
+                        },
+                        nearbyRoster = current.nearbyRoster.map { seat ->
+                            if (seat.isBot) {
+                                seat.copy(name = ShelemBotNames.displayName(seat.name, isPersian))
+                            } else {
+                                seat
+                            }
+                        },
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             val id = prefs.getOrCreateDevicePlayerId()
             val saved = withContext(Dispatchers.IO) {
@@ -878,7 +909,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     it.id == previous.localPlayerId ||
                         (previous.localPlayerId.isBlank() && it.id == "shelem_host")
                 }?.seat
-                else -> previous.viewingSeat
+                ShelemPlayMode.PASS_AND_PLAY -> previous.viewingSeat
             }
             return seat to null
         }
@@ -1277,7 +1308,10 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
                 continue
             }
-            val payload = envelope.rawPayload["action"] as? Map<String, Any?>
+            val payload = (envelope.rawPayload["action"] as? Map<*, *>)
+                ?.entries
+                ?.mapNotNull { (key, value) -> (key as? String)?.let { it to value } }
+                ?.toMap()
             val rawAction = payload?.let(ShelemStateCodec::decodeAction) ?: run {
                 firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
                 continue
@@ -1306,7 +1340,9 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 is ShelemAction.PlayCard -> senderSeat?.let {
                     ShelemAction.PlayCard(it, rawAction.cardId)
                 }
-                else -> null
+                is ShelemAction.NextHand,
+                is ShelemAction.Redeal,
+                -> null
             }
             if (action != null) {
                 val result = ShelemEngine.reduce(latest, action, random = Random(System.nanoTime()))
@@ -1405,7 +1441,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         val botIndex = current.nearbyRoster.count { it.isBot } + 1
         val bot = LobbySeat(
             id = "shelem_bot_${UUID.randomUUID().toString().take(6)}",
-            name = ShelemBotNames.forSlot(botIndex),
+            name = ShelemBotNames.forSlot(botIndex, isPersian = isPersianLanguage),
             colorIndex = current.nearbyRoster.size % 5,
             ready = true,
             isBot = true,
@@ -1455,7 +1491,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                         add(
                             LobbySeat(
                                 id = "shelem_bot_${UUID.randomUUID().toString().take(6)}",
-                                name = ShelemBotNames.forSlot(size),
+                                name = ShelemBotNames.forSlot(size, isPersian = isPersianLanguage),
                                 colorIndex = size % 5,
                                 ready = true,
                                 isBot = true,
@@ -2057,7 +2093,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         } else {
             ShelemSeatDraft(
                 id = "shelem_bot_$index",
-                name = ShelemBotNames.forSlot(index),
+                name = ShelemBotNames.forSlot(index, isPersian = isPersianLanguage),
                 avatarId = 0,
                 isBot = true,
                 difficulty = ShelemDifficulty.MEDIUM,
@@ -2079,7 +2115,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             if (index == 0) {
                 seat.copy(id = localId, name = name, avatarId = avatar, isBot = false)
             } else if (seat.isBot && seat.name.isBlank()) {
-                seat.copy(name = ShelemBotNames.forSlot(index))
+                seat.copy(name = ShelemBotNames.forSlot(index, isPersian = isPersianLanguage))
             } else {
                 seat
             }
@@ -2111,7 +2147,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             clean.add(
                 LobbySeat(
                     id = "shelem_bot_${UUID.randomUUID().toString().take(6)}",
-                    name = ShelemBotNames.forSlot(bot++),
+                    name = ShelemBotNames.forSlot(bot++, isPersian = isPersianLanguage),
                     colorIndex = clean.size % 5,
                     ready = true,
                     isBot = true,
