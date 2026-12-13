@@ -966,6 +966,17 @@ fun DowCrossroadsEventModal(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            DowFramedCardArtBanner(
+                                artRes = DowCardArtCatalog.crossroadsArtworkRes(card),
+                                contentDescription = title,
+                                height = 108.dp,
+                                cornerRadius = 12.dp,
+                                borderColor = DeadOfWinterPalette.CrossroadsHeaderAmber.copy(alpha = 0.78f),
+                                tintGlaze = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                scrimAlpha = 0.56f,
+                                testTag = "dow_crossroads_modal_art",
+                            )
+
                             // Verified Trigger Condition Ribbon
                             Surface(
                                 shape = RoundedCornerShape(10.dp),

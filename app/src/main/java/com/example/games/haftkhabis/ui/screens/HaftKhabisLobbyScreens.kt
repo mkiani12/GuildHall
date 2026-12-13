@@ -1,5 +1,8 @@
 package com.example.games.haftkhabis.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,6 +64,7 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.PlayingCardLobbyDeckShowcase
 import com.example.games.haftkhabis.model.HaftKhabisDifficulty
 import com.example.games.haftkhabis.model.HaftKhabisMatchMode
 import com.example.games.haftkhabis.model.HaftKhabisMatchState
@@ -69,6 +73,10 @@ import com.example.games.haftkhabis.model.HaftKhabisSeatDraft
 import com.example.games.haftkhabis.ui.HaftKhabisStringBundle
 import com.example.games.haftkhabis.ui.components.HaftKhabisRulesCodexDialog
 import com.example.games.haftkhabis.viewmodel.HaftKhabisUiState
+import com.example.games.shelem.model.ShelemCard
+import com.example.games.shelem.model.ShelemCardKind
+import com.example.games.shelem.model.ShelemRank
+import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 
 /**
@@ -178,6 +186,28 @@ fun HaftKhabisPassAndPlayLobbyScreen(
                 }
             }
 
+            val hkPreviewCards = remember {
+                listOf(
+                    ShelemCard("hk_prev_7s", ShelemCardKind.STANDARD, ShelemSuit.SPADES, ShelemRank.SEVEN),
+                    ShelemCard("hk_prev_jh", ShelemCardKind.STANDARD, ShelemSuit.HEARTS, ShelemRank.JACK),
+                    ShelemCard("hk_prev_ad", ShelemCardKind.STANDARD, ShelemSuit.DIAMONDS, ShelemRank.ACE),
+                    ShelemCard("hk_prev_2c", ShelemCardKind.STANDARD, ShelemSuit.CLUBS, ShelemRank.TWO),
+                )
+            }
+            PlayingCardLobbyDeckShowcase(
+                cards = hkPreviewCards,
+                deckSkin = uiState.deckSkin,
+                title = if (strings.isPersian) uiState.deckSkin.nameFa else uiState.deckSkin.nameEn,
+                subtitle = if (strings.isPersian) {
+                    "${strings.digits(seatCount)} نفره · ${strings.matchModeLabel(uiState.rules.matchMode)}"
+                } else {
+                    "${seatCount}P Table · ${strings.matchModeLabel(uiState.rules.matchMode)}"
+                },
+                isPersian = strings.isPersian,
+                animationKey = Pair(uiState.deckSkin.storageKey, seatCount),
+                testTag = "haft_khabis_lobby_card_showcase",
+            )
+
             GuildLobbySettingsSummaryCard(
                 title = if (strings.isPersian) "تنظیمات و قواعد هفت خبیث" else "Haft Khabis Match Settings",
                 subtitle = if (strings.isPersian) {
@@ -252,16 +282,28 @@ fun HaftKhabisPassAndPlayLobbyScreen(
                 icon = Icons.Default.Person,
             )
 
-            uiState.passAndPlaySeats.forEachIndexed { index, seat ->
-                HaftKhabisSeatDraftRow(
-                    seatIndex = index,
-                    seatCount = seatCount,
-                    seat = seat,
-                    strings = strings,
-                    onUpdateName = { onUpdateSeatName(index, it) },
-                    onToggleBot = { onToggleSeatBot(index) },
-                    onSelectDifficulty = { onSelectSeatDifficulty(index, it) },
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                uiState.passAndPlaySeats.forEachIndexed { index, seat ->
+                    HaftKhabisSeatDraftRow(
+                        seatIndex = index,
+                        seatCount = seatCount,
+                        seat = seat,
+                        strings = strings,
+                        onUpdateName = { onUpdateSeatName(index, it) },
+                        onToggleBot = { onToggleSeatBot(index) },
+                        onSelectDifficulty = { onSelectSeatDifficulty(index, it) },
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))

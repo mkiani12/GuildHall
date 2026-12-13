@@ -1,5 +1,8 @@
 package com.example.games.shelem.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,11 +66,16 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.PlayingCardLobbyDeckShowcase
+import com.example.games.shelem.model.ShelemCard
+import com.example.games.shelem.model.ShelemCardKind
 import com.example.games.shelem.model.ShelemDeckVariant
 import com.example.games.shelem.model.ShelemDifficulty
 import com.example.games.shelem.model.ShelemPlayerCount
+import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemRules
 import com.example.games.shelem.model.ShelemSeatDraft
+import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.ui.ShelemStringBundle
 import com.example.games.shelem.ui.components.ShelemRulesCodexDialog
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
@@ -149,6 +157,35 @@ fun ShelemPassAndPlayLobbyScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            val previewCards = remember(uiState.selectedDeckVariant, uiState.selectedPlayerCount) {
+                val hasJokers = uiState.selectedDeckVariant == ShelemDeckVariant.JOKERS
+                val hasBarcode = hasJokers && uiState.selectedPlayerCount == ShelemPlayerCount.FIVE
+                buildList {
+                    add(ShelemCard("prev_as", ShelemCardKind.STANDARD, ShelemSuit.SPADES, ShelemRank.ACE))
+                    add(ShelemCard("prev_kh", ShelemCardKind.STANDARD, ShelemSuit.HEARTS, ShelemRank.KING))
+                    if (hasJokers) {
+                        add(ShelemCard("prev_jr", ShelemCardKind.JOKER_RED))
+                    } else {
+                        add(ShelemCard("prev_qd", ShelemCardKind.STANDARD, ShelemSuit.DIAMONDS, ShelemRank.QUEEN))
+                    }
+                    if (hasBarcode) {
+                        add(ShelemCard("prev_bc", ShelemCardKind.BARCODE))
+                    } else {
+                        add(ShelemCard("prev_jc", ShelemCardKind.STANDARD, ShelemSuit.CLUBS, ShelemRank.JACK))
+                    }
+                }
+            }
+            val variantTitle = if (strings.isPersian) uiState.selectedDeckVariant.labelFa else uiState.selectedDeckVariant.labelEn
+            PlayingCardLobbyDeckShowcase(
+                cards = previewCards,
+                deckSkin = uiState.deckSkin,
+                title = if (strings.isPersian) uiState.deckSkin.nameFa else uiState.deckSkin.nameEn,
+                subtitle = "$variantTitle · ${strings.playerCountLabel(uiState.selectedPlayerCount)}",
+                isPersian = strings.isPersian,
+                animationKey = Triple(uiState.deckSkin.storageKey, uiState.selectedDeckVariant, uiState.selectedPlayerCount),
+                testTag = "shelem_lobby_card_showcase",
+            )
+
             GuildLobbySettingsSummaryCard(
                 title = if (strings.isPersian) "تنظیمات و قواعد میز شلم" else "Shelem Match Settings",
                 subtitle = if (strings.isPersian) {
@@ -176,7 +213,7 @@ fun ShelemPassAndPlayLobbyScreen(
                         border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) BurnishedGold else MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("shelem_player_count_${count.seats}"),
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
@@ -195,16 +232,28 @@ fun ShelemPassAndPlayLobbyScreen(
                 icon = Icons.Default.Person,
             )
 
-            uiState.passAndPlaySeats.forEachIndexed { index, seat ->
-                ShelemSeatDraftRow(
-                    seatIndex = index,
-                    seat = seat,
-                    isFourPlayer = uiState.selectedPlayerCount == ShelemPlayerCount.FOUR,
-                    strings = strings,
-                    onUpdateName = { onUpdateSeatName(index, it) },
-                    onToggleBot = { onToggleSeatBot(index) },
-                    onSelectDifficulty = { onSelectSeatDifficulty(index, it) },
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                uiState.passAndPlaySeats.forEachIndexed { index, seat ->
+                    ShelemSeatDraftRow(
+                        seatIndex = index,
+                        seat = seat,
+                        isFourPlayer = uiState.selectedPlayerCount == ShelemPlayerCount.FOUR,
+                        strings = strings,
+                        onUpdateName = { onUpdateSeatName(index, it) },
+                        onToggleBot = { onToggleSeatBot(index) },
+                        onSelectDifficulty = { onSelectSeatDifficulty(index, it) },
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))

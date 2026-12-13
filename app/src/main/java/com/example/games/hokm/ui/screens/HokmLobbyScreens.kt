@@ -1,5 +1,8 @@
 package com.example.games.hokm.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -63,12 +66,17 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.PlayingCardLobbyDeckShowcase
 import com.example.games.hokm.model.HokmDifficulty
 import com.example.games.hokm.model.HokmRules
 import com.example.games.hokm.model.HokmSeatDraft
 import com.example.games.hokm.ui.HokmStringBundle
 import com.example.games.hokm.ui.components.HokmRulesCodexDialog
 import com.example.games.hokm.viewmodel.HokmUiState
+import com.example.games.shelem.model.ShelemCard
+import com.example.games.shelem.model.ShelemCardKind
+import com.example.games.shelem.model.ShelemRank
+import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 
 /**
@@ -174,6 +182,24 @@ fun HokmPassAndPlayLobbyScreen(
                 }
             }
 
+            val hokmPreviewCards = remember {
+                listOf(
+                    ShelemCard("hokm_prev_as", ShelemCardKind.STANDARD, ShelemSuit.SPADES, ShelemRank.ACE),
+                    ShelemCard("hokm_prev_kh", ShelemCardKind.STANDARD, ShelemSuit.HEARTS, ShelemRank.KING),
+                    ShelemCard("hokm_prev_qd", ShelemCardKind.STANDARD, ShelemSuit.DIAMONDS, ShelemRank.QUEEN),
+                    ShelemCard("hokm_prev_jc", ShelemCardKind.STANDARD, ShelemSuit.CLUBS, ShelemRank.JACK),
+                )
+            }
+            PlayingCardLobbyDeckShowcase(
+                cards = hokmPreviewCards,
+                deckSkin = uiState.deckSkin,
+                title = if (strings.isPersian) uiState.deckSkin.nameFa else uiState.deckSkin.nameEn,
+                subtitle = if (strings.isPersian) "دست ۵۲ کارتی حُکم · شراکت ۲ در برابر ۲" else "52-Card Royal Hokm Deck · 2v2 Partnerships",
+                isPersian = strings.isPersian,
+                animationKey = Pair(uiState.deckSkin.storageKey, uiState.rules.targetScore),
+                testTag = "hokm_lobby_card_showcase",
+            )
+
             GuildLobbySettingsSummaryCard(
                 title = if (strings.isPersian) "تنظیمات و قواعد میز حُکم" else "Hokm Match Settings",
                 subtitle = if (strings.isPersian) {
@@ -218,15 +244,27 @@ fun HokmPassAndPlayLobbyScreen(
                 icon = Icons.Default.Person,
             )
 
-            uiState.passAndPlaySeats.forEachIndexed { index, seat ->
-                HokmSeatDraftRow(
-                    seatIndex = index,
-                    seat = seat,
-                    strings = strings,
-                    onUpdateName = { onUpdateSeatName(index, it) },
-                    onToggleBot = { onToggleSeatBot(index) },
-                    onSelectDifficulty = { onSelectSeatDifficulty(index, it) },
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                uiState.passAndPlaySeats.forEachIndexed { index, seat ->
+                    HokmSeatDraftRow(
+                        seatIndex = index,
+                        seat = seat,
+                        strings = strings,
+                        onUpdateName = { onUpdateSeatName(index, it) },
+                        onToggleBot = { onToggleSeatBot(index) },
+                        onSelectDifficulty = { onSelectSeatDifficulty(index, it) },
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))

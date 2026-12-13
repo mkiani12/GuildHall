@@ -174,6 +174,17 @@ fun DowStoryObjectiveDialog(
                         }
                     }
 
+                    DowFramedCardArtBanner(
+                        artRes = DowCardArtCatalog.objectiveArtworkRes(),
+                        contentDescription = title,
+                        height = 116.dp,
+                        cornerRadius = 12.dp,
+                        borderColor = BurnishedGold.copy(alpha = 0.78f),
+                        tintGlaze = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                        scrimAlpha = 0.52f,
+                        testTag = "dow_story_objective_art",
+                    )
+
                     if (narrative.isNotBlank()) {
                         Text(
                             text = narrative,

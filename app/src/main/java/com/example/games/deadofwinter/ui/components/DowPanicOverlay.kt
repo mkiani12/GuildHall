@@ -163,7 +163,7 @@ fun DowPanicOverlay(
                             IconButton(
                                 onClick = onDismiss,
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(48.dp)
                                     .testTag("dow_panic_close_btn"),
                             ) {
                                 Icon(
@@ -405,6 +405,17 @@ fun DowPanicOverlay(
                                             color = DeadOfWinterPalette.WeatheredInk,
                                         )
 
+                                        DowFramedCardArtBanner(
+                                            artRes = DowCardArtCatalog.panicArtworkRes(),
+                                            contentDescription = cardTitle,
+                                            height = 104.dp,
+                                            cornerRadius = 10.dp,
+                                            borderColor = DeadOfWinterPalette.BiohazardCrimson.copy(alpha = 0.72f),
+                                            tintGlaze = DeadOfWinterPalette.BiohazardCrimson,
+                                            scrimAlpha = 0.56f,
+                                            testTag = "dow_panic_card_art",
+                                        )
+
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
                                             color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.65f),
@@ -487,7 +498,7 @@ fun DowPanicOverlay(
                                 border = BorderStroke(1.2.dp, BurnishedGold),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 44.dp),
+                                    .defaultMinSize(minHeight = 48.dp),
                             ) {
                                 Text(
                                     text = strings.close,

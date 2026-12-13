@@ -290,6 +290,20 @@ fun DowHiddenObjectiveFlipCard(
                     )
                 }
 
+                DowFramedCardArtBanner(
+                    artRes = DowCardArtCatalog.objectiveArtworkRes(
+                        isBetrayer = viewer.isBetrayer,
+                        isExiled = viewer.isExiled,
+                    ),
+                    contentDescription = roleLabel,
+                    height = 82.dp,
+                    cornerRadius = 0.dp,
+                    borderColor = headerBg.copy(alpha = 0.5f),
+                    tintGlaze = headerBg,
+                    scrimAlpha = 0.62f,
+                    testTag = "dow_hidden_objective_art",
+                )
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

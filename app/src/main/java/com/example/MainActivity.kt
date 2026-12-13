@@ -1096,7 +1096,18 @@ fun GuildHallApp(
 
     // Persist active local/online match state, pause background soundtrack, release mic, and sync presence on app background/foreground
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, viewModel, riskViewModel, marsViewModel, dowViewModel, shelemViewModel, walkieController) {
+    DisposableEffect(
+        lifecycleOwner,
+        viewModel,
+        riskViewModel,
+        marsViewModel,
+        dowViewModel,
+        shelemViewModel,
+        hokmViewModel,
+        heartsViewModel,
+        haftKhabisViewModel,
+        walkieController,
+    ) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
@@ -1125,6 +1136,10 @@ fun GuildHallApp(
                     riskViewModel.onAppForegrounded()
                     marsViewModel.onAppForegrounded()
                     dowViewModel.onAppForegrounded()
+                    shelemViewModel.onAppForegrounded()
+                    hokmViewModel.onAppForegrounded()
+                    heartsViewModel.onAppForegrounded()
+                    haftKhabisViewModel.onAppForegrounded()
                 }
                 else -> Unit
             }

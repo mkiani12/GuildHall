@@ -1678,11 +1678,25 @@ fun ShelemRoundTableStage(
             val seat = (viewerSeat + offset) % seatCount
             val player = state.playerAt(seat) ?: continue
             val pt = geometry.seats.getOrElse(offset) { continue }
+            val edgeSide = edgeSideForSeat(pt.angleRad, pt.isSideSeat)
             val plaqueW = if (pt.isSideSeat) sideSeatW else topSeatW
             val xPx = (pt.seatCenterX - pt.plaqueWidthPx / 2f)
                 .coerceIn(2f, (stageW - pt.plaqueWidthPx - 2f).coerceAtLeast(2f))
             val yPx = (pt.seatCenterY - pt.plaqueHeightPx / 2f)
                 .coerceIn(2f, (stageH - pt.plaqueHeightPx - 2f).coerceAtLeast(2f))
+
+            PlacedOpponentEdgeFan(
+                cardCount = player.hand.size,
+                edgeSide = edgeSide,
+                seatCenterX = pt.seatCenterX,
+                seatCenterY = pt.seatCenterY,
+                stageW = stageW,
+                stageH = stageH,
+                deckSkin = deckSkin,
+                seatIndex = seat,
+                compact = compactTable,
+                zOrder = 14f,
+            )
 
             Box(
                 modifier = Modifier
@@ -2464,7 +2478,7 @@ fun ShelemFloatingActionDock(
                                 shape = CircleShape,
                                 color = ShelemPalette.EmeraldFeltMid,
                                 border = BorderStroke(1.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.65f)),
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 IconButton(
                                     onClick = {
@@ -2496,7 +2510,7 @@ fun ShelemFloatingActionDock(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("shelem_bid_confirm_btn"),
                             ) {
                                 Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -2518,7 +2532,7 @@ fun ShelemFloatingActionDock(
                                 shape = CircleShape,
                                 color = ShelemPalette.EmeraldFeltMid,
                                 border = BorderStroke(1.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.65f)),
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 IconButton(
                                     onClick = {
@@ -2554,7 +2568,7 @@ fun ShelemFloatingActionDock(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 40.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("shelem_bid_pass_btn"),
                             ) {
                                 Text(
@@ -2573,7 +2587,7 @@ fun ShelemFloatingActionDock(
                                 border = BorderStroke(1.dp, ShelemPalette.LegalGlowGold.copy(alpha = 0.8f)),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 40.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("shelem_bid_slam_shortcut_btn"),
                             ) {
                                 Icon(
@@ -2734,7 +2748,7 @@ fun ShelemFloatingActionDock(
                                 border = BorderStroke(1.2.dp, ShelemPalette.DefenderRose),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("shelem_partner_decline_btn"),
                             ) {
                                 Icon(Icons.Default.Close, contentDescription = null, tint = ShelemPalette.DefenderRose, modifier = Modifier.size(16.dp))
@@ -2753,7 +2767,7 @@ fun ShelemFloatingActionDock(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("shelem_partner_accept_btn"),
                             ) {
                                 Icon(Icons.Default.Handshake, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -2817,7 +2831,7 @@ fun ShelemFloatingActionDock(
                                     contentColor = ShelemPalette.EmeraldFeltShadow,
                                 ),
                                 modifier = Modifier
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("shelem_bury_widow_btn"),
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))

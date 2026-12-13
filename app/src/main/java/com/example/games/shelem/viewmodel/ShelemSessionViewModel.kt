@@ -994,7 +994,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     fun persistActiveMatchOnBackground() {
         val state = _uiState.value.matchState ?: return
         if (state.mode == ShelemPlayMode.PASS_AND_PLAY) {
-            syncLocalPersistence(state)
+            syncLocalPersistence(state, immediate = true)
         }
     }
 
@@ -1012,18 +1012,29 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             _uiState.update { it.copy(savedLocalMatch = null) }
             return false
         }
+        val savedSeat = record.summary.viewingPlayerId?.let { savedId ->
+            decoded.players.firstOrNull { it.id == savedId && !it.isBot }?.seat
+        }
         val localSeat = decoded.players.firstOrNull { it.id == _uiState.value.localPlayerId }?.seat
+            ?: savedSeat
             ?: decoded.players.firstOrNull { !it.isBot }?.seat
+            ?: 0
         val humanCount = decoded.players.count { !it.isBot }
         val currentHuman = decoded.playerAt(decoded.currentSeat)?.isBot == false
         val showSeat = if (currentHuman) decoded.currentSeat else localSeat
         val curtain = if (humanCount > 1 && currentHuman) decoded.currentSeat else null
+        botTurnJob?.cancel()
+        trickHoldJob?.cancel()
+        trickHoldJob = null
         detachOnlineRuntime()
         _uiState.update {
             it.copy(
                 matchState = decoded,
                 viewingSeat = showSeat,
                 privacyCurtainSeat = curtain,
+                heldCompletedTrick = null,
+                trickSweepActive = false,
+                dramaticCue = null,
                 botThinking = decoded.playerAt(decoded.currentSeat)?.isBot == true,
                 activeOnlineRoomCode = null,
                 activeOnlineHostUid = null,
@@ -1052,7 +1063,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(savedLocalMatch = null) }
     }
 
-    private fun syncLocalPersistence(state: ShelemMatchState) {
+    private fun syncLocalPersistence(state: ShelemMatchState, immediate: Boolean = false) {
         if (state.mode != ShelemPlayMode.PASS_AND_PLAY) return
         if (state.phase == ShelemPhase.MATCH_OVER) {
             matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
@@ -1060,13 +1071,16 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             return
         }
         val summary = buildSummary(state)
-        viewModelScope.launch(Dispatchers.IO) {
-            matchStore.saveLocalMatch(
-                SavedLocalMatchRecord(
-                    summary = summary,
-                    stateJson = ShelemStateCodec.encodeJson(state),
-                ),
-            )
+        val record = SavedLocalMatchRecord(
+            summary = summary,
+            stateJson = ShelemStateCodec.encodeJson(state),
+        )
+        if (immediate) {
+            runCatching { matchStore.saveLocalMatch(record) }
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { matchStore.saveLocalMatch(record) }
+            }
         }
         _uiState.update { it.copy(savedLocalMatch = summary) }
     }
@@ -2159,12 +2173,20 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onAppForegrounded() {
-        val room = latestOnlineRoom ?: return
-        if (room.status == "IN_PROGRESS" && room.hostUid == currentUid()) {
+        val state = _uiState.value.matchState
+        val room = latestOnlineRoom
+        if (room != null && room.status == "IN_PROGRESS" && room.hostUid == currentUid()) {
             if (onlineActionsJob?.isActive != true) {
                 startHostOnlineActionObserver(room.roomCode)
             }
-            scheduleBotsIfNeeded()
+        }
+        if (state != null && state.phase != ShelemPhase.MATCH_OVER) {
+            if (_uiState.value.heldCompletedTrick != null && trickHoldJob?.isActive != true) {
+                _uiState.update { it.copy(heldCompletedTrick = null, trickSweepActive = false) }
+            }
+            if (botTurnJob?.isActive != true) {
+                scheduleBotsIfNeeded()
+            }
         }
     }
 

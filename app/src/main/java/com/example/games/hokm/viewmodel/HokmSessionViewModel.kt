@@ -626,7 +626,7 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun persistActiveMatchOnBackground() {
         val state = _uiState.value.matchState ?: return
-        if (state.mode == HokmPlayMode.PASS_AND_PLAY) syncLocalPersistence(state)
+        if (state.mode == HokmPlayMode.PASS_AND_PLAY) syncLocalPersistence(state, immediate = true)
     }
 
     fun resumeSavedLocalMatch(): Boolean {
@@ -641,19 +641,41 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
             _uiState.update { it.copy(savedLocalMatch = null) }
             return false
         }
-        val localSeat = decoded.players.firstOrNull { !it.isBot }?.seat ?: 0
+        val savedSeat = record.summary.viewingPlayerId?.let { savedId ->
+            decoded.players.firstOrNull { it.id == savedId && !it.isBot }?.seat
+        }
+        val firstHuman = decoded.players.firstOrNull { !it.isBot }?.seat ?: 0
+        val humanCount = decoded.players.count { !it.isBot }
+        val activeSeat = when (decoded.phase) {
+            HokmPhase.TRUMP_SELECTION -> decoded.hakemSeat
+            HokmPhase.PLAYING -> decoded.currentSeat
+            else -> decoded.currentSeat
+        }
+        val currentHuman = decoded.playerAt(activeSeat)?.isBot == false
+        val showSeat = if (currentHuman) activeSeat else (savedSeat ?: firstHuman)
+        val curtain = if (humanCount > 1 && currentHuman) activeSeat else null
+        botTurnJob?.cancel()
+        trickHoldJob?.cancel()
+        trickHoldJob = null
         detachOnlineRuntime()
         _uiState.update {
             it.copy(
                 matchState = decoded,
-                viewingSeat = localSeat,
-                privacyCurtainSeat = null,
+                viewingSeat = showSeat,
+                privacyCurtainSeat = curtain,
+                heldCompletedTrick = null,
+                trickSweepActive = false,
+                dramaticCue = null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
                 rules = decoded.rules,
                 targetScore = decoded.rules.targetScore,
                 allowNoTrumpModes = decoded.rules.allowNoTrumpModes,
                 allowBaamPush = decoded.rules.allowBaamPush,
                 savedLocalMatch = record.summary,
                 botThinking = actionableBotSeat(decoded) != null,
+                lastErrorEn = null,
+                lastErrorFa = null,
             )
         }
         scheduleBotsIfNeeded()
@@ -665,7 +687,7 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(savedLocalMatch = null) }
     }
 
-    private fun syncLocalPersistence(state: HokmMatchState) {
+    private fun syncLocalPersistence(state: HokmMatchState, immediate: Boolean = false) {
         if (state.mode != HokmPlayMode.PASS_AND_PLAY) return
         if (state.phase == HokmPhase.MATCH_OVER) {
             matchStore.clearLocalMatch(GameCatalog.HOKM_ID)
@@ -683,13 +705,16 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
             progressFa = "دست ${state.roundNumber} · ${state.teamScore(0)}–${state.teamScore(1)} (هدف ${state.rules.targetScore})",
             savedAtEpochMs = System.currentTimeMillis(),
         )
-        viewModelScope.launch(Dispatchers.IO) {
-            matchStore.saveLocalMatch(
-                SavedLocalMatchRecord(
-                    summary = summary,
-                    stateJson = HokmStateCodec.encodeState(state),
-                ),
-            )
+        val record = SavedLocalMatchRecord(
+            summary = summary,
+            stateJson = HokmStateCodec.encodeState(state),
+        )
+        if (immediate) {
+            runCatching { matchStore.saveLocalMatch(record) }
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { matchStore.saveLocalMatch(record) }
+            }
         }
         _uiState.update { it.copy(savedLocalMatch = summary) }
     }
@@ -1261,6 +1286,22 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
                         botDifficulty = _uiState.value.botDifficulty.name,
                     ),
                 )
+            }
+        }
+    }
+
+    fun onAppForegrounded() {
+        val room = latestOnlineRoom
+        if (room != null && room.status == "IN_PROGRESS") {
+            ensureOnlineHostRuntime(room, currentUid())
+        }
+        val state = _uiState.value.matchState
+        if (state != null && state.phase != HokmPhase.MATCH_OVER) {
+            if (_uiState.value.heldCompletedTrick != null && trickHoldJob?.isActive != true) {
+                _uiState.update { it.copy(heldCompletedTrick = null, trickSweepActive = false) }
+            }
+            if (botTurnJob?.isActive != true) {
+                scheduleBotsIfNeeded()
             }
         }
     }

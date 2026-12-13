@@ -915,7 +915,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
 
     fun persistActiveMatchOnBackground() {
         val state = _uiState.value.matchState ?: return
-        if (state.mode == HeartsPlayMode.PASS_AND_PLAY) syncLocalPersistence(state)
+        if (state.mode == HeartsPlayMode.PASS_AND_PLAY) syncLocalPersistence(state, immediate = true)
     }
 
     fun resumeSavedLocalMatch(): Boolean {
@@ -930,13 +930,32 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             _uiState.update { it.copy(savedLocalMatch = null) }
             return false
         }
-        val localSeat = decoded.players.firstOrNull { !it.isBot }?.seat ?: 0
+        val savedSeat = record.summary.viewingPlayerId?.let { savedId ->
+            decoded.players.firstOrNull { it.id == savedId && !it.isBot }?.seat
+        }
+        val firstHuman = decoded.players.firstOrNull { !it.isBot }?.seat ?: 0
+        val humanCount = decoded.players.count { !it.isBot }
+        val activeHumanSeat = when (decoded.phase) {
+            HeartsPhase.PASSING -> decoded.players.firstOrNull { !it.isBot && !it.hasSubmittedPass }?.seat
+            else -> decoded.playerAt(decoded.currentSeat)?.takeIf { !it.isBot }?.seat
+        }
+        val showSeat = activeHumanSeat ?: savedSeat ?: firstHuman
+        val curtain = if (humanCount > 1 && activeHumanSeat != null) activeHumanSeat else null
+        botTurnJob?.cancel()
+        trickHoldJob?.cancel()
+        trickHoldJob = null
         detachOnlineRuntime()
         _uiState.update {
             it.copy(
                 matchState = decoded,
-                viewingSeat = localSeat,
-                privacyCurtainSeat = null,
+                viewingSeat = showSeat,
+                privacyCurtainSeat = curtain,
+                heldCompletedTrick = null,
+                trickSweepActive = false,
+                dramaticCue = null,
+                passSwapAnimation = null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
                 selectedPassCardIds = emptySet(),
                 variant = decoded.rules.variant,
                 playerCount = decoded.seatCount,
@@ -946,6 +965,8 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 queenBreaksHearts = decoded.rules.queenBreaksHearts,
                 savedLocalMatch = record.summary,
                 botThinking = actionableBotSeat(decoded) != null,
+                lastErrorEn = null,
+                lastErrorFa = null,
             )
         }
         scheduleBotsIfNeeded()
@@ -957,7 +978,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(savedLocalMatch = null) }
     }
 
-    private fun syncLocalPersistence(state: HeartsMatchState) {
+    private fun syncLocalPersistence(state: HeartsMatchState, immediate: Boolean = false) {
         if (state.mode != HeartsPlayMode.PASS_AND_PLAY) return
         if (state.phase == HeartsPhase.MATCH_OVER) {
             matchStore.clearLocalMatch(GameCatalog.HEARTS_ID)
@@ -976,13 +997,16 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             progressFa = "دست ${state.roundNumber} (${state.seatCount} نفر) · پیشتاز: ${leader?.name ?: "-"} (${leader?.totalScore ?: 0}/${state.rules.targetScore})",
             savedAtEpochMs = System.currentTimeMillis(),
         )
-        viewModelScope.launch(Dispatchers.IO) {
-            matchStore.saveLocalMatch(
-                SavedLocalMatchRecord(
-                    summary = summary,
-                    stateJson = HeartsStateCodec.encodeState(state),
-                ),
-            )
+        val record = SavedLocalMatchRecord(
+            summary = summary,
+            stateJson = HeartsStateCodec.encodeState(state),
+        )
+        if (immediate) {
+            runCatching { matchStore.saveLocalMatch(record) }
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { matchStore.saveLocalMatch(record) }
+            }
         }
         _uiState.update { it.copy(savedLocalMatch = summary) }
     }
@@ -1623,6 +1647,22 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                         botDifficulty = _uiState.value.botDifficulty.name,
                     ),
                 )
+            }
+        }
+    }
+
+    fun onAppForegrounded() {
+        val room = latestOnlineRoom
+        if (room != null && room.status == "IN_PROGRESS") {
+            ensureOnlineHostRuntime(room, currentUid())
+        }
+        val state = _uiState.value.matchState
+        if (state != null && state.phase != HeartsPhase.MATCH_OVER) {
+            if (_uiState.value.heldCompletedTrick != null && trickHoldJob?.isActive != true) {
+                _uiState.update { it.copy(heldCompletedTrick = null, trickSweepActive = false) }
+            }
+            if (botTurnJob?.isActive != true) {
+                scheduleBotsIfNeeded()
             }
         }
     }

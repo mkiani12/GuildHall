@@ -395,26 +395,17 @@ fun DowPhysicalItemCard(
         ),
     ) {
         Column {
-            // Original painted card art: every item kind gets its own winter scene
-            // and object silhouette so a hand reads at a glance.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(84.dp),
+            // Unified GuildHall framed painted card art (matching Terraforming Mars cards)
+            DowFramedCardArtBanner(
+                artRes = DowCardArtCatalog.itemArtworkRes(item),
+                contentDescription = title,
+                height = 88.dp,
+                cornerRadius = 0.dp,
+                borderColor = accent.copy(alpha = 0.45f),
+                tintGlaze = DowCardArtCatalog.itemTintColor(item.kind),
+                scrimAlpha = 0.84f,
+                testTag = "dow_item_art_${item.id}",
             ) {
-                DowItemArtwork(item = item, modifier = Modifier.fillMaxSize())
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    DeadOfWinterPalette.WeatheredInk.copy(alpha = 0.82f),
-                                ),
-                            ),
-                        ),
-                )
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -534,6 +525,17 @@ fun DowPhysicalCrisisCard(
                     )
                 }
             }
+
+            DowFramedCardArtBanner(
+                artRes = DowCardArtCatalog.crisisArtworkRes(crisis),
+                contentDescription = title,
+                height = 76.dp,
+                cornerRadius = 0.dp,
+                borderColor = DeadOfWinterPalette.CrisisHeaderCrimson.copy(alpha = 0.45f),
+                tintGlaze = DeadOfWinterPalette.BiohazardCrimson,
+                scrimAlpha = 0.72f,
+                testTag = "dow_crisis_card_art_${crisis.id}",
+            )
 
             Row(
                 modifier = Modifier.padding(12.dp),
@@ -687,6 +689,16 @@ fun DowSecretObjectiveCard(
                     Spacer(Modifier.weight(1f))
                     Icon(Icons.Default.VisibilityOff, contentDescription = strings.hidden, tint = DeadOfWinterPalette.SnowdriftPaper, modifier = Modifier.size(18.dp))
                 }
+                DowFramedCardArtBanner(
+                    artRes = DowCardArtCatalog.objectiveArtworkRes(isBetrayer = isBetrayer, isExiled = isExiled),
+                    contentDescription = roleBadge,
+                    height = 74.dp,
+                    cornerRadius = 0.dp,
+                    borderColor = headerBg.copy(alpha = 0.45f),
+                    tintGlaze = headerBg,
+                    scrimAlpha = 0.68f,
+                    testTag = "dow_secret_objective_art",
+                )
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = objective?.let { if (strings.isPersian) it.titleFa else it.titleEn }
@@ -768,7 +780,7 @@ internal fun DowTrayStatusHint(
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable {
                 haptics.cardTap()
                 expanded = !expanded
@@ -785,12 +797,14 @@ internal fun DowTrayStatusHint(
                 properties = PopupProperties(focusable = true),
             ) {
                 var appeared by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { appeared = true }
-                val firstOpen = !hasShownOnce
-                LaunchedEffect(Unit) { hasShownOnce = true }
+                val animateEntrance = remember { !hasShownOnce }
+                LaunchedEffect(Unit) {
+                    appeared = true
+                    hasShownOnce = true
+                }
                 AnimatedVisibility(
                     visible = appeared,
-                    enter = if (firstOpen) {
+                    enter = if (animateEntrance) {
                         fadeIn(animationSpec = tween(durationMillis = 160)) +
                             scaleIn(
                                 initialScale = 0.96f,

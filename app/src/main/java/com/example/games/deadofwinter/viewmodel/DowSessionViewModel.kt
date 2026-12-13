@@ -2392,7 +2392,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     // Persistence / completion / lifecycle
     // -----------------------------------------------------------------------
 
-    private fun syncLocalPersistence(state: DowGameState, viewer: String) {
+    private fun syncLocalPersistence(state: DowGameState, viewer: String, immediate: Boolean = false) {
         if (state.modeEnum() != GameMode.PASS_AND_PLAY) return
         if (state.isOver()) {
             matchStore.clearLocalMatch(GameCatalog.DEAD_OF_WINTER_ID)
@@ -2401,9 +2401,14 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         }
         val summary = ActiveMatchPersistenceStore.buildDowSummary(state, viewer)
         val json = DowStateCodec.stateToJson(state)
+        val record = SavedLocalMatchRecord(summary, json)
         _uiState.update { it.copy(savedLocalMatch = summary) }
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching { matchStore.saveLocalMatch(SavedLocalMatchRecord(summary, json)) }
+        if (immediate) {
+            runCatching { matchStore.saveLocalMatch(record) }
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { matchStore.saveLocalMatch(record) }
+            }
         }
     }
 
@@ -2411,31 +2416,63 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val state = _uiState.value
         val match = state.gameState ?: return
         if (match.modeEnum() == GameMode.PASS_AND_PLAY && !match.isOver()) {
-            syncLocalPersistence(match, state.viewingPlayerId)
+            syncLocalPersistence(match, state.viewingPlayerId, immediate = true)
         }
     }
 
     fun resumeSavedLocalMatch(): Boolean {
         val record = matchStore.loadLocalMatch(GameCatalog.DEAD_OF_WINTER_ID) ?: return false
-        val decoded = DowStateCodec.stateFromJson(record.stateJson) ?: return false
-        if (decoded.phaseEnum() == DowPhase.GAME_OVER || decoded.modeEnum() != GameMode.PASS_AND_PLAY) return false
+        val decoded = DowStateCodec.stateFromJson(record.stateJson) ?: run {
+            matchStore.clearLocalMatch(GameCatalog.DEAD_OF_WINTER_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
+        if (decoded.phaseEnum() == DowPhase.GAME_OVER || decoded.modeEnum() != GameMode.PASS_AND_PLAY) {
+            matchStore.clearLocalMatch(GameCatalog.DEAD_OF_WINTER_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
         val viewer = when {
             decoded.activePlayer()?.isBot == false -> decoded.activePlayer()!!.id
-            !record.summary.viewingPlayerId.isNullOrBlank() -> record.summary.viewingPlayerId
+            !record.summary.viewingPlayerId.isNullOrBlank() &&
+                decoded.players.any { it.id == record.summary.viewingPlayerId && !it.isBot } ->
+                record.summary.viewingPlayerId
             else -> firstHumanViewer(decoded)
         }
+        botTurnJob?.cancel()
+        nearbyWatchdogJob?.cancel()
+        onlineActionsJob?.cancel()
+        onlineHeartbeatJob?.cancel()
+        onlineWatchdogJob?.cancel()
+        latestOnlineRoom = null
+        processedOnlineActionIds.clear()
         _uiState.update {
             it.copy(
                 gameState = decoded,
                 viewingPlayerId = viewer,
                 privacyCurtainForPlayerId = if (decoded.players.count { p -> !p.isBot } > 1) viewer else null,
                 bannerMessage = null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
                 savedLocalMatch = record.summary,
                 selectedSurvivorId = null,
                 selectedLocationId = null,
+                selectedDieIndex = -1,
+                selectedCardIds = emptyList(),
+                abilityDicePickerSurvivorId = null,
+                abilityDicePickerIndices = emptyList(),
+                colonyReport = null,
+                colonyPhaseSequence = null,
+                activeBotBeat = null,
+                presentationPaused = false,
+                crisisBoardOverlayRound = null,
+                moraleTargetedExilePrompt = null,
+                lastExileVerdict = null,
+                searchReveal = emptyList(),
                 actionFocus = null,
                 botActionNotices = emptyList(),
                 botActionNoticeBeatsMs = emptyList(),
+                isBotThinking = false,
             )
         }
         nextBotActionDelayMs = null
@@ -2511,11 +2548,23 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun onAppForegrounded() {
-        maybeScheduleBotTurn()
+        val activeMatch = _uiState.value.gameState
+        if (activeMatch != null && !activeMatch.isOver() && botTurnJob?.isActive != true) {
+            maybeScheduleBotTurn()
+        }
         latestOnlineRoom?.let { room ->
             val uid = currentOnlineUser()?.uid
             if (room.status == "IN_PROGRESS" && uid != null) {
-                if (room.hostUid == uid) startHostOnlineActionProcessor(room.roomCode) else startOnlineHeartbeat(room)
+                if (room.hostUid == uid) {
+                    if (onlineActionsJob?.isActive != true) {
+                        startHostOnlineActionProcessor(room.roomCode)
+                    }
+                    if (onlineWatchdogJob?.isActive != true) {
+                        ensureOnlineWatchdog(room.roomCode)
+                    }
+                } else if (onlineHeartbeatJob?.isActive != true) {
+                    startOnlineHeartbeat(room)
+                }
             }
         }
     }

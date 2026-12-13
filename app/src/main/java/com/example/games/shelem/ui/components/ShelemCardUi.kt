@@ -301,6 +301,19 @@ private fun specialCardBrush(kind: ShelemCardKind): Brush = when (kind) {
     )
 }
 
+@androidx.annotation.DrawableRes
+fun shelemCardArtworkRes(card: ShelemCard): Int? = when (card.kind) {
+    ShelemCardKind.BARCODE -> R.drawable.img_shelem_barcode
+    ShelemCardKind.JOKER_RED -> R.drawable.img_shelem_joker_red
+    ShelemCardKind.JOKER_BLACK -> R.drawable.img_shelem_joker_black
+    ShelemCardKind.STANDARD -> when (card.rank) {
+        ShelemRank.KING -> R.drawable.img_shelem_court_king
+        ShelemRank.QUEEN -> R.drawable.img_shelem_court_queen
+        ShelemRank.JACK -> R.drawable.img_shelem_court_jack
+        else -> null
+    }
+}
+
 @Composable
 private fun BoxScope.StandardShelemCardContent(
     card: ShelemCard,
@@ -314,25 +327,21 @@ private fun BoxScope.StandardShelemCardContent(
     val ink = if (suit.isRed) deckSkin.redSuitInk else deckSkin.blackSuitInk
     val rankLabel = card.rank?.label.orEmpty()
     val pts = card.points
-    val courtPortraitRes = when (card.rank) {
-        ShelemRank.KING -> R.drawable.img_shelem_court_king
-        ShelemRank.QUEEN -> R.drawable.img_shelem_court_queen
-        ShelemRank.JACK -> R.drawable.img_shelem_court_jack
-        else -> null
-    }
+    val courtPortraitRes = shelemCardArtworkRes(card)
 
     if (courtPortraitRes != null) {
         // Framed Persian royal miniature portrait (Shah / Bibi / Sarbaz)
         val frameInset = if (compact) 4.dp else 5.dp
+        val artShape = RoundedCornerShape(if (compact) 5.dp else 7.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(frameInset)
-                .clip(RoundedCornerShape(if (compact) 5.dp else 7.dp))
+                .clip(artShape)
                 .border(
-                    width = if (isTrump) 1.2.dp else 0.9.dp,
-                    color = if (isTrump) ShelemPalette.FiligreeGoldBright else ink.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(if (compact) 5.dp else 7.dp),
+                    width = if (isTrump) 1.3.dp else 1.dp,
+                    color = if (isTrump) ShelemPalette.FiligreeGoldBright else ShelemPalette.FiligreeGold.copy(alpha = 0.68f),
+                    shape = artShape,
                 ),
         ) {
             Image(
@@ -341,29 +350,71 @@ private fun BoxScope.StandardShelemCardContent(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+            // Subtle bottom vignette for crisp crest/score legibility
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.62f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.34f),
+                        ),
+                    ),
+            )
         }
     } else {
+        val isAce = card.rank == ShelemRank.ACE
         // Antique gold inner parlor hairline frame for pip & Ace cards
         Canvas(modifier = Modifier.fillMaxSize()) {
             val inset = if (compact) 3.dp else 4.dp
             val insetPx = inset.toPx()
             drawRoundRect(
-                color = if (isTrump) ShelemPalette.FiligreeGold.copy(alpha = 0.55f) else deckSkin.innerFrame.copy(alpha = 0.34f),
+                color = if (isTrump || isAce) {
+                    ShelemPalette.FiligreeGold.copy(alpha = if (isTrump) 0.62f else 0.50f)
+                } else {
+                    deckSkin.innerFrame.copy(alpha = 0.34f)
+                },
                 topLeft = Offset(insetPx, insetPx),
                 size = Size(size.width - insetPx * 2, size.height - insetPx * 2),
                 cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                style = Stroke(width = if (isTrump) 1.dp.toPx() else 0.7.dp.toPx()),
+                style = Stroke(width = if (isTrump || isAce) 1.dp.toPx() else 0.7.dp.toPx()),
             )
+            if (isAce) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.minDimension * 0.28f
+                drawCircle(
+                    color = ShelemPalette.FiligreeGold.copy(alpha = 0.14f),
+                    radius = radius,
+                    center = center,
+                )
+                drawCircle(
+                    color = ShelemPalette.FiligreeGold.copy(alpha = 0.62f),
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                drawCircle(
+                    color = ink.copy(alpha = 0.25f),
+                    radius = radius * 0.80f,
+                    center = center,
+                    style = Stroke(width = 0.6.dp.toPx()),
+                )
+            }
         }
 
         // Center ornate suit emblem for non-court cards
         Text(
             text = suit.symbol,
             style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = if (compact) 20.sp else 27.sp,
+                fontSize = if (compact) {
+                    if (isAce) 22.sp else 20.sp
+                } else {
+                    if (isAce) 30.sp else 27.sp
+                },
                 fontWeight = FontWeight.Normal,
             ),
-            color = ink.copy(alpha = 0.9f),
+            color = ink.copy(alpha = 0.92f),
             modifier = Modifier.align(Alignment.Center),
         )
     }
@@ -412,8 +463,8 @@ private fun BoxScope.StandardShelemCardContent(
     if (courtPortraitRes != null && !compact) {
         Surface(
             shape = RoundedCornerShape(5.dp),
-            color = deckSkin.faceTop.copy(alpha = 0.9f),
-            border = BorderStroke(0.6.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.72f)),
+            color = deckSkin.faceTop.copy(alpha = 0.92f),
+            border = BorderStroke(0.6.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.78f)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 5.dp, bottom = 5.dp),
@@ -495,70 +546,70 @@ private fun BoxScope.SpecialShelemCardContent(
         ShelemCardKind.JOKER_BLACK -> if (isPersian) "جوکر سیاه" else "BLK JKR"
         ShelemCardKind.STANDARD -> ""
     }
+    val artRes = shelemCardArtworkRes(card)
+    val frameInset = if (compact) 3.5.dp else 4.5.dp
+    val artShape = RoundedCornerShape(if (compact) 5.dp else 7.dp)
 
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val inset = 4.dp.toPx()
-        drawRoundRect(
-            color = accent.copy(alpha = 0.52f),
-            topLeft = Offset(inset, inset),
-            size = Size(size.width - inset * 2, size.height - inset * 2),
-            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-            style = Stroke(width = 1.dp.toPx()),
-        )
-
-        if (card.kind == ShelemCardKind.BARCODE) {
-            // Crisp luxury barcode stripes in center
-            val stripeWidths = floatArrayOf(2.5f, 1.2f, 3.2f, 1.4f, 2.0f, 3.6f, 1.3f, 2.4f, 1.5f)
-            val totalW = size.width * 0.64f
-            val startX = (size.width - totalW) / 2f
-            val topY = size.height * 0.34f
-            val barH = size.height * 0.30f
-            val step = totalW / stripeWidths.size
-            stripeWidths.forEachIndexed { idx, w ->
-                drawRect(
-                    color = if (idx % 2 == 0) ShelemPalette.BarcodeStripe else accent,
-                    topLeft = Offset(startX + idx * step, topY),
-                    size = Size(w.dp.toPx().coerceAtMost(step * 0.72f), barH),
-                )
-            }
-        } else {
-            // Ornate diamond star emblem for Jokers
-            val cx = size.width / 2f
-            val cy = size.height * 0.48f
-            val r = size.minDimension * 0.22f
-            val star = Path().apply {
-                moveTo(cx, cy - r)
-                lineTo(cx + r * 0.42f, cy - r * 0.35f)
-                lineTo(cx + r, cy)
-                lineTo(cx + r * 0.42f, cy + r * 0.35f)
-                lineTo(cx, cy + r)
-                lineTo(cx - r * 0.42f, cy + r * 0.35f)
-                lineTo(cx - r, cy)
-                lineTo(cx - r * 0.42f, cy - r * 0.35f)
-                close()
-            }
-            drawPath(star, color = accent.copy(alpha = 0.92f))
-        }
-    }
-
-    Text(
-        text = titleLabel,
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = if (compact) 7.5.sp else 9.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = if (isPersian) 0.sp else 0.5.sp,
-        ),
-        color = accent,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
+    // Framed illustrated card art (unified with Terraforming Mars & royal court cards)
+    Box(
         modifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = if (compact) 5.dp else 7.dp, start = 4.dp, end = 4.dp),
-    )
+            .fillMaxSize()
+            .padding(frameInset)
+            .clip(artShape)
+            .border(
+                width = if (compact) 1.dp else 1.2.dp,
+                color = accent.copy(alpha = 0.82f),
+                shape = artShape,
+            ),
+    ) {
+        if (artRes != null) {
+            Image(
+                painter = painterResource(id = artRes),
+                contentDescription = titleLabel,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        // Subtle top & bottom dark scrims for guaranteed badge legibility over painted artwork
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.58f),
+                        0.32f to Color.Transparent,
+                        0.64f to Color.Transparent,
+                        1.0f to Color.Black.copy(alpha = 0.68f),
+                    ),
+                ),
+        )
+    }
 
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = accent.copy(alpha = 0.22f),
+        color = ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.84f),
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.85f)),
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = if (compact) 5.dp else 6.dp, start = 4.dp, end = 4.dp),
+    ) {
+        Text(
+            text = titleLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = if (compact) 6.8.sp else 8.2.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = if (isPersian) 0.sp else 0.45.sp,
+            ),
+            color = accent,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = if (compact) 4.dp else 5.dp, vertical = 1.dp),
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.88f),
         border = BorderStroke(0.9.dp, accent),
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -567,11 +618,11 @@ private fun BoxScope.SpecialShelemCardContent(
         Text(
             text = ptsLabel,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = if (compact) 8.5.sp else 10.sp,
+                fontSize = if (compact) 8.sp else 9.5.sp,
                 fontWeight = FontWeight.Black,
             ),
             color = accent,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 1.dp),
         )
     }
 }

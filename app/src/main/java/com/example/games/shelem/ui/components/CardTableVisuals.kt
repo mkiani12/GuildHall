@@ -2,6 +2,9 @@ package com.example.games.shelem.ui.components
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
@@ -12,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -332,8 +336,51 @@ fun computeCompactEdgeTableGeometry(
 }
 
 /**
- * Renders an opponent's remaining cards visually as an arched fan of ornate Persian filigree
- * miniature card backs hugging the screen edge right beside/behind their compact profile plaque.
+ * Shared sizing & arch metrics for opponent edge card fans so [OpponentEdgeCardFan]
+ * and [PlacedOpponentEdgeFan] stay tightly synchronized behind profile plaques.
+ */
+data class EdgeFanDimensions(
+    val cardW: Dp,
+    val cardH: Dp,
+    val maxSpanDp: Dp,
+    val minStepDp: Dp,
+    val maxStepDp: Dp,
+    val archDepthDp: Dp,
+    val edgeTuckDp: Dp,
+    val boxW: Dp,
+    val boxH: Dp,
+)
+
+fun computeEdgeFanDimensions(
+    edgeSide: OpponentEdgeSide,
+    compact: Boolean,
+): EdgeFanDimensions {
+    val cardW: Dp = if (compact) 16.dp else 19.dp
+    val cardH: Dp = if (compact) 23.dp else 27.dp
+    val isVerticalEdge = edgeSide == OpponentEdgeSide.LEFT || edgeSide == OpponentEdgeSide.RIGHT
+    val maxSpanDp = when {
+        isVerticalEdge -> if (compact) 74.dp else 90.dp
+        edgeSide == OpponentEdgeSide.TOP_LEFT || edgeSide == OpponentEdgeSide.TOP_RIGHT -> if (compact) 70.dp else 84.dp
+        else -> if (compact) 82.dp else 98.dp
+    }
+    val boxW = if (isVerticalEdge) cardH + 8.dp else maxSpanDp + 10.dp
+    val boxH = if (isVerticalEdge) maxSpanDp + 10.dp else cardH + 8.dp
+    return EdgeFanDimensions(
+        cardW = cardW,
+        cardH = cardH,
+        maxSpanDp = maxSpanDp,
+        minStepDp = if (compact) 3.2.dp else 4.dp,
+        maxStepDp = if (compact) 7.5.dp else 9.dp,
+        archDepthDp = if (compact) 3.5.dp else 5.dp,
+        edgeTuckDp = if (compact) 7.dp else 8.dp,
+        boxW = boxW,
+        boxH = boxH,
+    )
+}
+
+/**
+ * Renders an opponent's remaining cards visually as a tight, arched fan of ornate Persian filigree
+ * miniature card backs tucked cleanly behind their compact profile badge.
  *
  * Shows up to 14 individual card backs (exact 1:1 count for standard 7–13 card hands) plus a crisp
  * miniature `+N` overflow badge if a player holds more than 14 cards (e.g., stacked Haft Khabis 7s).
@@ -353,33 +400,27 @@ fun OpponentEdgeCardFan(
     val visibleCount = cardCount.coerceAtMost(maxVisible)
     val overflowCount = (cardCount - maxVisible).coerceAtLeast(0)
 
-    val cardW: Dp = if (compact) 18.dp else 21.dp
-    val cardH: Dp = if (compact) 26.dp else 30.dp
+    val dims = computeEdgeFanDimensions(edgeSide = edgeSide, compact = compact)
     val density = LocalDensity.current
 
-    val isVerticalEdge = edgeSide == OpponentEdgeSide.LEFT || edgeSide == OpponentEdgeSide.RIGHT
-    val maxSpanDp = when {
-        isVerticalEdge -> if (compact) 92.dp else 112.dp
-        edgeSide == OpponentEdgeSide.TOP_LEFT || edgeSide == OpponentEdgeSide.TOP_RIGHT -> if (compact) 86.dp else 102.dp
-        else -> if (compact) 104.dp else 126.dp
-    }
     val stepDp = if (visibleCount <= 1) {
         0.dp
     } else {
-        val raw = (maxSpanDp - cardW) / (visibleCount - 1)
-        raw.coerceIn(if (compact) 4.dp else 5.dp, if (compact) 10.dp else 12.dp)
+        val raw = (dims.maxSpanDp - dims.cardW) / (visibleCount - 1)
+        raw.coerceIn(dims.minStepDp, dims.maxStepDp)
     }
 
     val spanPx = with(density) { (stepDp * (visibleCount - 1)).toPx() }
-    val cardWPx = with(density) { cardW.toPx() }
-    val cardHPx = with(density) { cardH.toPx() }
-    val archDepthPx = with(density) { (if (compact) 4.dp else 6.dp).toPx() }
-    val boxW = if (isVerticalEdge) cardH + 10.dp else maxSpanDp + 14.dp
-    val boxH = if (isVerticalEdge) maxSpanDp + 14.dp else cardH + 10.dp
+    val cardHPx = with(density) { dims.cardH.toPx() }
+    val archDepthPx = with(density) { dims.archDepthDp.toPx() }
+    val fanSpring = spring<Float>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+    )
 
     Box(
         modifier = modifier
-            .size(width = boxW, height = boxH)
+            .size(width = dims.boxW, height = dims.boxH)
             .testTag("opponent_edge_hand_$seatIndex"),
         contentAlignment = Alignment.Center,
     ) {
@@ -387,34 +428,51 @@ fun OpponentEdgeCardFan(
             val norm = if (visibleCount <= 1) 0f else (i.toFloat() / (visibleCount - 1).toFloat()) * 2f - 1f // -1..+1
             val archCurve = (1f - norm * norm) // 0 at ends, 1 at middle
             val linearOffset = norm * (spanPx * 0.5f)
+            val baseTuckPx = cardHPx * 0.22f
 
-            val (dx, dy, rotDeg) = when (edgeSide) {
+            val (targetDx, targetDy, targetRotDeg) = when (edgeSide) {
                 OpponentEdgeSide.TOP -> Triple(
                     linearOffset,
-                    archCurve * archDepthPx - cardHPx * 0.14f,
-                    -norm * 13f,
+                    archCurve * archDepthPx - baseTuckPx,
+                    -norm * 9.5f,
                 )
                 OpponentEdgeSide.TOP_LEFT -> Triple(
                     linearOffset,
-                    archCurve * archDepthPx - cardHPx * 0.14f,
-                    -norm * 12f - 4f,
+                    archCurve * archDepthPx - baseTuckPx,
+                    -norm * 9f - 3f,
                 )
                 OpponentEdgeSide.TOP_RIGHT -> Triple(
                     linearOffset,
-                    archCurve * archDepthPx - cardHPx * 0.14f,
-                    -norm * 12f + 4f,
+                    archCurve * archDepthPx - baseTuckPx,
+                    -norm * 9f + 3f,
                 )
                 OpponentEdgeSide.LEFT -> Triple(
-                    archCurve * archDepthPx - cardHPx * 0.14f,
+                    archCurve * archDepthPx - baseTuckPx,
                     linearOffset,
-                    90f + norm * 13f,
+                    90f + norm * 9.5f,
                 )
                 OpponentEdgeSide.RIGHT -> Triple(
-                    -archCurve * archDepthPx + cardHPx * 0.14f,
+                    -archCurve * archDepthPx + baseTuckPx,
                     linearOffset,
-                    -90f - norm * 13f,
+                    -90f - norm * 9.5f,
                 )
             }
+
+            val dx by animateFloatAsState(
+                targetValue = targetDx,
+                animationSpec = fanSpring,
+                label = "edge_fan_dx_${seatIndex}_$i",
+            )
+            val dy by animateFloatAsState(
+                targetValue = targetDy,
+                animationSpec = fanSpring,
+                label = "edge_fan_dy_${seatIndex}_$i",
+            )
+            val rotDeg by animateFloatAsState(
+                targetValue = targetRotDeg,
+                animationSpec = fanSpring,
+                label = "edge_fan_rot_${seatIndex}_$i",
+            )
 
             Box(
                 modifier = Modifier
@@ -426,8 +484,8 @@ fun OpponentEdgeCardFan(
             ) {
                 ShelemCardBack(
                     deckSkin = deckSkin,
-                    width = cardW,
-                    height = cardH,
+                    width = dims.cardW,
+                    height = dims.cardH,
                 )
             }
         }
@@ -469,22 +527,22 @@ fun computeEdgeFanCenter(
     fanPeekPx: Float,
 ): Offset = when (edgeSide) {
     OpponentEdgeSide.LEFT -> Offset(
-        x = fanPeekPx * 0.42f,
-        y = seatCenterY.coerceIn(fanPeekPx * 2.2f, (stageH - fanPeekPx * 2.2f).coerceAtLeast(fanPeekPx * 2.2f)),
+        x = fanPeekPx * 0.36f,
+        y = seatCenterY.coerceIn(fanPeekPx * 2.0f, (stageH - fanPeekPx * 2.0f).coerceAtLeast(fanPeekPx * 2.0f)),
     )
     OpponentEdgeSide.RIGHT -> Offset(
-        x = stageW - fanPeekPx * 0.42f,
-        y = seatCenterY.coerceIn(fanPeekPx * 2.2f, (stageH - fanPeekPx * 2.2f).coerceAtLeast(fanPeekPx * 2.2f)),
+        x = stageW - fanPeekPx * 0.36f,
+        y = seatCenterY.coerceIn(fanPeekPx * 2.0f, (stageH - fanPeekPx * 2.0f).coerceAtLeast(fanPeekPx * 2.0f)),
     )
     OpponentEdgeSide.TOP, OpponentEdgeSide.TOP_LEFT, OpponentEdgeSide.TOP_RIGHT -> Offset(
-        x = seatCenterX.coerceIn(fanPeekPx * 2.4f, (stageW - fanPeekPx * 2.4f).coerceAtLeast(fanPeekPx * 2.4f)),
-        y = fanPeekPx * 0.42f,
+        x = seatCenterX.coerceIn(fanPeekPx * 2.2f, (stageW - fanPeekPx * 2.2f).coerceAtLeast(fanPeekPx * 2.2f)),
+        y = fanPeekPx * 0.36f,
     )
 }
 
 /**
  * Self-positioned wrapper around [OpponentEdgeCardFan] that hugs the exact top, left, or right
- * border of a card-table stage behind/beside the opponent's compact seat plaque.
+ * border of a card-table stage tucked cleanly behind the opponent's compact seat plaque.
  */
 @Composable
 fun PlacedOpponentEdgeFan(
@@ -501,28 +559,20 @@ fun PlacedOpponentEdgeFan(
 ) {
     if (cardCount <= 0) return
     val density = LocalDensity.current
-    val cardH = if (compact) 26.dp else 30.dp
-    val isVerticalEdge = edgeSide == OpponentEdgeSide.LEFT || edgeSide == OpponentEdgeSide.RIGHT
-    val maxSpanDp = when {
-        isVerticalEdge -> if (compact) 92.dp else 112.dp
-        edgeSide == OpponentEdgeSide.TOP_LEFT || edgeSide == OpponentEdgeSide.TOP_RIGHT -> if (compact) 86.dp else 102.dp
-        else -> if (compact) 104.dp else 126.dp
-    }
-    val boxW = if (isVerticalEdge) cardH + 10.dp else maxSpanDp + 14.dp
-    val boxH = if (isVerticalEdge) maxSpanDp + 14.dp else cardH + 10.dp
-    val boxWPx = with(density) { boxW.toPx() }
-    val boxHPx = with(density) { boxH.toPx() }
-    val insetPx = with(density) { 4.dp.toPx() }
+    val dims = computeEdgeFanDimensions(edgeSide = edgeSide, compact = compact)
+    val boxWPx = with(density) { dims.boxW.toPx() }
+    val boxHPx = with(density) { dims.boxH.toPx() }
+    val tuckPx = with(density) { dims.edgeTuckDp.toPx() }
 
     val xPx = when (edgeSide) {
-        OpponentEdgeSide.LEFT -> -insetPx
-        OpponentEdgeSide.RIGHT -> stageW - boxWPx + insetPx
+        OpponentEdgeSide.LEFT -> -tuckPx
+        OpponentEdgeSide.RIGHT -> stageW - boxWPx + tuckPx
         else -> (seatCenterX - boxWPx * 0.5f).coerceIn(2f, (stageW - boxWPx - 2f).coerceAtLeast(2f))
     }
     val yPx = when (edgeSide) {
         OpponentEdgeSide.LEFT, OpponentEdgeSide.RIGHT ->
             (seatCenterY - boxHPx * 0.5f).coerceIn(2f, (stageH - boxHPx - 2f).coerceAtLeast(2f))
-        else -> -insetPx
+        else -> -tuckPx
     }
 
     OpponentEdgeCardFan(

@@ -127,6 +127,17 @@ fun DowScavengerCacheCard(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                DowFramedCardArtBanner(
+                    artRes = DowCardArtCatalog.scavengerArtworkRes(),
+                    contentDescription = strings.t("Scavenger Gear Deck", "دسته تجهیزات غارتگر"),
+                    height = 76.dp,
+                    cornerRadius = 12.dp,
+                    borderColor = BurnishedGold.copy(alpha = 0.7f),
+                    tintGlaze = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                    scrimAlpha = 0.54f,
+                    testTag = "dow_scavenger_cache_art",
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

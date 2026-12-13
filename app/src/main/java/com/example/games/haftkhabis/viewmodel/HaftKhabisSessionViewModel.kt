@@ -586,7 +586,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
 
     fun persistActiveMatchOnBackground() {
         val state = _uiState.value.matchState ?: return
-        if (state.mode == HaftKhabisPlayMode.PASS_AND_PLAY) syncLocalPersistence(state)
+        if (state.mode == HaftKhabisPlayMode.PASS_AND_PLAY) syncLocalPersistence(state, immediate = true)
     }
 
     fun refreshSavedLocalMatch() {
@@ -600,16 +600,38 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
 
     fun resumeSavedLocalMatch(): Boolean {
         val record = matchStore.loadLocalMatch(GameCatalog.HAFT_KHABIS_ID) ?: return false
-        val decoded = HaftKhabisStateCodec.decodeState(record.stateJson) ?: return false
+        val decoded = HaftKhabisStateCodec.decodeState(record.stateJson) ?: run {
+            matchStore.clearLocalMatch(GameCatalog.HAFT_KHABIS_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
+        if (decoded.phase == HaftKhabisPhase.MATCH_OVER || decoded.mode != HaftKhabisPlayMode.PASS_AND_PLAY) {
+            matchStore.clearLocalMatch(GameCatalog.HAFT_KHABIS_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
+            return false
+        }
+        val savedSeat = record.summary.viewingPlayerId?.let { savedId ->
+            decoded.players.firstOrNull { it.playerId == savedId && !it.isBot }?.seat
+        }
         val firstHuman = decoded.players.firstOrNull { !it.isBot }?.seat ?: 0
-        val activeHuman = decoded.playerAt(decoded.currentSeat)?.takeIf { !it.isBot }?.seat ?: firstHuman
+        val humanCount = decoded.players.count { !it.isBot }
+        val currentHumanSeat = decoded.playerAt(decoded.currentSeat)?.takeIf { !it.isBot }?.seat
+        val showSeat = currentHumanSeat ?: savedSeat ?: firstHuman
+        val curtain = if (humanCount > 1 && currentHumanSeat != null) currentHumanSeat else null
+        botTurnJob?.cancel()
+        botTurnJob = null
         detachOnlineRuntime()
         _uiState.update {
             it.copy(
                 matchState = decoded,
-                viewingSeat = activeHuman,
-                privacyCurtainSeat = null,
+                viewingSeat = showSeat,
+                privacyCurtainSeat = curtain,
                 dramaticCue = null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
+                playerCount = decoded.seatCount,
+                rules = decoded.rules,
+                savedLocalMatch = record.summary,
                 botThinking = actionableBotSeat(decoded) != null,
                 lastErrorEn = null,
                 lastErrorFa = null,
@@ -626,10 +648,11 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
         _uiState.update { it.copy(savedLocalMatch = null) }
     }
 
-    private fun syncLocalPersistence(state: HaftKhabisMatchState) {
+    private fun syncLocalPersistence(state: HaftKhabisMatchState, immediate: Boolean = false) {
         if (state.mode != HaftKhabisPlayMode.PASS_AND_PLAY) return
         if (state.phase == HaftKhabisPhase.MATCH_OVER) {
-            discardSavedLocalMatch()
+            matchStore.clearLocalMatch(GameCatalog.HAFT_KHABIS_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
             return
         }
         val summary = SavedLocalMatchSummary(
@@ -643,13 +666,16 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
             progressFa = "دور ${state.roundNumber} · ${state.seatCount} نفره · دسته ${state.drawStock.size}",
             savedAtEpochMs = System.currentTimeMillis(),
         )
-        viewModelScope.launch(Dispatchers.IO) {
-            matchStore.saveLocalMatch(
-                SavedLocalMatchRecord(
-                    summary = summary,
-                    stateJson = HaftKhabisStateCodec.encodeFullState(state),
-                ),
-            )
+        val record = SavedLocalMatchRecord(
+            summary = summary,
+            stateJson = HaftKhabisStateCodec.encodeFullState(state),
+        )
+        if (immediate) {
+            runCatching { matchStore.saveLocalMatch(record) }
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { matchStore.saveLocalMatch(record) }
+            }
         }
         _uiState.update { it.copy(savedLocalMatch = summary) }
     }
@@ -1271,6 +1297,19 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
             botIndex++
         }
         return list.take(clamped)
+    }
+
+    fun onAppForegrounded() {
+        val room = latestOnlineRoom
+        if (room != null && room.status == "IN_PROGRESS") {
+            ensureOnlineHostRuntime(room, currentUid())
+        }
+        val state = _uiState.value.matchState
+        if (state != null && state.phase != HaftKhabisPhase.MATCH_OVER) {
+            if (botTurnJob?.isActive != true) {
+                scheduleBotsIfNeeded()
+            }
+        }
     }
 
     companion object {

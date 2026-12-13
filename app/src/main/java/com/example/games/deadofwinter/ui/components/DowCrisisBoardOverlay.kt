@@ -257,6 +257,17 @@ fun DowCrisisBoardOverlay(
                                 .padding(15.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            DowFramedCardArtBanner(
+                                artRes = DowCardArtCatalog.crisisArtworkRes(crisis),
+                                contentDescription = if (strings.isPersian) crisis.titleFa else crisis.titleEn,
+                                height = 104.dp,
+                                cornerRadius = 12.dp,
+                                borderColor = DeadOfWinterPalette.CrisisHeaderCrimson.copy(alpha = 0.72f),
+                                tintGlaze = DeadOfWinterPalette.BiohazardCrimson,
+                                scrimAlpha = 0.54f,
+                                testTag = "dow_crisis_overlay_art",
+                            )
+
                             // Narrative Dispatch Quote
                             Surface(
                                 shape = RoundedCornerShape(12.dp),

@@ -156,6 +156,17 @@ fun DowItemInfoDialog(
                         }
                     }
 
+                    DowFramedCardArtBanner(
+                        artRes = DowCardArtCatalog.itemArtworkRes(item),
+                        contentDescription = name,
+                        height = 112.dp,
+                        cornerRadius = 12.dp,
+                        borderColor = BurnishedGold.copy(alpha = 0.72f),
+                        tintGlaze = DowCardArtCatalog.itemTintColor(item.kind),
+                        scrimAlpha = 0.56f,
+                        testTag = "dow_item_info_art",
+                    )
+
                     if (effect.isNotBlank()) {
                         Text(
                             text = effect,

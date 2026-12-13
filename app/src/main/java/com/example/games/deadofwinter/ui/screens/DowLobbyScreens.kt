@@ -74,6 +74,7 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
+import com.example.core.ui.ArtworkDeckLobbyShowcase
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.core.ui.GuildLobbyBottomBar
 import com.example.core.ui.GuildLobbyHeader
@@ -82,17 +83,20 @@ import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
 import com.example.core.ui.HostLeaveOrTerminateDialog
+import com.example.core.ui.LobbyArtCardPreview
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.SavedLocalMatchBannerCard
 import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.model.DowBotDifficulty
+import com.example.games.deadofwinter.model.DowItemKind
 import com.example.games.deadofwinter.model.DowModule
 import com.example.games.deadofwinter.model.DowSet
 import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
 import com.example.games.deadofwinter.ui.components.DowArchiveTab
+import com.example.games.deadofwinter.ui.components.DowCardArtCatalog
 import com.example.games.deadofwinter.ui.components.DowHelpTip
 import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.deadofwinter.viewmodel.DowUiState
@@ -541,6 +545,48 @@ fun DowPassAndPlayLobbyScreen(
                 }
             }
 
+            item(key = "dow_deck_showcase") {
+                val deckCards = remember(strings.isPersian) {
+                    listOf(
+                        LobbyArtCardPreview(
+                            artRes = DowCardArtCatalog.itemArtworkRes(DowItemKind.FOOD),
+                            label = strings.t("Supplies", "تدارکات"),
+                            accentColor = DeadOfWinterPalette.SymbolFood,
+                        ),
+                        LobbyArtCardPreview(
+                            artRes = DowCardArtCatalog.itemArtworkRes(DowItemKind.MEDICINE),
+                            label = strings.t("Gear", "تجهیزات"),
+                            accentColor = DeadOfWinterPalette.SymbolMedicine,
+                        ),
+                        LobbyArtCardPreview(
+                            artRes = DowCardArtCatalog.crossroadsArtworkRes(),
+                            label = strings.crossroads,
+                            accentColor = DeadOfWinterPalette.CrossroadsHeaderAmber,
+                        ),
+                        LobbyArtCardPreview(
+                            artRes = DowCardArtCatalog.crisisArtworkRes(),
+                            label = strings.crisis,
+                            accentColor = DeadOfWinterPalette.BiohazardCrimson,
+                        ),
+                        LobbyArtCardPreview(
+                            artRes = DowCardArtCatalog.objectiveArtworkRes(),
+                            label = strings.t("Objectives", "اهداف"),
+                            accentColor = BurnishedGoldBright,
+                        ),
+                    )
+                }
+                ArtworkDeckLobbyShowcase(
+                    cards = deckCards,
+                    title = strings.t("Colony Decks Ready", "دسته‌های کارت کلنی آماده است"),
+                    subtitle = strings.t(
+                        "Items · Crossroads · Crisis · Secret Objectives",
+                        "تدارکات · چهارراه · بحران · اهداف پنهان",
+                    ),
+                    animationKey = Pair(uiState.settings.scenarioId, uiState.settings.includedSets.size),
+                    testTag = "dow_lobby_card_showcase",
+                )
+            }
+
             // Uncluttered Match Configuration Summary Card (opens Match Settings Sheet)
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -606,17 +652,19 @@ fun DowPassAndPlayLobbyScreen(
             }
 
             items(uiState.passAndPlaySeats, key = { it.id }) { seat ->
-                DowLobbySeatRow(
-                    seat = seat,
-                    canRemove = uiState.passAndPlaySeats.size > 2,
-                    strings = strings,
-                    onNameChange = { viewModel.updatePassAndPlaySeatName(seat.id, it) },
-                    onPickAvatar = { editingAvatarSeat = seat },
-                    onCycleColor = { viewModel.cyclePassAndPlaySeatColor(seat.id) },
-                    onToggleBot = { viewModel.togglePassAndPlaySeatBot(seat.id) },
-                    onCycleDifficulty = { viewModel.cyclePassAndPlaySeatBotDifficulty(seat.id) },
-                    onRemove = { viewModel.removePassAndPlaySeat(seat.id) },
-                )
+                Box(modifier = Modifier.animateItem()) {
+                    DowLobbySeatRow(
+                        seat = seat,
+                        canRemove = uiState.passAndPlaySeats.size > 2,
+                        strings = strings,
+                        onNameChange = { viewModel.updatePassAndPlaySeatName(seat.id, it) },
+                        onPickAvatar = { editingAvatarSeat = seat },
+                        onCycleColor = { viewModel.cyclePassAndPlaySeatColor(seat.id) },
+                        onToggleBot = { viewModel.togglePassAndPlaySeatBot(seat.id) },
+                        onCycleDifficulty = { viewModel.cyclePassAndPlaySeatBotDifficulty(seat.id) },
+                        onRemove = { viewModel.removePassAndPlaySeat(seat.id) },
+                    )
+                }
             }
 
             item { Spacer(Modifier.height(12.dp)) }

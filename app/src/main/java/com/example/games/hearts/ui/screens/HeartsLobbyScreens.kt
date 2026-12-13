@@ -1,5 +1,8 @@
 package com.example.games.hearts.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,6 +67,7 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.PlayingCardLobbyDeckShowcase
 import com.example.games.hearts.model.HeartsDifficulty
 import com.example.games.hearts.model.HeartsMatchState
 import com.example.games.hearts.model.HeartsRules
@@ -72,6 +76,10 @@ import com.example.games.hearts.model.HeartsVariant
 import com.example.games.hearts.ui.HeartsStringBundle
 import com.example.games.hearts.ui.components.HeartsRulesCodexDialog
 import com.example.games.hearts.viewmodel.HeartsUiState
+import com.example.games.shelem.model.ShelemCard
+import com.example.games.shelem.model.ShelemCardKind
+import com.example.games.shelem.model.ShelemRank
+import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.ui.theme.ShelemCosmetics
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 
@@ -196,6 +204,28 @@ fun HeartsPassAndPlayLobbyScreen(
                     }
                 }
             }
+
+            val heartsPreviewCards = remember(isCancelling) {
+                listOf(
+                    ShelemCard("hearts_prev_qs", ShelemCardKind.STANDARD, ShelemSuit.SPADES, ShelemRank.QUEEN),
+                    ShelemCard("hearts_prev_ah", ShelemCardKind.STANDARD, ShelemSuit.HEARTS, ShelemRank.ACE),
+                    ShelemCard("hearts_prev_kh", ShelemCardKind.STANDARD, ShelemSuit.HEARTS, ShelemRank.KING),
+                    ShelemCard("hearts_prev_jd", ShelemCardKind.STANDARD, ShelemSuit.DIAMONDS, ShelemRank.JACK),
+                )
+            }
+            PlayingCardLobbyDeckShowcase(
+                cards = heartsPreviewCards,
+                deckSkin = uiState.deckSkin,
+                title = if (strings.isPersian) uiState.deckSkin.nameFa else uiState.deckSkin.nameEn,
+                subtitle = if (strings.isPersian) {
+                    "${strings.variantLabel(variant)} · ${strings.digits(seatCount)} نفره"
+                } else {
+                    "${strings.variantLabel(variant)} · ${seatCount}P Table"
+                },
+                isPersian = strings.isPersian,
+                animationKey = Triple(uiState.deckSkin.storageKey, variant, seatCount),
+                testTag = "hearts_lobby_card_showcase",
+            )
 
             // Mode Toggle: Classic Hearts vs Cancelling Hearts
             GuildMenuSectionHeader(
@@ -342,16 +372,28 @@ fun HeartsPassAndPlayLobbyScreen(
                 icon = Icons.Default.Person,
             )
 
-            uiState.passAndPlaySeats.forEachIndexed { index, seat ->
-                HeartsSeatDraftRow(
-                    seatIndex = index,
-                    seatCount = seatCount,
-                    seat = seat,
-                    strings = strings,
-                    onUpdateName = { onUpdateSeatName(index, it) },
-                    onToggleBot = { onToggleSeatBot(index) },
-                    onSelectDifficulty = { onSelectSeatDifficulty(index, it) },
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                uiState.passAndPlaySeats.forEachIndexed { index, seat ->
+                    HeartsSeatDraftRow(
+                        seatIndex = index,
+                        seatCount = seatCount,
+                        seat = seat,
+                        strings = strings,
+                        onUpdateName = { onUpdateSeatName(index, it) },
+                        onToggleBot = { onToggleSeatBot(index) },
+                        onSelectDifficulty = { onSelectSeatDifficulty(index, it) },
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
