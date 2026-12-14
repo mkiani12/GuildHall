@@ -56,7 +56,9 @@ object ShelemBotEngine {
 
         val difficulty = player.difficulty
         val profile = ShelemBotHeuristics.bidProfile(difficulty)
-        val estimate = ShelemBotHeuristics.estimatedContractValue(player.hand, rules, difficulty)
+        val handEval = ShelemBotHeuristics.evaluateHandForBidding(player.hand, rules, difficulty)
+        val signals = ShelemBotHeuristics.analyzeAuctionSignals(state, seat, handEval, difficulty)
+        val estimate = handEval.estimatedValue + signals.teamSynergyDelta
         // "Table feel": easy bots are erratic and shade low, hard bots are
         // stable and slightly optimistic. The draw comes from the caller's
         // seeded Random, so replaying a seed replays the same auction.
@@ -72,7 +74,7 @@ object ShelemBotEngine {
         val trailingPasses = ShelemBotHeuristics.trailingPassCount(bidding)
         // Individual 3P/5P standings change the physics of the auction: a dangerous rival on a
         // cheap contract gets raised, a frozen/near-target bot reaches further, and a clear
-        // leader stops gambling. Four-player team play keeps the old profile.
+        // leader stops gambling. Four-player team play keeps the partnership profile.
         val endgame = ShelemBotHeuristics.endgameBidPlan(
             state = state,
             seat = seat,
@@ -86,25 +88,20 @@ object ShelemBotEngine {
                 if (endgame.protectLead) step else 0
             ).coerceIn(0, highestLegal)
 
-        // Partnerships only exist during a four-player auction, or after a
-        // five-player declarer has recruited a partner. Three-player and
-        // five-player bidding before the partner call are individual.
-        val partnerCurrentlyHighest = when (rules.playerCount) {
-            ShelemPlayerCount.FOUR ->
-                bidding.highestBidderSeat?.let {
-                    it != seat && ShelemBotHeuristics.isPartner(state, seat, it)
-                } == true
-            ShelemPlayerCount.FIVE ->
-                state.partnerSeat?.let { partner ->
-                    partner != seat && bidding.highestBidderSeat == partner
-                } == true
-            else -> false
+        // Respect partner's live highest bid unless we hold dominant trump control or a
+        // substantially stronger hand that should pick Hokm and bury the widow.
+        if (signals.partnerCurrentlyHighest) {
+            val dominantTakeover = handEval.effectiveTrumpCount >= 6 && adjusted >= current + step * 3
+            val powerhouseTakeover = adjusted >= current + step * 5
+            if (signals.letPartnerDeclare && !dominantTakeover && !powerhouseTakeover) {
+                return null
+            }
+            if (!dominantTakeover && !powerhouseTakeover) return null
         }
-        if (partnerCurrentlyHighest && adjusted < current + step * 5) return null
 
         // A bluff is most attractive with nobody left to punish it, near the
         // freeze line, or after opponents have gone quiet. A showdown adds
-        // pressure; a protected lead removes it.
+        // pressure; a protected lead or an early partner fold removes it.
         val pressure = (if (activeOpponents <= 1) 1 else 0) +
             (if (ShelemBotHeuristics.nearFreezeThreshold(state, seat)) 1 else 0) +
             (if (trailingPasses >= 2) 1 else 0)
@@ -114,15 +111,23 @@ object ShelemBotEngine {
             bluffChance = (bluffChance + endgame.extraBluffChance).coerceAtMost(0.75f)
         }
         if (endgame.protectLead) bluffChance *= 0.4f
+        if (signals.partnerPassedWithoutBidding && difficulty != ShelemDifficulty.EASY) {
+            bluffChance *= 0.5f
+        }
         val bluffing = random.nextFloat() < bluffChance
         // A hard 3P bot that is mathematically out of the race may step aside for a lower
         // third player instead of bidding a contract that only helps the current leader.
         if (difficulty == ShelemDifficulty.HARD && endgame.kingmakerPass) return null
 
         if (current <= 0) {
-            // Weak hands usually stay out, but easy bots will reach a little
-            // further and occasionally open anyway.
-            if (adjusted + step * profile.openingReachSteps < lowestLegal) return null
+            // Weak hands without trump control or partner backing stay out; easy bots
+            // reach further and occasionally open anyway.
+            val weakShapeWithoutPartner = difficulty != ShelemDifficulty.EASY &&
+                signals.partnerPassedWithoutBidding &&
+                handEval.effectiveTrumpCount <= 3 &&
+                handEval.specialCount == 0
+            val openingReach = if (weakShapeWithoutPartner) 0 else profile.openingReachSteps
+            if (adjusted + step * openingReach < lowestLegal) return null
             // Deliberate hesitation: a real player sometimes lets the table
             // open instead of starting with every playable hand.
             if (random.nextFloat() < profile.hesitationChance) return null
@@ -143,13 +148,23 @@ object ShelemBotEngine {
         val needed = maxOf(ShelemBotHeuristics.nextBidAbove(current, step), lowestLegal)
         if (needed > highestLegal) return null
 
-        // Withdraw as soon as the auction is clearly past this hand. The
-        // margin grows with every opponent still bidding, so a crowded table
-        // tolerates a little more competition than a heads-up endgame. A
-        // spoiler/call-the-bluff line deliberately stays in below its comfort.
+        // Withdraw as soon as the auction is clearly past this hand. Strong combined
+        // team trumps + partner signal keep the bot competing one step longer; a weak
+        // shape with risky points and a folded partner exits earlier.
+        val partnerCompetitionRelief = if (signals.competeForPartner && signals.estimatedTeamTrumps >= 8) 1 else 0
+        val unsafeWeakExitPenalty = if (
+            difficulty != ShelemDifficulty.EASY &&
+            signals.partnerPassedWithoutBidding &&
+            handEval.effectiveTrumpCount <= 4 &&
+            handEval.pointSafetyScore < 0
+        ) {
+            1
+        } else {
+            0
+        }
         val withdrawMargin = (
-            step * (profile.withdrawBaseSteps + activeOpponents) -
-                endgame.withdrawReliefSteps * step
+            step * (profile.withdrawBaseSteps + activeOpponents + unsafeWeakExitPenalty) -
+                (endgame.withdrawReliefSteps + partnerCompetitionRelief) * step
             ).coerceAtLeast(step)
         val overNeeded = needed - adjusted
         if (!endgame.spoilRival && !endgame.callBluff) {
@@ -161,7 +176,8 @@ object ShelemBotEngine {
         // a three-step move; only a hand near the table maximum may leap.
         val auctionHigh = current >= lowestLegal + step * 6
         val exceptional = adjusted >= highestLegal - step * 4 ||
-            adjusted - current >= step * 6
+            adjusted - current >= step * 6 ||
+            (signals.estimatedTeamTrumps >= 9 && adjusted - current >= step * 4)
         val maxJumpSteps = (
             when {
                 exceptional -> 4
@@ -182,9 +198,8 @@ object ShelemBotEngine {
         if (bluffing) bid = (bid + step).coerceAtMost(highestLegal)
         // Sandbagging while raising makes the same hand produce a different
         // final contract on another seed without ever bidding below the
-        // current auction. A spoiler bid never sandbags: the point is to make
-        // the rival's contract harder, not to make it cheaper.
-        if (!bluffing && !endgame.spoilRival && bid > needed &&
+        // current auction. A spoiler or partner-support bid never sandbags.
+        if (!bluffing && !endgame.spoilRival && !signals.competeForPartner && bid > needed &&
             random.nextFloat() < profile.underbidChance
         ) {
             bid -= step
@@ -327,16 +342,25 @@ object ShelemBotEngine {
     ): ShelemCard {
         val trick = state.currentTrick
         if (trick == null || trick.plays.isEmpty()) {
-            // Even a careless lead should not throw a 5/10/Ace when a free
-            // low card is available.
-            val nonPoint = legal.filter { it.points == 0 }
+            // Even an easy bot avoids throwing a 5/10/Ace into unseen jokers on
+            // the opening lead when a 0-point suit card is available.
+            if (state.firstLeadPending) {
+                val knowledge = ShelemBotKnowledge.fromState(state, player.seat)
+                val trump = state.trumpSuit ?: ShelemBotHeuristics.bestTrumpSuit(player.hand)
+                val suitCards = legal.filter { !it.isSpecial && it.suit == trump }
+                val zeroPool = (suitCards.ifEmpty { legal }).filter { !it.isSpecial && it.points == 0 }
+                if (zeroPool.isNotEmpty() && (knowledge.remainingSpecialCount() > 0 || random.nextFloat() < 0.85f)) {
+                    return zeroPool.random(random)
+                }
+            }
+            val nonPoint = legal.filter { it.points == 0 && !it.isSpecial }
             val pool = if (nonPoint.isNotEmpty() && random.nextFloat() < 0.85f) nonPoint else legal
             return pool.random(random)
         }
         if (random.nextFloat() < 0.28f) {
             // Keep the sloppy-trick chance, but bias it to non-point cards so
             // an easy bot looks careless rather than actively generous.
-            val nonPoint = legal.filter { it.points == 0 }
+            val nonPoint = legal.filter { it.points == 0 && !it.isSpecial }
             val pool = if (nonPoint.isNotEmpty() && random.nextFloat() < 0.8f) nonPoint else legal
             return pool.random(random)
         }
@@ -345,14 +369,19 @@ object ShelemBotEngine {
             ShelemBotHeuristics.isScoringAlly(state, player.seat, it.seat)
         } == true
         if (partnerWinning) {
-            return ShelemBotHeuristics.lowest(legal) ?: legal.first()
+            return ShelemBotHeuristics.lowestNonPoint(legal) ?: legal.first()
         }
         val winners = legal.filter { ShelemBotHeuristics.canWinTrick(state, player.seat, it, trick.plays) }
-        if (winners.isNotEmpty() && trick.plays.any { it.card.points > 0 }) {
-            return winners.minByOrNull { it.normalStrength } ?: winners.first()
+        val nonSpecialWinners = winners.filter { !it.isSpecial }
+        val trickCardPoints = trick.plays.sumOf { it.card.points }
+        if (nonSpecialWinners.isNotEmpty() && trickCardPoints > 0) {
+            return nonSpecialWinners.minByOrNull { it.normalStrength } ?: nonSpecialWinners.first()
         }
-        val nonPoint = legal.filter { it.points == 0 }
-        return (if (random.nextFloat() < 0.7f) nonPoint.ifEmpty { legal } else legal).random(random)
+        if (winners.isNotEmpty() && trickCardPoints >= 10) {
+            return winners.minByOrNull { ShelemBotHeuristics.cardStrength(state, it) } ?: winners.first()
+        }
+        val nonPoint = legal.filter { it.points == 0 && !it.isSpecial }
+        return (if (random.nextFloat() < 0.75f) nonPoint.ifEmpty { legal } else legal).random(random)
     }
 
     private fun mediumCard(
@@ -364,106 +393,21 @@ object ShelemBotEngine {
         val knowledge = ShelemBotKnowledge.fromState(state, player.seat)
         val trick = state.currentTrick
         if (trick == null || trick.plays.isEmpty()) {
-            return chooseMediumLead(state, player, legal, knowledge, random)
-        }
-        val plays = trick.plays
-        val currentWinner = ShelemBotHeuristics.trickWinnerPlay(state, plays)
-        val partnerWinning = currentWinner?.let {
-            ShelemBotHeuristics.isScoringAlly(state, player.seat, it.seat)
-        } == true
-        val lastToPlay = plays.size >= trick.participantSeats.size - 1
-        val points = plays.sumOf { it.card.points }
-
-        if (partnerWinning) {
-            val safe = legal.filter {
-                !ShelemBotHeuristics.canWinTrick(state, player.seat, it, plays)
-            }
-            return ShelemBotHeuristics.lowestNonPoint(safe.ifEmpty { legal }) ?: legal.first()
-        }
-
-        val winners = legal.filter { ShelemBotHeuristics.canWinTrick(state, player.seat, it, plays) }
-            .sortedWith(
-                compareBy<ShelemCard> { ShelemBotHeuristics.cardStrength(state, it) }
-                    .thenBy { it.points },
+            return ShelemBotHeuristics.chooseSmartLead(
+                state = state,
+                player = player,
+                legal = legal,
+                knowledge = knowledge,
+                random = random,
+                allowIndividualRiskyLead = true,
             )
-        if (winners.isNotEmpty() && (lastToPlay || points > 0 || legal.size == winners.size)) {
-            return winners.first()
         }
-
-        // Void in the led suit: a low trump is usually the cheapest ruff.
-        // When the led suit is trump, a joker/Barcode follows it, so the hand
-        // is not void just because it holds no standard trump.
-        val lead = trick.leadSuit
-        val specialFollowsTrump = lead != null &&
-            state.trumpSuit == lead &&
-            player.hand.any { it.isSpecial }
-        if (!trick.specialLead && lead != null && !specialFollowsTrump &&
-            player.hand.none { !it.isSpecial && it.suit == lead }
-        ) {
-            val trumps = winners.filter { it.suit == state.trumpSuit }
-            if (trumps.isNotEmpty() && points > 0) {
-                return trumps.maxByOrNull { it.normalStrength } ?: trumps.first()
-            }
-        }
-        val nonPoint = legal.filter { it.points == 0 }
-        return ShelemBotHeuristics.lowestNonPoint(nonPoint.ifEmpty { legal }) ?: legal.first()
-    }
-
-    private fun chooseMediumLead(
-        state: ShelemMatchState,
-        player: ShelemPlayer,
-        legal: List<ShelemCard>,
-        knowledge: ShelemBotKnowledge,
-        random: Random,
-    ): ShelemCard {
-        if (state.firstLeadPending) {
-            val trump = ShelemBotHeuristics.bestTrumpSuit(player.hand)
-            return ShelemBotHeuristics.highest(legal.filter { it.suit == trump })
-                ?: legal.filter { !it.isSpecial }.maxByOrNull { it.normalStrength }
-                ?: legal.first()
-        }
-        val trumpsInPlay = knowledge.unseenCards.count { it.suit == state.trumpSuit }
-        val ownTrumps = legal.filter { it.suit == state.trumpSuit && !it.isSpecial }
-        val declaring = player.teamId == state.declaringTeam
-        if (declaring && trumpsInPlay > 0 && ownTrumps.isNotEmpty()) {
-            // Drawing trumps with the top trump is only free when no unseen
-            // joker/Barcode can take it. Otherwise spend a 0-point trump (or
-            // fall through to a side lead) and keep the Ace/10 in hand.
-            val jokerThreat = knowledge.unseenCards.any { it.isSpecial }
-            val trumpLead = if (jokerThreat) {
-                ownTrumps.filter { it.points == 0 }.minByOrNull { it.normalStrength }
-            } else {
-                ShelemBotHeuristics.highest(ownTrumps)
-            }
-            if (trumpLead != null) return trumpLead
-        }
-        val avoidSuits = knowledge.voids
-            .filterKeys { it != player.seat }
-            .flatMap { it.value }
-            .toSet()
-        val isDefender = player.teamId != state.declaringTeam
-        // Cash only an Ace/10 that cannot be beaten by a higher card, cannot
-        // lose a normal-trump lead to an unseen joker/Barcode, and cannot be
-        // ruffed by a known-void opponent. Everything else falls through to
-        // the low, void-avoiding lead below instead of donating points.
-        val safeCashCards = legal
-            .filter { it.rank?.id == "A" || it.rank?.id == "10" }
-            .filterNot {
-                ShelemBotHeuristics.isCashLeadBeatable(state, player.seat, it, knowledge)
-            }
-        if (safeCashCards.isNotEmpty()) {
-            return safeCashCards.minByOrNull { it.normalStrength } ?: safeCashCards.first()
-        }
-        // An individual defender may take a calculated risk and lead a 5/10
-        // that is not proven safe. An Ace is too valuable to donate this way.
-        if (state.usesIndividualScores() && isDefender && random.nextFloat() < 0.12f) {
-            val riskyPoint = legal.filter {
-                !it.isSpecial && it.points > 0 && it.rank?.id != "A"
-            }.maxByOrNull { it.points + it.normalStrength }
-            if (riskyPoint != null) return riskyPoint
-        }
-        val candidates = legal.filter { !it.isSpecial && it.suit !in avoidSuits }
-        return ShelemBotHeuristics.lowest(candidates.ifEmpty { legal }) ?: legal.first()
+        return ShelemBotHeuristics.chooseSmartFollow(
+            state = state,
+            player = player,
+            legal = legal,
+            knowledge = knowledge,
+        )
     }
 
     private fun hardCard(
@@ -475,13 +419,13 @@ object ShelemBotEngine {
         val knowledge = ShelemBotKnowledge.fromState(state, player.seat)
         val botTeam = player.teamId
         // 5P-solo faces 4 unteamed defenders, so rare void/singleton layouts
-        // need denser coverage than the 16/24/36 ladder; +12 uses only the
+        // need denser coverage than the 20/28/40 ladder; +12 uses only the
         // public solo flag and legal size, never a hidden hand.
         val isFiveSolo = state.rules.playerCount == ShelemPlayerCount.FIVE && state.solo
         val sampleCount = when {
-            legal.size >= 12 -> 16
-            legal.size >= 8 -> 24
-            else -> 36
+            legal.size >= 12 -> 20
+            legal.size >= 8 -> 28
+            else -> 40
         } + if (isFiveSolo) 12 else 0
         val totalCards = state.players.sumOf { it.hand.size }
         val worlds = buildList {
@@ -494,16 +438,16 @@ object ShelemBotEngine {
         }
 
         // Exact double-dummy solve over each sampled world for the final
-        // few tricks. This is still PIMC: the solver only sees a world built
+        // tricks. This is still PIMC: the solver only sees a world built
         // from the bot's own hand and public information.
-        if (totalCards <= 8) {
+        if (totalCards <= 10) {
             val votes = mutableMapOf<String, Int>()
             worlds.forEach { world ->
                 ShelemBotSimulator.solveEndgame(
                     state = world,
                     seat = player.seat,
                     botTeam = botTeam,
-                    maxCards = 8,
+                    maxCards = 10,
                 )?.id?.let { id -> votes[id] = (votes[id] ?: 0) + 1 }
             }
             val elected = votes.maxByOrNull { it.value }?.key
@@ -512,8 +456,8 @@ object ShelemBotEngine {
 
         var bestCard = legal.first()
         var bestScore = Int.MIN_VALUE
-        val mediumSignal = legal.associateWith { card ->
-            heuristicSignal(state, player, card)
+        val tacticalSignal = legal.associateWith { card ->
+            ShelemBotHeuristics.evaluateTacticalMoveSignal(state, player, card, knowledge)
         }
         legal.forEach { card ->
             var total = 0
@@ -533,7 +477,7 @@ object ShelemBotEngine {
             }
             if (valid > 0) {
                 val average = total / valid
-                val score = average * 100 + (mediumSignal[card] ?: 0)
+                val score = average * 100 + (tacticalSignal[card] ?: 0)
                 if (score > bestScore) {
                     bestScore = score
                     bestCard = card
@@ -541,30 +485,6 @@ object ShelemBotEngine {
             }
         }
         return bestCard
-    }
-
-    private fun heuristicSignal(
-        state: ShelemMatchState,
-        player: ShelemPlayer,
-        card: ShelemCard,
-    ): Int {
-        val trick = state.currentTrick
-        if (trick == null || trick.plays.isEmpty()) {
-            var score = card.points * 2 + card.normalStrength
-            if (card.suit == state.trumpSuit) score += 20
-            if (state.firstLeadPending && card.isSpecial) score -= 100
-            return score
-        }
-        val winner = ShelemBotHeuristics.trickWinnerPlay(state, trick.plays)
-        val partnerWinning = winner?.let {
-            ShelemBotHeuristics.isScoringAlly(state, player.seat, it.seat)
-        } == true
-        val canWin = ShelemBotHeuristics.canWinTrick(state, player.seat, card, trick.plays)
-        var score = if (canWin) 30 else 0
-        if (partnerWinning) score -= if (canWin) 40 else 0
-        score -= card.points * 2
-        score -= card.normalStrength / 3
-        return score
     }
 
     /** Human-readable strength label used by the lobby / debugging tests. */

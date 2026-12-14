@@ -670,4 +670,535 @@ class ShelemBotTest {
         }
         assertTrue("the easy bot must not routinely donate its 10", twos > tens * 4)
     }
+
+    @Test
+    fun mediumAndHardDeclarerNeverOpenWithTrumpAceWhenJokersAreUnseen() {
+        val spadeAce = card(ShelemSuit.SPADES, ShelemRank.ACE)
+        val spadeTen = card(ShelemSuit.SPADES, ShelemRank.TEN)
+        val spadeTwo = card(ShelemSuit.SPADES, ShelemRank.TWO)
+        val declarerHand = listOf(
+            spadeAce,
+            card(ShelemSuit.SPADES, ShelemRank.KING),
+            spadeTen,
+            card(ShelemSuit.SPADES, ShelemRank.SEVEN),
+            spadeTwo,
+            card(ShelemSuit.HEARTS, ShelemRank.ACE),
+            card(ShelemSuit.HEARTS, ShelemRank.THREE),
+            card(ShelemSuit.CLUBS, ShelemRank.FOUR),
+        )
+        listOf(ShelemDifficulty.MEDIUM, ShelemDifficulty.HARD).forEach { difficulty ->
+            val state = playingState(
+                hands = listOf(
+                    declarerHand,
+                    listOf(
+                        ShelemCard.JOKER_RED,
+                        card(ShelemSuit.SPADES, ShelemRank.THREE),
+                        card(ShelemSuit.DIAMONDS, ShelemRank.TWO),
+                        card(ShelemSuit.DIAMONDS, ShelemRank.THREE),
+                        card(ShelemSuit.DIAMONDS, ShelemRank.FOUR),
+                        card(ShelemSuit.CLUBS, ShelemRank.TWO),
+                        card(ShelemSuit.CLUBS, ShelemRank.THREE),
+                        card(ShelemSuit.HEARTS, ShelemRank.TWO),
+                    ),
+                    listOf(
+                        card(ShelemSuit.SPADES, ShelemRank.FOUR),
+                        card(ShelemSuit.DIAMONDS, ShelemRank.SIX),
+                        card(ShelemSuit.DIAMONDS, ShelemRank.SEVEN),
+                        card(ShelemSuit.DIAMONDS, ShelemRank.EIGHT),
+                        card(ShelemSuit.CLUBS, ShelemRank.SIX),
+                        card(ShelemSuit.CLUBS, ShelemRank.SEVEN),
+                        card(ShelemSuit.HEARTS, ShelemRank.FOUR),
+                        card(ShelemSuit.HEARTS, ShelemRank.SIX),
+                    ),
+                    listOf(
+                        ShelemCard.JOKER_BLACK,
+                        card(ShelemSuit.SPADES, ShelemRank.SIX),
+                        card(ShelemSuit.DIAMONDS, ShelemRank.NINE),
+                        card(ShelemSuit.DIAMONDS, ShelemRank.JACK),
+                        card(ShelemSuit.CLUBS, ShelemRank.EIGHT),
+                        card(ShelemSuit.CLUBS, ShelemRank.NINE),
+                        card(ShelemSuit.HEARTS, ShelemRank.SEVEN),
+                        card(ShelemSuit.HEARTS, ShelemRank.EIGHT),
+                    ),
+                ),
+                difficulties = List(4) { difficulty },
+                currentSeat = 0,
+                trumpSuit = null,
+                firstLeadPending = true,
+            )
+            (0..6).forEach { seed ->
+                val choice = ShelemBotEngine.chooseCard(state, 0, Random(100L + seed))
+                assertTrue(
+                    "$difficulty bot must not risk Ace of trump on Trick 1 when Jokers are unseen (picked $choice)",
+                    choice != spadeAce.id && choice != spadeTen.id,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun mediumBotFeedsTenToPartnerWhoGuaranteedWinsTheTrick() {
+        val trick = ShelemTrick(
+            index = 1,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(
+                ShelemPlay(0, ShelemCard.JOKER_RED),
+                ShelemPlay(1, card(ShelemSuit.CLUBS, ShelemRank.THREE)),
+            ),
+            leadSuit = null,
+            specialLead = true,
+        )
+        val heartTen = card(ShelemSuit.HEARTS, ShelemRank.TEN)
+        val heartTwo = card(ShelemSuit.HEARTS, ShelemRank.TWO)
+        val state = playingState(
+            hands = listOf(
+                listOf(card(ShelemSuit.SPADES, ShelemRank.FOUR)),
+                listOf(card(ShelemSuit.CLUBS, ShelemRank.FOUR)),
+                listOf(heartTen, heartTwo, card(ShelemSuit.DIAMONDS, ShelemRank.THREE)),
+                listOf(card(ShelemSuit.CLUBS, ShelemRank.SIX)),
+            ),
+            difficulties = List(4) { ShelemDifficulty.MEDIUM },
+            currentSeat = 2,
+            trick = trick,
+        )
+        val choice = ShelemBotEngine.chooseCard(state, 2, Random(17))
+        assertEquals(
+            "Bot must feed its vulnerable 10 onto partner's unbeatable Red Joker",
+            heartTen.id,
+            choice,
+        )
+    }
+
+    @Test
+    fun mediumBotDoesNotDonateBlackJokerWhenRedJokerIsUnseenAndOpponentsRemain() {
+        val trick = ShelemTrick(
+            index = 1,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(ShelemPlay(0, card(ShelemSuit.HEARTS, ShelemRank.FIVE))),
+            leadSuit = ShelemSuit.HEARTS,
+            specialLead = false,
+        )
+        val clubTwo = card(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val state = playingState(
+            hands = listOf(
+                listOf(card(ShelemSuit.HEARTS, ShelemRank.FOUR), card(ShelemSuit.CLUBS, ShelemRank.SIX)),
+                listOf(ShelemCard.JOKER_BLACK, clubTwo, card(ShelemSuit.DIAMONDS, ShelemRank.THREE)),
+                listOf(ShelemCard.JOKER_RED, card(ShelemSuit.HEARTS, ShelemRank.SIX)),
+                listOf(card(ShelemSuit.HEARTS, ShelemRank.SEVEN), card(ShelemSuit.DIAMONDS, ShelemRank.FOUR)),
+            ),
+            difficulties = List(4) { ShelemDifficulty.MEDIUM },
+            currentSeat = 1,
+            trick = trick,
+        )
+        val choice = ShelemBotEngine.chooseCard(state, 1, Random(21))
+        assertEquals(
+            "Bot must not risk Black Joker on seat 2 while Red Joker is unseen",
+            clubTwo.id,
+            choice,
+        )
+    }
+
+    @Test
+    fun mediumBotConservesRedJokerOnEmptyTrickAndSmashesEnemyBlackJoker() {
+        val clubTwo = card(ShelemSuit.CLUBS, ShelemRank.TWO)
+        val emptyTrick = ShelemTrick(
+            index = 1,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(ShelemPlay(0, card(ShelemSuit.HEARTS, ShelemRank.KING))),
+            leadSuit = ShelemSuit.HEARTS,
+            specialLead = false,
+        )
+        val emptyState = playingState(
+            hands = listOf(
+                List(6) { card(ShelemSuit.HEARTS, ShelemRank.TWO) },
+                listOf(
+                    ShelemCard.JOKER_RED,
+                    clubTwo,
+                    card(ShelemSuit.DIAMONDS, ShelemRank.THREE),
+                    card(ShelemSuit.DIAMONDS, ShelemRank.FOUR),
+                    card(ShelemSuit.CLUBS, ShelemRank.SIX),
+                    card(ShelemSuit.CLUBS, ShelemRank.SEVEN),
+                ),
+                List(6) { card(ShelemSuit.HEARTS, ShelemRank.FOUR) },
+                List(6) { card(ShelemSuit.HEARTS, ShelemRank.SIX) },
+            ),
+            difficulties = List(4) { ShelemDifficulty.MEDIUM },
+            currentSeat = 1,
+            trick = emptyTrick,
+        )
+        assertEquals(
+            "Bot should save Red Joker on a 0-card-point trick early in the hand",
+            clubTwo.id,
+            ShelemBotEngine.chooseCard(emptyState, 1, Random(31)),
+        )
+
+        val juicyTrick = ShelemTrick(
+            index = 1,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(ShelemPlay(0, ShelemCard.JOKER_BLACK)),
+            leadSuit = null,
+            specialLead = true,
+        )
+        val juicyState = emptyState.copy(currentTrick = juicyTrick)
+        assertEquals(
+            "Bot must smash enemy's 15-point Black Joker with its Red Joker",
+            ShelemCard.JOKER_RED.id,
+            ShelemBotEngine.chooseCard(juicyState, 1, Random(32)),
+        )
+    }
+
+    @Test
+    fun mediumBotBanksVulnerableTenWhenLastToPlay() {
+        val heartTen = card(ShelemSuit.HEARTS, ShelemRank.TEN)
+        val heartKing = card(ShelemSuit.HEARTS, ShelemRank.KING)
+        val heartTwo = card(ShelemSuit.HEARTS, ShelemRank.TWO)
+        val trick = ShelemTrick(
+            index = 2,
+            leaderSeat = 0,
+            participantSeats = listOf(0, 1, 2, 3),
+            plays = listOf(
+                ShelemPlay(0, card(ShelemSuit.HEARTS, ShelemRank.FOUR)),
+                ShelemPlay(1, card(ShelemSuit.HEARTS, ShelemRank.THREE)),
+                ShelemPlay(2, card(ShelemSuit.HEARTS, ShelemRank.SEVEN)),
+            ),
+            leadSuit = ShelemSuit.HEARTS,
+            specialLead = false,
+        )
+        val state = playingState(
+            hands = listOf(
+                listOf(card(ShelemSuit.CLUBS, ShelemRank.TWO)),
+                listOf(card(ShelemSuit.CLUBS, ShelemRank.THREE)),
+                listOf(card(ShelemSuit.CLUBS, ShelemRank.FOUR)),
+                listOf(heartTen, heartKing, heartTwo),
+            ),
+            difficulties = List(4) { ShelemDifficulty.MEDIUM },
+            currentSeat = 3,
+            trick = trick,
+        )
+        assertEquals(
+            "Last seat should win with vulnerable 10 to bank +10 pts while keeping King",
+            heartTen.id,
+            ShelemBotEngine.chooseCard(state, 3, Random(41)),
+        )
+    }
+
+    @Test
+    fun declarerWidowDiscardBuriesUnguardedOffSuitTenAndFiveForGuaranteedPoints() {
+        val hand = listOf(
+            // Strong Spades trump suit
+            card(ShelemSuit.SPADES, ShelemRank.ACE),
+            card(ShelemSuit.SPADES, ShelemRank.KING),
+            card(ShelemSuit.SPADES, ShelemRank.QUEEN),
+            card(ShelemSuit.SPADES, ShelemRank.SEVEN),
+            card(ShelemSuit.SPADES, ShelemRank.THREE),
+            ShelemCard.JOKER_RED,
+            // Protected side Ace + honors
+            card(ShelemSuit.CLUBS, ShelemRank.ACE),
+            card(ShelemSuit.CLUBS, ShelemRank.KING),
+            card(ShelemSuit.CLUBS, ShelemRank.NINE),
+            card(ShelemSuit.CLUBS, ShelemRank.EIGHT),
+            card(ShelemSuit.CLUBS, ShelemRank.SEVEN),
+            card(ShelemSuit.CLUBS, ShelemRank.SIX),
+            // Vulnerable off-suit 10 and 5 + low cards to bury into the 4-card widow
+            card(ShelemSuit.HEARTS, ShelemRank.TEN),
+            card(ShelemSuit.HEARTS, ShelemRank.FIVE),
+            card(ShelemSuit.DIAMONDS, ShelemRank.FOUR),
+            card(ShelemSuit.DIAMONDS, ShelemRank.TWO),
+        )
+        val state = playingState(
+            hands = listOf(hand, emptyList(), emptyList(), emptyList()),
+            difficulties = List(4) { ShelemDifficulty.HARD },
+            currentSeat = 0,
+        ).copy(
+            rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC),
+            phase = ShelemPhase.WIDOW_DISCARD,
+        )
+        val buried = ShelemBotEngine.chooseDiscard(state, 0).toSet()
+        assertEquals(4, buried.size)
+        assertTrue(
+            "Declarer must bury unguarded off-suit 10 for guaranteed +10 widow points (buried=$buried)",
+            card(ShelemSuit.HEARTS, ShelemRank.TEN).id in buried,
+        )
+        assertTrue(
+            "Declarer must bury unguarded off-suit 5 for guaranteed +5 widow points (buried=$buried)",
+            card(ShelemSuit.HEARTS, ShelemRank.FIVE).id in buried,
+        )
+        assertFalse(
+            "Declarer must never bury Red Joker",
+            ShelemCard.JOKER_RED.id in buried,
+        )
+        assertFalse(
+            "Declarer must keep side Ace",
+            card(ShelemSuit.CLUBS, ShelemRank.ACE).id in buried,
+        )
+    }
+
+    @Test
+    fun biddingEvaluatorWeighsTrumpControlAndTeamTrumpCountOverFlatShape() {
+        val rules4P = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
+        val rules3P = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS)
+        // 6 strong Spades + Red Joker + side void (same modest HCP, dominant trump control)
+        val trumpRichHand = listOf(
+            card(ShelemSuit.SPADES, ShelemRank.ACE),
+            card(ShelemSuit.SPADES, ShelemRank.KING),
+            card(ShelemSuit.SPADES, ShelemRank.TEN),
+            card(ShelemSuit.SPADES, ShelemRank.EIGHT),
+            card(ShelemSuit.SPADES, ShelemRank.SIX),
+            card(ShelemSuit.SPADES, ShelemRank.THREE),
+            ShelemCard.JOKER_RED,
+            card(ShelemSuit.HEARTS, ShelemRank.ACE),
+            card(ShelemSuit.HEARTS, ShelemRank.FOUR),
+            card(ShelemSuit.HEARTS, ShelemRank.TWO),
+            card(ShelemSuit.CLUBS, ShelemRank.SEVEN),
+            card(ShelemSuit.CLUBS, ShelemRank.TWO),
+        )
+        // Flat 3-3-3-3 hand with no Jokers and no trump majority
+        val flatHand = listOf(
+            card(ShelemSuit.SPADES, ShelemRank.ACE),
+            card(ShelemSuit.SPADES, ShelemRank.EIGHT),
+            card(ShelemSuit.SPADES, ShelemRank.THREE),
+            card(ShelemSuit.HEARTS, ShelemRank.ACE),
+            card(ShelemSuit.HEARTS, ShelemRank.NINE),
+            card(ShelemSuit.HEARTS, ShelemRank.FOUR),
+            card(ShelemSuit.CLUBS, ShelemRank.KING),
+            card(ShelemSuit.CLUBS, ShelemRank.SEVEN),
+            card(ShelemSuit.CLUBS, ShelemRank.TWO),
+            card(ShelemSuit.DIAMONDS, ShelemRank.QUEEN),
+            card(ShelemSuit.DIAMONDS, ShelemRank.SIX),
+            card(ShelemSuit.DIAMONDS, ShelemRank.TWO),
+        )
+
+        val rich4P = com.example.games.shelem.engine.ShelemBotHeuristics.evaluateHandForBidding(
+            trumpRichHand,
+            rules4P,
+            ShelemDifficulty.HARD,
+        )
+        val flat4P = com.example.games.shelem.engine.ShelemBotHeuristics.evaluateHandForBidding(
+            flatHand,
+            rules4P,
+            ShelemDifficulty.HARD,
+        )
+        val rich3P = com.example.games.shelem.engine.ShelemBotHeuristics.evaluateHandForBidding(
+            trumpRichHand,
+            rules3P,
+            ShelemDifficulty.HARD,
+        )
+
+        assertTrue("Trump-rich hand must have higher effective trumps", rich4P.effectiveTrumpCount > flat4P.effectiveTrumpCount)
+        assertTrue("4P team trump expectation must exceed 3P solo expectation", rich4P.expectedTeamTrumpCount > rich3P.expectedTeamTrumpCount)
+        assertTrue(
+            "Dominant trump hand (${rich4P.estimatedValue}) must significantly outvalue flat hand (${flat4P.estimatedValue})",
+            rich4P.estimatedValue >= flat4P.estimatedValue + 30,
+        )
+    }
+
+    @Test
+    fun biddingEvaluatorPenalizesExposedPointCardsAndZeroJokers() {
+        val rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
+        // Safe points: Red Joker + protected side Aces + guarded 10s
+        val safeHand = listOf(
+            card(ShelemSuit.SPADES, ShelemRank.ACE),
+            card(ShelemSuit.SPADES, ShelemRank.KING),
+            card(ShelemSuit.SPADES, ShelemRank.TEN),
+            card(ShelemSuit.SPADES, ShelemRank.SEVEN),
+            card(ShelemSuit.SPADES, ShelemRank.TWO),
+            ShelemCard.JOKER_RED,
+            card(ShelemSuit.HEARTS, ShelemRank.ACE),
+            card(ShelemSuit.HEARTS, ShelemRank.KING),
+            card(ShelemSuit.HEARTS, ShelemRank.TEN),
+            card(ShelemSuit.CLUBS, ShelemRank.FOUR),
+            card(ShelemSuit.CLUBS, ShelemRank.THREE),
+            card(ShelemSuit.DIAMONDS, ShelemRank.TWO),
+        )
+        // Exposed points: zero Jokers, multiple unguarded off-suit 10s & 5s exceeding widow burial capacity
+        val riskyHand = listOf(
+            card(ShelemSuit.SPADES, ShelemRank.ACE),
+            card(ShelemSuit.SPADES, ShelemRank.KING),
+            card(ShelemSuit.SPADES, ShelemRank.SEVEN),
+            card(ShelemSuit.SPADES, ShelemRank.FOUR),
+            card(ShelemSuit.SPADES, ShelemRank.TWO),
+            card(ShelemSuit.HEARTS, ShelemRank.TEN),
+            card(ShelemSuit.HEARTS, ShelemRank.FIVE),
+            card(ShelemSuit.CLUBS, ShelemRank.TEN),
+            card(ShelemSuit.CLUBS, ShelemRank.FIVE),
+            card(ShelemSuit.DIAMONDS, ShelemRank.TEN),
+            card(ShelemSuit.DIAMONDS, ShelemRank.FIVE),
+            card(ShelemSuit.DIAMONDS, ShelemRank.THREE),
+        )
+
+        val safeEval = com.example.games.shelem.engine.ShelemBotHeuristics.evaluateHandForBidding(
+            safeHand,
+            rules,
+            ShelemDifficulty.HARD,
+        )
+        val riskyEval = com.example.games.shelem.engine.ShelemBotHeuristics.evaluateHandForBidding(
+            riskyHand,
+            rules,
+            ShelemDifficulty.HARD,
+        )
+
+        assertTrue(
+            "Safe protected points (${safeEval.pointSafetyScore}) must score far higher than exposed 10s/5s with no Jokers (${riskyEval.pointSafetyScore})",
+            safeEval.pointSafetyScore >= riskyEval.pointSafetyScore + 25,
+        )
+        assertTrue(
+            "Safe hand contract estimate (${safeEval.estimatedValue}) must exceed exposed hand (${riskyEval.estimatedValue})",
+            safeEval.estimatedValue >= riskyEval.estimatedValue + 25,
+        )
+    }
+
+    @Test
+    fun hardBotRespondsToPartnerStrongBidVsEarlyPartnerPass() {
+        val rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
+        // Solid 5-trump supporting hand with Ace + King + 10 of trump + side Ace (around ~120-125 solo)
+        val seat2Hand = listOf(
+            card(ShelemSuit.SPADES, ShelemRank.ACE),
+            card(ShelemSuit.SPADES, ShelemRank.KING),
+            card(ShelemSuit.SPADES, ShelemRank.TEN),
+            card(ShelemSuit.SPADES, ShelemRank.SEVEN),
+            card(ShelemSuit.SPADES, ShelemRank.TWO),
+            card(ShelemSuit.HEARTS, ShelemRank.ACE),
+            card(ShelemSuit.HEARTS, ShelemRank.FOUR),
+            card(ShelemSuit.HEARTS, ShelemRank.THREE),
+            card(ShelemSuit.CLUBS, ShelemRank.NINE),
+            card(ShelemSuit.CLUBS, ShelemRank.SIX),
+            card(ShelemSuit.DIAMONDS, ShelemRank.FOUR),
+            card(ShelemSuit.DIAMONDS, ShelemRank.TWO),
+        )
+        val basePlayers = (0 until 4).map { seat ->
+            ShelemPlayer(
+                seat = seat,
+                id = "p$seat",
+                name = "P$seat",
+                isBot = true,
+                difficulty = ShelemDifficulty.HARD,
+                teamId = seat % 2,
+                hand = if (seat == 2) seat2Hand else emptyList(),
+            )
+        }
+
+        // Scenario A: Partner (seat 0) opened strongly at 130 (jump!), opponent (seat 1) overcalled 135
+        val partnerStrongState = ShelemMatchState(
+            sessionId = "bid-partner-strong",
+            rules = rules,
+            mode = ShelemPlayMode.PASS_AND_PLAY,
+            phase = ShelemPhase.BIDDING,
+            players = basePlayers,
+            currentSeat = 2,
+            bidding = ShelemBiddingState(
+                currentSeat = 2,
+                highestBid = 135,
+                highestBidderSeat = 1,
+                minimumBid = rules.minimumBid,
+                bidStep = rules.bidStep,
+                bids = listOf(
+                    ShelemBidEntry(seat = 0, amount = 130, sequence = 0),
+                    ShelemBidEntry(seat = 1, amount = 135, sequence = 1),
+                ),
+            ),
+        )
+
+        // Scenario B: Partner (seat 0) passed immediately without bidding, opponent (seat 1) bid 135
+        val partnerPassedState = partnerStrongState.copy(
+            sessionId = "bid-partner-passed",
+            bidding = ShelemBiddingState(
+                currentSeat = 2,
+                highestBid = 135,
+                highestBidderSeat = 1,
+                minimumBid = rules.minimumBid,
+                bidStep = rules.bidStep,
+                passedSeats = setOf(0),
+                bids = listOf(
+                    ShelemBidEntry(seat = 0, passed = true, sequence = 0),
+                    ShelemBidEntry(seat = 1, amount = 135, sequence = 1),
+                ),
+            ),
+        )
+
+        val handEval = com.example.games.shelem.engine.ShelemBotHeuristics.evaluateHandForBidding(
+            seat2Hand,
+            rules,
+            ShelemDifficulty.HARD,
+        )
+        val strongSignals = com.example.games.shelem.engine.ShelemBotHeuristics.analyzeAuctionSignals(
+            partnerStrongState,
+            2,
+            handEval,
+            ShelemDifficulty.HARD,
+        )
+        val weakSignals = com.example.games.shelem.engine.ShelemBotHeuristics.analyzeAuctionSignals(
+            partnerPassedState,
+            2,
+            handEval,
+            ShelemDifficulty.HARD,
+        )
+
+        assertTrue("Active partner must raise team synergy", strongSignals.teamSynergyDelta > 0)
+        assertTrue("Active partner must raise estimated team trumps", strongSignals.estimatedTeamTrumps > weakSignals.estimatedTeamTrumps)
+        assertTrue("Early partner pass must lower team synergy", weakSignals.teamSynergyDelta < 0)
+
+        val bidWithPartner = ShelemBotEngine.chooseBid(partnerStrongState, 2, Random(55))
+        val bidWithoutPartner = ShelemBotEngine.chooseBid(partnerPassedState, 2, Random(55))
+        assertNotNull("Bot should compete over 135 when partner jumped to 130", bidWithPartner)
+        assertTrue("Bid with strong partner must exceed 135", bidWithPartner!! >= 140)
+        assertNull("Bot should pass at 135 when partner passed early and hand lacks Jokers", bidWithoutPartner)
+    }
+
+    @Test
+    fun hardBotDefersWhenPartnerCurrentlyHoldsBidUnlessHandIsDominant() {
+        val rules = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS)
+        val moderateHand = listOf(
+            card(ShelemSuit.SPADES, ShelemRank.KING),
+            card(ShelemSuit.SPADES, ShelemRank.QUEEN),
+            card(ShelemSuit.SPADES, ShelemRank.EIGHT),
+            card(ShelemSuit.SPADES, ShelemRank.FOUR),
+            card(ShelemSuit.HEARTS, ShelemRank.ACE),
+            card(ShelemSuit.HEARTS, ShelemRank.SIX),
+            card(ShelemSuit.CLUBS, ShelemRank.KING),
+            card(ShelemSuit.CLUBS, ShelemRank.THREE),
+            card(ShelemSuit.DIAMONDS, ShelemRank.NINE),
+            card(ShelemSuit.DIAMONDS, ShelemRank.SEVEN),
+            card(ShelemSuit.DIAMONDS, ShelemRank.FOUR),
+            card(ShelemSuit.DIAMONDS, ShelemRank.TWO),
+        )
+        val players = (0 until 4).map { seat ->
+            ShelemPlayer(
+                seat = seat,
+                id = "p$seat",
+                name = "P$seat",
+                isBot = true,
+                difficulty = ShelemDifficulty.HARD,
+                teamId = seat % 2,
+                hand = if (seat == 2) moderateHand else emptyList(),
+            )
+        }
+        val state = ShelemMatchState(
+            sessionId = "bid-defer-partner",
+            rules = rules,
+            mode = ShelemPlayMode.PASS_AND_PLAY,
+            phase = ShelemPhase.BIDDING,
+            players = players,
+            currentSeat = 2,
+            bidding = ShelemBiddingState(
+                currentSeat = 2,
+                highestBid = 125,
+                highestBidderSeat = 0,
+                minimumBid = rules.minimumBid,
+                bidStep = rules.bidStep,
+                bids = listOf(
+                    ShelemBidEntry(seat = 0, amount = 125, sequence = 0),
+                    ShelemBidEntry(seat = 1, passed = true, sequence = 1),
+                ),
+                passedSeats = setOf(1),
+            ),
+        )
+        assertNull(
+            "Bot must defer to partner's live 125 bid when holding a moderate hand",
+            ShelemBotEngine.chooseBid(state, 2, Random(77)),
+        )
+    }
 }
