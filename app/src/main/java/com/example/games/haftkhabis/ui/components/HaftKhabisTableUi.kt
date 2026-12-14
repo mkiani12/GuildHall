@@ -473,32 +473,41 @@ fun HaftKhabisRoundTableStage(
             }
         }
 
-        // 2. Center Open-Carpet Stock & Discard Arena (ZERO circle/oval container!)
-        val pileGap = if (isCompact) 16.dp else 24.dp
-        val cardWPx = with(density) { cardW.toPx() }
-        val cardHPx = with(density) { cardH.toPx() }
-        val pileGapPx = with(density) { pileGap.toPx() }
-        val discardExtraWPx = with(density) { 14.dp.toPx() }
+        // 2. Center Open-Carpet Stock & Discard Arena (ZERO circle/oval container, strictly plaque-free & non-overlapping)
+        val arenaW = (geometry.arenaRight - geometry.arenaLeft).coerceAtLeast(120f)
+        val arenaH = (geometry.arenaBottom - geometry.arenaTop).coerceAtLeast(90f)
+        val desiredPileGapPx = with(density) { (if (isCompact) 18.dp else 24.dp).toPx() }
+        val minPileGapPx = with(density) { 12.dp.toPx() }
+        val rawCardWPx = with(density) { cardW.toPx() }
+        val rawCardHPx = with(density) { cardH.toPx() }
+        val aspect = rawCardHPx / rawCardWPx.coerceAtLeast(1f)
+        val stackDepthPadPx = with(density) { 8.dp.toPx() }
+
+        val maxCardWByArenaW = ((arenaW - minPileGapPx - stackDepthPadPx) * 0.5f).coerceAtLeast(36f)
+        val maxCardWByArenaH = ((arenaH - stackDepthPadPx) / aspect).coerceAtLeast(36f)
+        val cardWPx = minOf(rawCardWPx, maxCardWByArenaW, maxCardWByArenaH)
+        val cardHPx = cardWPx * aspect
+        val fittedCardW = with(density) { cardWPx.toDp() }
+        val fittedCardH = with(density) { cardHPx.toDp() }
+        val pileGapPx = (arenaW - cardWPx * 2f - stackDepthPadPx).coerceIn(minPileGapPx, desiredPileGapPx)
 
         val stockCenter = Offset(
-            x = geometry.cx - (cardWPx * 0.5f + pileGapPx * 0.5f + discardExtraWPx * 0.25f),
+            x = geometry.cx - (cardWPx * 0.5f + pileGapPx * 0.5f),
             y = geometry.cy,
         )
         val discardCenter = Offset(
-            x = geometry.cx + (cardWPx * 0.5f + pileGapPx * 0.5f + discardExtraWPx * 0.25f),
+            x = geometry.cx + (cardWPx * 0.5f + pileGapPx * 0.5f),
             y = geometry.cy,
         )
 
         val topCard = state.topDiscard
-        val previousCards = remember(state.discardPile) {
-            state.discardPile.dropLast(1).takeLast(2)
-        }
+        val stackDepthLayers = (state.discardPile.size - 1).coerceIn(0, 2)
 
         // 2a. Interactive Face-Down Draw Stock Pile
         val stockPulse = rememberInfiniteTransition(label = "hk_stock_pulse")
         val stockScale by stockPulse.animateFloat(
             initialValue = 1f,
-            targetValue = if (canDrawFromStock) 1.05f else 1f,
+            targetValue = if (canDrawFromStock) 1.04f else 1f,
             animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
             label = "hk_stock_scale",
         )
@@ -512,7 +521,7 @@ fun HaftKhabisRoundTableStage(
                         (stockCenter.y - cardHPx / 2f).roundToInt(),
                     )
                 }
-                .size(width = cardW, height = cardH)
+                .size(width = fittedCardW, height = fittedCardH)
                 .zIndex(18f)
                 .graphicsLayer {
                     scaleX = stockScale
@@ -563,40 +572,31 @@ fun HaftKhabisRoundTableStage(
             }
         }
 
-        // 2b. Angled Underlying Discard Cards
+        // 2b. Clean Parchment Deck-Thickness Rim (shows pile depth without burying face-up cards)
         Box(
             modifier = Modifier
                 .offset {
                     IntOffset(
-                        (discardCenter.x - (cardWPx + discardExtraWPx) / 2f).roundToInt(),
-                        (discardCenter.y - cardHPx / 2f - with(density) { 5.dp.toPx() }).roundToInt(),
+                        (discardCenter.x - (cardWPx + stackDepthPadPx) / 2f).roundToInt(),
+                        (discardCenter.y - (cardHPx + stackDepthPadPx) / 2f).roundToInt(),
                     )
                 }
-                .size(width = cardW + 14.dp, height = cardH + 10.dp)
+                .size(width = fittedCardW + 8.dp, height = fittedCardH + 8.dp)
                 .zIndex(19f)
                 .testTag("haft_khabis_discard_pile"),
             contentAlignment = Alignment.Center,
         ) {
-            previousCards.forEachIndexed { idx, oldCard ->
-                val tilt = if (idx == 0) -9f else 7f
-                Box(
+            for (layer in stackDepthLayers downTo 1) {
+                val shiftDp = (layer * 2.2f).dp
+                Surface(
+                    shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
+                    color = deckSkin.faceBottom.copy(alpha = 0.72f - layer * 0.14f),
+                    border = BorderStroke(0.9.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.50f)),
+                    shadowElevation = 2.dp,
                     modifier = Modifier
-                        .graphicsLayer {
-                            rotationZ = tilt
-                            translationX = if (idx == 0) -6f else 5f
-                            translationY = 3f
-                        },
-                ) {
-                    ShelemPlayingCard(
-                        card = oldCard.toRenderCard(),
-                        deckSkin = deckSkin,
-                        isPersian = strings.isPersian,
-                        width = cardW,
-                        height = cardH,
-                        isHighlighted = false,
-                        compact = isCompact,
-                    )
-                }
+                        .size(width = fittedCardW, height = fittedCardH)
+                        .offset(x = shiftDp, y = shiftDp),
+                ) {}
             }
         }
 
@@ -604,10 +604,6 @@ fun HaftKhabisRoundTableStage(
         if (topCard != null) {
             val throwerSeat = state.lastPlayedBySeat
             val throwStart = throwerSeat?.let { seatAnchors[it] } ?: Offset(discardCenter.x, discardCenter.y + 42f)
-            val finalTilt = remember(state.discardPile.size, topCard.id) {
-                val hash = (state.discardPile.size * 17 + topCard.id.hashCode())
-                ((hash % 9) - 4).toFloat()
-            }
             val spinSign = if (throwStart.x >= discardCenter.x) -1f else 1f
 
             key("hk_top_${state.discardPile.size}_${topCard.id}") {
@@ -630,7 +626,7 @@ fun HaftKhabisRoundTableStage(
                                 landX = discardCenter.x,
                                 landY = discardCenter.y,
                                 progress = anim.value,
-                                finalAngleDeg = finalTilt,
+                                finalAngleDeg = 0f,
                                 spinSign = spinSign,
                                 isWinnerHighlight = false,
                             )
@@ -647,8 +643,8 @@ fun HaftKhabisRoundTableStage(
                         card = topCard.toRenderCard(),
                         deckSkin = deckSkin,
                         isPersian = strings.isPersian,
-                        width = cardW,
-                        height = cardH,
+                        width = fittedCardW,
+                        height = fittedCardH,
                         isHighlighted = state.pendingDrawPenalty > 0 || state.bonusPlayActive,
                         compact = isCompact,
                     )

@@ -1,7 +1,11 @@
 package com.example.games.deadofwinter
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -13,7 +17,11 @@ import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.theme.GuildHallTheme
 import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.engine.DowBotActionBeat
+import com.example.games.deadofwinter.engine.DowBotActionKind
 import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.DowDiceRoll
+import com.example.games.deadofwinter.model.DowExposureFace
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowTabletopBoardAtlas
@@ -162,5 +170,103 @@ class DowStandaloneBoardModeTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dow_board_travel_${DowBoard.POLICE}").assertIsDisplayed().performClick()
         assertEquals(DowBoard.POLICE, movedDest)
+    }
+
+    @Test
+    fun notificationsFloatOverWorkspaceWithoutCausingScreenJump() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DowSessionViewModel(app)
+        val match = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Winter Bot", 1, isBot = true),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = 515L, crossroadsEnabled = false),
+            sessionId = "dow_zero_jump_toasts",
+        ).copy(activeCrossroads = null)
+
+        var currentUiState by mutableStateOf(
+            DowUiState(
+                localPlayerId = "p1",
+                viewingPlayerId = "p1",
+                gameState = match,
+                selectedSurvivorId = match.players.first().livingSurvivors().first().instanceId,
+            ),
+        )
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowMatchWorkspaceScreen(
+                    uiState = currentUiState,
+                    nearbyState = NearbyConnectionUiState(),
+                    strings = DowStrings(isPersian = false),
+                    viewModel = vm,
+                    activeOnlineHostUid = null,
+                    currentOnlineUid = null,
+                    soundEnabled = true,
+                    onToggleSound = {},
+                    roomChatState = RoomChatUiState(),
+                    onSendRoomChat = {},
+                    onSetRoomChatOpen = {},
+                    onClearRoomChatError = {},
+                    onExitToHub = {},
+                    onTerminateMatchAsHost = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val baselineGuidanceTop = composeTestRule
+            .onNodeWithTag("dow_turn_guidance_strip")
+            .getUnclippedBoundsInRoot().top.value
+        val baselineTabsTop = composeTestRule
+            .onNodeWithTag("dow_mode_colony_hub_tab")
+            .getUnclippedBoundsInRoot().top.value
+
+        // Show banner toast, bot stage banner, and exposure roll strip simultaneously
+        currentUiState = currentUiState.copy(
+            bannerMessage = "Search needs a die of 3+. The selected die is 1.",
+            activeBotBeat = DowBotActionBeat(
+                id = 77L,
+                kind = DowBotActionKind.MOVE,
+                actorId = "p2",
+                actorName = "Winter Bot",
+                actorAvatarId = 1,
+                actorColorIndex = 1,
+                actorIsBot = true,
+                headlineEn = "Winter Bot moved to Police Station",
+                headlineFa = "ربات به کلانتری رفت",
+                detailEn = "Rolled exposure die",
+                detailFa = "تاس درمعرض‌بودن انداخت",
+                originLocationId = DowBoard.COLONY_ID,
+                destinationLocationId = DowBoard.POLICE,
+                exposureFace = DowExposureFace.BLANK.name,
+                durationMs = 1_400L,
+            ),
+            lastRolls = listOf(
+                DowDiceRoll(
+                    label = "Exposure",
+                    face = DowExposureFace.FROSTBITE.name,
+                ),
+            ),
+        )
+        composeTestRule.waitForIdle()
+
+        // All three notifications render in the floating layer
+        composeTestRule.onNodeWithTag("dow_banner_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_bot_action_stage_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_exposure_roll_strip").assertIsDisplayed()
+
+        // Underlying screen layout coordinates MUST remain completely unchanged (0dp jump)
+        val afterGuidanceTop = composeTestRule
+            .onNodeWithTag("dow_turn_guidance_strip")
+            .getUnclippedBoundsInRoot().top.value
+        val afterTabsTop = composeTestRule
+            .onNodeWithTag("dow_mode_colony_hub_tab")
+            .getUnclippedBoundsInRoot().top.value
+
+        assertEquals(baselineGuidanceTop, afterGuidanceTop, 0.5f)
+        assertEquals(baselineTabsTop, afterTabsTop, 0.5f)
     }
 }

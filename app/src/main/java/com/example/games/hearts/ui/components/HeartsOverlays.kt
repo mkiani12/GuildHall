@@ -1245,14 +1245,19 @@ fun HeartsLastTrickDialog(
                         }
                     }
 
-                    // 2. Render Played Cards at each seat's exact radial landing coordinate
+                    val fittedCardWPx = geometry.fittedCardWPx.takeIf { it > 0f } ?: cardWPx
+                    val fittedCardHPx = geometry.fittedCardHPx.takeIf { it > 0f } ?: cardHPx
+                    val fittedCardW = with(density) { fittedCardWPx.toDp() }
+                    val fittedCardH = with(density) { fittedCardHPx.toDp() }
+
+                    // 2. Render Played Cards at each seat's guaranteed non-overlapping landing coordinate
                     lastTrick.plays.forEachIndexed { playIdx, play ->
                         val rel = (play.seat - viewerSeat + seatCount) % seatCount
                         val pt = geometry.seats.getOrNull(rel) ?: return@forEachIndexed
                         val isCancelled = playIdx in cancelledIndices
                         val isWinningCard = !isCancelled && play.seat == lastTrick.winnerSeat
-                        val cardLeft = (pt.cardLandingX - cardWPx * 0.5f).roundToInt()
-                        val cardTop = (pt.cardLandingY - cardHPx * 0.5f).roundToInt()
+                        val cardLeft = (pt.cardLandingX - fittedCardWPx * 0.5f).roundToInt()
+                        val cardTop = (pt.cardLandingY - fittedCardHPx * 0.5f).roundToInt()
 
                         Box(
                             modifier = Modifier
@@ -1260,7 +1265,6 @@ fun HeartsLastTrickDialog(
                                 .zIndex(if (isWinningCard) 20f else (5f + playIdx))
                                 .graphicsLayer {
                                     rotationZ = pt.cardAngleDeg
-                                    alpha = if (isCancelled) 0.78f else 1f
                                 }
                                 .testTag("hearts_last_trick_card_${play.seat}"),
                             contentAlignment = Alignment.Center,
@@ -1269,8 +1273,8 @@ fun HeartsLastTrickDialog(
                                 card = play.card.toRenderCard(),
                                 deckSkin = deckSkin,
                                 isPersian = strings.isPersian,
-                                width = cardW,
-                                height = cardH,
+                                width = fittedCardW,
+                                height = fittedCardH,
                                 isHighlighted = isWinningCard,
                                 compact = true,
                             )
@@ -1286,13 +1290,13 @@ fun HeartsLastTrickDialog(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .padding(start = 2.dp, bottom = 2.dp)
-                                    .size(if (seatCount >= 8) 13.dp else 15.dp),
+                                    .size(if (seatCount >= 8) 12.dp else 14.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = strings.digits(playIdx + 1),
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = if (seatCount >= 8) 7.sp else 8.sp,
+                                            fontSize = if (seatCount >= 8) 6.5.sp else 7.5.sp,
                                             fontWeight = FontWeight.Black,
                                         ),
                                         color = if (playIdx == 0) HeartsPalette.RubyCarpetBase else ShelemPalette.FiligreeGoldBright,
@@ -1301,20 +1305,30 @@ fun HeartsLastTrickDialog(
                             }
 
                             if (isCancelled) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = HeartsPalette.HeartsBrokenBg.copy(alpha = 0.94f),
-                                    border = BorderStroke(0.9.dp, ShelemPalette.FiligreeGoldBright),
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = fittedCardW, height = fittedCardH)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .border(1.6.dp, HeartsPalette.HeartsBrokenAccent, RoundedCornerShape(8.dp)),
+                                    contentAlignment = Alignment.BottomEnd,
                                 ) {
-                                    Text(
-                                        text = strings.cancelledBadge,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = if (seatCount >= 8) 7.sp else 8.sp,
-                                            fontWeight = FontWeight.Black,
-                                        ),
-                                        color = ShelemPalette.FiligreeGoldBright,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(5.dp),
+                                        color = HeartsPalette.HeartsBrokenBg.copy(alpha = 0.94f),
+                                        border = BorderStroke(0.8.dp, ShelemPalette.FiligreeGoldBright),
+                                        modifier = Modifier.padding(end = 2.dp, bottom = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = strings.cancelledBadge,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = if (fittedCardW < 44.dp) 6.sp else 7.sp,
+                                                fontWeight = FontWeight.Black,
+                                            ),
+                                            color = ShelemPalette.FiligreeGoldBright,
+                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp),
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }

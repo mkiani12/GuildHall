@@ -1385,6 +1385,8 @@ private data class OvalTableGeometry(
     val feltRx: Float,
     val feltRy: Float,
     val seats: List<OvalSeatPoint>,
+    val fittedCardWPx: Float,
+    val fittedCardHPx: Float,
 )
 
 /**
@@ -1447,13 +1449,16 @@ private fun computeOvalTableGeometry(
         .coerceAtMost(stageH * 0.39f)
         .coerceAtLeast(cardHPx * 0.75f)
 
-    // Strict non-overlapping card landing ring inside the clear inner carpet zone
-    val maxCardRx = (clearInnerW * 0.50f - cardWPx * 0.50f - clearancePx).coerceAtLeast(cardWPx * 0.34f)
-    val maxCardRy = (clearInnerH * 0.50f - cardHPx * 0.50f - clearancePx * 0.75f).coerceAtLeast(cardHPx * 0.26f)
-    val cardRx = (feltRx * 0.56f).coerceAtMost(maxCardRx)
-    val cardRy = (feltRy * 0.54f).coerceAtMost(maxCardRy).coerceAtMost(cardRx * 1.12f)
+    data class RawOvalSeat(
+        val seatCenterX: Float,
+        val seatCenterY: Float,
+        val angleRad: Double,
+        val isSideSeat: Boolean,
+        val plaqueWidthPx: Float,
+        val plaqueHeightPx: Float,
+    )
 
-    val seats = (0 until seatCount).map { offset ->
+    val rawSeats = (0 until seatCount).map { offset ->
         val rad = shelemSeatAngleDegrees(offset, seatCount) * PI / 180.0
         val cosA = cos(rad).toFloat()
         val sinA = sin(rad).toFloat()
@@ -1473,20 +1478,9 @@ private fun computeOvalTableGeometry(
             else -> (pH * 0.5f + edgeMargin).coerceAtMost(cy - feltRy * 0.84f)
         }
 
-        val landingX = cx + cosA * cardRx
-        val landingY = cy + sinA * cardRy
-        val angleDeg = when {
-            offset == 0 -> -2f
-            cosA > 0.25f -> (7f * cosA).coerceIn(3f, 8f)
-            cosA < -0.25f -> (7f * cosA).coerceIn(-8f, -3f)
-            else -> 2f
-        }
-        OvalSeatPoint(
+        RawOvalSeat(
             seatCenterX = seatCenterX,
             seatCenterY = seatCenterY,
-            cardLandingX = landingX,
-            cardLandingY = landingY,
-            cardAngleDeg = angleDeg,
             angleRad = rad,
             isSideSeat = isSide,
             plaqueWidthPx = pW,
@@ -1494,12 +1488,75 @@ private fun computeOvalTableGeometry(
         )
     }
 
+    // Derive exact plaque-free inner carpet arena so played cards never touch seat plaques or each other
+    var arenaLeft = edgeMargin + clearancePx
+    var arenaRight = stageW - edgeMargin - clearancePx
+    var arenaTop = edgeMargin + clearancePx
+    val arenaBottom = (stageH - bottomGutter).coerceAtLeast(arenaTop + 24f)
+
+    rawSeats.forEachIndexed { offset, seat ->
+        if (offset == 0) return@forEachIndexed
+        val plaqueLeft = (seat.seatCenterX - seat.plaqueWidthPx * 0.5f)
+            .coerceIn(2f, (stageW - seat.plaqueWidthPx - 2f).coerceAtLeast(2f))
+        val plaqueTop = (seat.seatCenterY - seat.plaqueHeightPx * 0.5f)
+            .coerceIn(2f, (stageH - seat.plaqueHeightPx - 2f).coerceAtLeast(2f))
+        val plaqueRight = plaqueLeft + seat.plaqueWidthPx
+        val plaqueBottom = plaqueTop + seat.plaqueHeightPx
+
+        if (seat.isSideSeat) {
+            if (seat.seatCenterX < cx) {
+                arenaLeft = maxOf(arenaLeft, plaqueRight + clearancePx)
+            } else {
+                arenaRight = minOf(arenaRight, plaqueLeft - clearancePx)
+            }
+        } else {
+            arenaTop = maxOf(arenaTop, plaqueBottom + clearancePx)
+        }
+    }
+    if (arenaRight - arenaLeft < 40f) {
+        val fallbackPad = (stageW * 0.16f).coerceAtLeast(4f)
+        arenaLeft = fallbackPad
+        arenaRight = (stageW - fallbackPad).coerceAtLeast(arenaLeft + 24f)
+    }
+    if (arenaBottom - arenaTop < 40f) {
+        arenaTop = (stageH * 0.18f).coerceAtLeast(4f)
+    }
+
+    val trickLayout = computeNonOverlappingTrickLayout(
+        arenaLeft = arenaLeft,
+        arenaTop = arenaTop,
+        arenaRight = arenaRight,
+        arenaBottom = arenaBottom,
+        seatAnglesRad = rawSeats.map { it.angleRad },
+        preferredCardW = cardWPx,
+        preferredCardH = cardHPx,
+        minGapPx = clearancePx.coerceAtLeast(5f),
+        maxWinnerScale = 1.07f,
+    )
+
+    val seats = rawSeats.mapIndexed { idx, raw ->
+        val slot = trickLayout.slots[idx]
+        OvalSeatPoint(
+            seatCenterX = raw.seatCenterX,
+            seatCenterY = raw.seatCenterY,
+            cardLandingX = slot.centerX,
+            cardLandingY = slot.centerY,
+            cardAngleDeg = slot.angleDeg,
+            angleRad = raw.angleRad,
+            isSideSeat = raw.isSideSeat,
+            plaqueWidthPx = raw.plaqueWidthPx,
+            plaqueHeightPx = raw.plaqueHeightPx,
+        )
+    }
+
     return OvalTableGeometry(
-        cx = cx,
-        cy = cy,
+        cx = (arenaLeft + arenaRight) * 0.5f,
+        cy = (arenaTop + arenaBottom) * 0.5f,
         feltRx = feltRx,
         feltRy = feltRy,
         seats = seats,
+        fittedCardWPx = trickLayout.cardWPx,
+        fittedCardHPx = trickLayout.cardHPx,
     )
 }
 
@@ -1618,16 +1675,16 @@ fun ShelemRoundTableStage(
         val topSeatH = if (compactTable) 50.dp else 56.dp
         val sideSeatW = if (compactTable) 64.dp else 72.dp
         val sideSeatH = if (compactTable) 66.dp else 74.dp
-        val trickCardW = if (compactTable) 52.dp else 62.dp
-        val trickCardH = if (compactTable) 74.dp else 88.dp
+        val preferredCardW = if (compactTable) 52.dp else 62.dp
+        val preferredCardH = if (compactTable) 74.dp else 88.dp
 
         val topSeatWPx = with(density) { topSeatW.toPx() }
         val topSeatHPx = with(density) { topSeatH.toPx() }
         val sideSeatWPx = with(density) { sideSeatW.toPx() }
         val sideSeatHPx = with(density) { sideSeatH.toPx() }
-        val cardWPx = with(density) { trickCardW.toPx() }
-        val cardHPx = with(density) { trickCardH.toPx() }
-        val southPadPx = with(density) { (if (compactTable) 22.dp else 28.dp).toPx() }
+        val preferredCardWPx = with(density) { preferredCardW.toPx() }
+        val preferredCardHPx = with(density) { preferredCardH.toPx() }
+        val southPadPx = with(density) { (if (compactTable) 30.dp else 36.dp).toPx() }
         val clearancePx = with(density) { 8.dp.toPx() }
 
         val geometry = remember(
@@ -1638,8 +1695,8 @@ fun ShelemRoundTableStage(
             topSeatHPx,
             sideSeatWPx,
             sideSeatHPx,
-            cardWPx,
-            cardHPx,
+            preferredCardWPx,
+            preferredCardHPx,
             southPadPx,
             clearancePx,
         ) {
@@ -1651,12 +1708,16 @@ fun ShelemRoundTableStage(
                 topSeatHPx = topSeatHPx,
                 sideSeatWPx = sideSeatWPx,
                 sideSeatHPx = sideSeatHPx,
-                cardWPx = cardWPx,
-                cardHPx = cardHPx,
+                cardWPx = preferredCardWPx,
+                cardHPx = preferredCardHPx,
                 southPadPx = southPadPx,
                 clearancePx = clearancePx,
             )
         }
+        val cardWPx = geometry.fittedCardWPx
+        val cardHPx = geometry.fittedCardHPx
+        val trickCardW = with(density) { cardWPx.toDp() }
+        val trickCardH = with(density) { cardHPx.toDp() }
 
         // Nominal plaque rectangles for the four/five rendered opponent seats.
         // The actual seat cards are laid out inside these rectangles, so a prompt
@@ -1847,14 +1908,9 @@ fun ShelemRoundTableStage(
                         ),
                         shadowElevation = if (winnerName != null) 6.dp else 1.dp,
                         modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (geometry.cx - stageW * 0.5f).roundToInt(),
-                                    (geometry.cy - stageH * 0.5f).roundToInt(),
-                                )
-                            }
-                            .align(Alignment.Center)
-                            .zIndex(if (winnerName != null) 22f else 2f)
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 2.dp)
+                            .zIndex(if (winnerName != null) 22f else 18f)
                             .testTag("shelem_trick_pot_pill"),
                     ) {
                         val badgeText = if (winnerName != null) {

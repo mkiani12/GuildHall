@@ -1520,13 +1520,14 @@ fun DowPrivacyCurtainDialog(
 }
 
 /**
- * Compact inline Exposure d12 & Action Die roll feedback strip.
+ * Compact floating Exposure d12 & Action Die roll feedback toast pill.
  */
 @Composable
 fun DowExposureRollStrip(
     rolls: List<DowDiceRoll>,
     strings: DowStrings,
     modifier: Modifier = Modifier,
+    onDismiss: (() -> Unit)? = null,
 ) {
     if (rolls.isEmpty()) return
     val latest = rolls.last()
@@ -1540,14 +1541,18 @@ fun DowExposureRollStrip(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 3.dp)
+            .let { if (onDismiss != null) it.clickable(onClick = onDismiss) else it }
             .testTag("dow_exposure_roll_strip"),
-        shape = RoundedCornerShape(10.dp),
-        color = tint.copy(alpha = 0.16f),
-        border = BorderStroke(1.2.dp, tint),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        border = BorderStroke(1.3.dp, tint),
+        shadowElevation = 8.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(tint.copy(alpha = 0.14f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1558,7 +1563,16 @@ fun DowExposureRollStrip(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (onDismiss != null) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = strings.close,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
         }
     }
 }

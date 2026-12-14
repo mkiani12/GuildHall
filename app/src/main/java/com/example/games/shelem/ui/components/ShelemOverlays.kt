@@ -1744,27 +1744,50 @@ private fun ShelemLastTrickSpatialTable(
     val density = LocalDensity.current
     val cardWidthPx = with(density) { cardWidth.toPx() }
     val cardHeightPx = with(density) { cardHeight.toPx() }
-    val labelWidth = cardWidth + 22.dp
-    val labelWidthPx = with(density) { labelWidth.toPx() }
-    val nameHeightPx = with(density) { 14.sp.toPx() }
+    val labelExtraWPx = with(density) { 18.dp.toPx() }
+    val nameHeightPx = with(density) { 16.sp.toPx() }
     val gapPx = with(density) { 2.dp.toPx() }
     val edgePx = with(density) { 4.dp.toPx() }
+    val minSlotGapPx = with(density) { 5.dp.toPx() }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(cardHeight * 3f + 34.dp)
+            .height(cardHeight * 3f + 40.dp)
             .testTag("${tagPrefix}_spatial_table"),
     ) {
-        val stageW = constraints.maxWidth.toFloat()
-        val stageH = constraints.maxHeight.toFloat()
+        val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val stageH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val cx = stageW / 2f
         val cy = stageH / 2f
-        val rx = ((stageW - labelWidthPx) / 2f - edgePx).coerceAtLeast(cardWidthPx * 0.55f)
-        val ry = (stageH / 2f - cardHeightPx / 2f - nameHeightPx - gapPx - edgePx)
-            .coerceAtLeast(cardHeightPx * 0.45f)
-        val feltRx = rx + cardWidthPx * 0.5f
-        val feltRy = ry + cardHeightPx * 0.5f
+
+        val seatAngles = remember(seatCount) {
+            (0 until seatCount).map { rel -> shelemSeatAngleDegrees(rel, seatCount) * PI / 180.0 }
+        }
+        val preferredSlotW = cardWidthPx + labelExtraWPx
+        val preferredSlotH = cardHeightPx + nameHeightPx + gapPx
+        val slotLayout = remember(stageW, stageH, seatCount, preferredSlotW, preferredSlotH) {
+            computeNonOverlappingTrickLayout(
+                arenaLeft = edgePx,
+                arenaTop = edgePx,
+                arenaRight = (stageW - edgePx).coerceAtLeast(edgePx + 24f),
+                arenaBottom = (stageH - edgePx).coerceAtLeast(edgePx + 24f),
+                seatAnglesRad = seatAngles,
+                preferredCardW = preferredSlotW,
+                preferredCardH = preferredSlotH,
+                minGapPx = minSlotGapPx,
+                maxWinnerScale = 1.0f,
+            )
+        }
+        val slotScale = (slotLayout.cardWPx / preferredSlotW.coerceAtLeast(1f)).coerceIn(0.60f, 1.0f)
+        val fittedCardW = with(density) { (cardWidthPx * slotScale).toDp() }
+        val fittedCardH = with(density) { (cardHeightPx * slotScale).toDp() }
+        val fittedSlotW = with(density) { slotLayout.cardWPx.toDp() }
+        val fittedSlotWPx = slotLayout.cardWPx
+        val fittedSlotHPx = slotLayout.cardHPx
+
+        val feltRx = (stageW * 0.5f - edgePx).coerceAtLeast(24f)
+        val feltRy = (stageH * 0.5f - edgePx).coerceAtLeast(24f)
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawOval(
@@ -1787,21 +1810,16 @@ private fun ShelemLastTrickSpatialTable(
         trick.plays.forEachIndexed { playIndex, play ->
             val player = state.playerAt(play.seat) ?: return@forEachIndexed
             val relative = Math.floorMod(play.seat - viewerSeat, seatCount)
-            val rad = shelemSeatAngleDegrees(relative, seatCount) * PI / 180.0
-            val cosA = cos(rad).toFloat()
+            val slot = slotLayout.slots.getOrElse(relative) { slotLayout.slots.first() }
+            val rad = seatAngles[relative]
             val sinA = sin(rad).toFloat()
             // The viewer's south slot carries its label below the card so the felt centre stays
             // empty; every other slot carries it above, away from the middle of the table.
             val nameBelow = sinA > 0.55f
-            val x = cx + cosA * rx - labelWidthPx / 2f
-            val cardCenterY = cy + sinA * ry
-            val y = if (nameBelow) {
-                cardCenterY - cardHeightPx / 2f
-            } else {
-                cardCenterY - cardHeightPx / 2f - nameHeightPx - gapPx
-            }
-            val maxX = (stageW - labelWidthPx).coerceAtLeast(0f)
-            val maxY = (stageH - cardHeightPx - nameHeightPx - gapPx).coerceAtLeast(0f)
+            val x = slot.centerX - fittedSlotWPx / 2f
+            val y = slot.centerY - fittedSlotHPx / 2f
+            val maxX = (stageW - fittedSlotWPx).coerceAtLeast(0f)
+            val maxY = (stageH - fittedSlotHPx).coerceAtLeast(0f)
             val isWinner = play.seat == trick.winnerSeat
 
             Column(
@@ -1812,7 +1830,7 @@ private fun ShelemLastTrickSpatialTable(
                             y.roundToInt().coerceIn(0, maxY.roundToInt()),
                         )
                     }
-                    .width(labelWidth)
+                    .width(fittedSlotW)
                     .testTag("${tagPrefix}_seat_${play.seat}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1831,8 +1849,8 @@ private fun ShelemLastTrickSpatialTable(
                     card = play.card,
                     deckSkin = deckSkin,
                     isPersian = strings.isPersian,
-                    width = cardWidth,
-                    height = cardHeight,
+                    width = fittedCardW,
+                    height = fittedCardH,
                     isTrump = play.card.suit != null && play.card.suit == state.trumpSuit,
                     isHighlighted = isWinner,
                     compact = true,

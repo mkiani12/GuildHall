@@ -450,8 +450,8 @@ fun HokmRoundTableStage(
         val topSeatH = if (compactTable) 46.dp else 52.dp
         val sideSeatW = if (compactTable) 62.dp else 70.dp
         val sideSeatH = if (compactTable) 62.dp else 70.dp
-        val trickCardW = if (compactTable) 44.dp else 52.dp
-        val trickCardH = if (compactTable) 64.dp else 76.dp
+        val preferredCardW = if (compactTable) 46.dp else 54.dp
+        val preferredCardH = if (compactTable) 66.dp else 78.dp
 
         val geometry = remember(stageW, stageH, compactTable) {
             with(density) {
@@ -463,16 +463,18 @@ fun HokmRoundTableStage(
                     topSeatHPx = topSeatH.toPx(),
                     sideSeatWPx = sideSeatW.toPx(),
                     sideSeatHPx = sideSeatH.toPx(),
-                    cardWPx = trickCardW.toPx(),
-                    cardHPx = trickCardH.toPx(),
-                    southPadPx = (if (compactTable) 20.dp else 26.dp).toPx(),
+                    cardWPx = preferredCardW.toPx(),
+                    cardHPx = preferredCardH.toPx(),
+                    southPadPx = (if (compactTable) 30.dp else 36.dp).toPx(),
                     edgeHandPeekPx = (if (compactTable) 14.dp else 16.dp).toPx(),
                     clearancePx = 8.dp.toPx(),
                 )
             }
         }
-        val cardWPx = with(density) { trickCardW.toPx() }
-        val cardHPx = with(density) { trickCardH.toPx() }
+        val cardWPx = geometry.fittedCardWPx.takeIf { it > 0f } ?: with(density) { preferredCardW.toPx() }
+        val cardHPx = geometry.fittedCardHPx.takeIf { it > 0f } ?: with(density) { preferredCardH.toPx() }
+        val trickCardW = with(density) { cardWPx.toDp() }
+        val trickCardH = with(density) { cardHPx.toDp() }
 
         // 1. Open Royal Sapphire Carpet — only subtle antique-gold lane ticks near each seat
         Canvas(
@@ -574,7 +576,7 @@ fun HokmRoundTableStage(
                     }
                 }
 
-                // Winner callout pill during the 1.2s completed-trick hold
+                // Winner callout pill docked cleanly in the dedicated bottom reserve strip so it NEVER covers any played card
                 if (heldCompletedTrick != null && winnerSeat != null) {
                     val winnerName = state.playerAt(winnerSeat)?.name.orEmpty()
                     Surface(
@@ -583,13 +585,8 @@ fun HokmRoundTableStage(
                         border = BorderStroke(1.3.dp, ShelemPalette.BrassGlow),
                         shadowElevation = 6.dp,
                         modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (geometry.cx - stageW * 0.5f).roundToInt(),
-                                    (geometry.cy - stageH * 0.5f).roundToInt(),
-                                )
-                            }
-                            .align(Alignment.Center)
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 2.dp)
                             .zIndex(22f)
                             .testTag("hokm_trick_winner_pill"),
                     ) {

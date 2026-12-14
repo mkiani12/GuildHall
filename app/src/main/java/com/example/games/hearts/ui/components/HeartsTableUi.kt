@@ -604,23 +604,28 @@ fun HeartsRoundTableStage(
             denseSeats -> if (isCompact) 58.dp else 64.dp
             else -> if (isCompact) 66.dp else 74.dp
         }
-        val trickCardW = when {
-            ultraCompactSeats -> if (isCompact) 38.dp else 42.dp
-            denseSeats -> if (isCompact) 42.dp else 48.dp
-            else -> if (isCompact) 46.dp else 54.dp
+        val preferredCardW = when {
+            ultraCompactSeats -> if (isCompact) 44.dp else 50.dp
+            denseSeats -> if (isCompact) 46.dp else 52.dp
+            else -> if (isCompact) 48.dp else 56.dp
         }
-        val trickCardH = when {
-            ultraCompactSeats -> if (isCompact) 54.dp else 60.dp
-            denseSeats -> if (isCompact) 60.dp else 68.dp
-            else -> if (isCompact) 66.dp else 78.dp
+        val preferredCardH = when {
+            ultraCompactSeats -> if (isCompact) 62.dp else 70.dp
+            denseSeats -> if (isCompact) 65.dp else 74.dp
+            else -> if (isCompact) 68.dp else 80.dp
         }
         val edgeHandPeekDp = when {
             ultraCompactSeats -> if (isCompact) 9.dp else 11.dp
             denseSeats -> if (isCompact) 11.dp else 13.dp
             else -> if (isCompact) 14.dp else 16.dp
         }
+        val hasWithheldKitty = state.withheldCards.isNotEmpty()
+        val southPadDp = when {
+            hasWithheldKitty -> if (isCompact) 44.dp else 50.dp
+            else -> if (isCompact) 18.dp else 24.dp
+        }
 
-        val geometry = remember(stageW, stageH, seatCount, isCompact) {
+        val geometry = remember(stageW, stageH, seatCount, isCompact, hasWithheldKitty) {
             with(density) {
                 computeCompactEdgeTableGeometry(
                     stageW = stageW,
@@ -630,16 +635,18 @@ fun HeartsRoundTableStage(
                     topSeatHPx = topSeatH.toPx(),
                     sideSeatWPx = sideSeatW.toPx(),
                     sideSeatHPx = sideSeatH.toPx(),
-                    cardWPx = trickCardW.toPx(),
-                    cardHPx = trickCardH.toPx(),
-                    southPadPx = (if (isCompact) 18.dp else 24.dp).toPx(),
+                    cardWPx = preferredCardW.toPx(),
+                    cardHPx = preferredCardH.toPx(),
+                    southPadPx = southPadDp.toPx(),
                     edgeHandPeekPx = edgeHandPeekDp.toPx(),
                     clearancePx = (if (denseSeats) 6.dp else 8.dp).toPx(),
                 )
             }
         }
-        val cardWPx = with(density) { trickCardW.toPx() }
-        val cardHPx = with(density) { trickCardH.toPx() }
+        val cardWPx = geometry.fittedCardWPx.takeIf { it > 0f } ?: with(density) { preferredCardW.toPx() }
+        val cardHPx = geometry.fittedCardHPx.takeIf { it > 0f } ?: with(density) { preferredCardH.toPx() }
+        val trickCardW = with(density) { cardWPx.toDp() }
+        val trickCardH = with(density) { cardHPx.toDp() }
 
         // 1. Opponent Edge Fanned Hands + Compact Edge-Hugging Seat Medallions (2–10 players)
         for (rel in 1 until seatCount) {
@@ -1458,28 +1465,29 @@ private fun HeartsThrownTrickCard(
                     modifier = Modifier
                         .size(width = cardW, height = cardH)
                         .clip(RoundedCornerShape(if (compact) 7.dp else 9.dp))
-                        .background(HeartsPalette.RubyCarpetBase.copy(alpha = 0.42f))
+                        .background(HeartsPalette.HeartsBrokenAccent.copy(alpha = 0.06f))
                         .border(
-                            width = 1.4.dp,
+                            width = 1.8.dp,
                             color = HeartsPalette.HeartsBrokenAccent,
                             shape = RoundedCornerShape(if (compact) 7.dp else 9.dp),
                         )
                         .testTag("hearts_cancelled_card_${play.card.id}"),
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.BottomCenter,
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(5.dp),
                         color = HeartsPalette.HeartsBrokenBg.copy(alpha = 0.94f),
-                        border = BorderStroke(0.9.dp, ShelemPalette.FiligreeGoldBright),
+                        border = BorderStroke(0.8.dp, ShelemPalette.FiligreeGoldBright),
+                        modifier = Modifier.padding(bottom = 2.dp),
                     ) {
                         Text(
                             text = cancelledLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = if (compact) 7.5.sp else 9.sp,
+                                fontSize = if (cardW < 44.dp) 6.5.sp else if (compact) 7.5.sp else 8.5.sp,
                                 fontWeight = FontWeight.Black,
                             ),
                             color = ShelemPalette.FiligreeGoldBright,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            modifier = Modifier.padding(horizontal = 3.5.dp, vertical = 0.5.dp),
                             maxLines = 1,
                         )
                     }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -741,33 +742,41 @@ fun HokmLastTrickDialog(
                         Icon(Icons.Default.Close, contentDescription = null, tint = IvoryCardSurface)
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    lastTrick.plays.forEach { play ->
-                        val isWinner = lastTrick.winnerSeat == play.seat
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            ShelemPlayingCard(
-                                card = play.card.toRenderCard(),
-                                deckSkin = deckSkin,
-                                isPersian = strings.isPersian,
-                                width = 56.dp,
-                                height = 82.dp,
-                                isTrump = state.trumpMode?.suit != null && play.card.suit == state.trumpMode.suit,
-                                isHighlighted = isWinner,
-                                compact = true,
-                            )
-                            Text(
-                                text = state.playerAt(play.seat)?.name.orEmpty(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                color = if (isWinner) ShelemPalette.LegalGlowGold else IvoryCardSurface.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val playCount = lastTrick.plays.size.coerceAtLeast(1)
+                    val gap = 8.dp
+                    val fittedW = ((maxWidth - gap * (playCount - 1)) / playCount).coerceIn(42.dp, 58.dp)
+                    val fittedH = (fittedW.value * 1.44f).dp
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+                    ) {
+                        lastTrick.plays.forEach { play ->
+                            val isWinner = lastTrick.winnerSeat == play.seat
+                            Column(
+                                modifier = Modifier.width(fittedW),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                ShelemPlayingCard(
+                                    card = play.card.toRenderCard(),
+                                    deckSkin = deckSkin,
+                                    isPersian = strings.isPersian,
+                                    width = fittedW,
+                                    height = fittedH,
+                                    isTrump = state.trumpMode?.suit != null && play.card.suit == state.trumpMode.suit,
+                                    isHighlighted = isWinner,
+                                    compact = true,
+                                    modifier = Modifier.testTag("hokm_last_trick_card_${play.seat}"),
+                                )
+                                Text(
+                                    text = state.playerAt(play.seat)?.name.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                    color = if (isWinner) ShelemPalette.LegalGlowGold else IvoryCardSurface.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }

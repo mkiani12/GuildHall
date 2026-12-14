@@ -185,11 +185,13 @@ fun ShelemPlayingCard(
             .border(borderWidth, borderColor, shape)
             .semantics { contentDescription = a11yLabel },
     ) {
+        val ultraCompact = width < 44.dp
         if (card.isSpecial) {
             SpecialShelemCardContent(
                 card = card,
                 isPersian = isPersian,
-                compact = compact,
+                compact = compact || ultraCompact,
+                ultraCompact = ultraCompact,
             )
         } else {
             StandardShelemCardContent(
@@ -197,7 +199,8 @@ fun ShelemPlayingCard(
                 deckSkin = deckSkin,
                 isTrump = isTrump,
                 isPersian = isPersian,
-                compact = compact,
+                compact = compact || ultraCompact,
+                ultraCompact = ultraCompact,
                 hasOriginBadge = showOriginBadge,
             )
         }
@@ -321,6 +324,7 @@ private fun BoxScope.StandardShelemCardContent(
     isTrump: Boolean,
     isPersian: Boolean,
     compact: Boolean,
+    ultraCompact: Boolean = false,
     hasOriginBadge: Boolean = false,
 ) {
     val suit = card.suit ?: ShelemSuit.SPADES
@@ -331,7 +335,11 @@ private fun BoxScope.StandardShelemCardContent(
 
     if (courtPortraitRes != null) {
         // Framed Persian royal miniature portrait (Shah / Bibi / Sarbaz)
-        val frameInset = if (compact) 4.dp else 5.dp
+        val frameInset = when {
+            ultraCompact -> 3.dp
+            compact -> 4.dp
+            else -> 5.dp
+        }
         val artShape = RoundedCornerShape(if (compact) 5.dp else 7.dp)
         Box(
             modifier = Modifier
@@ -407,15 +415,17 @@ private fun BoxScope.StandardShelemCardContent(
         Text(
             text = suit.symbol,
             style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = if (compact) {
-                    if (isAce) 24.sp else 22.sp
-                } else {
-                    if (isAce) 32.sp else 28.sp
+                fontSize = when {
+                    ultraCompact -> if (isAce) 18.sp else 16.sp
+                    compact -> if (isAce) 24.sp else 22.sp
+                    else -> if (isAce) 32.sp else 28.sp
                 },
                 fontWeight = FontWeight.Normal,
             ),
             color = ink.copy(alpha = 0.92f),
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(top = if (ultraCompact) 7.dp else 0.dp),
         )
     }
 
@@ -423,14 +433,25 @@ private fun BoxScope.StandardShelemCardContent(
     Column(
         modifier = Modifier
             .align(Alignment.TopStart)
-            .padding(start = if (compact) 3.5.dp else 5.dp, top = if (compact) 3.dp else 4.dp)
+            .padding(
+                start = when {
+                    ultraCompact -> 2.5.dp
+                    compact -> 3.5.dp
+                    else -> 5.dp
+                },
+                top = when {
+                    ultraCompact -> 2.dp
+                    compact -> 3.dp
+                    else -> 4.dp
+                },
+            )
             .then(
                 if (courtPortraitRes != null) {
                     Modifier
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(if (ultraCompact) 4.dp else 5.dp))
                         .background(deckSkin.faceTop.copy(alpha = 0.92f))
-                        .border(0.6.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.7f), RoundedCornerShape(5.dp))
-                        .padding(horizontal = if (compact) 2.5.dp else 3.dp, vertical = 1.dp)
+                        .border(0.6.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.7f), RoundedCornerShape(if (ultraCompact) 4.dp else 5.dp))
+                        .padding(horizontal = if (ultraCompact) 2.dp else if (compact) 2.5.dp else 3.dp, vertical = 0.5.dp)
                 } else {
                     Modifier
                 },
@@ -440,8 +461,16 @@ private fun BoxScope.StandardShelemCardContent(
         Text(
             text = rankLabel,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = if (compact) 12.sp else 14.5.sp,
-                lineHeight = if (compact) 13.sp else 15.sp,
+                fontSize = when {
+                    ultraCompact -> 9.5.sp
+                    compact -> 12.sp
+                    else -> 14.5.sp
+                },
+                lineHeight = when {
+                    ultraCompact -> 10.sp
+                    compact -> 13.sp
+                    else -> 15.sp
+                },
                 fontWeight = FontWeight.Black,
             ),
             color = ink,
@@ -450,8 +479,16 @@ private fun BoxScope.StandardShelemCardContent(
         Text(
             text = suit.symbol,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = if (compact) 11.sp else 13.5.sp,
-                lineHeight = if (compact) 11.sp else 13.5.sp,
+                fontSize = when {
+                    ultraCompact -> 9.sp
+                    compact -> 11.sp
+                    else -> 13.5.sp
+                },
+                lineHeight = when {
+                    ultraCompact -> 9.sp
+                    compact -> 11.sp
+                    else -> 13.5.sp
+                },
                 fontWeight = FontWeight.Bold,
             ),
             color = ink,
@@ -528,6 +565,7 @@ private fun BoxScope.SpecialShelemCardContent(
     card: ShelemCard,
     isPersian: Boolean,
     compact: Boolean,
+    ultraCompact: Boolean = false,
 ) {
     val accent = when (card.kind) {
         ShelemCardKind.BARCODE -> ShelemPalette.BarcodeAccent
@@ -547,7 +585,11 @@ private fun BoxScope.SpecialShelemCardContent(
         ShelemCardKind.STANDARD -> ""
     }
     val artRes = shelemCardArtworkRes(card)
-    val frameInset = if (compact) 3.5.dp else 4.5.dp
+    val frameInset = when {
+        ultraCompact -> 2.5.dp
+        compact -> 3.5.dp
+        else -> 4.5.dp
+    }
     val artShape = RoundedCornerShape(if (compact) 5.dp else 7.dp)
 
     // Framed illustrated card art (unified with Terraforming Mars & royal court cards)
@@ -591,19 +633,23 @@ private fun BoxScope.SpecialShelemCardContent(
         border = BorderStroke(0.75.dp, accent.copy(alpha = 0.85f)),
         modifier = Modifier
             .align(Alignment.TopCenter)
-            .padding(top = if (compact) 5.dp else 6.dp, start = 4.dp, end = 4.dp),
+            .padding(top = if (ultraCompact) 3.dp else if (compact) 5.dp else 6.dp, start = 2.dp, end = 2.dp),
     ) {
         Text(
             text = titleLabel,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = if (compact) 6.8.sp else 8.2.sp,
+                fontSize = when {
+                    ultraCompact -> 5.8.sp
+                    compact -> 6.8.sp
+                    else -> 8.2.sp
+                },
                 fontWeight = FontWeight.Black,
-                letterSpacing = if (isPersian) 0.sp else 0.45.sp,
+                letterSpacing = if (isPersian || ultraCompact) 0.sp else 0.45.sp,
             ),
             color = accent,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = if (compact) 4.dp else 5.dp, vertical = 1.dp),
+            modifier = Modifier.padding(horizontal = if (ultraCompact) 3.dp else if (compact) 4.dp else 5.dp, vertical = 1.dp),
         )
     }
 
@@ -613,16 +659,20 @@ private fun BoxScope.SpecialShelemCardContent(
         border = BorderStroke(0.9.dp, accent),
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(bottom = if (compact) 5.dp else 7.dp),
+            .padding(bottom = if (ultraCompact) 3.dp else if (compact) 5.dp else 7.dp),
     ) {
         Text(
             text = ptsLabel,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = if (compact) 8.sp else 9.5.sp,
+                fontSize = when {
+                    ultraCompact -> 7.sp
+                    compact -> 8.sp
+                    else -> 9.5.sp
+                },
                 fontWeight = FontWeight.Black,
             ),
             color = accent,
-            modifier = Modifier.padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 1.dp),
+            modifier = Modifier.padding(horizontal = if (ultraCompact) 3.5.dp else if (compact) 5.dp else 6.dp, vertical = 1.dp),
         )
     }
 }

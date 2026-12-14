@@ -2,13 +2,16 @@ package com.example.games.deadofwinter.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -22,8 +25,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -47,20 +52,19 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,7 +79,9 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
+import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.ui.GameImmersiveFullscreenEffect
+import kotlinx.coroutines.delay
 import com.example.games.deadofwinter.ui.components.DowStoryObjectiveDialog
 import com.example.games.deadofwinter.ui.components.DowAbilityDicePickerDialog
 import com.example.games.deadofwinter.ui.components.DowCardRequestDialog
@@ -280,6 +286,57 @@ fun DowMatchWorkspaceScreen(
         !state.isOver()
     val canHostKick = isOnlineHost || isNearbyHost
 
+    val density = LocalDensity.current
+    var topHudHeightPx by remember { mutableIntStateOf(0) }
+    val overlayTopPadding = if (boardViewMode == DowBoardViewMode.TABLETOP_BOARD) {
+        56.dp
+    } else if (topHudHeightPx > 0) {
+        with(density) { topHudHeightPx.toDp() } + 6.dp
+    } else {
+        96.dp
+    }
+
+    // Auto-dismiss transient toast messages so floating overlays never linger permanently.
+    LaunchedEffect(uiState.bannerMessage) {
+        if (uiState.bannerMessage != null) {
+            delay(4_500L)
+            viewModel.dismissBanner()
+        }
+    }
+    var lastBannerMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(uiState.bannerMessage) {
+        if (uiState.bannerMessage != null) lastBannerMessage = uiState.bannerMessage
+    }
+
+    var rollToastVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(state.revision, uiState.lastRolls) {
+        if (uiState.lastRolls.isNotEmpty()) {
+            rollToastVisible = true
+            delay(3_200L)
+            rollToastVisible = false
+        } else {
+            rollToastVisible = false
+        }
+    }
+
+    val narrationBlockedByModal = state.activeCrossroads?.playerId == viewer?.id ||
+        state.activePanic != null ||
+        state.pendingSearch?.playerId == viewer?.id ||
+        state.pendingExile != null ||
+        inspectedLocationId != null ||
+        manualCrisisOverlayOpen ||
+        manualPanicOverlayOpen ||
+        manualExileOverlayOpen ||
+        showCrossroadsDrawer ||
+        showRivalsSheet ||
+        showBetrayerPanel ||
+        uiState.colonyReport != null ||
+        uiState.starvationPenaltyReport != null ||
+        uiState.crisisBoardOverlayRound != null ||
+        uiState.lastExileVerdict != null ||
+        uiState.moraleTargetedExilePrompt != null ||
+        showMatchMenu || showStoryObjective || showArchive || showCrisisResolutionLog
+
     TabletopAtmosphereBackground(
         modifier = Modifier
             .fillMaxSize()
@@ -315,85 +372,49 @@ fun DowMatchWorkspaceScreen(
             )
         } else {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Unified GuildHall Top Telemetry HUD
-            DowTopTelemetryHud(
-                state = state,
-                strings = strings,
-                soundEnabled = soundEnabled,
-                showChatButton = isOnlineMode && uiState.activeOnlineRoomCode != null,
-                unreadChatCount = roomChatState.unreadCount,
-                onBackPressed = { showLeaveConfirm = true },
-                onToggleSound = onToggleSound,
-                onOpenChat = { onSetRoomChatOpen(true) },
-                onOpenArchive = { showArchive = true },
-                onOpenMatchMenu = { showMatchMenu = true },
-                onTapCrisis = { manualCrisisOverlayOpen = true },
-                onOpenCrisisLog = { showCrisisResolutionLog = true },
-            )
-
-            // 2. Inline Banner / Bot Thinking / Exposure Roll Feedback
-            if (uiState.bannerMessage != null) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
-                        .testTag("dow_banner_bar"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = DeadOfWinterPalette.BiohazardCrimson.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, DeadOfWinterPalette.BiohazardCrimson),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = uiState.bannerMessage,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = viewModel::dismissBanner,
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = strings.close, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
+            // 1. Unified GuildHall Top Telemetry HUD (measured so floating toasts dock cleanly below it)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { topHudHeightPx = it.height },
+            ) {
+                DowTopTelemetryHud(
+                    state = state,
+                    strings = strings,
+                    soundEnabled = soundEnabled,
+                    showChatButton = isOnlineMode && uiState.activeOnlineRoomCode != null,
+                    unreadChatCount = roomChatState.unreadCount,
+                    onBackPressed = { showLeaveConfirm = true },
+                    onToggleSound = onToggleSound,
+                    onOpenChat = { onSetRoomChatOpen(true) },
+                    onOpenArchive = { showArchive = true },
+                    onOpenMatchMenu = { showMatchMenu = true },
+                    onTapCrisis = { manualCrisisOverlayOpen = true },
+                    onOpenCrisisLog = { showCrisisResolutionLog = true },
+                )
             }
 
-            DowBotActionStageBanner(
-                beat = uiState.activeBotBeat,
-                isBotThinking = uiState.isBotThinking,
-                activeBot = activePlayer?.takeIf { it.isBot },
-                animationsEnabled = uiState.animationsEnabled,
-                strings = strings,
-                onSkipBeat = viewModel::skipActiveBotBeat,
-                onToggleAnimations = viewModel::setAnimationsEnabled,
-            )
-
-            DowExposureRollStrip(rolls = uiState.lastRolls, strings = strings)
-
             val selectedDieVal = viewer?.unusedDice?.getOrNull(uiState.selectedDieIndex)
+            val isAtlasBoard = boardViewMode == DowBoardViewMode.OUTER_LOCATIONS
 
             // 2a. Focused Turn Guidance Strip — always clarifies whose turn it is & the clearest next action
-            DowTurnGuidanceStrip(
-                state = state,
-                activePlayer = activePlayer,
-                selectedSurvivor = selectedSurvivor,
-                isMyTurn = isMyTurn,
-                unusedDiceCount = viewer?.unusedDice?.size ?: 0,
-                selectedDieValue = selectedDieVal,
-                strings = strings,
-                onOpenPanic = { manualPanicOverlayOpen = true },
-                onInspectSelectedLocation = { locId ->
-                    viewModel.selectLocation(locId)
-                    inspectedLocationId = locId
-                },
-                onResolveColonyPhase = viewModel::resolveColonyPhase,
-            )
+            if (!isAtlasBoard) {
+                DowTurnGuidanceStrip(
+                    state = state,
+                    activePlayer = activePlayer,
+                    selectedSurvivor = selectedSurvivor,
+                    isMyTurn = isMyTurn,
+                    unusedDiceCount = viewer?.unusedDice?.size ?: 0,
+                    selectedDieValue = selectedDieVal,
+                    strings = strings,
+                    onOpenPanic = { manualPanicOverlayOpen = true },
+                    onInspectSelectedLocation = { locId ->
+                        viewModel.selectLocation(locId)
+                        inspectedLocationId = locId
+                    },
+                    onResolveColonyPhase = viewModel::resolveColonyPhase,
+                )
+            }
 
             // 2b. GuildHall Tabletop Mode Switcher (Colony Hub | 6 Outer Locations | Crossroads Deck Drawer)
             // Locked layout: the chips size to their full labels and the strip scrolls sideways
@@ -498,6 +519,15 @@ fun DowMatchWorkspaceScreen(
                     .fillMaxWidth(),
             ) {
                 val isWide = maxWidth >= 720.dp
+                val botBeat = uiState.activeBotBeat
+                val botActionLoc = botBeat?.highlightedLocationIds()?.firstOrNull()
+                    ?: uiState.actionFocus?.locationId?.takeIf { uiState.animationsEnabled }
+                val botActionLabel = botBeat?.let {
+                    strings.t(it.headlineEn, it.headlineFa)
+                } ?: uiState.actionFocus?.takeIf { uiState.animationsEnabled }?.let {
+                    strings.t(it.labelEn, it.labelFa)
+                }
+
                 val primaryBoardContent: @Composable (Modifier) -> Unit = { boardMod ->
                     AnimatedContent(
                         targetState = boardViewMode,
@@ -567,13 +597,57 @@ fun DowMatchWorkspaceScreen(
                                 onSelectSurvivor = viewModel::selectSurvivor,
                                 onOpenCrisis = { manualCrisisOverlayOpen = true },
                                 highlightedLocationIds = uiState.activeBotBeat?.highlightedLocationIds().orEmpty(),
+                                viewer = viewer,
+                                isMyTurn = isMyTurn,
+                                selectedDieIndex = uiState.selectedDieIndex,
+                                selectedCardIds = uiState.selectedCardIds,
+                                canHostKick = canHostKick,
+                                canAccessBetrayer = canAccessBetrayer,
+                                animationsEnabled = uiState.animationsEnabled,
+                                botActionLocationId = botActionLoc,
+                                botActionLabel = botActionLabel,
+                                onSelectDie = viewModel::selectDie,
+                                onToggleCard = viewModel::toggleCardSelection,
+                                onMoveSelected = viewModel::moveSelected,
+                                onAttackZombie = viewModel::attackZombie,
+                                onAttackBandit = viewModel::attackBandit,
+                                onSearch = { noise -> viewModel.search(noise) },
+                                onBarricade = { doorIdx -> viewModel.barricade(doorIdx) },
+                                onCleanWaste = viewModel::cleanWaste,
+                                onSpendFood = viewModel::spendFood,
+                                onUseAbility = viewModel::useAbility,
+                                onToggleRest = viewModel::toggleSurvivorRest,
+                                onDrawScavengerGear = viewModel::drawScavengerGear,
+                                onBuildImprovement = viewModel::buildImprovement,
+                                onContainRaxxon = viewModel::containRaxxon,
+                                onPlayItem = { itemId, targetSurvivorId ->
+                                    viewModel.playItem(
+                                        itemId = itemId,
+                                        targetSurvivorId = targetSurvivorId,
+                                        locationId = selectedSurvivor?.locationId,
+                                    )
+                                },
+                                onAddCardsToCrisis = viewModel::addCardsToCrisis,
+                                onAddSelectedToCrisis = viewModel::addSelectedCardsToCrisis,
+                                onOpenPanic = { manualPanicOverlayOpen = true },
+                                onOpenStoryObjective = { showStoryObjective = true },
+                                onOpenExileCouncil = {
+                                    manualExileOverlayOpen = true
+                                    viewModel.setManualExileOverlayOpen(true)
+                                },
+                                onOpenBetrayerPanel = { if (canAccessBetrayer) showBetrayerPanel = true },
+                                onKickPlayer = viewModel::kickPlayerAndReplaceWithBot,
+                                onEndTurn = viewModel::endTurn,
+                                onResolveColonyPhase = viewModel::resolveColonyPhase,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
                     }
                 }
 
-                if (isWide) {
+                if (isAtlasBoard) {
+                    primaryBoardContent(Modifier.fillMaxSize())
+                } else if (isWide) {
                     Row(modifier = Modifier.fillMaxSize()) {
                         primaryBoardContent(
                             Modifier
@@ -677,23 +751,6 @@ fun DowMatchWorkspaceScreen(
         // One narration surface at a time. Modals own the screen while they are up, and the
         // bot ticker takes precedence over the focus camera so two cards never stack on top
         // of each other at the top of the board.
-        val narrationBlockedByModal = state.activeCrossroads?.playerId == viewer?.id ||
-            state.activePanic != null ||
-            state.pendingSearch?.playerId == viewer?.id ||
-            state.pendingExile != null ||
-            inspectedLocationId != null ||
-            manualCrisisOverlayOpen ||
-            manualPanicOverlayOpen ||
-            manualExileOverlayOpen ||
-            showCrossroadsDrawer ||
-            showRivalsSheet ||
-            showBetrayerPanel ||
-            uiState.colonyReport != null ||
-            uiState.starvationPenaltyReport != null ||
-            uiState.crisisBoardOverlayRound != null ||
-            uiState.lastExileVerdict != null ||
-            uiState.moraleTargetedExilePrompt != null ||
-            showMatchMenu || showStoryObjective || showArchive || showCrisisResolutionLog
         LaunchedEffect(narrationBlockedByModal) {
             if (narrationBlockedByModal) viewModel.clearBotActionNotices()
         }
@@ -760,7 +817,7 @@ fun DowMatchWorkspaceScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 92.dp)
+                    .padding(top = overlayTopPadding)
                     .zIndex(41f),
                 contentAlignment = Alignment.TopCenter,
             ) {
@@ -776,6 +833,136 @@ fun DowMatchWorkspaceScreen(
                 )
             }
         }
+        }
+
+        // Floating Notification & Toast Layer — rendered above the workspace / tabletop board
+        // in the root Box so showing or dismissing any banner, bot beat, or exposure roll
+        // NEVER shifts or reflows the underlying screen.
+        val isDarkTheme = LocalIsDarkTheme.current
+        val showWorkspaceOverlays = boardViewMode != DowBoardViewMode.TABLETOP_BOARD &&
+            !narrationBlockedByModal &&
+            uiState.privacyCurtainForPlayerId == null
+        val botStageVisible = showWorkspaceOverlays && (
+            uiState.activeBotBeat != null ||
+                (uiState.isBotThinking && activePlayer?.isBot == true)
+            )
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .widthIn(max = 560.dp)
+                .padding(top = overlayTopPadding)
+                .zIndex(45f)
+                .testTag("dow_floating_notification_layer"),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // 1. Floating Action / Validation Toast Banner (available across all 3 DoW modes)
+            AnimatedVisibility(
+                visible = uiState.bannerMessage != null,
+                enter = fadeIn(tween(150, easing = DowMotionEaseOut)) +
+                    slideInVertically(tween(180, easing = DowMotionEaseOut)) { -it / 2 },
+                exit = fadeOut(tween(130, easing = DowMotionEaseOut)) +
+                    slideOutVertically(tween(150, easing = DowMotionEaseOut)) { -it / 2 },
+            ) {
+                val message = uiState.bannerMessage ?: lastBannerMessage.orEmpty()
+                if (message.isNotBlank()) {
+                    Surface(
+                        onClick = viewModel::dismissBanner,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp)
+                            .testTag("dow_banner_bar"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isDarkTheme) {
+                            DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.96f)
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+                        },
+                        border = BorderStroke(1.3.dp, DeadOfWinterPalette.BiohazardCrimson),
+                        shadowElevation = 10.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = DeadOfWinterPalette.BiohazardCrimson,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isDarkTheme) {
+                                    DeadOfWinterPalette.SnowdriftPaper
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = viewModel::dismissBanner,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("dow_banner_dismiss_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = strings.close,
+                                    tint = if (isDarkTheme) {
+                                        DeadOfWinterPalette.GlacierIce
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Floating Compact Frosted Bot Action Stage Banner
+            AnimatedVisibility(
+                visible = botStageVisible,
+                enter = fadeIn(tween(160, easing = DowMotionEaseOut)) +
+                    slideInVertically(tween(200, easing = DowMotionEaseOut)) { -it / 3 },
+                exit = fadeOut(tween(140, easing = DowMotionEaseOut)) +
+                    slideOutVertically(tween(160, easing = DowMotionEaseOut)) { -it / 3 },
+            ) {
+                DowBotActionStageBanner(
+                    beat = uiState.activeBotBeat,
+                    isBotThinking = uiState.isBotThinking,
+                    activeBot = activePlayer?.takeIf { it.isBot },
+                    animationsEnabled = uiState.animationsEnabled,
+                    strings = strings,
+                    onSkipBeat = viewModel::skipActiveBotBeat,
+                    onToggleAnimations = viewModel::setAnimationsEnabled,
+                )
+            }
+
+            // 3. Floating Exposure / Action Die Roll Toast Pill
+            AnimatedVisibility(
+                visible = showWorkspaceOverlays && rollToastVisible && uiState.lastRolls.isNotEmpty(),
+                enter = fadeIn(tween(150, easing = DowMotionEaseOut)) +
+                    slideInVertically(tween(180, easing = DowMotionEaseOut)) { -it / 2 },
+                exit = fadeOut(tween(140, easing = DowMotionEaseOut)) +
+                    slideOutVertically(tween(150, easing = DowMotionEaseOut)) { -it / 2 },
+            ) {
+                DowExposureRollStrip(
+                    rolls = uiState.lastRolls,
+                    strings = strings,
+                    onDismiss = { rollToastVisible = false },
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                )
+            }
         }
     }
 
@@ -1409,7 +1596,8 @@ private fun DowTurnGuidanceStrip(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .heightIn(min = 36.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
