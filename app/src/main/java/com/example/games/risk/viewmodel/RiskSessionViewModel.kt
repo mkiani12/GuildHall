@@ -351,10 +351,11 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val previous = _uiState.value
         val isAuthoritative = nextPrep.mode == GameMode.PASS_AND_PLAY.name ||
             (nextPrep.mode == GameMode.NEARBY_LOCAL.name && nearbyState.value.role == NearbyRole.HOST)
-        val draftedColors = nextPrep.seats.associate { seat ->
-            seat.seatId to (seat.chosenColorIndex ?: seat.initialColorIndex)
-        }
         val recoloredBoard = if (isAuthoritative && previous.gameState != null) {
+            val draftedColors = RiskEngine.resolvePreparationBoardColors(
+                prep = nextPrep,
+                currentPlayers = previous.gameState.players,
+            )
             RiskEngine.applyPreparationColors(previous.gameState, draftedColors)
         } else {
             previous.gameState
@@ -512,10 +513,14 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val firstPlayer = finalized.activePlayer()
         val showCurtain = humanCount > 1 && firstPlayer != null && !firstPlayer.isBot
         val viewingId = finalized.players.firstOrNull { !it.isBot }?.id ?: firstPlayer?.id
+        val colorBySeatId = finalSeats.associate { it.id to it.colorIndex.coerceIn(0, 5) }
         playSfx(BoardSfx.MILESTONE_FANFARE)
         _uiState.update {
             it.copy(
                 activePreparation = null,
+                passAndPlaySeats = it.passAndPlaySeats.map { seat ->
+                    colorBySeatId[seat.id]?.let { chosen -> seat.copy(colorIndex = chosen) } ?: seat
+                },
                 gameState = finalized,
                 viewingPlayerId = viewingId,
                 privacyCurtainForPlayerId = if (showCurtain) firstPlayer.id else null,
@@ -672,19 +677,21 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val cur = _uiState.value
         val seats = (overrideSeats ?: cur.passAndPlaySeats).take(6)
         if (seats.size < 2) return
+        val options = cur.currentMatchOptions()
         if (overrideSeats == null && cur.preparationStageEnabled) {
             // Open the real board first: the preparation panel docks over the live map.
             val provisionalMatch = RiskEngine.createNewMatch(
                 seats = seats,
                 mode = GameMode.PASS_AND_PLAY,
-                victoryMode = cur.selectedVictoryMode,
-                setupStyle = cur.selectedSetupStyle,
-                defaultBotDifficulty = cur.selectedBotDifficulty,
+                victoryMode = options.victoryMode,
+                setupStyle = options.setupStyle,
+                defaultBotDifficulty = options.botDifficulty,
+                revisedStaticSetup = options.revisedStaticSetup,
+                troopLimitPerPlayer = options.troopLimitPerPlayer,
             )
             beginLocalPreparation(seats, GameMode.PASS_AND_PLAY, provisionalMatch = provisionalMatch)
             return
         }
-        val options = cur.currentMatchOptions()
         val match = RiskEngine.createNewMatch(
             seats = seats,
             mode = GameMode.PASS_AND_PLAY,
@@ -831,19 +838,21 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             postBanner("Need 2 to 6 commanders connected to launch Risk.")
             return
         }
+        val options = cur.currentMatchOptions()
         if (overrideSeats == null && cur.preparationStageEnabled) {
             // Show everyone the live board before the dice roll and color draft begin.
             val provisionalMatch = RiskEngine.createNewMatch(
                 seats = seats,
                 mode = GameMode.NEARBY_LOCAL,
-                victoryMode = cur.selectedVictoryMode,
-                setupStyle = cur.selectedSetupStyle,
-                defaultBotDifficulty = cur.selectedBotDifficulty,
+                victoryMode = options.victoryMode,
+                setupStyle = options.setupStyle,
+                defaultBotDifficulty = options.botDifficulty,
+                revisedStaticSetup = options.revisedStaticSetup,
+                troopLimitPerPlayer = options.troopLimitPerPlayer,
             )
             beginLocalPreparation(seats, GameMode.NEARBY_LOCAL, provisionalMatch = provisionalMatch)
             return
         }
-        val options = cur.currentMatchOptions()
         val state = RiskEngine.createNewMatch(
             seats = seats,
             mode = GameMode.NEARBY_LOCAL,

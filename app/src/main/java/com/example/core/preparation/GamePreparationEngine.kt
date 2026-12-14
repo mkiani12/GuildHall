@@ -456,8 +456,10 @@ object GamePreparationEngine {
             val bot = state.seatById(activeId)?.takeIf { it.isBot && it.chosenColorIndex == null }
                 ?: return null
             val available = state.availableColors()
+            // Keep the bot's initial lobby color when still free; otherwise take the first
+            // unclaimed palette color deterministically so the live map never randomly jumps.
             val preferred = available.firstOrNull { it.colorIndex == bot.initialColorIndex }
-                ?: available.randomOrNull(random)
+                ?: available.firstOrNull()
                 ?: return null
             GamePreparationAction(
                 seatId = bot.seatId,

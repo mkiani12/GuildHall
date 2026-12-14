@@ -503,10 +503,10 @@ fun ShelemContractRiskRibbon(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = liveCardBg,
-                        border = BorderStroke(1.3.dp, brassFrameBrush),
-                        shadowElevation = 4.dp,
+                        border = BorderStroke(1.1.dp, brassFrameBrush),
+                        shadowElevation = 3.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("shelem_contract_meter_frame"),
@@ -515,53 +515,68 @@ fun ShelemContractRiskRibbon(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .drawBehind {
-                                    // Subtle handcrafted brass corner rivets
-                                    val inset = 4.5.dp.toPx()
-                                    val r = 1.3.dp.toPx()
-                                    val corners = listOf(
-                                        Offset(inset, inset),
-                                        Offset(size.width - inset, inset),
-                                        Offset(inset, size.height - inset),
-                                        Offset(size.width - inset, size.height - inset),
-                                    )
-                                    corners.forEach { pt ->
-                                        drawCircle(
-                                            color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.55f),
-                                            radius = r,
-                                            center = pt,
+                                    // Subtle top inner brass glint along the instrument bezel
+                                    val inset = 14.dp.toPx()
+                                    if (size.width > inset * 2f) {
+                                        drawLine(
+                                            brush = Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    Color.Transparent,
+                                                    ShelemPalette.FiligreeGoldBright.copy(alpha = 0.28f),
+                                                    Color.Transparent,
+                                                ),
+                                                startX = inset,
+                                                endX = size.width - inset,
+                                            ),
+                                            start = Offset(inset, 1.2.dp.toPx()),
+                                            end = Offset(size.width - inset, 1.2.dp.toPx()),
+                                            strokeWidth = 1.dp.toPx(),
                                         )
                                     }
                                 }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("shelem_live_hand_scores"),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(opponentBarColor),
-                                    )
-                                    Text(
-                                        text = "${strings.opponents} ${strings.digits(opponentLivePoints)}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        ),
-                                        color = opponentBarColor,
-                                        maxLines = 1,
-                                        modifier = Modifier.testTag("shelem_live_opponent_points"),
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = opponentBarColor.copy(alpha = 0.14f),
+                                        border = BorderStroke(0.75.dp, opponentBarColor.copy(alpha = 0.42f)),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(opponentBarColor),
+                                            )
+                                            Text(
+                                                text = "${strings.opponents} ${strings.digits(opponentLivePoints)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                ),
+                                                color = opponentBarColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.testTag("shelem_live_opponent_points"),
+                                            )
+                                        }
+                                    }
                                 }
 
                                 val statusBadge = when {
@@ -571,13 +586,14 @@ fun ShelemContractRiskRibbon(
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
-                                    color = ShelemPalette.HudPillDark.copy(alpha = 0.92f),
+                                    color = ShelemPalette.HudPillDark.copy(alpha = 0.94f),
                                     border = BorderStroke(
-                                        0.8.dp,
+                                        0.9.dp,
                                         when {
                                             doubleLive -> ShelemPalette.DoubleNegDanger
                                             brokenLive -> ShelemPalette.DoubleNegWarn
-                                            else -> ShelemPalette.FiligreeGold.copy(alpha = 0.65f)
+                                            contractSecuredLive -> ShelemPalette.PartnerEmerald.copy(alpha = 0.85f)
+                                            else -> ShelemPalette.FiligreeGold.copy(alpha = 0.7f)
                                         },
                                     ),
                                 ) {
@@ -603,35 +619,49 @@ fun ShelemContractRiskRibbon(
                                         color = when {
                                             doubleLive -> ShelemPalette.LegalGlowGold
                                             brokenLive -> ShelemPalette.DoubleNegWarn
+                                            contractSecuredLive -> ShelemPalette.PartnerEmerald
                                             else -> ShelemPalette.FiligreeGoldBright
                                         },
                                         maxLines = 1,
                                         modifier = Modifier
-                                            .padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
                                             .testTag("shelem_live_tug_target"),
                                     )
                                 }
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterEnd,
                                 ) {
-                                    Text(
-                                        text = "${strings.yourSide} ${strings.digits(viewerLivePoints)}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        ),
-                                        color = viewerBarColor,
-                                        maxLines = 1,
-                                        modifier = Modifier.testTag("shelem_live_viewer_points"),
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(viewerBarColor),
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = viewerBarColor.copy(alpha = 0.14f),
+                                        border = BorderStroke(0.75.dp, viewerBarColor.copy(alpha = 0.42f)),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = "${strings.yourSide} ${strings.digits(viewerLivePoints)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                ),
+                                                color = viewerBarColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.testTag("shelem_live_viewer_points"),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(viewerBarColor),
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -780,13 +810,14 @@ private fun ShelemLiveTugBar(
         label = "shelem_tug_viewer_ghost",
     )
 
-    val barHeight = 11.dp
+    val barHeight = 13.dp
     // Two label lanes sit cleanly under the brass track; the contract status pill
     // keeps its own dedicated bottom slot so it never collides with a threshold pill.
-    val labelLaneHeight = 14.dp
-    val statusSlotHeight = if (contractSecured || contractBroken) 18.dp else 0.dp
-    val widgetHeight = barHeight + 3.dp + labelLaneHeight * 2 + statusSlotHeight
-    val markerHitWidth = 42.dp
+    val trackGap = 5.dp
+    val labelLaneHeight = 17.dp
+    val statusSlotHeight = if (contractSecured || contractBroken) 22.dp else 0.dp
+    val widgetHeight = barHeight + trackGap + labelLaneHeight * 2 + statusSlotHeight
+    val markerHitWidth = 46.dp
     val haptics = rememberBoardHaptics()
 
     val contractLive = bid > 0
@@ -854,7 +885,7 @@ private fun ShelemLiveTugBar(
         val density = LocalDensity.current
         val markerHitWidthPx = with(density) { markerHitWidth.toPx() }
         val barHeightPx = with(density) { barHeight.toPx() }
-        val trackGapPx = with(density) { 3.dp.toPx() }
+        val trackGapPx = with(density) { trackGap.toPx() }
         val labelLaneHeightPx = with(density) { labelLaneHeight.toPx() }
         // Greedy label lanes: a marker stays on the first line where its hit box
         // does not overlap the previous marker on that line.
@@ -867,7 +898,7 @@ private fun ShelemLiveTugBar(
             }.sortedBy { it.second }
             val laneEnds = mutableListOf<Float>()
             positioned.map { (marker, x) ->
-                var lane = laneEnds.indexOfFirst { x - it >= markerHitWidthPx + 3f }
+                var lane = laneEnds.indexOfFirst { x - it >= markerHitWidthPx + 4f }
                 if (lane < 0) {
                     lane = laneEnds.size
                     laneEnds.add(x)
@@ -896,11 +927,11 @@ private fun ShelemLiveTugBar(
                         if (strings.isPersian) "تعهد شکست ✕" else "Contract broken ✕"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                     ),
                     color = if (contractSecured) ShelemPalette.PartnerEmerald else IvoryCardSurface,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                 )
             }
         }
@@ -915,18 +946,37 @@ private fun ShelemLiveTugBar(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            ShelemPalette.RoyalCarpetBase.copy(alpha = 0.95f),
+                            ShelemPalette.RoyalCarpetBase.copy(alpha = 0.96f),
                             ShelemPalette.HudPillDark,
                         ),
                     ),
                 )
+                .drawBehind {
+                    // Subtle etched 50%-of-half calibration hairlines on each side
+                    val quarterYTop = size.height * 0.22f
+                    val quarterYBot = size.height * 0.78f
+                    val tickStroke = 0.9.dp.toPx()
+                    val tickColor = ShelemPalette.FiligreeGold.copy(alpha = 0.20f)
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(size.width * 0.25f, quarterYTop),
+                        end = Offset(size.width * 0.25f, quarterYBot),
+                        strokeWidth = tickStroke,
+                    )
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(size.width * 0.75f, quarterYTop),
+                        end = Offset(size.width * 0.75f, quarterYBot),
+                        strokeWidth = tickStroke,
+                    )
+                }
                 .border(
                     width = 1.dp,
                     brush = Brush.horizontalGradient(
                         listOf(
-                            ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.7f),
+                            ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.65f),
                             ShelemPalette.FiligreeGoldBright.copy(alpha = 0.95f),
-                            ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.7f),
+                            ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.65f),
                         ),
                     ),
                     shape = trackShape,
@@ -955,7 +1005,7 @@ private fun ShelemLiveTugBar(
                             Brush.horizontalGradient(
                                 listOf(
                                     opponentColor,
-                                    opponentColor.copy(alpha = 0.78f),
+                                    opponentColor.copy(alpha = 0.74f),
                                 ),
                             ),
                         ),
@@ -981,16 +1031,16 @@ private fun ShelemLiveTugBar(
                                 scaleX = viewerGhostFill
                                 transformOrigin = TransformOrigin(0f, 0.5f)
                             }
-                            .background(viewerColor.copy(alpha = 0.28f))
+                            .background(viewerColor.copy(alpha = 0.24f))
                             .drawBehind {
                                 val step = 6.dp.toPx()
                                 var x = -size.height
                                 while (x < size.width + size.height) {
                                     drawLine(
-                                        color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.35f),
+                                        color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.34f),
                                         start = Offset(x, size.height),
                                         end = Offset(x + size.height, 0f),
-                                        strokeWidth = 1.dp.toPx(),
+                                        strokeWidth = 0.85.dp.toPx(),
                                     )
                                     x += step
                                 }
@@ -1021,7 +1071,7 @@ private fun ShelemLiveTugBar(
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    viewerColor.copy(alpha = 0.85f),
+                                    viewerColor.copy(alpha = 0.78f),
                                     viewerColor,
                                 ),
                             ),
@@ -1033,24 +1083,60 @@ private fun ShelemLiveTugBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp)
+                    .height(3.dp)
                     .align(Alignment.TopCenter)
-                    .background(Color.White.copy(alpha = 0.14f)),
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.22f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
             )
 
-            // Exact zero center brass pin
+            // Exact zero center brass pin framed with crisp dark hairlines for contrast
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .width(2.5.dp)
+                    .width(4.5.dp)
                     .fillMaxHeight()
-                    .background(ShelemPalette.FiligreeGoldBright)
-                    .testTag("shelem_live_tug_zero_marker"),
-            )
+                    .background(ShelemPalette.HudPillDark.copy(alpha = 0.75f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.5.dp)
+                        .fillMaxHeight()
+                        .background(ShelemPalette.FiligreeGoldBright)
+                        .testTag("shelem_live_tug_zero_marker"),
+                )
+            }
         }
 
-        // Precision diamond milestone ticks & danger-zone tint on the track.
+        // Precision diamond milestone ticks, danger-zone tint, leading-edge tips, and pill stems.
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val halfW = size.width * 0.5f
+            // Crisp bright tip glints on the active fill edges
+            if (opponentFill > 0.01f) {
+                val tipX = (halfW - halfW * opponentFill).coerceIn(2f, halfW - 2f)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.75f),
+                    start = Offset(tipX, 1.5.dp.toPx()),
+                    end = Offset(tipX, barHeightPx - 1.5.dp.toPx()),
+                    strokeWidth = 1.4.dp.toPx(),
+                )
+            }
+            if (viewerFill > 0.01f) {
+                val tipX = (halfW + halfW * viewerFill).coerceIn(halfW + 2f, size.width - 2f)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.75f),
+                    start = Offset(tipX, 1.5.dp.toPx()),
+                    end = Offset(tipX, barHeightPx - 1.5.dp.toPx()),
+                    strokeWidth = 1.4.dp.toPx(),
+                )
+            }
+
             val breakX = placements.firstOrNull {
                 it.marker.tag == "shelem_threshold_break"
             }?.xPx
@@ -1062,7 +1148,7 @@ private fun ShelemLiveTugBar(
                 val right = maxOf(breakX, doubleX)
                 if (right - left > 0.5f) {
                     drawRoundRect(
-                        color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.28f),
+                        color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.26f),
                         topLeft = Offset(left, 0f),
                         size = Size(right - left, barHeightPx),
                         cornerRadius = CornerRadius(barHeightPx / 2f),
@@ -1072,14 +1158,22 @@ private fun ShelemLiveTugBar(
             placements.forEach { placed ->
                 val marker = placed.marker
                 val x = placed.xPx
+                val pillTopY = barHeightPx + trackGapPx + labelLaneHeightPx * placed.lane
+                // Delicate stem tying the threshold tick on the track straight to its callout pill
+                drawLine(
+                    color = marker.color.copy(alpha = 0.55f),
+                    start = Offset(x, barHeightPx),
+                    end = Offset(x, pillTopY),
+                    strokeWidth = 1.dp.toPx(),
+                )
                 drawLine(
                     color = marker.color.copy(alpha = 0.96f),
                     start = Offset(x, 0f),
                     end = Offset(x, barHeightPx),
                     strokeWidth = 1.6.dp.toPx(),
                 )
-                // Miniature brass-style diamond jewel sitting at the top edge of the tick
-                val d = 2.6.dp.toPx()
+                // Miniature brass-style diamond jewel sitting at the center of the tick
+                val d = 2.9.dp.toPx()
                 val cy = barHeightPx * 0.5f
                 val diamond = Path().apply {
                     moveTo(x, cy - d)
@@ -1089,13 +1183,14 @@ private fun ShelemLiveTugBar(
                     close()
                 }
                 drawPath(diamond, color = marker.color)
-                drawPath(diamond, color = ShelemPalette.HudPillDark.copy(alpha = 0.75f), style = Stroke(width = 0.7.dp.toPx()))
+                drawPath(diamond, color = ShelemPalette.HudPillDark.copy(alpha = 0.78f), style = Stroke(width = 0.75.dp.toPx()))
             }
         }
 
         // Clean pill-framed threshold callouts (tappable for explanation popover)
         placements.forEach { placed ->
             val marker = placed.marker
+            val reached = (if (marker.onViewerSide) viewerPoints else opponentPoints) >= marker.value
             val leftPx = (placed.xPx - markerHitWidthPx / 2f)
                 .coerceIn(0f, (widthPx - markerHitWidthPx).coerceAtLeast(0f))
             val topPx = barHeightPx + trackGapPx + labelLaneHeightPx * placed.lane
@@ -1115,20 +1210,27 @@ private fun ShelemLiveTugBar(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = ShelemPalette.HudPillDark.copy(alpha = 0.88f),
-                        border = BorderStroke(0.7.dp, marker.color.copy(alpha = 0.75f)),
+                        color = if (reached) {
+                            marker.color.copy(alpha = 0.26f)
+                        } else {
+                            ShelemPalette.HudPillDark.copy(alpha = 0.90f)
+                        },
+                        border = BorderStroke(
+                            width = if (reached) 1.dp else 0.75.dp,
+                            color = marker.color.copy(alpha = if (reached) 0.98f else 0.7f),
+                        ),
                     ) {
                         Text(
                             text = marker.label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                lineHeight = 10.sp,
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.sp,
                                 fontWeight = FontWeight.Black,
                             ),
-                            color = marker.color,
+                            color = if (reached) IvoryCardSurface else marker.color,
                             maxLines = 1,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 0.5.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
                     if (expanded) {
@@ -1516,8 +1618,8 @@ fun ShelemRoundTableStage(
         val topSeatH = if (compactTable) 50.dp else 56.dp
         val sideSeatW = if (compactTable) 64.dp else 72.dp
         val sideSeatH = if (compactTable) 66.dp else 74.dp
-        val trickCardW = if (compactTable) 44.dp else 52.dp
-        val trickCardH = if (compactTable) 64.dp else 76.dp
+        val trickCardW = if (compactTable) 52.dp else 62.dp
+        val trickCardH = if (compactTable) 74.dp else 88.dp
 
         val topSeatWPx = with(density) { topSeatW.toPx() }
         val topSeatHPx = with(density) { topSeatH.toPx() }
@@ -1650,12 +1752,12 @@ fun ShelemRoundTableStage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy((-18).dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy((-20).dp)) {
                         repeat(state.widow.size.coerceIn(1, 6)) {
                             ShelemCardBack(
                                 deckSkin = deckSkin,
-                                width = if (compactTable) 36.dp else 44.dp,
-                                height = if (compactTable) 52.dp else 62.dp,
+                                width = if (compactTable) 42.dp else 50.dp,
+                                height = if (compactTable) 60.dp else 72.dp,
                             )
                         }
                     }

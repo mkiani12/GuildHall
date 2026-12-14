@@ -408,9 +408,9 @@ private fun BoxScope.StandardShelemCardContent(
             text = suit.symbol,
             style = MaterialTheme.typography.headlineSmall.copy(
                 fontSize = if (compact) {
-                    if (isAce) 22.sp else 20.sp
+                    if (isAce) 24.sp else 22.sp
                 } else {
-                    if (isAce) 30.sp else 27.sp
+                    if (isAce) 32.sp else 28.sp
                 },
                 fontWeight = FontWeight.Normal,
             ),
@@ -423,14 +423,14 @@ private fun BoxScope.StandardShelemCardContent(
     Column(
         modifier = Modifier
             .align(Alignment.TopStart)
-            .padding(start = if (compact) 3.dp else 5.dp, top = if (compact) 3.dp else 4.dp)
+            .padding(start = if (compact) 3.5.dp else 5.dp, top = if (compact) 3.dp else 4.dp)
             .then(
                 if (courtPortraitRes != null) {
                     Modifier
                         .clip(RoundedCornerShape(5.dp))
                         .background(deckSkin.faceTop.copy(alpha = 0.92f))
                         .border(0.6.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.7f), RoundedCornerShape(5.dp))
-                        .padding(horizontal = if (compact) 2.dp else 3.dp, vertical = 1.dp)
+                        .padding(horizontal = if (compact) 2.5.dp else 3.dp, vertical = 1.dp)
                 } else {
                     Modifier
                 },
@@ -440,8 +440,8 @@ private fun BoxScope.StandardShelemCardContent(
         Text(
             text = rankLabel,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = if (compact) 11.sp else 13.5.sp,
-                lineHeight = if (compact) 12.sp else 14.sp,
+                fontSize = if (compact) 12.sp else 14.5.sp,
+                lineHeight = if (compact) 13.sp else 15.sp,
                 fontWeight = FontWeight.Black,
             ),
             color = ink,
@@ -450,8 +450,8 @@ private fun BoxScope.StandardShelemCardContent(
         Text(
             text = suit.symbol,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = if (compact) 10.5.sp else 12.5.sp,
-                lineHeight = if (compact) 10.5.sp else 12.5.sp,
+                fontSize = if (compact) 11.sp else 13.5.sp,
+                lineHeight = if (compact) 11.sp else 13.5.sp,
                 fontWeight = FontWeight.Bold,
             ),
             color = ink,
@@ -726,21 +726,21 @@ fun ShelemFannedHand(
         val topCount = if (isTwoRows) count / 2 else 0
         val bottomCount = if (isTwoRows) count - topCount else count
 
-        val horizontalPad = 10.dp
+        val horizontalPad = 6.dp
         val availW = (maxWidth - horizontalPad * 2).coerceAtLeast(240.dp)
 
         val cardWidth = when {
-            isTwoRows && (maxWidth < 360.dp || bottomCount >= 10) -> 52.dp
-            isTwoRows -> 58.dp
-            maxWidth < 360.dp -> 58.dp
-            else -> 66.dp
+            isTwoRows && (maxWidth < 360.dp || bottomCount >= 10) -> 62.dp
+            isTwoRows -> 68.dp
+            maxWidth < 360.dp -> 68.dp
+            else -> 78.dp
         }
-        val cardHeight = cardWidth * (if (isTwoRows) 1.40f else 1.46f)
-        val rowVerticalOverlapOffset = cardHeight * 0.56f
+        val cardHeight = cardWidth * (if (isTwoRows) 1.38f else 1.44f)
+        val rowVerticalOverlapOffset = cardHeight * 0.54f
         val targetContainerHeight = if (isTwoRows) {
-            cardHeight + rowVerticalOverlapOffset + 28.dp
+            cardHeight + rowVerticalOverlapOffset + 26.dp
         } else {
-            cardHeight + 34.dp
+            cardHeight + 32.dp
         }
         val containerHeight by animateDpAsState(
             targetValue = targetContainerHeight,
@@ -777,7 +777,7 @@ fun ShelemFannedHand(
                         } else {
                             (availW - cardWidth) / (rowCount - 1)
                         }
-                        val minStep = if (isTwoRows) 24.dp else 32.dp
+                        val minStep = if (isTwoRows) 26.dp else 34.dp
                         val rowStep = rawRowStep.coerceIn(minStep, cardWidth * 0.80f)
                         val rowTotalW = cardWidth + rowStep * (rowCount - 1).coerceAtLeast(0)
                         val rowStartX = ((availW - rowTotalW) / 2f).coerceAtLeast(0.dp)
@@ -931,7 +931,7 @@ fun ShelemFannedHand(
                                 isSelectedForBury = isSelectedBury,
                                 isWidowPicked = isWidowPicked,
                                 isDimmed = canInteract && !isLegal,
-                                compact = isTwoRows,
+                                compact = isTwoRows && cardWidth < 64.dp,
                                 isOriginHighlighted = card.id in originHighlightedIds,
                                 originBadgeLabel = originBadgeLabel,
                                 originAccentColor = originAccentColor,
