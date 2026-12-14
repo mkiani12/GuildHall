@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Map
@@ -130,7 +131,7 @@ import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.deadofwinter.viewmodel.DowUiState
 import com.example.hub.RoomChatModalSheet
 
-private enum class DowBoardViewMode { COLONY_HUB, OUTER_LOCATIONS }
+private enum class DowBoardViewMode { COLONY_HUB, OUTER_LOCATIONS, TABLETOP_BOARD }
 
 /**
  * Redesigned Dead of Winter Match Workspace Screen:
@@ -204,6 +205,7 @@ fun DowMatchWorkspaceScreen(
             showCrossroadsDrawer -> showCrossroadsDrawer = false
             showArchive -> showArchive = false
             boardViewMode == DowBoardViewMode.OUTER_LOCATIONS -> boardViewMode = DowBoardViewMode.COLONY_HUB
+            boardViewMode == DowBoardViewMode.TABLETOP_BOARD -> boardViewMode = DowBoardViewMode.COLONY_HUB
             else -> showLeaveConfirm = true
         }
     }
@@ -283,6 +285,35 @@ fun DowMatchWorkspaceScreen(
             .fillMaxSize()
             .testTag("dow_match_workspace"),
     ) {
+        if (boardViewMode == DowBoardViewMode.TABLETOP_BOARD) {
+            // Board mode is the standalone table: the whole board, the embedded command deck
+            // (hand, survivors, dice, every action) and the focus camera. Dialog flows
+            // (crossroads, crisis, panic, privacy curtain) still render above it.
+            DowTabletopBoardScreen(
+                state = state,
+                viewer = viewer,
+                uiState = uiState,
+                isMyTurn = isMyTurn,
+                canHostKick = canHostKick,
+                selectedSurvivorId = selectedSurvivor?.instanceId,
+                selectedLocationId = uiState.selectedLocationId,
+                strings = strings,
+                viewModel = viewModel,
+                onInspectLocation = { locId ->
+                    viewModel.selectLocation(locId)
+                    inspectedLocationId = locId
+                },
+                onSelectSurvivor = viewModel::selectSurvivor,
+                onOpenColony = { boardViewMode = DowBoardViewMode.COLONY_HUB },
+                onOpenCrisis = { manualCrisisOverlayOpen = true },
+                onOpenObjective = { showStoryObjective = true },
+                onCleanWaste = viewModel::cleanWaste,
+                onBarricadeDoor = { doorIdx -> viewModel.barricade(doorIdx) },
+                onAttackColony = viewModel::attackZombie,
+                onExit = { boardViewMode = DowBoardViewMode.COLONY_HUB },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
         Column(modifier = Modifier.fillMaxSize()) {
             // 1. Unified GuildHall Top Telemetry HUD
             DowTopTelemetryHud(
@@ -411,6 +442,20 @@ fun DowMatchWorkspaceScreen(
                         modifier = Modifier.testTag("dow_mode_outer_map_tab"),
                     )
                     FilterChip(
+                        selected = boardViewMode == DowBoardViewMode.TABLETOP_BOARD,
+                        onClick = { boardViewMode = DowBoardViewMode.TABLETOP_BOARD },
+                        leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text(
+                                text = strings.board,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        modifier = Modifier.testTag("dow_mode_board_tab"),
+                    )
+                    FilterChip(
                         selected = showCrossroadsDrawer || state.activeCrossroads != null,
                         onClick = { showCrossroadsDrawer = true },
                         leadingIcon = { Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(16.dp)) },
@@ -426,8 +471,8 @@ fun DowMatchWorkspaceScreen(
                     )
                 }
                 DowHelpTip(
-                    textEn = "Colony shows the shared board. Outskirts opens the six search sites. Crossroads opens the sealed watch deck and its resolved chronicle — the watch card itself is drawn and triggered automatically every turn.",
-                    textFa = "کلنی تخته مشترک را نشان می‌دهد. حومه شش مکان جست‌وجو را باز می‌کند. چهارراه دسته کارت مهروموم و تاریخچه آن را باز می‌کند — کارت نگهبان هر نوبت خودکار کشیده و فعال می‌شود.",
+                    textEn = "Colony shows the shared board. Outskirts opens the six search sites. Board is the physical-card table: pinch or double-tap to zoom a location dossier, tap its zones to inspect or select survivors. Crossroads opens the sealed watch deck and its resolved chronicle — the watch card itself is drawn and triggered automatically every turn.",
+                    textFa = "کلنی تخته مشترک را نشان می‌دهد. حومه شش مکان جست‌وجو را باز می‌کند. تخته، میز کارت‌های فیزیکی است: با پینچ یا دوبار ضربه بزرگ‌نمایی کنید و برای بررسی مکان یا انتخاب بازمانده روی بخش‌های کارت ضربه بزنید. چهارراه دسته کارت مهروموم و تاریخچه آن را باز می‌کند — کارت نگهبان هر نوبت خودکار کشیده و فعال می‌شود.",
                     strings = strings,
                     compact = true,
                     testTag = "dow_board_help_tip",
@@ -665,13 +710,22 @@ fun DowMatchWorkspaceScreen(
             uiState.privacyCurtainForPlayerId == null
 
         // Risk-like zoom/pulse focus on the location & survivor affected by the latest action.
+        // Own actions are tagged by the VM; the portrait workspace keeps ignoring them (the
+        // board camera animates them instead), so its blocking pulse never eats your next tap.
         val focus = uiState.actionFocus
         var lastFocus by remember { mutableStateOf<DowActionFocus?>(null) }
         LaunchedEffect(focus) {
             if (focus != null) lastFocus = focus
         }
+        LaunchedEffect(focus?.sequence, boardViewMode) {
+            val own = uiState.actionFocus
+            if (own != null && own.ownAction && boardViewMode != DowBoardViewMode.TABLETOP_BOARD) {
+                viewModel.dismissActionFocus(own.sequence)
+            }
+        }
         AnimatedVisibility(
-            visible = focus != null && uiState.animationsEnabled && state.settings.actionFocusEnabled && !state.isOver() &&
+            visible = focus != null && !focus.ownAction && uiState.animationsEnabled &&
+                state.settings.actionFocusEnabled && !state.isOver() &&
                 uiState.privacyCurtainForPlayerId == null &&
                 !narrationBlockedByModal && !tickerVisible,
             enter = fadeIn(tween(durationMillis = 160, easing = DowMotionEaseOut)),
@@ -721,6 +775,7 @@ fun DowMatchWorkspaceScreen(
                     onDismiss = viewModel::dismissBotActionNotice,
                 )
             }
+        }
         }
     }
 
@@ -853,9 +908,11 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
-    // Step-by-Step Animated Colony Phase Storyboard (Food -> Waste -> Crisis -> Zombies -> Round Advance)
+    // Step-by-Step Animated Colony Phase Storyboard (Food -> Waste -> Crisis -> Zombies -> Round Advance).
+    // Board mode presents this on the table itself (camera + chapter rail), never as a dialog.
+    val onBoardTable = boardViewMode == DowBoardViewMode.TABLETOP_BOARD
     val colonySequence = uiState.colonyPhaseSequence
-    if (colonySequence != null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
+    if (colonySequence != null && !onBoardTable && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
         DowColonyPhaseSequenceOverlay(
             sequence = colonySequence,
             strings = strings,
@@ -867,7 +924,9 @@ fun DowMatchWorkspaceScreen(
 
     // End-of-Round Starvation Penalty Overlay (legacy fallback when outside storyboard/compact summary)
     val starvationReport = uiState.starvationPenaltyReport
-    if (starvationReport != null && colonySequence == null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
+    if (starvationReport != null && colonySequence == null && !onBoardTable &&
+        uiState.privacyCurtainForPlayerId == null && !state.isOver()
+    ) {
         DowStarvationPenaltyOverlay(
             state = state,
             report = starvationReport,
@@ -878,7 +937,9 @@ fun DowMatchWorkspaceScreen(
 
     // Compact Colony Phase Summary Dialog (shown when Bot & Colony Animations are opted out)
     val colonyReport = uiState.colonyReport
-    if (colonyReport != null && colonySequence == null && starvationReport == null && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
+    if (colonyReport != null && colonySequence == null && starvationReport == null && !onBoardTable &&
+        uiState.privacyCurtainForPlayerId == null && !state.isOver()
+    ) {
         DowColonyPhaseReportDialog(
             report = colonyReport,
             strings = strings,

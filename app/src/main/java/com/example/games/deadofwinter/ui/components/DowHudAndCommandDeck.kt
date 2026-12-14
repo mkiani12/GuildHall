@@ -411,6 +411,8 @@ fun DowCommandDeckPanel(
     modifier: Modifier = Modifier,
     /** Compact phone: the header drags the deck freely and the chevron cycles its three rests. */
     swipeResizable: Boolean = false,
+    /** First resting height; the board passes COLLAPSED so the table stays visible on entry. */
+    initialRest: DowTrayRest = DowTrayRest.HALF,
     externalTab: DowDeckTab? = null,
     onTabSelected: ((DowDeckTab) -> Unit)? = null,
     onOpenCrisisOverlay: () -> Unit = {},
@@ -426,10 +428,18 @@ fun DowCommandDeckPanel(
     // Visible-height fraction of the sheet's own (always full) height. 0 would be fully hidden,
     // so the collapsed rest is clamped to the measured thin-bar height; 0.5 is half, 1 is full.
     // This is the raw drag fraction: one finger pixel moves exactly one sheet pixel.
-    val revealFraction = remember { Animatable(0.5f) }
-    var deckRest by remember { mutableStateOf(DowTrayRest.HALF) }
+    val revealFraction = remember {
+        Animatable(
+            when (initialRest) {
+                DowTrayRest.COLLAPSED -> 0.08f
+                DowTrayRest.FULL -> 1f
+                DowTrayRest.HALF -> 0.5f
+            },
+        )
+    }
+    var deckRest by remember { mutableStateOf(initialRest) }
     // Settled fraction feeds the list's bottom padding only at rest, never per drag frame.
-    var settledFraction by remember { mutableStateOf(0.5f) }
+    var settledFraction by remember { mutableStateOf(revealFraction.value) }
     var deckHeightPx by remember { mutableStateOf(0f) }
     var collapsedHeightPx by remember { mutableStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }

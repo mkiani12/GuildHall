@@ -21,6 +21,11 @@ data class DowActionFocus(
     val labelFa: String,
     val locationId: String?,
     val survivorId: String?,
+    /**
+     * True when the local viewer performed this action. The portrait workspace keeps its old
+     * behavior (no blocking pulse for your own taps); the board camera animates every action.
+     */
+    val ownAction: Boolean = false,
 )
 
 /**

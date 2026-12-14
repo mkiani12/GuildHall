@@ -125,6 +125,7 @@ class DowStrings(val isPersian: Boolean) {
     val doors: String get() = t("Doors", "درها")
     val entrance: String get() = t("Entrance", "ورودی")
     val map: String get() = t("Map", "نقشه")
+    val board: String get() = t("Board", "تخته")
     val overview: String get() = t("Overview", "نمای کلی")
     val outskirts: String get() = t("Outskirts", "حاشیه‌ها")
     val pantry: String get() = t("Pantry", "انبار غذا")

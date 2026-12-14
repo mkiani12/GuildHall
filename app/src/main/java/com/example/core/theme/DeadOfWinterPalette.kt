@@ -63,6 +63,30 @@ object DeadOfWinterPalette {
     val ExposureDieCrimson = Color(0xFF9B1C1C)
     val ExposureDieGold = Color(0xFFE3B24C)
 
+    // Colony floor-plan board pigments (original art, photo-composition only)
+    val ColonyFloor = Color(0xFF4A5A70)
+    val ColonyFloorLight = Color(0xFF5B6E86)
+    val ColonyWall = Color(0xFFD9D2BF)
+    val ColonyInkPanel = Color(0xFF20242B)
+
+    // Grocery storefront vector illustration pigments (original art, photo-composition only)
+    val StorefrontBrick = Color(0xFF6E4A38)
+    val StorefrontBrickDark = Color(0xFF503428)
+    val StorefrontBrickLight = Color(0xFF8A5F47)
+    val StorefrontMortar = Color(0xFF3E2A22)
+    val StorefrontTrim = Color(0xFFD8CDB4)
+    val StorefrontSignRed = Color(0xFF8E2F2A)
+    val StorefrontAwning = Color(0xFF7D2E2E)
+    val StorefrontGlass = Color(0xFF1C2732)
+    val StorefrontGlow = Color(0xFFE8B968)
+    val WinterSkyTop = Color(0xFFAEBCC6)
+    val WinterSkyBottom = Color(0xFFDDE5E8)
+    val WinterSkyline = Color(0xFF93A2AD)
+    val CautionTape = Color(0xFFD9B32C)
+    val StreetSnow = Color(0xFFE8EEF1)
+    val StreetSnowShadow = Color(0xFFC3D2DA)
+    val DriedBlood = Color(0xFF4A2018)
+
     // Distinct tabletop standee colors for up to 5 players
     val PlayerStandeeColors: List<Color> = listOf(
         Color(0xFFC43B3B), // Crimson coat

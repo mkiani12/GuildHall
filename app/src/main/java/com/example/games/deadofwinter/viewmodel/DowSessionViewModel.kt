@@ -744,6 +744,18 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
+    /**
+     * Board mode narration drain: advances the bot notice queue without clearing the camera
+     * focus, which the board director consumes when its hold ends. Without this the bot loop
+     * (gated on notices/focus being read) would stall as soon as the board is open.
+     */
+    fun consumeBotActionNotice() = _uiState.update {
+        if (it.botActionNotices.isEmpty()) it else it.copy(
+            botActionNotices = it.botActionNotices.drop(1),
+            botActionNoticeBeatsMs = it.botActionNoticeBeatsMs.drop(1),
+        )
+    }
+
     fun clearBotActionNotices() = _uiState.update {
         it.copy(botActionNotices = emptyList(), botActionNoticeBeatsMs = emptyList(), actionFocus = null)
     }
@@ -1519,9 +1531,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             DowBotPacing.beatMs(actionFocusEnabled = next.settings.actionFocusEnabled)
         }
-        // Skip the focus camera for the viewer's own moves: the board change is already the
-        // feedback, and a blocking overlay would eat their next tap. When a Crossroads auto-
-        // opens, the modal is the single lead for that moment, so suppress the pulse too.
+        // Own actions still publish a focus, tagged with ownAction: the portrait workspace keeps
+        // ignoring them (a blocking pulse would eat the next tap), while the board camera
+        // animates the local player's own moves too. A Crossroads modal remains the single lead.
         val actedByViewer = sourceAction?.senderId == viewer && next.playerById(viewer)?.isBot != true
         val stageBeat = if (
             animationsEnabled &&
@@ -1544,10 +1556,10 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val focus = if (
             animationsEnabled && next.settings.actionFocusEnabled &&
             sourceAction != null &&
-            !actedByViewer &&
             !(autoCrossroads.changed && next.activeCrossroads != null)
         ) {
             DowActionFeedback.focusFor(++focusSequence, previous, next, sourceAction)
+                ?.copy(ownAction = actedByViewer)
         } else {
             null
         }
