@@ -68,6 +68,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -146,17 +148,31 @@ fun ChinatownCollapsedDockPullTab(
                 modifier = Modifier.size(20.dp),
             )
             Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(999.dp),
                 color = if (hasUrgentOffer) LacquerRed else ChinatownPalette.Mahogany_FF34221B,
-                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.72f)),
-                modifier = Modifier.size(24.dp),
+                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.78f)),
+                modifier = Modifier
+                    .height(22.dp)
+                    .defaultMinSize(minWidth = 22.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                ) {
                     Text(
-                        text = if (badgeCount > 0) strings.digits(badgeCount) else "★",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
+                        text = when {
+                            badgeCount > 9 -> "${strings.digits(9)}+"
+                            badgeCount > 0 -> strings.digits(badgeCount)
+                            else -> "★"
+                        },
+                        style = TextStyle(
+                            fontSize = 10.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
                         color = if (hasUrgentOffer) IvoryCardSurface else BurnishedGoldBright,
+                        maxLines = 1,
                     )
                 }
             }
@@ -593,54 +609,63 @@ private fun DockStickyTabBar(
             .fillMaxWidth()
             .background(MahoganyInk),
     ) {
-        Row(
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = ChinatownPalette.Mahogany_FF19110E,
+            border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.28f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 7.dp, vertical = 5.dp),
         ) {
-            DockTabChip(
-                label = if (strings.isPersian) "بازی" else "Play",
-                badgeCount = playBadgeCount,
-                selected = selectedTab == ChinatownDockTab.PLAY,
-                accentColor = BurnishedGold,
-                onClick = { onSelectTab(ChinatownDockTab.PLAY) },
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("chinatown_dock_tab_play"),
-            )
-            DockTabChip(
-                label = if (strings.isPersian) "معامله" else "Trade",
-                badgeCount = tradeBadgeCount,
-                selected = selectedTab == ChinatownDockTab.TRADE,
-                accentColor = LacquerRed,
-                onClick = { onSelectTab(ChinatownDockTab.TRADE) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("chinatown_dock_tab_trade"),
-            )
-            DockTabChip(
-                label = if (strings.isPersian) "خاندان" else "Clans",
-                badgeCount = 0,
-                selected = selectedTab == ChinatownDockTab.CLANS,
-                accentColor = ImperialJade,
-                onClick = { onSelectTab(ChinatownDockTab.CLANS) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("chinatown_dock_tab_clans"),
-            )
-            DockTabChip(
-                label = if (strings.isPersian) "گزارش" else "Log",
-                badgeCount = logBadgeCount,
-                selected = selectedTab == ChinatownDockTab.LOG,
-                accentColor = BurnishedGoldBright,
-                onClick = { onSelectTab(ChinatownDockTab.LOG) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("chinatown_dock_tab_log"),
-            )
+                    .fillMaxWidth()
+                    .padding(horizontal = 3.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                DockTabChip(
+                    label = if (strings.isPersian) "بازی" else "Play",
+                    badgeCount = playBadgeCount,
+                    selected = selectedTab == ChinatownDockTab.PLAY,
+                    accentColor = BurnishedGold,
+                    tabTestTag = "chinatown_dock_tab_play",
+                    badgeTestTag = "chinatown_dock_tab_badge_play",
+                    onClick = { onSelectTab(ChinatownDockTab.PLAY) },
+                    modifier = Modifier.weight(1f),
+                )
+                DockTabChip(
+                    label = if (strings.isPersian) "معامله" else "Trade",
+                    badgeCount = tradeBadgeCount,
+                    selected = selectedTab == ChinatownDockTab.TRADE,
+                    accentColor = LacquerRed,
+                    tabTestTag = "chinatown_dock_tab_trade",
+                    badgeTestTag = "chinatown_dock_tab_badge_trade",
+                    onClick = { onSelectTab(ChinatownDockTab.TRADE) },
+                    modifier = Modifier.weight(1f),
+                )
+                DockTabChip(
+                    label = if (strings.isPersian) "خاندان" else "Clans",
+                    badgeCount = 0,
+                    selected = selectedTab == ChinatownDockTab.CLANS,
+                    accentColor = ImperialJade,
+                    tabTestTag = "chinatown_dock_tab_clans",
+                    badgeTestTag = "chinatown_dock_tab_badge_clans",
+                    onClick = { onSelectTab(ChinatownDockTab.CLANS) },
+                    modifier = Modifier.weight(1f),
+                )
+                DockTabChip(
+                    label = if (strings.isPersian) "گزارش" else "Log",
+                    badgeCount = logBadgeCount,
+                    selected = selectedTab == ChinatownDockTab.LOG,
+                    accentColor = BurnishedGoldBright,
+                    tabTestTag = "chinatown_dock_tab_log",
+                    badgeTestTag = "chinatown_dock_tab_badge_log",
+                    onClick = { onSelectTab(ChinatownDockTab.LOG) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
-        HorizontalDivider(color = BurnishedGold.copy(alpha = 0.28f), thickness = 0.8.dp)
+        HorizontalDivider(color = BurnishedGold.copy(alpha = 0.3f), thickness = 0.8.dp)
     }
 }
 
@@ -650,46 +675,84 @@ private fun DockTabChip(
     badgeCount: Int,
     selected: Boolean,
     accentColor: Color,
+    tabTestTag: String,
+    badgeTestTag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(9.dp),
-        color = if (selected) accentColor.copy(alpha = 0.28f) else ChinatownPalette.Mahogany_FF261A17,
-        border = BorderStroke(
-            width = if (selected) 1.2.dp else 0.7.dp,
-            color = if (selected) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.2f),
-        ),
-        modifier = modifier.heightIn(min = 32.dp),
+    Box(
+        modifier = modifier.height(36.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(8.dp),
+            color = if (selected) accentColor.copy(alpha = 0.30f) else Color.Transparent,
+            border = if (selected) BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.85f)) else null,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 3.dp, end = 2.dp)
+                .testTag(tabTestTag),
         ) {
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                color = if (selected) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.8f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (badgeCount > 0) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = TextStyle(
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = if (selected) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 10.dp)
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                            .background(BurnishedGoldBright),
+                    )
+                }
+            }
+        }
+
+        if (badgeCount > 0) {
+            val badgeLabel = if (badgeCount > 9) "${strings.digits(9)}+" else strings.digits(badgeCount)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (selected) BurnishedGoldBright else LacquerRed,
+                border = BorderStroke(1.dp, ChinatownPalette.Mahogany_FF19110E),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .height(16.dp)
+                    .defaultMinSize(minWidth = 16.dp)
+                    .testTag(badgeTestTag),
+            ) {
                 Box(
-                    modifier = Modifier
-                        .size(15.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) BurnishedGoldBright else LacquerRed),
                     contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 ) {
                     Text(
-                        text = strings.digits(badgeCount.coerceAtMost(9)),
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Black,
+                        text = badgeLabel,
+                        style = TextStyle(
+                            fontSize = 8.5.sp,
+                            lineHeight = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
                         color = if (selected) MahoganyInk else IvoryCardSurface,
+                        maxLines = 1,
                     )
                 }
             }
@@ -1878,16 +1941,27 @@ private fun DockTradeSideButton(
                 modifier = Modifier.weight(1f),
             )
             Surface(
-                shape = CircleShape,
-                color = MahoganyInk.copy(alpha = 0.72f),
-                modifier = Modifier.size(18.dp),
+                shape = RoundedCornerShape(999.dp),
+                color = MahoganyInk.copy(alpha = 0.82f),
+                border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .height(18.dp)
+                    .defaultMinSize(minWidth = 18.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                ) {
                     Text(
                         text = countText,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
+                        style = TextStyle(
+                            fontSize = 9.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
                         color = BurnishedGoldBright,
+                        maxLines = 1,
                         modifier = Modifier.testTag(countTestTag),
                     )
                 }

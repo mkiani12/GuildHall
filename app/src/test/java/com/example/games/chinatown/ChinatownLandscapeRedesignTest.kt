@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.unit.dp
 import com.example.core.multiplayer.model.GameMode
 import com.example.core.multiplayer.model.LobbySeat
@@ -21,6 +22,8 @@ import com.example.games.chinatown.engine.ChinatownMapVision
 import com.example.games.chinatown.model.BusinessType
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.LotState
+import com.example.games.chinatown.model.TradeOffer
+import com.example.games.chinatown.model.TradeStatus
 import com.example.games.chinatown.ui.screens.MatchWorkspaceScreen
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.example.games.chinatown.viewmodel.TradeDraft
@@ -95,6 +98,17 @@ class ChinatownLandscapeRedesignTest {
             phase = GamePhase.TRADE.name,
             boardLots = updatedLots,
             players = updatedPlayers,
+            tradeOffers = listOf(
+                TradeOffer(
+                    offerId = "offer_badge_test",
+                    fromPlayerId = "p2",
+                    toPlayerId = "p1",
+                    offeredCash = 20_000,
+                    requestedLots = listOf(lotC.lotId),
+                    status = TradeStatus.PENDING.name,
+                    createdYear = 1,
+                ),
+            ),
         )
     }
 
@@ -224,8 +238,32 @@ class ChinatownLandscapeRedesignTest {
         val toastWidth = (toastBounds.right - toastBounds.left).value
         assertTrue("Toast width ($toastWidth dp) should stay compact (<65% of map $mapWidth dp)", toastWidth < mapWidth * 0.65f)
 
+        // 3b. Sidebar tabs & corner notification badge render cleanly with uncrushed bounds inside dock
+        val tradeTabBounds = composeRule.onNodeWithTag("chinatown_dock_tab_trade").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val tradeBadgeBounds = composeRule.onNodeWithTag("chinatown_dock_tab_badge_trade", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Trade tab badge width (${tradeBadgeBounds.right - tradeBadgeBounds.left}) must stay >= 14.dp",
+            (tradeBadgeBounds.right - tradeBadgeBounds.left) >= 14.dp,
+        )
+        assertTrue(
+            "Trade tab badge height (${tradeBadgeBounds.bottom - tradeBadgeBounds.top}) must stay >= 14.dp",
+            (tradeBadgeBounds.bottom - tradeBadgeBounds.top) >= 14.dp,
+        )
+        assertTrue(
+            "Trade tab badge must stay within command dock horizontal bounds",
+            tradeBadgeBounds.left >= dockBounds.left && tradeBadgeBounds.right <= dockBounds.right + 1.dp,
+        )
+        assertTrue(
+            "Trade tab pill itself must maintain full clickable width (>= 40.dp)",
+            (tradeTabBounds.right - tradeTabBounds.left) >= 40.dp,
+        )
+
         // 4. Trade tab is auto-selected in TRADE phase; selecting a Give deed updates Give count badge
         val aliceLotId = ChinatownEngine.ownedLotsForPlayer(initialState, "p1").first().lotId
+        composeRule.onNodeWithTag("chinatown_dock_scroll_list").performScrollToKey("trade_composer")
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("trade_give_deed_$aliceLotId").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("trade_side_tab_give_count", useUnmergedTree = true).assertTextEquals("1")

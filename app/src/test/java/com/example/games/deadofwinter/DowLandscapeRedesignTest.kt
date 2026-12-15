@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.multiplayer.model.GameMode
 import com.example.core.multiplayer.model.LobbySeat
@@ -196,6 +197,30 @@ class DowLandscapeRedesignTest {
         composeTestRule.onNodeWithTag("dow_landscape_command_dock").assertIsDisplayed()
         assertTrue(composeTestRule.onAllNodesWithTag("dow_mode_colony_hub_tab").fetchSemanticsNodes().isEmpty())
 
+        // 1b. Verify all Top HUD tool buttons are cleanly framed, unclipped inside the HUD, and non-overlapping
+        val topHudBounds = composeTestRule.onNodeWithTag("dow_landscape_top_hud").fetchSemanticsNode().boundsInRoot
+        val rightToolTags = listOf(
+            "dow_hud_crossroads_btn",
+            "dow_rivals_btn",
+            "dow_hud_crisis_log_btn",
+            "dow_hud_sound_btn",
+            "guild_match_menu_btn",
+        )
+        val rightToolBounds = rightToolTags.map { tag ->
+            tag to composeTestRule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        }
+        rightToolBounds.forEach { (tag, rect) ->
+            assertTrue("$tag top (${rect.top}) must not clip above top HUD (${topHudBounds.top})", rect.top >= topHudBounds.top - 1f)
+            assertTrue("$tag bottom (${rect.bottom}) must not clip below top HUD (${topHudBounds.bottom})", rect.bottom <= topHudBounds.bottom + 1f)
+            assertTrue("$tag width (${rect.width}) and height (${rect.height}) must be crisp >= 32px", rect.width >= 32f && rect.height >= 32f)
+        }
+        rightToolBounds.zipWithNext().forEach { (a, b) ->
+            assertTrue(
+                "Adjacent top HUD tools ${a.first} and ${b.first} must not overlap (${a.second.right} vs ${b.second.left})",
+                a.second.right <= b.second.left + 1f,
+            )
+        }
+
         // 2. Verify edge-mounted collapse handle sits on the outer left seam of the dock (zero interior space)
         //    and unified scroll area occupies > 70% of dock height
         val initialDockBounds = composeTestRule.onNodeWithTag("dow_landscape_command_dock").fetchSemanticsNode().boundsInRoot
@@ -225,6 +250,8 @@ class DowLandscapeRedesignTest {
         composeTestRule.onNodeWithTag("dow_dock_tab_hand").performClick()
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("dow_dock_scroll_list").performScrollToIndex(0)
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dow_dock_die_0").performClick()
         composeTestRule.waitForIdle()
         assertEquals(0, vm.uiState.value.selectedDieIndex)

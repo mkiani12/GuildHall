@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -297,70 +299,107 @@ fun ChinatownLandscapeTopHud(
                     }
                 }
 
-                // 6. Right Quick Utility Icons (Chat, Rules, Sound, Menu)
+                // 6. Right Quick Utility Icons (uniform framed lacquer buttons + Menu)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (showChatButton) {
-                        IconButton(
-                            onClick = {
-                                haptics.cardTap()
-                                onOpenChat()
-                            },
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("match_room_chat_button"),
+                        Box(
+                            modifier = Modifier.size(36.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            BadgedBox(
-                                badge = {
-                                    if (unreadChatCount > 0) {
-                                        Badge(containerColor = LacquerRed, contentColor = IvoryCardSurface) {
-                                            Text(strings.digits(unreadChatCount), fontSize = 8.sp)
-                                        }
-                                    }
+                            Surface(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onOpenChat()
                                 },
+                                shape = RoundedCornerShape(9.dp),
+                                color = ChinatownPalette.Mahogany_FF2A1D19,
+                                border = BorderStroke(0.9.dp, BurnishedGold.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .testTag("match_room_chat_button"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Chat,
-                                    contentDescription = strings.roomChatButtonLabel,
-                                    tint = BurnishedGoldBright,
-                                    modifier = Modifier.size(17.dp),
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                                        contentDescription = strings.roomChatButtonLabel,
+                                        tint = BurnishedGoldBright,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            if (unreadChatCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = LacquerRed,
+                                    border = BorderStroke(1.dp, MahoganyInk),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .height(15.dp),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 3.5.dp),
+                                    ) {
+                                        Text(
+                                            text = strings.digits(unreadChatCount.coerceAtMost(99)),
+                                            style = TextStyle(
+                                                fontSize = 8.sp,
+                                                lineHeight = 9.sp,
+                                                fontWeight = FontWeight.Black,
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                            ),
+                                            color = IvoryCardSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                    IconButton(
+                    Surface(
                         onClick = {
                             haptics.cardTap()
                             onShowRules()
                         },
+                        shape = RoundedCornerShape(9.dp),
+                        color = ChinatownPalette.Mahogany_FF2A1D19,
+                        border = BorderStroke(0.9.dp, BurnishedGold.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .size(34.dp)
                             .testTag("chinatown_hud_rules_btn"),
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = strings.rulesButton,
-                            tint = BurnishedGoldBright,
-                            modifier = Modifier.size(17.dp),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = strings.rulesButton,
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
-                    IconButton(
+                    Surface(
                         onClick = {
                             haptics.cardTap()
                             onToggleSound()
                         },
+                        shape = RoundedCornerShape(9.dp),
+                        color = ChinatownPalette.Mahogany_FF2A1D19,
+                        border = BorderStroke(0.9.dp, BurnishedGold.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .size(34.dp)
                             .testTag("chinatown_hud_sound_btn"),
                     ) {
-                        Icon(
-                            imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = "Sound",
-                            tint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
-                            modifier = Modifier.size(17.dp),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = "Sound",
+                                tint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                     GuildTopHudMenuButton(
                         onClick = {
