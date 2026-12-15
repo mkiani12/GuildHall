@@ -619,19 +619,24 @@ fun computeNonOverlappingTrickLayout(
                 .thenBy { if (it.slots.isNotEmpty()) 1 else 0 },
         )
 
-    if (seatCount >= 6 && bestGrid != null) {
-        return bestGrid
-    }
+    // For 6–10 players the played cards must read as "in front of each player", so prefer a
+    // radial inner ring aligned to the evenly spaced seats (grid stays only as a last-resort
+    // fallback for impossibly tight viewports).
+    val preferRadialInFront = seatCount >= 6
 
     // For 2–5 players, attempt a clean directional polar ring with subtle natural tilt.
     val anglesDeg = seatAnglesRad.mapIndexed { offset, rad ->
-        val cosA = cos(rad).toFloat()
-        val maxTilt = if (seatCount >= 5) 2.5f else 3.5f
-        when {
-            offset == 0 -> -1.5f
-            cosA > 0.25f -> (maxTilt * cosA).coerceIn(1.5f, maxTilt)
-            cosA < -0.25f -> (maxTilt * cosA).coerceIn(-maxTilt, -1.5f)
-            else -> 1.5f
+        if (preferRadialInFront) {
+            0f
+        } else {
+            val cosA = cos(rad).toFloat()
+            val maxTilt = if (seatCount >= 5) 2.5f else 3.5f
+            when {
+                offset == 0 -> -1.5f
+                cosA > 0.25f -> (maxTilt * cosA).coerceIn(1.5f, maxTilt)
+                cosA < -0.25f -> (maxTilt * cosA).coerceIn(-maxTilt, -1.5f)
+                else -> 1.5f
+            }
         }
     }
 
@@ -666,8 +671,18 @@ fun computeNonOverlappingTrickLayout(
         }
 
         // Pull inward gently toward an aesthetic balanced ring while strictly preserving zero overlap.
-        val desiredRx = (maxRx * 0.72f).coerceAtMost(w * 1.45f).coerceAtMost(maxRx)
-        val desiredRy = (maxRy * 0.72f).coerceAtMost(h * 1.18f).coerceAtMost(maxRy)
+        // Dense 6–10P tables keep the ring close to the seats so each card stays visibly in front
+        // of its owner instead of collapsing into a center cluster.
+        val desiredRx = if (preferRadialInFront) {
+            (maxRx * 0.96f).coerceAtMost(maxRx)
+        } else {
+            (maxRx * 0.72f).coerceAtMost(w * 1.45f).coerceAtMost(maxRx)
+        }
+        val desiredRy = if (preferRadialInFront) {
+            (maxRy * 0.96f).coerceAtMost(maxRy)
+        } else {
+            (maxRy * 0.72f).coerceAtMost(h * 1.18f).coerceAtMost(maxRy)
+        }
         val desiredSlots = buildRingSlots(w, h, desiredRx, desiredRy, zeroTilt)
         if (!trickSlotsHaveOverlap(desiredSlots, w, h, minGapPx, maxWinnerScale)) {
             return NonOverlappingTrickLayout(w, h, desiredSlots, usesGridFormation = false)
@@ -713,7 +728,7 @@ fun computeNonOverlappingTrickLayout(
         }
     }
 
-    if (bestRing != null && (bestGrid == null || bestRing.cardWPx >= bestGrid.cardWPx * 0.78f)) {
+    if (bestRing != null && (preferRadialInFront || bestGrid == null || bestRing.cardWPx >= bestGrid.cardWPx * 0.78f)) {
         return bestRing
     }
     return bestGrid ?: NonOverlappingTrickLayout(
@@ -738,14 +753,11 @@ fun standardSeatAngleDegrees(relativeOffset: Int, seatCount: Int): Double = when
         3 -> -126.0
         else -> 168.0
     }
-    in 6..10 -> if (relativeOffset == 0) {
-        90.0
-    } else {
-        // Evenly spaced compact oval perimeter from lower-right (+20°) across top (-90°) to lower-left (-200°)
-        val startDeg = 20.0
-        val endDeg = -200.0
-        val step = (endDeg - startDeg) / (seatCount - 2).coerceAtLeast(1).toDouble()
-        startDeg + (relativeOffset - 1) * step
+    in 6..10 -> {
+        // Full-circle equal-angle seating (viewer anchored at South / 90°) so every player gets
+        // the same angular breathing room and played cards can sit radially in front of owners.
+        val step = 360.0 / seatCount.toDouble()
+        90.0 - step * relativeOffset
     }
     else -> when (relativeOffset) {
         0 -> 90.0
@@ -753,6 +765,295 @@ fun standardSeatAngleDegrees(relativeOffset: Int, seatCount: Int): Double = when
         2 -> -90.0
         else -> 180.0
     }
+}
+
+private data class FramedPerimeterLayout(
+    val scale: Float,
+    val cardW: Float,
+    val cardH: Float,
+    val topRowY: Float,
+    val sideRows: List<Float>,
+    val topXs: List<Float>,
+    val leftColX: Float,
+    val rightColX: Float,
+    val centerColX: Float,
+)
+
+/**
+ * 6–10 player "cards in front of every player" frame:
+ * - top-arc seats form one evenly spaced row above their cards;
+ * - remaining opponents sit evenly down the left/right gutters beside their cards;
+ * - the viewer's card closes the bottom-center row;
+ * - all card slots share an evenly-spaced grid with a scale search that guarantees
+ *   clearance (including the 1.05x winner highlight footprint) and zero overlap.
+ */
+private fun solveFramedPerimeterLayout(
+    stageW: Float,
+    stageH: Float,
+    seatCount: Int,
+    topSeatWPx: Float,
+    topSeatHPx: Float,
+    sideSeatWPx: Float,
+    sideSeatHPx: Float,
+    cardWPx: Float,
+    cardHPx: Float,
+    southPadPx: Float,
+    edgeHandPeekPx: Float,
+    clearancePx: Float,
+    topCount: Int,
+    sideCount: Int,
+): FramedPerimeterLayout? {
+    val edgeMargin = 4f
+    val sideEdgeOffset = edgeHandPeekPx + edgeMargin
+    val topEdgeOffset = edgeHandPeekPx + edgeMargin
+    val topSeatCenterY = topEdgeOffset + topSeatHPx * 0.5f
+    val topPlaqueBottom = topSeatCenterY + topSeatHPx * 0.5f
+    val sideSeatCenterLeftX = (sideSeatWPx * 0.5f + sideEdgeOffset)
+        .coerceAtLeast(sideSeatWPx * 0.5f + 2f)
+        .coerceAtMost(stageW * 0.30f)
+    val leftPlaqueRight = sideSeatCenterLeftX + sideSeatWPx * 0.5f
+    val bottomGutter = southPadPx.coerceAtLeast(18f).coerceAtMost(stageH * 0.18f)
+    val centerColX = stageW * 0.5f
+    val minTopSep = topSeatWPx + clearancePx
+    val maxTopSep = centerColX - topSeatWPx * 0.5f - edgeMargin
+    if (topCount >= 2 && maxTopSep < minTopSep) return null
+
+    for (i in 0..62) {
+        val scale = 1f - i * 0.01f
+        if (scale < 0.38f) break
+        val cardW = cardWPx * scale
+        val cardH = cardHPx * scale
+        val maxW = cardW * 1.05f
+        val maxH = cardH * 1.05f
+
+        val topRowY = topPlaqueBottom + clearancePx + maxH * 0.5f
+        val bottomRowY = stageH - bottomGutter - maxOf(maxH * 0.5f, sideSeatHPx * 0.5f)
+        val minFirstSideY = maxOf(
+            topPlaqueBottom + clearancePx + sideSeatHPx * 0.5f,
+            topRowY + maxH * 0.5f + clearancePx + sideSeatHPx * 0.5f,
+            topRowY + maxH + clearancePx,
+        )
+        if (bottomRowY < minFirstSideY) continue
+        val sideRows = if (sideCount <= 1) {
+            listOf((minFirstSideY + bottomRowY) * 0.5f)
+        } else {
+            val step = (bottomRowY - minFirstSideY) / (sideCount - 1)
+            val minStep = maxOf(maxH + clearancePx, sideSeatHPx + 2f)
+            if (step < minStep) continue
+            (0 until sideCount).map { minFirstSideY + it * step }
+        }
+        if (sideCount <= 1 && sideRows.isEmpty()) continue
+
+        val leftColX = leftPlaqueRight + clearancePx + maxW * 0.5f
+        val rightColX = stageW - leftColX
+        val colStep = centerColX - leftColX
+        if (colStep < maxW + clearancePx) continue
+        if (rightColX - leftColX < maxW + clearancePx) continue
+        if (leftColX - maxW * 0.5f < 0f || rightColX + maxW * 0.5f > stageW) continue
+
+        val topSep = maxOf(colStep, minTopSep).coerceAtMost(maxTopSep)
+        if (topCount >= 2 && topSep < minTopSep) continue
+        // Top-row cards sharing the center row must stay clear of each other.
+        if (topCount >= 3 && topSep < maxW + clearancePx) continue
+        if (topCount == 2 && topSep * 2f < maxW + clearancePx) continue
+        val topXs = when (topCount) {
+            1 -> listOf(centerColX)
+            2 -> listOf(centerColX - topSep, centerColX + topSep)
+            else -> listOf(centerColX - topSep, centerColX, centerColX + topSep)
+        }
+        if (topXs.any { x ->
+                x - maxW * 0.5f < 0f ||
+                    x + maxW * 0.5f > stageW ||
+                    x - topSeatWPx * 0.5f < 0f ||
+                    x + topSeatWPx * 0.5f > stageW
+            }
+        ) continue
+
+        return FramedPerimeterLayout(
+            scale = scale,
+            cardW = cardW,
+            cardH = cardH,
+            topRowY = topRowY,
+            sideRows = sideRows,
+            topXs = topXs,
+            leftColX = leftColX,
+            rightColX = rightColX,
+            centerColX = centerColX,
+        )
+    }
+    return null
+}
+
+private fun tryComputeFramedPerimeterGeometry(
+    stageW: Float,
+    stageH: Float,
+    seatCount: Int,
+    topSeatWPx: Float,
+    topSeatHPx: Float,
+    sideSeatWPx: Float,
+    sideSeatHPx: Float,
+    cardWPx: Float,
+    cardHPx: Float,
+    southPadPx: Float,
+    edgeHandPeekPx: Float,
+    clearancePx: Float,
+): CompactEdgeTableGeometry? {
+    val edgeMargin = 4f
+    val sideEdgeOffset = edgeHandPeekPx + edgeMargin
+    val topEdgeOffset = edgeHandPeekPx + edgeMargin
+    val anglesRad = (0 until seatCount).map {
+        standardSeatAngleDegrees(it, seatCount) * PI / 180.0
+    }
+    val sinVals = anglesRad.map { sin(it).toFloat() }
+    val cosVals = anglesRad.map { cos(it).toFloat() }
+    val topOffsets = (1 until seatCount)
+        .filter { sinVals[it] < -0.68f }
+        .sortedBy { cosVals[it] }
+    val rightOffsets = (1 until seatCount)
+        .filter { sinVals[it] >= -0.68f && cosVals[it] > 0f }
+        .sortedBy { sinVals[it] }
+    val leftOffsets = (1 until seatCount)
+        .filter { sinVals[it] >= -0.68f && cosVals[it] < 0f }
+        .sortedBy { sinVals[it] }
+    val topCount = topOffsets.size
+    val sideCount = rightOffsets.size
+    if (topCount < 1 || sideCount < 1) return null
+    if (leftOffsets.size != sideCount) return null
+    if (topCount + rightOffsets.size + leftOffsets.size != seatCount - 1) return null
+
+    val layout = solveFramedPerimeterLayout(
+        stageW = stageW,
+        stageH = stageH,
+        seatCount = seatCount,
+        topSeatWPx = topSeatWPx,
+        topSeatHPx = topSeatHPx,
+        sideSeatWPx = sideSeatWPx,
+        sideSeatHPx = sideSeatHPx,
+        cardWPx = cardWPx,
+        cardHPx = cardHPx,
+        southPadPx = southPadPx,
+        edgeHandPeekPx = edgeHandPeekPx,
+        clearancePx = clearancePx,
+        topCount = topCount,
+        sideCount = sideCount,
+    ) ?: return null
+
+    val topSeatCenterY = topEdgeOffset + topSeatHPx * 0.5f
+    val sideSeatCenterLeftX = (sideSeatWPx * 0.5f + sideEdgeOffset)
+        .coerceAtLeast(sideSeatWPx * 0.5f + 2f)
+        .coerceAtMost(stageW * 0.30f)
+    val sideSeatCenterRightX = stageW - sideSeatCenterLeftX
+    val topRowY = layout.topRowY
+    val bottomRowY = layout.sideRows.last()
+    val maxW = layout.cardW * 1.05f
+    val maxH = layout.cardH * 1.05f
+
+    fun seatPoint(
+        offset: Int,
+        centerX: Float,
+        centerY: Float,
+        cardX: Float,
+        cardY: Float,
+        isSide: Boolean,
+        plaqueW: Float,
+        plaqueH: Float,
+        handX: Float,
+        handY: Float,
+    ): CompactEdgeSeatPoint {
+        val rad = anglesRad[offset]
+        return CompactEdgeSeatPoint(
+            seatCenterX = centerX,
+            seatCenterY = centerY,
+            handAnchorX = handX,
+            handAnchorY = handY,
+            cardLandingX = cardX,
+            cardLandingY = cardY,
+            cardAngleDeg = 0f,
+            angleRad = rad,
+            isSideSeat = isSide,
+            edgeSide = edgeSideForSeat(rad, isSide),
+            plaqueWidthPx = plaqueW,
+            plaqueHeightPx = plaqueH,
+        )
+    }
+
+    val seatPoints = arrayOfNulls<CompactEdgeSeatPoint>(seatCount)
+    seatPoints[0] = seatPoint(
+        offset = 0,
+        centerX = layout.centerColX,
+        centerY = stageH - 6f,
+        cardX = layout.centerColX,
+        cardY = bottomRowY,
+        isSide = false,
+        plaqueW = topSeatWPx,
+        plaqueH = topSeatHPx,
+        handX = layout.centerColX,
+        handY = stageH - 4f,
+    )
+    topOffsets.forEachIndexed { idx, offset ->
+        val x = layout.topXs[idx]
+        seatPoints[offset] = seatPoint(
+            offset = offset,
+            centerX = x,
+            centerY = topSeatCenterY,
+            cardX = x,
+            cardY = topRowY,
+            isSide = false,
+            plaqueW = topSeatWPx,
+            plaqueH = topSeatHPx,
+            handX = x,
+            handY = edgeHandPeekPx * 0.55f,
+        )
+    }
+    rightOffsets.forEachIndexed { idx, offset ->
+        val y = layout.sideRows[idx]
+        seatPoints[offset] = seatPoint(
+            offset = offset,
+            centerX = sideSeatCenterRightX,
+            centerY = y,
+            cardX = layout.rightColX,
+            cardY = y,
+            isSide = true,
+            plaqueW = sideSeatWPx,
+            plaqueH = sideSeatHPx,
+            handX = stageW - edgeHandPeekPx * 0.55f,
+            handY = y,
+        )
+    }
+    leftOffsets.forEachIndexed { idx, offset ->
+        val y = layout.sideRows[idx]
+        seatPoints[offset] = seatPoint(
+            offset = offset,
+            centerX = sideSeatCenterLeftX,
+            centerY = y,
+            cardX = layout.leftColX,
+            cardY = y,
+            isSide = true,
+            plaqueW = sideSeatWPx,
+            plaqueH = sideSeatHPx,
+            handX = edgeHandPeekPx * 0.55f,
+            handY = y,
+        )
+    }
+    val seats = seatPoints.map { it ?: return null }
+    val minCardLeft = seats.minOf { it.cardLandingX } - maxW * 0.5f
+    val maxCardRight = seats.maxOf { it.cardLandingX } + maxW * 0.5f
+    val minCardTop = seats.minOf { it.cardLandingY } - maxH * 0.5f
+    val maxCardBottom = seats.maxOf { it.cardLandingY } + maxH * 0.5f
+    return CompactEdgeTableGeometry(
+        cx = layout.centerColX,
+        cy = (topRowY + bottomRowY) * 0.5f,
+        ringRx = (maxCardRight - minCardLeft) * 0.5f,
+        ringRy = (maxCardBottom - minCardTop) * 0.5f,
+        seats = seats,
+        fittedCardWPx = layout.cardW,
+        fittedCardHPx = layout.cardH,
+        arenaLeft = minCardLeft,
+        arenaTop = minCardTop,
+        arenaRight = maxCardRight,
+        arenaBottom = maxCardBottom,
+        usesGridFormation = false,
+    )
 }
 
 fun computeCompactEdgeTableGeometry(
@@ -769,6 +1070,22 @@ fun computeCompactEdgeTableGeometry(
     edgeHandPeekPx: Float,
     clearancePx: Float,
 ): CompactEdgeTableGeometry {
+    if (seatCount >= 6) {
+        tryComputeFramedPerimeterGeometry(
+            stageW = stageW,
+            stageH = stageH,
+            seatCount = seatCount,
+            topSeatWPx = topSeatWPx,
+            topSeatHPx = topSeatHPx,
+            sideSeatWPx = sideSeatWPx,
+            sideSeatHPx = sideSeatHPx,
+            cardWPx = cardWPx,
+            cardHPx = cardHPx,
+            southPadPx = southPadPx,
+            edgeHandPeekPx = edgeHandPeekPx,
+            clearancePx = clearancePx,
+        )?.let { return it }
+    }
     val edgeMargin = 4f
     val sideEdgeOffset = edgeHandPeekPx + edgeMargin
     val topEdgeOffset = edgeHandPeekPx + edgeMargin
@@ -790,7 +1107,8 @@ fun computeCompactEdgeTableGeometry(
 
     val isOvalPerimeter = seatCount >= 6
     val ovalTopY = topEdgeOffset + topSeatHPx * 0.5f
-    val ovalBottomY = (stageH - bottomGutter * 0.45f).coerceAtLeast(ovalTopY + cardHPx * 1.4f)
+    val ovalBottomY = (stageH - bottomGutter - sideSeatHPx * 0.5f)
+        .coerceAtLeast(ovalTopY + cardHPx * 1.4f)
     val ovalCenterY = (ovalTopY + ovalBottomY) * 0.5f
     val ovalRy = ((ovalBottomY - ovalTopY) * 0.5f).coerceAtLeast(cardHPx * 0.80f)
     val ovalRx = (stageW * 0.5f - sideSeatWPx * 0.5f - sideEdgeOffset).coerceAtLeast(cardWPx * 1.05f)
@@ -811,7 +1129,8 @@ fun computeCompactEdgeTableGeometry(
         val rad = standardSeatAngleDegrees(offset, seatCount) * PI / 180.0
         val cosA = cos(rad).toFloat()
         val sinA = sin(rad).toFloat()
-        val isSide = offset != 0 && abs(cosA) > (if (isOvalPerimeter) 0.64f else 0.58f)
+        val isTopArcSeat = isOvalPerimeter && offset != 0 && sinA < -0.68f
+        val isSide = offset != 0 && if (isOvalPerimeter) !isTopArcSeat else abs(cosA) > 0.58f
         val edgeSide = edgeSideForSeat(rad, isSide)
         val pW = if (isSide) sideSeatWPx else topSeatWPx
         val pH = if (isSide) sideSeatHPx else topSeatHPx
@@ -831,10 +1150,17 @@ fun computeCompactEdgeTableGeometry(
         }
         val seatCenterY = when {
             offset == 0 -> (stageH - 6f).coerceIn(cy + ringRy * 0.74f, stageH)
-            isOvalPerimeter -> (ovalCenterY + sinA * ovalRy).coerceIn(
-                topEdgeOffset + pH * 0.5f,
-                stageH - bottomGutter - pH * 0.30f,
-            )
+            isOvalPerimeter -> {
+                if (isTopArcSeat) {
+                    // Keep the top arc seats in one crisp horizontal row so the played-card ring
+                    // below them stays centered and each card clearly sits in front of its owner.
+                    topEdgeOffset + pH * 0.5f
+                } else {
+                    val minSeatY = topEdgeOffset + pH * 0.5f
+                    val maxSeatY = (stageH - bottomGutter - pH * 0.5f).coerceAtLeast(minSeatY)
+                    (ovalCenterY + sinA * ovalRy).coerceIn(minSeatY, maxSeatY)
+                }
+            }
             isSide -> (cy + sinA * (ringRy * 0.86f)).coerceIn(
                 topEdgeOffset + pH * 0.5f,
                 stageH - bottomGutter - pH * 0.45f,

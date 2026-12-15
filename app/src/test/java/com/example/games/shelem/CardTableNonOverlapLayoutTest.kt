@@ -152,7 +152,7 @@ class CardTableNonOverlapLayoutTest {
     }
 
     @Test
-    fun tenPlayerPortraitCancellingHeartsProducesLargeReadableCardsInCompassOrder() {
+    fun tenPlayerPortraitCancellingHeartsPlacesReadableCardsInFrontOfEvenlySpacedSeats() {
         val geom = computeCompactEdgeTableGeometry(
             stageW = 400f,
             stageH = 520f,
@@ -168,9 +168,53 @@ class CardTableNonOverlapLayoutTest {
             clearancePx = 6f,
         )
 
-        // Every card should remain generously readable (>= 42dp wide) and strictly upright in grid mode
-        assertTrue("Expected grid formation for 10 players", geom.usesGridFormation)
-        assertTrue("10P cards should stay large & legible (got ${geom.fittedCardWPx})", geom.fittedCardWPx >= 42f)
+        // 10P cards form a radial in-front ring (not a center grid) and stay readable.
+        assertFalse("10P should use the radial in-front ring, not grid", geom.usesGridFormation)
+        assertTrue("10P cards should stay legible (got ${geom.fittedCardWPx})", geom.fittedCardWPx >= 42f)
+        assertFalse(
+            "10P radial cards must never overlap",
+            trickSlotsHaveOverlap(
+                slots = geom.seats.map { TrickCardSlot(it.cardLandingX, it.cardLandingY, it.cardAngleDeg) },
+                cardWPx = geom.fittedCardWPx,
+                cardHPx = geom.fittedCardHPx,
+                minGapPx = 0.5f,
+                maxScale = 1.05f,
+            ),
+        )
+
+        // Full-circle equal-angle seating: seat spacing is uniform around the perimeter.
+        val seatAngles = geom.seats.map { it.angleRad }
+        val deltas = seatAngles.indices.map { idx ->
+            val next = seatAngles[(idx + 1) % seatAngles.size]
+            kotlin.math.abs(
+                kotlin.math.atan2(
+                    kotlin.math.sin(next - seatAngles[idx]),
+                    kotlin.math.cos(next - seatAngles[idx]),
+                ),
+            )
+        }
+        deltas.forEach { delta ->
+            assertTrue(
+                "Seat angular spacing should be even (got ${Math.toDegrees(delta)}°)",
+                abs(Math.toDegrees(delta) - 36.0) < 0.5,
+            )
+        }
+
+        // Each card sits radially inward from its own seat and is nearer that seat than any other.
+        val centerX = (geom.arenaLeft + geom.arenaRight) * 0.5f
+        val centerY = (geom.arenaTop + geom.arenaBottom) * 0.5f
+        geom.seats.forEachIndexed { seat, point ->
+            val cardRadius = kotlin.math.hypot(point.cardLandingX - centerX, point.cardLandingY - centerY)
+            val seatRadius = kotlin.math.hypot(point.seatCenterX - centerX, point.seatCenterY - centerY)
+            assertTrue("Seat $seat card should sit inward of its seat", cardRadius < seatRadius)
+            val nearestSeat = geom.seats.indices.minByOrNull { other ->
+                val otherPoint = geom.seats[other]
+                val dx = otherPoint.seatCenterX - point.cardLandingX
+                val dy = otherPoint.seatCenterY - point.cardLandingY
+                dx * dx + dy * dy
+            }
+            assertTrue("Card for seat $seat should be nearest its own seat, was $nearestSeat", nearestSeat == seat)
+        }
 
         // Viewer (seat 0) sits at bottom-center, Top-Center (seat 5) sits above viewer
         val south = geom.seats[0]

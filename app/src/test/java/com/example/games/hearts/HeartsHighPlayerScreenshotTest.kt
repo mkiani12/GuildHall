@@ -9,9 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,12 +45,15 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Phone-portrait regression coverage for high-player-count (grid) Hearts tables:
- * - every grid-played card carries its owner's name so 6–10P attribution is unambiguous;
+ * Phone-portrait regression coverage for high-player-count Hearts tables:
+ * - 6–10P played cards sit radially/row-aligned directly in front of each owner's seat with no
+ *   name or avatar badges (cards never truncate names);
+ * - every player plaque is evenly distributed around the table perimeter;
  * - a Withheld Kitty appearing/resolving never shifts seats or cards ("drift");
- * - Cancelling Hearts VOID cards keep the dark muted scrim + centered VOID plaque;
+ * - Cancelling Hearts VOID cards keep the darkened scrim + crimson border, with the VOID plaque
+ *   anchored to the bottom inside the card so rank/suit/skin stay readable;
  * - Shelem-only card point pills (+5/+10) never leak into any Hearts surface;
- * - the last-trick dialog mirrors card ownership and cancellation styling.
+ * - the last-trick dialog mirrors in-front-of-owner placement and cancellation styling.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w412dp-h915dp-xhdpi")
@@ -230,38 +230,142 @@ class HeartsHighPlayerScreenshotTest {
         assertTrue("Hearts must never render Shelem card point pills", count == 0)
     }
 
-    private fun assertOwnerBadge(seat: Int, name: String, tagPrefix: String) {
-        val tag = "${tagPrefix}_$seat"
-        composeTestRule
-            .onNode(hasTestTag(tag) and hasAnyDescendant(hasText(name)), useUnmergedTree = true)
-            .assertIsDisplayed()
+    private fun assertNoOwnerBadges() {
+        listOf("hearts_trick_card_owner", "hearts_last_trick_card_owner").forEach { prefix ->
+            (0 until 10).forEach { seat ->
+                val count = composeTestRule
+                    .onAllNodesWithTag("${prefix}_$seat", useUnmergedTree = true)
+                    .fetchSemanticsNodes().size
+                assertTrue(
+                    "Played cards must not render owner name/avatar badge ${prefix}_$seat",
+                    count == 0,
+                )
+            }
+        }
+    }
+
+    private fun centerOf(rect: DpRect): Pair<Float, Float> =
+        (rect.left.value + rect.right.value) * 0.5f to (rect.top.value + rect.bottom.value) * 0.5f
+
+    private fun assertNoPairwiseOverlap(label: String, rects: List<DpRect>) {
+        for (i in rects.indices) {
+            for (j in i + 1 until rects.size) {
+                assertFalse(
+                    "$label: item $i (${rects[i]}) must not overlap item $j (${rects[j]})",
+                    rects[i].overlaps(rects[j]),
+                )
+            }
+        }
+    }
+
+    /**
+     * Each opponent's played card must read as sitting directly in front of that player:
+     * it is nearer the arena center than its plaque and its nearest plaque is its own owner's.
+     */
+    private fun assertCardsSitInFrontOfOwners(
+        arenaTag: String,
+        cardTagPrefix: String,
+        plaqueTagPrefix: String,
+        seatRange: IntRange,
+        hasViewerPlaque: Boolean,
+    ) {
+        val arena = bounds(arenaTag)
+        val (arenaCx, arenaCy) = centerOf(arena)
+        val plaqueCenters = seatRange.associateWith { seat ->
+            centerOf(bounds("${plaqueTagPrefix}_$seat"))
+        }
+        seatRange.forEach { seat ->
+            val card = bounds("${cardTagPrefix}_$seat")
+            val (cardCx, cardCy) = centerOf(card)
+            val (plaqueCx, plaqueCy) = plaqueCenters.getValue(seat)
+
+            val cardRadius = kotlin.math.hypot(cardCx - arenaCx, cardCy - arenaCy)
+            val plaqueRadius = kotlin.math.hypot(plaqueCx - arenaCx, plaqueCy - arenaCy)
+            assertTrue(
+                "Seat $seat card center ($cardCx,$cardCy) should sit inward of its plaque " +
+                    "($plaqueCx,$plaqueCy) relative to arena center ($arenaCx,$arenaCy)",
+                cardRadius < plaqueRadius - 8f,
+            )
+
+            if (hasViewerPlaque) {
+                if (seat == 0) {
+                    // Viewer's card sits directly above/inside the bottom-center viewer plaque.
+                    assertTrue(
+                        "Viewer card should be horizontally centered over viewer plaque " +
+                            "(card=$cardCx, plaque=$plaqueCx)",
+                        kotlin.math.abs(cardCx - plaqueCx) <= 24f,
+                    )
+                    assertTrue(
+                        "Viewer card should sit inward (above) the viewer plaque " +
+                            "(card=$cardCy, plaque=$plaqueCy)",
+                        cardCy < plaqueCy - 8f,
+                    )
+                } else {
+                    val nearestOpponentSeat = plaqueCenters
+                        .filterKeys { it != 0 }
+                        .minByOrNull { (_, pair) ->
+                            val dx = pair.first - cardCx
+                            val dy = pair.second - cardCy
+                            dx * dx + dy * dy
+                        }?.key
+                    assertTrue(
+                        "Opponent card for seat $seat should be nearest to seat $seat plaque, not seat $nearestOpponentSeat",
+                        nearestOpponentSeat == seat,
+                    )
+                }
+            } else if (seat != 0) {
+                val nearestOpponentSeat = plaqueCenters.minByOrNull { (_, pair) ->
+                    val dx = pair.first - cardCx
+                    val dy = pair.second - cardCy
+                    dx * dx + dy * dy
+                }?.key
+                assertTrue(
+                    "Opponent card for seat $seat should be nearest to seat $seat plaque, not seat $nearestOpponentSeat",
+                    nearestOpponentSeat == seat,
+                )
+            }
+        }
+    }
+
+    private fun assertVoidPlaqueBottomInsideCard(cardTag: String, plaqueTag: String) {
+        val card = bounds(cardTag)
+        val plaque = bounds(plaqueTag)
+        assertTrue(
+            "VOID plaque ($plaque) must stay inside card ($card)",
+            plaque.left.value >= card.left.value - 1.5f &&
+                plaque.right.value <= card.right.value + 1.5f &&
+                plaque.top.value >= card.top.value - 1.5f &&
+                plaque.bottom.value <= card.bottom.value + 1.5f,
+        )
+        val cardHeight = card.bottom.value - card.top.value
+        assertTrue(
+            "VOID plaque ($plaque) must sit in the lower part of the card ($card) so rank/skin stay visible",
+            plaque.top.value >= card.top.value + cardHeight * 0.5f,
+        )
     }
 
     @Test
-    fun tenPlayerGridCardsShowOwnerNamesAndVoidCards() {
+    fun tenPlayerPlayedCardsSitInFrontOfOwnersWithoutNameBadges() {
         val (state, trick) = tenPlayerState(withheld = false)
         setWorkspace(state, trick, held = true)
         captureBitmap("10p_held")
 
-        tenNames.forEachIndexed { seat, name ->
-            assertOwnerBadge(seat, name, tagPrefix = "hearts_trick_card_owner")
-        }
+        assertNoOwnerBadges()
         assertNoPointBadges()
         composeTestRule.onNodeWithTag("hearts_cancelled_card_d1_5_d", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("hearts_cancelled_card_d2_5_d", useUnmergedTree = true).assertIsDisplayed()
 
-        // Owner ribbon stays inside its card footprint for all 10 cards.
-        (0 until 10).forEach { seat ->
-            val card = bounds("hearts_trick_card_$seat")
-            val owner = bounds("hearts_trick_card_owner_$seat")
-            assertTrue(
-                "Owner badge for seat $seat ($owner) must stay inside card ($card)",
-                owner.left.value >= card.left.value - 1.5f &&
-                    owner.right.value <= card.right.value + 1.5f &&
-                    owner.top.value >= card.top.value - 1.5f &&
-                    owner.bottom.value <= card.bottom.value + 1.5f,
-            )
-        }
+        val cards = (0 until 10).map { bounds("hearts_trick_card_$it") }
+        assertNoPairwiseOverlap("10P played cards", cards)
+        assertCardsSitInFrontOfOwners(
+            arenaTag = "hearts_round_table_stage",
+            cardTagPrefix = "hearts_trick_card",
+            plaqueTagPrefix = "hearts_seat_plaque",
+            seatRange = 1..9,
+            hasViewerPlaque = false,
+        )
+        assertVoidPlaqueBottomInsideCard("hearts_trick_card_2", "hearts_void_plaque_d1_5_d")
+        assertVoidPlaqueBottomInsideCard("hearts_trick_card_3", "hearts_void_plaque_d2_5_d")
     }
 
     @Test
@@ -347,8 +451,11 @@ class HeartsHighPlayerScreenshotTest {
         val bitmap = captureBitmap("4p_void")
 
         assertNoPointBadges()
+        assertNoOwnerBadges()
         composeTestRule.onNodeWithTag("hearts_cancelled_card_d1_5_d", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("hearts_cancelled_card_d2_5_d", useUnmergedTree = true).assertIsDisplayed()
+        assertVoidPlaqueBottomInsideCard("hearts_trick_card_0", "hearts_void_plaque_d1_5_d")
+        assertVoidPlaqueBottomInsideCard("hearts_trick_card_1", "hearts_void_plaque_d2_5_d")
 
         // The cancelled card face must be visibly darkened versus a normal card face.
         val cancelledBrightness = averageLuminance(bitmap, bounds("hearts_trick_card_0"))
@@ -383,7 +490,7 @@ class HeartsHighPlayerScreenshotTest {
     }
 
     @Test
-    fun lastTrickDialogShowsOwnerNamesInTenPlayerGrid() {
+    fun lastTrickDialogShowsCardsInFrontOfOwnersWithBottomVoidPlaques() {
         val (base, trick) = tenPlayerState(withheld = false)
         setWorkspace(base, trick, held = true)
         composeTestRule.onNodeWithTag("hearts_hud_last_trick_btn", useUnmergedTree = true)
@@ -393,21 +500,23 @@ class HeartsHighPlayerScreenshotTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("hearts_last_trick_dialog", useUnmergedTree = true).assertIsDisplayed()
-        tenNames.forEachIndexed { seat, name ->
-            assertOwnerBadge(seat, name, tagPrefix = "hearts_last_trick_card_owner")
-            val card = bounds("hearts_last_trick_card_$seat")
-            val owner = bounds("hearts_last_trick_card_owner_$seat")
-            assertTrue(
-                "Dialog owner badge for seat $seat ($owner) must stay inside card ($card)",
-                owner.left.value >= card.left.value - 1.5f &&
-                    owner.right.value <= card.right.value + 1.5f &&
-                    owner.top.value >= card.top.value - 1.5f &&
-                    owner.bottom.value <= card.bottom.value + 1.5f,
-            )
-        }
+        assertNoOwnerBadges()
+        val cards = (0 until 10).map { bounds("hearts_last_trick_card_$it") }
+        assertNoPairwiseOverlap("Last Trick dialog cards", cards)
+        assertCardsSitInFrontOfOwners(
+            arenaTag = "hearts_last_trick_table_arena",
+            cardTagPrefix = "hearts_last_trick_card",
+            plaqueTagPrefix = "hearts_last_trick_seat",
+            seatRange = 0..9,
+            hasViewerPlaque = true,
+        )
         assertNoPointBadges()
         composeTestRule
             .onNodeWithTag("hearts_last_trick_cancelled_card_d1_5_d", useUnmergedTree = true)
             .assertIsDisplayed()
+        assertVoidPlaqueBottomInsideCard(
+            "hearts_last_trick_card_2",
+            "hearts_last_trick_void_plaque_d1_5_d",
+        )
     }
 }

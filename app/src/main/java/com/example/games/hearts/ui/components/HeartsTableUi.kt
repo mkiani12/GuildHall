@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -818,7 +817,6 @@ fun HeartsRoundTableStage(
                 val seatPoint = geometry.seats.getOrElse(rel) { geometry.seats.first() }
                 val isCancelled = playOrder in cancelledIndices
                 val isWinnerCard = !isCancelled && trickWinnerSeat == play.seat && heldCompletedTrick != null
-                val ownerName = state.playerAt(play.seat)?.name
                 key("hearts_trick_${displayedTrick?.index}_${play.card.id}") {
                     HeartsThrownTrickCard(
                         play = play,
@@ -840,8 +838,7 @@ fun HeartsRoundTableStage(
                         deckSkin = deckSkin,
                         isPersian = strings.isPersian,
                         compact = isCompact || denseSeats,
-                        ownerName = ownerName,
-                        showOwnerBadge = geometry.usesGridFormation,
+                        voidPlaqueTag = "hearts_void_plaque_${play.card.id}",
                     )
                 }
             }
@@ -1385,8 +1382,7 @@ private fun HeartsThrownTrickCard(
     deckSkin: ShelemDeckSkin,
     isPersian: Boolean,
     compact: Boolean,
-    ownerName: String? = null,
-    showOwnerBadge: Boolean = false,
+    voidPlaqueTag: String = "hearts_void_plaque",
 ) {
     val throwProgress = remember { Animatable(0f) }
     val sweepProgress = remember { Animatable(0f) }
@@ -1471,18 +1467,8 @@ private fun HeartsThrownTrickCard(
                     cardH = cardH,
                     compact = compact,
                     cancelledLabel = cancelledLabel,
+                    plaqueTag = voidPlaqueTag,
                     modifier = Modifier.testTag("hearts_cancelled_card_${play.card.id}"),
-                )
-            }
-            if (showOwnerBadge && !ownerName.isNullOrBlank()) {
-                HeartsCardOwnerBadge(
-                    playerName = ownerName,
-                    cardW = cardW,
-                    compact = compact,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 2.dp)
-                        .testTag("hearts_trick_card_owner_${play.seat}"),
                 )
             }
         }
@@ -1500,6 +1486,7 @@ internal fun HeartsCancelledCardOverlay(
     compact: Boolean,
     cancelledLabel: String,
     modifier: Modifier = Modifier,
+    plaqueTag: String = "hearts_void_plaque",
 ) {
     val reveal = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -1520,24 +1507,27 @@ internal fun HeartsCancelledCardOverlay(
         modifier = modifier
             .size(width = cardW, height = cardH)
             .clip(shape)
-            .background(HeartsPalette.RubyCarpetBase.copy(alpha = 0.44f * progress))
+            .background(HeartsPalette.RubyCarpetBase.copy(alpha = 0.38f * progress))
             .border(
                 width = 1.6.dp,
                 color = HeartsPalette.HeartsBrokenAccent.copy(alpha = progress),
                 shape = shape,
             ),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.BottomCenter,
     ) {
         Surface(
             shape = RoundedCornerShape(6.dp),
             color = HeartsPalette.HeartsBrokenBg.copy(alpha = 0.94f),
             border = BorderStroke(0.9.dp, ShelemPalette.FiligreeGoldBright),
-            modifier = Modifier.graphicsLayer {
-                alpha = progress
-                val s = 0.86f + 0.14f * progress
-                scaleX = s
-                scaleY = s
-            },
+            modifier = Modifier
+                .padding(bottom = if (compact) 2.dp else 3.dp)
+                .testTag(plaqueTag)
+                .graphicsLayer {
+                    alpha = progress
+                    val s = 0.86f + 0.14f * progress
+                    scaleX = s
+                    scaleY = s
+                },
         ) {
             Text(
                 text = cancelledLabel,
@@ -1550,51 +1540,6 @@ internal fun HeartsCancelledCardOverlay(
                 maxLines = 1,
             )
         }
-    }
-}
-
-/**
- * Compact player-name ribbon attached to played cards in grid formations (6–10 players) so it is
- * always obvious which seat threw which card, even when ten cards fan out across the carpet.
- */
-@Composable
-internal fun HeartsCardOwnerBadge(
-    playerName: String,
-    cardW: Dp,
-    compact: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val fontSize = when {
-        cardW < 40.dp -> 5.5.sp
-        cardW < 46.dp -> 6.sp
-        compact -> 6.5.sp
-        else -> 7.5.sp
-    }
-    val lineHeight = when {
-        cardW < 40.dp -> 6.5.sp
-        cardW < 46.dp -> 7.sp
-        compact -> 7.5.sp
-        else -> 8.5.sp
-    }
-    Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = HeartsPalette.HudPillDark.copy(alpha = 0.92f),
-        border = BorderStroke(0.65.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.78f)),
-        modifier = modifier.widthIn(max = (cardW - 4.dp).coerceAtLeast(18.dp)),
-    ) {
-        Text(
-            text = playerName,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = fontSize,
-                lineHeight = lineHeight,
-                fontWeight = FontWeight.ExtraBold,
-            ),
-            color = IvoryCardSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp),
-        )
     }
 }
 
