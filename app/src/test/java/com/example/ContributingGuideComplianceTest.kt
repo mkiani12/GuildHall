@@ -564,7 +564,7 @@ class ContributingGuideComplianceTest {
         }
 
         val hudFiles = listOf(
-            "app/src/main/java/com/example/games/chinatown/ui/screens/MatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/chinatown/ui/components/ChinatownLandscapeTopHud.kt",
             "app/src/main/java/com/example/games/risk/ui/components/RiskCommandPanels.kt",
             "app/src/main/java/com/example/games/mars/ui/components/MarsTelemetryHud.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/components/DowHudAndCommandDeck.kt",
