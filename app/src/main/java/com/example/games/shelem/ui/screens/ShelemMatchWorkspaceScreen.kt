@@ -464,11 +464,22 @@ fun ShelemMatchWorkspaceScreen(
                     .weight(1f)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
-                // Static, state-invariant insets derived ONLY from viewport height so the round table
+                // Static, state-invariant insets derived ONLY from the viewport so the round table
                 // stage never stretches, shrinks, or shifts across Bidding, Widow Bury, Solo Trump,
                 // two-row/one-row hands, raised cards, or zero cards left.
-                val compactHeight = maxHeight < 620.dp
-                val staticTopInset = if (compactHeight) 74.dp else 88.dp
+                // The Playing ribbon (score row + live tug bar + verdict plaque) reaches ~177dp
+                // on the narrowest phone, with five-player tables tallest because of the extra
+                // team-mode line and four-player tables ~166dp. Three-player tables only get a
+                // single threshold lane and no double penalty, so their tallest ribbon is ~149dp;
+                // using the 4P/5P inset there leaves a visibly empty band above the table.
+                // Reserve that height so the 4P North plaque and the 5P upper seats / thrown
+                // cards never sit behind the ribbon. Landscape keeps the old compact inset
+                // because vertical space is already tight there.
+                val portraitTopInset = when (state.rules.playerCount) {
+                    ShelemPlayerCount.THREE -> 160.dp
+                    else -> 186.dp
+                }
+                val staticTopInset = if (maxWidth > maxHeight) 74.dp else portraitTopInset
                 val staticBottomInset = (maxHeight * 0.35f).coerceIn(192.dp, 274.dp)
 
                 // 1. Static Round Persian Carpet Table Stage (NEVER resizes on state or card-count changes)

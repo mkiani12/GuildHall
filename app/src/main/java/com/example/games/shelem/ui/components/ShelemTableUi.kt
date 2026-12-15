@@ -86,9 +86,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -760,6 +764,10 @@ private data class ShelemPlacedThreshold(
  * start because the bar is re-keyed per round and the animation is a plain
  * `tween` that Compose scales with the platform animator duration scale.
  *
+ * The declarer's banked widow ghost stacks beyond the solid fill (from
+ * [viewerGhostPoints]'s animated solid edge outwards) so hidden points visibly
+ * bridge the gap to the bid line instead of hiding underneath the fill.
+ *
  * Threshold marker x-fraction (0 = track start, 1 = track end):
  *
  *     fraction = 0.5 ± 0.5 * (value / totalPoints)
@@ -810,14 +818,13 @@ private fun ShelemLiveTugBar(
         label = "shelem_tug_viewer_ghost",
     )
 
-    val barHeight = 13.dp
-    // Two label lanes sit cleanly under the brass track; the contract status pill
-    // keeps its own dedicated bottom slot so it never collides with a threshold pill.
+    val barHeight = 16.dp
     val trackGap = 5.dp
-    val labelLaneHeight = 17.dp
-    val statusSlotHeight = if (contractSecured || contractBroken) 22.dp else 0.dp
-    val widgetHeight = barHeight + trackGap + labelLaneHeight * 2 + statusSlotHeight
+    val labelLaneHeight = 18.dp
     val markerHitWidth = 46.dp
+    val statusGap = 3.dp
+    val statusHeight = 20.dp
+    val trackShape = RoundedCornerShape(999.dp)
     val haptics = rememberBoardHaptics()
 
     val contractLive = bid > 0
@@ -874,11 +881,11 @@ private fun ShelemLiveTugBar(
             )
         }
     }
+    val statusPresent = contractSecured || contractBroken
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(widgetHeight)
             .testTag("shelem_live_tug_bar"),
     ) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -908,344 +915,648 @@ private fun ShelemLiveTugBar(
                 ShelemPlacedThreshold(marker, x, lane.coerceAtMost(1))
             }
         }
-
-        // Unmistakable gilded status pill when contract is secured or broken.
-        if (contractSecured || contractBroken) {
-            val badgeAccent = if (contractSecured) ShelemPalette.PartnerEmerald else ShelemPalette.DoubleNegDanger
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = badgeAccent.copy(alpha = 0.22f),
-                border = BorderStroke(0.9.dp, badgeAccent.copy(alpha = 0.9f)),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .testTag("shelem_tug_contract_state"),
-            ) {
-                Text(
-                    text = if (contractSecured) {
-                        if (strings.isPersian) "تعهد تأمین شد ✓" else "Contract secured ✓"
-                    } else {
-                        if (strings.isPersian) "تعهد شکست ✕" else "Contract broken ✕"
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                    ),
-                    color = if (contractSecured) ShelemPalette.PartnerEmerald else IvoryCardSurface,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                )
-            }
+        // Reserve only the label lanes and status slot actually in use so a
+        // single-line or label-free hand never carries a dead band inside the frame.
+        val laneCount = (placements.maxOfOrNull { it.lane } ?: -1) + 1
+        val labelBlockHeight = if (laneCount > 0) {
+            trackGap + labelLaneHeight * laneCount
+        } else {
+            0.dp
         }
+        val statusBlockHeight = if (statusPresent) statusGap + statusHeight else 0.dp
+        val widgetHeight = barHeight + labelBlockHeight + statusBlockHeight
 
-        // Recessed brass-rimmed trough, jewel gradient fills, and central gold zero pin.
-        val trackShape = RoundedCornerShape(999.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(barHeight)
-                .clip(trackShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            ShelemPalette.RoyalCarpetBase.copy(alpha = 0.96f),
-                            ShelemPalette.HudPillDark,
-                        ),
-                    ),
-                )
-                .drawBehind {
-                    // Subtle etched 50%-of-half calibration hairlines on each side
-                    val quarterYTop = size.height * 0.22f
-                    val quarterYBot = size.height * 0.78f
-                    val tickStroke = 0.9.dp.toPx()
-                    val tickColor = ShelemPalette.FiligreeGold.copy(alpha = 0.20f)
-                    drawLine(
-                        color = tickColor,
-                        start = Offset(size.width * 0.25f, quarterYTop),
-                        end = Offset(size.width * 0.25f, quarterYBot),
-                        strokeWidth = tickStroke,
-                    )
-                    drawLine(
-                        color = tickColor,
-                        start = Offset(size.width * 0.75f, quarterYTop),
-                        end = Offset(size.width * 0.75f, quarterYBot),
-                        strokeWidth = tickStroke,
-                    )
-                }
-                .border(
-                    width = 1.dp,
-                    brush = Brush.horizontalGradient(
-                        listOf(
-                            ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.65f),
-                            ShelemPalette.FiligreeGoldBright.copy(alpha = 0.95f),
-                            ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.65f),
-                        ),
-                    ),
-                    shape = trackShape,
-                ),
+                .height(widgetHeight),
         ) {
-            // Opponent half: grows leftwards from center.
+            // Carved trough: obsidian-amethyst recess, etched brass calibration
+            // scale, and a gilded bezel that stays legible on every alert tint.
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.5f)
-                    .testTag("shelem_live_tug_opponent_fill")
-                    .semantics {
-                        progressBarRangeInfo = ProgressBarRangeInfo(opponentFill, 0f..1f)
-                    },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = opponentFill
-                            alpha = if (opponentFill > 0.001f) 1f else 0f
-                            transformOrigin = TransformOrigin(1f, 0.5f)
-                        }
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    opponentColor,
-                                    opponentColor.copy(alpha = 0.74f),
-                                ),
-                            ),
-                        ),
-                )
-            }
-
-            // Banked widow ghost segment: translucent band with crisp diagonal hatch lines.
-            if (viewerGhostFill > 0.001f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .fillMaxWidth(0.5f)
-                        .testTag("shelem_live_tug_viewer_ghost")
-                        .semantics {
-                            progressBarRangeInfo = ProgressBarRangeInfo(viewerGhostFill, 0f..1f)
-                        },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = viewerGhostFill
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                            }
-                            .background(viewerColor.copy(alpha = 0.24f))
-                            .drawBehind {
-                                val step = 6.dp.toPx()
-                                var x = -size.height
-                                while (x < size.width + size.height) {
-                                    drawLine(
-                                        color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.34f),
-                                        start = Offset(x, size.height),
-                                        end = Offset(x + size.height, 0f),
-                                        strokeWidth = 0.85.dp.toPx(),
-                                    )
-                                    x += step
-                                }
-                            },
-                    )
-                }
-            }
-
-            // Viewer half: grows rightwards from center with luminous jewel gradient.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.5f)
-                    .testTag("shelem_live_tug_viewer_fill")
-                    .semantics {
-                        progressBarRangeInfo = ProgressBarRangeInfo(viewerFill, 0f..1f)
-                    },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = viewerFill
-                            alpha = if (viewerFill > 0.001f) 1f else 0f
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                        }
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    viewerColor.copy(alpha = 0.78f),
-                                    viewerColor,
-                                ),
-                            ),
-                        ),
-                )
-            }
-
-            // Top specular glass highlight along the brass channel
-            Box(
-                modifier = Modifier
+                    .align(Alignment.TopStart)
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .align(Alignment.TopCenter)
+                    .height(barHeight)
+                    .clip(trackShape)
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.22f),
-                                Color.Transparent,
+                                ShelemPalette.RoyalCarpetVignette,
+                                ShelemPalette.WalnutRailDark,
+                                ShelemPalette.HudPillDark,
                             ),
                         ),
+                    )
+                    .drawBehind {
+                        // Deep-set top shadow gives the channel real depth.
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.58f), Color.Transparent),
+                                endY = size.height * 0.62f,
+                            ),
+                        )
+                        // Warm brass bounce along the lower lip.
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, ShelemPalette.FiligreeGoldBright.copy(alpha = 0.16f)),
+                                startY = size.height * 0.55f,
+                                endY = size.height,
+                            ),
+                        )
+                        // Engraved calibration scale: quarter marks of each half
+                        // plus faint subdivisions, like a brass balance beam.
+                        val minorColor = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.16f)
+                        val majorColor = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.32f)
+                        val stroke = 0.75.dp.toPx()
+                        for (i in 1 until 16) {
+                            if (i % 4 == 0) continue
+                            val x = size.width * i / 16f
+                            val half = if (i % 2 == 0) 0.20f else 0.12f
+                            drawLine(
+                                color = minorColor,
+                                start = Offset(x, size.height * (0.5f - half)),
+                                end = Offset(x, size.height * (0.5f + half)),
+                                strokeWidth = stroke,
+                            )
+                        }
+                        for (i in listOf(4, 12)) {
+                            val x = size.width * i / 16f
+                            drawLine(
+                                color = majorColor,
+                                start = Offset(x, size.height * 0.15f),
+                                end = Offset(x, size.height * 0.85f),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        }
+                    }
+                    .border(
+                        width = 1.15.dp,
+                        brush = Brush.horizontalGradient(
+                            listOf(
+                                ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.75f),
+                                ShelemPalette.FiligreeGoldBright.copy(alpha = 0.98f),
+                                ShelemPalette.FiligreeGold.copy(alpha = 0.90f),
+                                ShelemPalette.FiligreeGoldBright.copy(alpha = 0.98f),
+                                ShelemPalette.FiligreeGoldMuted.copy(alpha = 0.75f),
+                            ),
+                        ),
+                        shape = trackShape,
                     ),
-            )
-
-            // Exact zero center brass pin framed with crisp dark hairlines for contrast
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .width(4.5.dp)
-                    .fillMaxHeight()
-                    .background(ShelemPalette.HudPillDark.copy(alpha = 0.75f)),
-                contentAlignment = Alignment.Center,
             ) {
+                // Opponent half: grows leftwards from centre.
+                ShelemTugOpponentFill(
+                    fill = opponentFill,
+                    color = opponentColor,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.5f),
+                )
+
+                // Viewer half: grows rightwards from centre.
+                ShelemTugViewerFill(
+                    fill = viewerFill,
+                    color = viewerColor,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.5f),
+                )
+
+                // Banked widow ghost stacked outwards from the solid fill edge.
+                if (viewerGhostFill > 0.001f) {
+                    ShelemTugViewerGhost(
+                        solidFill = viewerFill,
+                        ghostFill = viewerGhostFill,
+                        color = viewerColor,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.5f),
+                    )
+                }
+
+                // Inner lip shadow turns the flat track into a recessed channel.
                 Box(
                     modifier = Modifier
-                        .width(2.5.dp)
-                        .fillMaxHeight()
-                        .background(ShelemPalette.FiligreeGoldBright)
-                        .testTag("shelem_live_tug_zero_marker"),
+                        .matchParentSize()
+                        .drawBehind {
+                            drawRoundRect(
+                                color = Color.Black.copy(alpha = 0.42f),
+                                topLeft = Offset(1.2.dp.toPx(), 1.2.dp.toPx()),
+                                size = Size(
+                                    size.width - 2.4.dp.toPx(),
+                                    size.height - 2.4.dp.toPx(),
+                                ),
+                                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                                style = Stroke(width = 0.9.dp.toPx()),
+                            )
+                        },
                 )
-            }
-        }
 
-        // Precision diamond milestone ticks, danger-zone tint, leading-edge tips, and pill stems.
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val halfW = size.width * 0.5f
-            // Crisp bright tip glints on the active fill edges
-            if (opponentFill > 0.01f) {
-                val tipX = (halfW - halfW * opponentFill).coerceIn(2f, halfW - 2f)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.75f),
-                    start = Offset(tipX, 1.5.dp.toPx()),
-                    end = Offset(tipX, barHeightPx - 1.5.dp.toPx()),
-                    strokeWidth = 1.4.dp.toPx(),
-                )
-            }
-            if (viewerFill > 0.01f) {
-                val tipX = (halfW + halfW * viewerFill).coerceIn(halfW + 2f, size.width - 2f)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.75f),
-                    start = Offset(tipX, 1.5.dp.toPx()),
-                    end = Offset(tipX, barHeightPx - 1.5.dp.toPx()),
-                    strokeWidth = 1.4.dp.toPx(),
+                // Top specular glass highlight along the brass channel.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.20f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
                 )
             }
 
-            val breakX = placements.firstOrNull {
-                it.marker.tag == "shelem_threshold_break"
-            }?.xPx
-            val doubleX = placements.firstOrNull {
-                it.marker.tag == "shelem_threshold_double"
-            }?.xPx
-            if (breakX != null && doubleX != null) {
-                val left = minOf(breakX, doubleX)
-                val right = maxOf(breakX, doubleX)
-                if (right - left > 0.5f) {
-                    drawRoundRect(
-                        color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.26f),
-                        topLeft = Offset(left, 0f),
-                        size = Size(right - left, barHeightPx),
-                        cornerRadius = CornerRadius(barHeightPx / 2f),
+            // Central fulcrum medallion. The gold lozenge reads as the zero
+            // pivot of a balance beam rather than a plain divider line.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-2).dp)
+                    .width(14.dp)
+                    .height(barHeight + 4.dp)
+                    .testTag("shelem_live_tug_zero_marker"),
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    // Fine gold seam through the trough.
+                    drawLine(
+                        color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.55f),
+                        start = Offset(cx, 2.dp.toPx()),
+                        end = Offset(cx, size.height - 2.dp.toPx()),
+                        strokeWidth = 0.9.dp.toPx(),
+                    )
+                    val halfW = size.width * 0.30f
+                    val halfH = size.height * 0.42f
+                    val casing = Path().apply {
+                        moveTo(cx, cy - halfH)
+                        lineTo(cx + halfW, cy)
+                        lineTo(cx, cy + halfH)
+                        lineTo(cx - halfW, cy)
+                        close()
+                    }
+                    drawPath(casing, color = ShelemPalette.HudPillDark.copy(alpha = 0.98f))
+                    drawPath(
+                        casing,
+                        color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.95f),
+                        style = Stroke(width = 1.1.dp.toPx()),
+                    )
+                    val bead = Path().apply {
+                        moveTo(cx, cy - halfH * 0.52f)
+                        lineTo(cx + halfW * 0.52f, cy)
+                        lineTo(cx, cy + halfH * 0.52f)
+                        lineTo(cx - halfW * 0.52f, cy)
+                        close()
+                    }
+                    drawPath(bead, color = ShelemPalette.FiligreeGoldBright)
+                    drawCircle(
+                        color = ShelemPalette.CardIvoryTop.copy(alpha = 0.92f),
+                        radius = 1.dp.toPx(),
+                        center = Offset(cx - 0.35.dp.toPx(), cy - 0.75.dp.toPx()),
                     )
                 }
             }
-            placements.forEach { placed ->
-                val marker = placed.marker
-                val x = placed.xPx
-                val pillTopY = barHeightPx + trackGapPx + labelLaneHeightPx * placed.lane
-                // Delicate stem tying the threshold tick on the track straight to its callout pill
-                drawLine(
-                    color = marker.color.copy(alpha = 0.55f),
-                    start = Offset(x, barHeightPx),
-                    end = Offset(x, pillTopY),
-                    strokeWidth = 1.dp.toPx(),
-                )
-                drawLine(
-                    color = marker.color.copy(alpha = 0.96f),
-                    start = Offset(x, 0f),
-                    end = Offset(x, barHeightPx),
-                    strokeWidth = 1.6.dp.toPx(),
-                )
-                // Miniature brass-style diamond jewel sitting at the center of the tick
-                val d = 2.9.dp.toPx()
-                val cy = barHeightPx * 0.5f
-                val diamond = Path().apply {
-                    moveTo(x, cy - d)
-                    lineTo(x + d * 0.85f, cy)
-                    lineTo(x, cy + d)
-                    lineTo(x - d * 0.85f, cy)
-                    close()
-                }
-                drawPath(diamond, color = marker.color)
-                drawPath(diamond, color = ShelemPalette.HudPillDark.copy(alpha = 0.78f), style = Stroke(width = 0.75.dp.toPx()))
-            }
-        }
 
-        // Clean pill-framed threshold callouts (tappable for explanation popover)
-        placements.forEach { placed ->
-            val marker = placed.marker
-            val reached = (if (marker.onViewerSide) viewerPoints else opponentPoints) >= marker.value
-            val leftPx = (placed.xPx - markerHitWidthPx / 2f)
-                .coerceIn(0f, (widthPx - markerHitWidthPx).coerceAtLeast(0f))
-            val topPx = barHeightPx + trackGapPx + labelLaneHeightPx * placed.lane
-            key(marker.tag) {
-                var expanded by remember { mutableStateOf(false) }
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
-                        .width(markerHitWidth)
-                        .height(labelLaneHeight)
-                        .clickable {
-                            haptics.cardTap()
-                            expanded = !expanded
+            // Precision pin overlay: danger-zone hatch, crash stems, gemmed
+            // threshold pins, and the tether down to each callout badge.
+            if (placements.isNotEmpty()) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val breakX = placements.firstOrNull {
+                        it.marker.tag == "shelem_threshold_break"
+                    }?.xPx
+                    val doubleX = placements.firstOrNull {
+                        it.marker.tag == "shelem_threshold_double"
+                    }?.xPx
+                    if (breakX != null && doubleX != null) {
+                        val left = minOf(breakX, doubleX)
+                        val right = maxOf(breakX, doubleX)
+                        if (right - left > 0.5f) {
+                            val radius = CornerRadius(barHeightPx / 2f, barHeightPx / 2f)
+                            drawRoundRect(
+                                color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.22f),
+                                topLeft = Offset(left, 0f),
+                                size = Size(right - left, barHeightPx),
+                                cornerRadius = radius,
+                            )
+                            clipRect(
+                                left = left + 1f,
+                                top = 0f,
+                                right = right - 1f,
+                                bottom = barHeightPx,
+                            ) {
+                                val step = 6.5.dp.toPx()
+                                var x = left - barHeightPx
+                                while (x < right) {
+                                    drawLine(
+                                        color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.42f),
+                                        start = Offset(x, barHeightPx),
+                                        end = Offset(x + barHeightPx, 0f),
+                                        strokeWidth = 0.9.dp.toPx(),
+                                    )
+                                    x += step
+                                }
+                            }
+                            drawLine(
+                                color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.72f),
+                                start = Offset(left, 0f),
+                                end = Offset(left, barHeightPx),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                            drawLine(
+                                color = ShelemPalette.DoubleNegDanger.copy(alpha = 0.72f),
+                                start = Offset(right, 0f),
+                                end = Offset(right, barHeightPx),
+                                strokeWidth = 1.dp.toPx(),
+                            )
                         }
-                        .testTag(marker.tag),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (reached) {
-                            marker.color.copy(alpha = 0.26f)
-                        } else {
-                            ShelemPalette.HudPillDark.copy(alpha = 0.90f)
-                        },
-                        border = BorderStroke(
-                            width = if (reached) 1.dp else 0.75.dp,
-                            color = marker.color.copy(alpha = if (reached) 0.98f else 0.7f),
-                        ),
-                    ) {
-                        Text(
-                            text = marker.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
-                                lineHeight = 11.sp,
-                                fontWeight = FontWeight.Black,
-                            ),
-                            color = if (reached) IvoryCardSurface else marker.color,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                    }
+                    placements.forEach { placed ->
+                        val marker = placed.marker
+                        val x = placed.xPx
+                        val pillTopY = barHeightPx + trackGapPx + labelLaneHeightPx * placed.lane
+                        // Delicate stem tying the threshold pin on the track to its callout.
+                        drawLine(
+                            color = marker.color.copy(alpha = 0.60f),
+                            start = Offset(x, barHeightPx),
+                            end = Offset(x, pillTopY),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                        // Dark casing keeps the pin crisp over bright fills.
+                        drawLine(
+                            color = ShelemPalette.HudPillDark.copy(alpha = 0.82f),
+                            start = Offset(x, 0f),
+                            end = Offset(x, barHeightPx),
+                            strokeWidth = 3.4.dp.toPx(),
+                        )
+                        drawLine(
+                            color = marker.color.copy(alpha = 0.98f),
+                            start = Offset(x, 0f),
+                            end = Offset(x, barHeightPx),
+                            strokeWidth = 1.6.dp.toPx(),
+                        )
+                        // Gemmed diamond jewel at the pin centre.
+                        val d = 3.2.dp.toPx()
+                        val cy = barHeightPx * 0.5f
+                        fun diamond(scale: Float) = Path().apply {
+                            moveTo(x, cy - d * scale)
+                            lineTo(x + d * scale * 0.8f, cy)
+                            lineTo(x, cy + d * scale)
+                            lineTo(x - d * scale * 0.8f, cy)
+                            close()
+                        }
+                        drawPath(diamond(1.30f), color = ShelemPalette.HudPillDark.copy(alpha = 0.94f))
+                        drawPath(diamond(1f), color = marker.color)
+                        drawPath(
+                            diamond(1f),
+                            color = ShelemPalette.HudPillDark.copy(alpha = 0.62f),
+                            style = Stroke(width = 0.7.dp.toPx()),
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.76f),
+                            radius = 0.75.dp.toPx(),
+                            center = Offset(x - 0.75.dp.toPx(), cy - 1.05.dp.toPx()),
                         )
                     }
-                    if (expanded) {
-                        ShelemThresholdPopover(
-                            title = marker.title,
-                            body = marker.body,
-                            strings = strings,
-                            testTag = marker.tag,
-                            onDismiss = { expanded = false },
+                }
+            }
+
+            // Clean pill-framed threshold callouts (tappable for explanation popover).
+            placements.forEach { placed ->
+                val marker = placed.marker
+                val reached = (if (marker.onViewerSide) viewerPoints else opponentPoints) >= marker.value
+                val leftPx = (placed.xPx - markerHitWidthPx / 2f)
+                    .coerceIn(0f, (widthPx - markerHitWidthPx).coerceAtLeast(0f))
+                val topPx = barHeightPx + trackGapPx + labelLaneHeightPx * placed.lane
+                key(marker.tag) {
+                    ShelemTugThresholdBadge(
+                        marker = marker,
+                        reached = reached,
+                        strings = strings,
+                        modifier = Modifier
+                            .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
+                            .width(markerHitWidth)
+                            .height(labelLaneHeight),
+                    )
+                }
+            }
+
+            // Engraved verdict plaque when contract is secured or broken.
+            if (statusPresent) {
+                val badgeAccent = if (contractSecured) ShelemPalette.PartnerEmerald else ShelemPalette.DoubleNegDanger
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = badgeAccent.copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.95f)),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .testTag("shelem_tug_contract_state"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .background(badgeAccent, CircleShape),
+                        )
+                        Text(
+                            text = if (contractSecured) {
+                                if (strings.isPersian) "تعهد تأمین شد ✓" else "Contract secured ✓"
+                            } else {
+                                if (strings.isPersian) "تعهد شکست ✕" else "Contract broken ✕"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                            color = if (contractSecured) ShelemPalette.PartnerEmerald else IvoryCardSurface,
                         )
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Opponent half of the tug-of-war. Grows leftwards from the centre; draws the
+ * glossy jewel fill, luminous leading edge, and exposes its live fraction via
+ * [ProgressBarRangeInfo].
+ */
+@Composable
+private fun ShelemTugOpponentFill(
+    fill: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .testTag("shelem_live_tug_opponent_fill")
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(fill, 0f..1f)
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val fraction = fill.coerceIn(0f, 1f)
+            if (fraction <= 0.001f) return@Canvas
+            val startX = size.width * (1f - fraction)
+            val fillWidth = size.width - startX
+            val bright = lerp(color, Color.White, 0.34f)
+            val deep = lerp(color, Color.Black, 0.12f)
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(bright, color, deep.copy(alpha = 0.90f)),
+                    startX = startX,
+                    endX = size.width,
+                ),
+                topLeft = Offset(startX, 0f),
+                size = Size(fillWidth, size.height),
+            )
+            drawShelemTugFillGloss(left = startX, width = fillWidth, height = size.height)
+            // Luminous leading edge at the outer (left) tip.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        lerp(color, Color.White, 0.55f).copy(alpha = 0.62f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(startX, size.height * 0.5f),
+                    radius = size.height * 1.15f,
+                ),
+                radius = size.height * 1.15f,
+                center = Offset(startX, size.height * 0.5f),
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.86f),
+                start = Offset(startX, 1.6.dp.toPx()),
+                end = Offset(startX, size.height - 1.6.dp.toPx()),
+                strokeWidth = 1.5.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/**
+ * Viewer half of the tug-of-war. Grows rightwards from the centre with the
+ * mirror-image gloss and leading edge.
+ */
+@Composable
+private fun ShelemTugViewerFill(
+    fill: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .testTag("shelem_live_tug_viewer_fill")
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(fill, 0f..1f)
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val fraction = fill.coerceIn(0f, 1f)
+            if (fraction <= 0.001f) return@Canvas
+            val fillWidth = size.width * fraction
+            val bright = lerp(color, Color.White, 0.34f)
+            val deep = lerp(color, Color.Black, 0.12f)
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(deep.copy(alpha = 0.90f), color, bright),
+                    startX = 0f,
+                    endX = fillWidth,
+                ),
+                topLeft = Offset.Zero,
+                size = Size(fillWidth, size.height),
+            )
+            drawShelemTugFillGloss(left = 0f, width = fillWidth, height = size.height)
+            // Luminous leading edge at the outer (right) tip.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        lerp(color, Color.White, 0.55f).copy(alpha = 0.62f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(fillWidth, size.height * 0.5f),
+                    radius = size.height * 1.15f,
+                ),
+                radius = size.height * 1.15f,
+                center = Offset(fillWidth, size.height * 0.5f),
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.86f),
+                start = Offset(fillWidth, 1.6.dp.toPx()),
+                end = Offset(fillWidth, size.height - 1.6.dp.toPx()),
+                strokeWidth = 1.5.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/**
+ * Banked, still-hidden points stacked beyond the viewer's solid fill. Rendered
+ * as a translucent hatched band whose dashed leading boundary shows how far
+ * the declarer's buried widow reaches toward the bid line.
+ */
+@Composable
+private fun ShelemTugViewerGhost(
+    solidFill: Float,
+    ghostFill: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .testTag("shelem_live_tug_viewer_ghost")
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(ghostFill, 0f..1f)
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val solid = solidFill.coerceIn(0f, 1f)
+            val ghost = ghostFill.coerceIn(0f, 1f)
+            val startX = size.width * solid
+            val endX = size.width * (solid + ghost).coerceAtMost(1f)
+            val bandWidth = endX - startX
+            if (bandWidth <= 0.5f) return@Canvas
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        color.copy(alpha = 0.22f),
+                        ShelemPalette.FiligreeGoldBright.copy(alpha = 0.26f),
+                    ),
+                    startX = startX,
+                    endX = endX,
+                ),
+                topLeft = Offset(startX, 0f),
+                size = Size(bandWidth, size.height),
+            )
+            clipRect(left = startX, top = 0f, right = endX, bottom = size.height) {
+                val step = 5.5.dp.toPx()
+                var x = startX - size.height
+                while (x < endX) {
+                    drawLine(
+                        color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.50f),
+                        start = Offset(x, size.height),
+                        end = Offset(x + size.height, 0f),
+                        strokeWidth = 0.95.dp.toPx(),
+                    )
+                    x += step
+                }
+                drawLine(
+                    color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.95f),
+                    start = Offset(endX, 1.4.dp.toPx()),
+                    end = Offset(endX, size.height - 1.4.dp.toPx()),
+                    strokeWidth = 1.3.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(3.2.dp.toPx(), 2.2.dp.toPx()),
+                    ),
+                )
+            }
+            drawLine(
+                color = ShelemPalette.FiligreeGoldBright.copy(alpha = 0.55f),
+                start = Offset(startX, 0.8.dp.toPx()),
+                end = Offset(endX, 0.8.dp.toPx()),
+                strokeWidth = 0.9.dp.toPx(),
+            )
+        }
+    }
+}
+
+/**
+ * Tappable numeric badge hanging below a threshold pin. Opening it reveals the
+ * explanatory [ShelemThresholdPopover].
+ */
+@Composable
+private fun ShelemTugThresholdBadge(
+    marker: ShelemTugThreshold,
+    reached: Boolean,
+    strings: ShelemStringBundle,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberBoardHaptics()
+    var expanded by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .clickable {
+                haptics.cardTap()
+                expanded = !expanded
+            }
+            .testTag(marker.tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (reached) {
+                marker.color.copy(alpha = 0.30f)
+            } else {
+                ShelemPalette.HudPillDark.copy(alpha = 0.94f)
+            },
+            border = BorderStroke(
+                width = if (reached) 1.15.dp else 0.85.dp,
+                color = marker.color.copy(alpha = if (reached) 1f else 0.78f),
+            ),
+            shadowElevation = 1.5.dp,
+        ) {
+            Text(
+                text = marker.label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.2.sp,
+                ),
+                color = if (reached) IvoryCardSurface else marker.color,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        if (expanded) {
+            ShelemThresholdPopover(
+                title = marker.title,
+                body = marker.body,
+                strings = strings,
+                testTag = marker.tag,
+                onDismiss = { expanded = false },
+            )
+        }
+    }
+}
+
+/**
+ * Vertical gloss shared by both fills: a bright specular shoulder, a clear
+ * middle so the jewel hue reads, and a darkened lower bevel.
+ */
+private fun DrawScope.drawShelemTugFillGloss(
+    left: Float,
+    width: Float,
+    height: Float,
+) {
+    if (width <= 0f) return
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.38f),
+            0.30f to Color.White.copy(alpha = 0.08f),
+            0.56f to Color.Transparent,
+            1f to Color.Black.copy(alpha = 0.22f),
+            startY = 0f,
+            endY = height,
+        ),
+        topLeft = Offset(left, 0f),
+        size = Size(width, height),
+    )
 }
 
 /**
