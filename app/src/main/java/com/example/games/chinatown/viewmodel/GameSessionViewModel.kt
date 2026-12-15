@@ -5286,7 +5286,6 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (lotId !in player.dealtLotIds) return
         val quota = ChinatownEngine.quotaFor(state.players.size, state.year)
         val maxKeep = minOf(quota.keepLots, player.dealtLotIds.size)
-        val blockId = ChinatownBoardLayout.lotById[lotId]?.blockId
 
         _uiState.update { current ->
             val next = current.selectedKeepLots.toMutableSet()
@@ -5300,7 +5299,6 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             current.copy(
                 selectedKeepLots = next,
                 inspectedLotId = lotId,
-                focusedBlockId = blockId ?: current.focusedBlockId,
             )
         }
     }
