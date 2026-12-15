@@ -72,6 +72,7 @@ fun PlayingCardLobbyDeckShowcase(
     animationKey: Any,
     modifier: Modifier = Modifier,
     testTag: String = "lobby_card_deck_showcase",
+    showPointValues: Boolean = true,
 ) {
     val fanProgress = remember { Animatable(0f) }
     LaunchedEffect(animationKey) {
@@ -143,6 +144,7 @@ fun PlayingCardLobbyDeckShowcase(
                             compact = true,
                             width = 50.dp,
                             height = 72.dp,
+                            showPointValues = showPointValues,
                         )
                     }
                 }

@@ -225,6 +225,7 @@ fun HeartsPassAndPlayLobbyScreen(
                 isPersian = strings.isPersian,
                 animationKey = Triple(uiState.deckSkin.storageKey, variant, seatCount),
                 testTag = "hearts_lobby_card_showcase",
+                showPointValues = false,
             )
 
             // Mode Toggle: Classic Hearts vs Cancelling Hearts

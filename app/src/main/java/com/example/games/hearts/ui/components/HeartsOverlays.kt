@@ -1250,12 +1250,15 @@ fun HeartsLastTrickDialog(
                     val fittedCardW = with(density) { fittedCardWPx.toDp() }
                     val fittedCardH = with(density) { fittedCardHPx.toDp() }
 
+                    val showOwnerBadges = geometry.usesGridFormation
+
                     // 2. Render Played Cards at each seat's guaranteed non-overlapping landing coordinate
                     lastTrick.plays.forEachIndexed { playIdx, play ->
                         val rel = (play.seat - viewerSeat + seatCount) % seatCount
                         val pt = geometry.seats.getOrNull(rel) ?: return@forEachIndexed
                         val isCancelled = playIdx in cancelledIndices
                         val isWinningCard = !isCancelled && play.seat == lastTrick.winnerSeat
+                        val ownerName = state.playerAt(play.seat)?.name
                         val cardLeft = (pt.cardLandingX - fittedCardWPx * 0.5f).roundToInt()
                         val cardTop = (pt.cardLandingY - fittedCardHPx * 0.5f).roundToInt()
 
@@ -1277,9 +1280,11 @@ fun HeartsLastTrickDialog(
                                 height = fittedCardH,
                                 isHighlighted = isWinningCard,
                                 compact = true,
+                                showPointValues = false,
                             )
 
-                            // Play-order micro-dot (#1 = Lead, #2, ...)
+                            // Play-order micro-dot (#1 = Lead, #2, ...). With grid owner ribbons,
+                            // it moves to the top corner so the player name sits cleanly at the bottom.
                             Surface(
                                 shape = CircleShape,
                                 color = if (playIdx == 0) HeartsPalette.JackDiamondsAccent else HeartsPalette.HudPillDark.copy(alpha = 0.92f),
@@ -1288,8 +1293,13 @@ fun HeartsLastTrickDialog(
                                     color = if (playIdx == 0) HeartsPalette.RubyCarpetBase else ShelemPalette.FiligreeGold,
                                 ),
                                 modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 2.dp, bottom = 2.dp)
+                                    .align(if (showOwnerBadges) Alignment.TopEnd else Alignment.BottomStart)
+                                    .padding(
+                                        start = if (showOwnerBadges) 0.dp else 2.dp,
+                                        end = if (showOwnerBadges) 2.dp else 0.dp,
+                                        top = if (showOwnerBadges) 2.dp else 0.dp,
+                                        bottom = if (showOwnerBadges) 0.dp else 2.dp,
+                                    )
                                     .size(if (seatCount >= 8) 12.dp else 14.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -1305,31 +1315,24 @@ fun HeartsLastTrickDialog(
                             }
 
                             if (isCancelled) {
-                                Box(
+                                HeartsCancelledCardOverlay(
+                                    cardW = fittedCardW,
+                                    cardH = fittedCardH,
+                                    compact = true,
+                                    cancelledLabel = strings.cancelledBadge,
+                                    modifier = Modifier.testTag("hearts_last_trick_cancelled_card_${play.card.id}"),
+                                )
+                            }
+                            if (showOwnerBadges && !ownerName.isNullOrBlank()) {
+                                HeartsCardOwnerBadge(
+                                    playerName = ownerName,
+                                    cardW = fittedCardW,
+                                    compact = true,
                                     modifier = Modifier
-                                        .size(width = fittedCardW, height = fittedCardH)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .border(1.6.dp, HeartsPalette.HeartsBrokenAccent, RoundedCornerShape(8.dp)),
-                                    contentAlignment = Alignment.BottomEnd,
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(5.dp),
-                                        color = HeartsPalette.HeartsBrokenBg.copy(alpha = 0.94f),
-                                        border = BorderStroke(0.8.dp, ShelemPalette.FiligreeGoldBright),
-                                        modifier = Modifier.padding(end = 2.dp, bottom = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = strings.cancelledBadge,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = if (fittedCardW < 44.dp) 6.sp else 7.sp,
-                                                fontWeight = FontWeight.Black,
-                                            ),
-                                            color = ShelemPalette.FiligreeGoldBright,
-                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp),
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 2.dp)
+                                        .testTag("hearts_last_trick_card_owner_${play.seat}"),
+                                )
                             }
                         }
                     }

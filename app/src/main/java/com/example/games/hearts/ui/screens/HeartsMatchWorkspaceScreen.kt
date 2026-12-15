@@ -618,6 +618,7 @@ fun HeartsMatchWorkspaceScreen(
                             originHighlightedIds = passedHighlightIds,
                             originBadgeLabel = strings.passedCardBadge,
                             originAccentColor = HeartsPalette.JackDiamondsAccent,
+                            showPointValues = false,
                         )
                     }
                 }

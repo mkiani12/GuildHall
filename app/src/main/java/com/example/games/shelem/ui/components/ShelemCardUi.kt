@@ -114,6 +114,7 @@ fun ShelemPlayingCard(
     isWidowPicked: Boolean = false,
     isDimmed: Boolean = false,
     compact: Boolean = false,
+    showPointValues: Boolean = true,
     isOriginHighlighted: Boolean = false,
     originBadgeLabel: String? = null,
     originAccentColor: Color = ShelemPalette.FiligreeGoldBright,
@@ -192,6 +193,7 @@ fun ShelemPlayingCard(
                 isPersian = isPersian,
                 compact = compact || ultraCompact,
                 ultraCompact = ultraCompact,
+                showPointValues = showPointValues,
             )
         } else {
             StandardShelemCardContent(
@@ -202,6 +204,7 @@ fun ShelemPlayingCard(
                 compact = compact || ultraCompact,
                 ultraCompact = ultraCompact,
                 hasOriginBadge = showOriginBadge,
+                showPointValues = showPointValues,
             )
         }
 
@@ -326,6 +329,7 @@ private fun BoxScope.StandardShelemCardContent(
     compact: Boolean,
     ultraCompact: Boolean = false,
     hasOriginBadge: Boolean = false,
+    showPointValues: Boolean = true,
 ) {
     val suit = card.suit ?: ShelemSuit.SPADES
     val ink = if (suit.isRed) deckSkin.redSuitInk else deckSkin.blackSuitInk
@@ -518,15 +522,17 @@ private fun BoxScope.StandardShelemCardContent(
         }
     }
 
-    // Scoring point pill (A=10, 10=10, 5=5) on bottom-right for instant mental math
-    if (pts > 0 && !compact) {
+    // Scoring point pill (A=10, 10=10, 5=5) on bottom-right for instant mental math.
+    // Games with different scoring (Hearts, Hokm, Haft Khabis) disable this via showPointValues.
+    if (pts > 0 && !compact && showPointValues) {
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = ShelemPalette.FiligreeGold.copy(alpha = 0.22f),
             border = BorderStroke(0.8.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.72f)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 5.dp, bottom = 4.dp),
+                .padding(end = 5.dp, bottom = 4.dp)
+                .testTag("shelem_point_badge"),
         ) {
             Text(
                 text = "+${if (isPersian) ShelemStringBundle(true).digits(pts) else pts}",
@@ -566,6 +572,7 @@ private fun BoxScope.SpecialShelemCardContent(
     isPersian: Boolean,
     compact: Boolean,
     ultraCompact: Boolean = false,
+    showPointValues: Boolean = true,
 ) {
     val accent = when (card.kind) {
         ShelemCardKind.BARCODE -> ShelemPalette.BarcodeAccent
@@ -653,27 +660,30 @@ private fun BoxScope.SpecialShelemCardContent(
         )
     }
 
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.88f),
-        border = BorderStroke(0.9.dp, accent),
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(bottom = if (ultraCompact) 3.dp else if (compact) 5.dp else 7.dp),
-    ) {
-        Text(
-            text = ptsLabel,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = when {
-                    ultraCompact -> 7.sp
-                    compact -> 8.sp
-                    else -> 9.5.sp
-                },
-                fontWeight = FontWeight.Black,
-            ),
-            color = accent,
-            modifier = Modifier.padding(horizontal = if (ultraCompact) 3.5.dp else if (compact) 5.dp else 6.dp, vertical = 1.dp),
-        )
+    if (showPointValues) {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.88f),
+            border = BorderStroke(0.9.dp, accent),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (ultraCompact) 3.dp else if (compact) 5.dp else 7.dp)
+                .testTag("shelem_point_badge"),
+        ) {
+            Text(
+                text = ptsLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = when {
+                        ultraCompact -> 7.sp
+                        compact -> 8.sp
+                        else -> 9.5.sp
+                    },
+                    fontWeight = FontWeight.Black,
+                ),
+                color = accent,
+                modifier = Modifier.padding(horizontal = if (ultraCompact) 3.5.dp else if (compact) 5.dp else 6.dp, vertical = 1.dp),
+            )
+        }
     }
 }
 
@@ -753,6 +763,7 @@ fun ShelemFannedHand(
     originHighlightedIds: Set<String> = emptySet(),
     originBadgeLabel: String? = null,
     originAccentColor: Color = ShelemPalette.FiligreeGoldBright,
+    showPointValues: Boolean = true,
 ) {
     val haptics = rememberBoardHaptics()
 
@@ -982,6 +993,7 @@ fun ShelemFannedHand(
                                 isWidowPicked = isWidowPicked,
                                 isDimmed = canInteract && !isLegal,
                                 compact = isTwoRows && cardWidth < 64.dp,
+                                showPointValues = showPointValues,
                                 isOriginHighlighted = card.id in originHighlightedIds,
                                 originBadgeLabel = originBadgeLabel,
                                 originAccentColor = originAccentColor,
