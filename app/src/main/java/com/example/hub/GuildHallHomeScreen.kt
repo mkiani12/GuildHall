@@ -115,6 +115,7 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.LacquerRedDark
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.core.ui.HomeResumeLocalMatchesBanner
 import com.example.core.ui.LiveBeaconDot
@@ -124,9 +125,9 @@ import com.example.games.risk.model.RiskBotDifficulty
 import com.example.games.risk.model.RiskSetupStyle
 import com.example.games.risk.model.RiskTroopLimitMode
 import com.example.games.risk.model.RiskVictoryMode
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Primary GuildHall Home Hub redesigned with an atmospheric illustrated tabletop hero,
@@ -274,8 +275,11 @@ fun GuildHallHomeScreen(
     }
 
     val context = LocalContext.current
-    var recentOpenedTimestamps by remember {
-        mutableStateOf(GuildRecentGamesPrefs.loadOpenedTimestamps(context))
+    var recentOpenedTimestamps by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    LaunchedEffect(context) {
+        recentOpenedTimestamps = withContext(Dispatchers.IO) {
+            GuildRecentGamesPrefs.loadOpenedTimestamps(context)
+        }
     }
     val openAndTrackGame: (String) -> Unit = { gameId ->
         recentOpenedTimestamps = GuildRecentGamesPrefs.recordGameOpened(context, gameId)
@@ -311,9 +315,7 @@ fun GuildHallHomeScreen(
         missionClaims + dailyCoinReady
     }
 
-    val currentUid = signedInUid
-        ?: friendsState.myProfile?.uid
-        ?: runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+    val currentUid = signedInUid ?: friendsState.myProfile?.uid
     val pendingIncomingInvites = remember(friendsState.roomInvites, currentUid) {
         if (currentUid == null) {
             emptyList()
@@ -1107,10 +1109,12 @@ fun HomeResumeUnfinishedMatchesBanner(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Image(
-                            painter = painterResource(gameDesc.iconRes),
+                        AsyncDrawableImage(
+                            resId = gameDesc.iconRes,
                             contentDescription = gameDesc.title(strings.isPersian),
                             contentScale = ContentScale.Crop,
+                            targetWidthDp = 42.dp,
+                            targetHeightDp = 42.dp,
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(10.dp))
@@ -1262,10 +1266,12 @@ fun HomeIncomingRoomInvitesBanner(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Image(
-                            painter = painterResource(gameDesc.iconRes),
+                        AsyncDrawableImage(
+                            resId = gameDesc.iconRes,
                             contentDescription = gameDesc.title(strings.isPersian),
                             contentScale = ContentScale.Crop,
+                            targetWidthDp = 42.dp,
+                            targetHeightDp = 42.dp,
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(10.dp))

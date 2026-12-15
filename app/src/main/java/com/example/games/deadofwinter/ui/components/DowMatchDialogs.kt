@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -74,6 +75,7 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.core.ui.BrassOrnamentDivider
 import com.example.games.deadofwinter.data.DowBoard
@@ -199,6 +201,7 @@ fun DowLocationInspectorDialog(
     ) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 600.dp)
                 .fillMaxWidth(0.94f)
                 .heightIn(max = 640.dp)
                 .testTag("dow_location_inspector_$locationId"),
@@ -212,12 +215,14 @@ fun DowLocationInspectorDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(148.dp),
+                        .height(124.dp),
                 ) {
-                    Image(
-                        painter = painterResource(dowLocationArtworkRes(locationId)),
+                    AsyncDrawableImage(
+                        resId = dowLocationArtworkRes(locationId),
                         contentDescription = title,
                         contentScale = ContentScale.Crop,
+                        targetWidthDp = 560.dp,
+                        targetHeightDp = 160.dp,
                         modifier = Modifier.fillMaxSize(),
                     )
                     Box(
@@ -1007,6 +1012,7 @@ fun DowSearchDialog(
     ) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 580.dp)
                 .fillMaxWidth(0.94f)
                 .testTag("dow_search_dialog"),
             shape = RoundedCornerShape(22.dp),
@@ -1015,7 +1021,9 @@ fun DowSearchDialog(
             shadowElevation = 12.dp,
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -1236,6 +1244,7 @@ fun DowBiteSpreadDialog(
     ) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth(0.92f)
                 .testTag("dow_bite_spread_dialog"),
             shape = RoundedCornerShape(22.dp),
@@ -1244,7 +1253,9 @@ fun DowBiteSpreadDialog(
             shadowElevation = 14.dp,
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -1460,6 +1471,7 @@ fun DowPrivacyCurtainDialog(
     ) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 460.dp)
                 .fillMaxWidth(0.9f)
                 .testTag("dow_privacy_curtain"),
             shape = RoundedCornerShape(24.dp),
@@ -1468,9 +1480,11 @@ fun DowPrivacyCurtainDialog(
             shadowElevation = 14.dp,
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 PixelAvatarMedallion(
                     avatarId = player.avatarId,

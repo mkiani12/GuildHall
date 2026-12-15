@@ -130,14 +130,16 @@ class DowRedesignedUiTest {
         }
 
         composeTestRule.onNodeWithTag("dow_match_workspace").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_colony_hub_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_colony_morale_track", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_colony_resource_tracker").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_colony_board_card").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dow_landscape_top_hud").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_hud_morale_meter").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_snowbound_town_map").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_map_node_colony").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dow_map_quick_inspect_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dow_location_inspector_colony").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_location_inspector_close").performClick()
-        composeTestRule.onNodeWithTag("dow_mode_outer_map_tab").performClick()
-        composeTestRule.onNodeWithTag("dow_tabletop_board").assertIsDisplayed()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dow_hud_back_btn").performClick()
         composeTestRule.onNodeWithTag("leave_table_confirm_btn").assertIsDisplayed()
     }
@@ -188,8 +190,8 @@ class DowRedesignedUiTest {
             }
         }
 
-        // Open interactive Crossroads Deck Drawer from the Colony Hub switcher and flip the Watch Card.
-        composeTestRule.onNodeWithTag("dow_mode_crossroads_tab").assertIsDisplayed().performClick()
+        // Open interactive Crossroads Deck Drawer from the landscape Top HUD and flip the Watch Card.
+        composeTestRule.onNodeWithTag("dow_hud_crossroads_btn").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("dow_crossroads_deck_drawer").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_crossroads_deck_stack").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_crossroads_watch_card").assertIsDisplayed().performClick()

@@ -85,6 +85,7 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.LacquerRedDark
 import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.core.ui.GuildStaggeredReveal
@@ -179,10 +180,12 @@ fun GameLauncherScreen(
                                 shape = heroShape,
                             ),
                     ) {
-                        Image(
-                            painter = painterResource(game.bannerRes),
+                        AsyncDrawableImage(
+                            resId = game.bannerRes,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            targetWidthDp = 420.dp,
+                            targetHeightDp = 280.dp,
                             modifier = Modifier.matchParentSize(),
                         )
                         Box(
@@ -317,10 +320,12 @@ fun GameLauncherScreen(
                                         .clip(RoundedCornerShape(18.dp))
                                         .border(2.2.dp, BurnishedGoldBright, RoundedCornerShape(18.dp)),
                                 ) {
-                                    Image(
-                                        painter = painterResource(game.iconRes),
+                                    AsyncDrawableImage(
+                                        resId = game.iconRes,
                                         contentDescription = game.title(strings.isPersian),
                                         contentScale = ContentScale.Crop,
+                                        targetWidthDp = 80.dp,
+                                        targetHeightDp = 80.dp,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }

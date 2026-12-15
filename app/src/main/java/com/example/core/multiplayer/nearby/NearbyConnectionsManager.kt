@@ -433,10 +433,12 @@ class NearbyConnectionsManager(context: Context) {
 
     private val appContext = context.applicationContext
     private val client by lazy { Nearby.getConnectionsClient(appContext) }
-    private val moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
-    private val packetAdapter = moshi.adapter(NearbyWirePacket::class.java)
+    private val moshi: Moshi by lazy {
+        Moshi.Builder()
+            .addLast(KotlinJsonAdapterFactory())
+            .build()
+    }
+    private val packetAdapter by lazy { moshi.adapter(NearbyWirePacket::class.java) }
 
     private val _state = MutableStateFlow(NearbyConnectionUiState())
     val state: StateFlow<NearbyConnectionUiState> = _state.asStateFlow()

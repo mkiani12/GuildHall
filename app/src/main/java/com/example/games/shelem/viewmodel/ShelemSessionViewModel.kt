@@ -140,22 +140,13 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     val nearbyManager = NearbyConnectionsManager(application)
     val nearbyState = nearbyManager.state
 
-    private val cosmeticPrefs = application.getSharedPreferences("shelem_cosmetics", Application.MODE_PRIVATE)
+    private val cosmeticPrefs by lazy {
+        application.getSharedPreferences("shelem_cosmetics", Application.MODE_PRIVATE)
+    }
 
-    // Stored values are read through ShelemCosmetics, so a missing key falls
-    // back to the current default (Cinema Majlis after the redesign) without
-    // writing anything on startup. Players who stored a legacy skin keep it:
-    // the old default and a deliberate choice are indistinguishable, so this
-    // deliberately does not migrate them.
-    private val _uiState = MutableStateFlow(
-        ShelemUiState(
-            deckSkin = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null)),
-            tableTheme = ShelemCosmetics.tableTheme(cosmeticPrefs.getString(KEY_TABLE, null)),
-            rules = ShelemRules(
-                tableFeltId = ShelemCosmetics.tableTheme(cosmeticPrefs.getString(KEY_TABLE, null)).storageKey,
-            ),
-        ),
-    )
+    // Stored values are read asynchronously on Dispatchers.IO in init so Frame 0 never blocks
+    // on SharedPreferences XML disk I/O. Missing keys keep the Cinema Majlis default.
+    private val _uiState = MutableStateFlow(ShelemUiState())
     val uiState: StateFlow<ShelemUiState> = _uiState.asStateFlow()
 
     private val _missionEvents = MutableSharedFlow<MissionEvent>(extraBufferCapacity = 8)
@@ -227,14 +218,20 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         }
         viewModelScope.launch {
             val id = prefs.getOrCreateDevicePlayerId()
-            val saved = withContext(Dispatchers.IO) {
-                matchStore.loadLocalMatchSummary(GameCatalog.SHELEM_ID)
+            val (saved, savedDeck, savedTable) = withContext(Dispatchers.IO) {
+                val match = matchStore.loadLocalMatchSummary(GameCatalog.SHELEM_ID)
+                val deck = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null))
+                val table = ShelemCosmetics.tableTheme(cosmeticPrefs.getString(KEY_TABLE, null))
+                Triple(match, deck, table)
             }
             devicePlayerId = id
             _uiState.update { current ->
                 current.copy(
                     localPlayerId = id,
                     savedLocalMatch = saved,
+                    deckSkin = savedDeck,
+                    tableTheme = savedTable,
+                    rules = current.rules.copy(tableFeltId = savedTable.storageKey),
                     passAndPlaySeats = if (current.passAndPlaySeats.isEmpty()) {
                         defaultSeats(current.selectedPlayerCount.seats, id, current.localDisplayName, current.localAvatarId)
                     } else {

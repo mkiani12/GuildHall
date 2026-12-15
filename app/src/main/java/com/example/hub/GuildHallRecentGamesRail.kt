@@ -54,6 +54,7 @@ import com.example.core.theme.ImperialJadeLight
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.LiveBeaconDot
 import com.example.core.ui.PressableTabletopCard
 
@@ -275,10 +276,12 @@ private fun RecentGameQuickCard(
             .height(74.dp)
             .testTag("recent_game_card_${entry.game.gameId}"),
     ) {
-        Image(
-            painter = painterResource(entry.game.bannerRes),
+        AsyncDrawableImage(
+            resId = entry.game.bannerRes,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            targetWidthDp = 196.dp,
+            targetHeightDp = 74.dp,
             modifier = Modifier.matchParentSize(),
         )
         Box(
@@ -300,10 +303,12 @@ private fun RecentGameQuickCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Image(
-                painter = painterResource(entry.game.iconRes),
+            AsyncDrawableImage(
+                resId = entry.game.iconRes,
                 contentDescription = entry.game.title(strings.isPersian),
                 contentScale = ContentScale.Crop,
+                targetWidthDp = 46.dp,
+                targetHeightDp = 46.dp,
                 modifier = Modifier
                     .size(46.dp)
                     .shadow(4.dp, RoundedCornerShape(11.dp))

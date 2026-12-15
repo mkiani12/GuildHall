@@ -128,13 +128,11 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
     val nearbyManager = NearbyConnectionsManager(application)
     val nearbyState = nearbyManager.state
 
-    private val cosmeticPrefs = application.getSharedPreferences("hokm_cosmetics", Application.MODE_PRIVATE)
+    private val cosmeticPrefs by lazy {
+        application.getSharedPreferences("hokm_cosmetics", Application.MODE_PRIVATE)
+    }
 
-    private val _uiState = MutableStateFlow(
-        HokmUiState(
-            deckSkin = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null)),
-        ),
-    )
+    private val _uiState = MutableStateFlow(HokmUiState())
     val uiState: StateFlow<HokmUiState> = _uiState.asStateFlow()
 
     private val _missionEvents = MutableSharedFlow<MissionEvent>(extraBufferCapacity = 8)
@@ -157,13 +155,16 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
     init {
         viewModelScope.launch {
             val id = prefs.getOrCreateDevicePlayerId()
-            val saved = withContext(Dispatchers.IO) {
-                matchStore.loadLocalMatchSummary(GameCatalog.HOKM_ID)
+            val (saved, savedDeck) = withContext(Dispatchers.IO) {
+                val match = matchStore.loadLocalMatchSummary(GameCatalog.HOKM_ID)
+                val deck = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null))
+                match to deck
             }
             _uiState.update { current ->
                 current.copy(
                     localPlayerId = id,
                     savedLocalMatch = saved,
+                    deckSkin = savedDeck,
                     passAndPlaySeats = if (current.passAndPlaySeats.isEmpty()) {
                         defaultFourSeats(id, current.localDisplayName, current.localAvatarId, current.botDifficulty)
                     } else {

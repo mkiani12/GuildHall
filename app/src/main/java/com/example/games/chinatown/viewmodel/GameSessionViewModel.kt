@@ -448,6 +448,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         viewModelScope.launch {
+            hokmStatsStore.ensureLoadedFromDisk()
             hokmStatsStore.recordsFlow.collect { records ->
                 val aggregated = com.example.games.hokm.stats.HokmStatsAggregator.aggregate(records)
                 _uiState.update {
@@ -527,8 +528,13 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         observeAndDriveBots()
         observeGameOverForAchievements()
         observeGameplayTransitionsForMissions()
-        currentOnlineUser()?.uid?.takeIf { it.isNotBlank() }?.let { signedInUid ->
-            startOnlineObserversForSignedInUser(signedInUid)
+        viewModelScope.launch {
+            val signedInUid = withContext(Dispatchers.IO) {
+                currentOnlineUser()?.uid?.takeIf { it.isNotBlank() }
+            }
+            if (signedInUid != null) {
+                startOnlineObserversForSignedInUser(signedInUid)
+            }
         }
         // Automatically check GitHub latest release in the background on startup (disabled in dev mode)
         if (!BuildConfig.DEBUG) {

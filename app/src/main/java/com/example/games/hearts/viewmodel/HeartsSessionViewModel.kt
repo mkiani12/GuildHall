@@ -161,13 +161,11 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     val nearbyManager = NearbyConnectionsManager(application)
     val nearbyState = nearbyManager.state
 
-    private val cosmeticPrefs = application.getSharedPreferences("hearts_cosmetics", Application.MODE_PRIVATE)
+    private val cosmeticPrefs by lazy {
+        application.getSharedPreferences("hearts_cosmetics", Application.MODE_PRIVATE)
+    }
 
-    private val _uiState = MutableStateFlow(
-        HeartsUiState(
-            deckSkin = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null)),
-        ),
-    )
+    private val _uiState = MutableStateFlow(HeartsUiState())
     val uiState: StateFlow<HeartsUiState> = _uiState.asStateFlow()
 
     private val _missionEvents = MutableSharedFlow<MissionEvent>(extraBufferCapacity = 8)
@@ -191,13 +189,16 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     init {
         viewModelScope.launch {
             val id = prefs.getOrCreateDevicePlayerId()
-            val saved = withContext(Dispatchers.IO) {
-                matchStore.loadLocalMatchSummary(GameCatalog.HEARTS_ID)
+            val (saved, savedDeck) = withContext(Dispatchers.IO) {
+                val match = matchStore.loadLocalMatchSummary(GameCatalog.HEARTS_ID)
+                val deck = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null))
+                match to deck
             }
             _uiState.update { current ->
                 current.copy(
                     localPlayerId = id,
                     savedLocalMatch = saved,
+                    deckSkin = savedDeck,
                     passAndPlaySeats = if (current.passAndPlaySeats.isEmpty()) {
                         defaultSeatsForCount(
                             count = current.playerCount,

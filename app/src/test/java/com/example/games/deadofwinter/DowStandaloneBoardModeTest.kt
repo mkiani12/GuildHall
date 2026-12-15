@@ -83,21 +83,18 @@ class DowStandaloneBoardModeTest {
             }
         }
 
-        // Switch from Colony Hub to standalone Board Mode
-        composeTestRule.onNodeWithTag("dow_mode_outer_map_tab").assertIsDisplayed().performClick()
+        // Unified landscape war-table launches directly with zero portrait mode-switcher tabs or legacy bottom footer
         composeTestRule.waitForIdle()
-
-        // Old heavy bottom footer & redundant guidance strip are removed in Board Mode
+        composeTestRule.onNodeWithTag("dow_mode_outer_map_tab").assertDoesNotExist()
         composeTestRule.onNodeWithTag("dow_command_deck").assertDoesNotExist()
         composeTestRule.onNodeWithTag("dow_turn_guidance_strip").assertDoesNotExist()
 
-        // Standalone board surface, orbit strip, Colony board, and floating dice/action dock are live
-        composeTestRule.onNodeWithTag("dow_tabletop_board").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_board_survivor_orbit").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_colony_board_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_board_floating_dock").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_action_die_0").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_board_end_turn_btn").assertIsDisplayed()
+        // Fullscreen snowbound map, Colony node, collapsible right tactical dock, dice, and End Turn are live immediately
+        composeTestRule.onNodeWithTag("dow_snowbound_town_map").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_map_node_${DowBoard.COLONY_ID}").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_landscape_command_dock").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_dock_die_0").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_end_turn_btn").assertIsDisplayed()
     }
 
     @Test
@@ -217,11 +214,11 @@ class DowStandaloneBoardModeTest {
         }
         composeTestRule.waitForIdle()
 
-        val baselineGuidanceTop = composeTestRule
-            .onNodeWithTag("dow_turn_guidance_strip")
+        val baselineMapTop = composeTestRule
+            .onNodeWithTag("dow_snowbound_town_map")
             .getUnclippedBoundsInRoot().top.value
-        val baselineTabsTop = composeTestRule
-            .onNodeWithTag("dow_mode_colony_hub_tab")
+        val baselineDockTop = composeTestRule
+            .onNodeWithTag("dow_landscape_command_dock")
             .getUnclippedBoundsInRoot().top.value
 
         // Show banner toast, bot stage banner, and exposure roll strip simultaneously
@@ -259,14 +256,14 @@ class DowStandaloneBoardModeTest {
         composeTestRule.onNodeWithTag("dow_exposure_roll_strip").assertIsDisplayed()
 
         // Underlying screen layout coordinates MUST remain completely unchanged (0dp jump)
-        val afterGuidanceTop = composeTestRule
-            .onNodeWithTag("dow_turn_guidance_strip")
+        val afterMapTop = composeTestRule
+            .onNodeWithTag("dow_snowbound_town_map")
             .getUnclippedBoundsInRoot().top.value
-        val afterTabsTop = composeTestRule
-            .onNodeWithTag("dow_mode_colony_hub_tab")
+        val afterDockTop = composeTestRule
+            .onNodeWithTag("dow_landscape_command_dock")
             .getUnclippedBoundsInRoot().top.value
 
-        assertEquals(baselineGuidanceTop, afterGuidanceTop, 0.5f)
-        assertEquals(baselineTabsTop, afterTabsTop, 0.5f)
+        assertEquals(baselineMapTop, afterMapTop, 0.5f)
+        assertEquals(baselineDockTop, afterDockTop, 0.5f)
     }
 }

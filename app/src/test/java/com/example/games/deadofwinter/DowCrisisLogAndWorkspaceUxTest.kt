@@ -318,22 +318,21 @@ class DowCrisisLogAndWorkspaceUxTest {
         }
 
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("dow_turn_guidance_strip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_landscape_top_hud").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_hud_crisis_log_btn").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_command_deck_toggle_btn").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dow_landscape_command_dock").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_dock_collapse_btn").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dow_dock_expand_btn").assertExists()
 
-        // Scroll inside compact Colony Hub and verify collapsible drawer headers + Focus Mode toggle
-        composeTestRule.onNodeWithTag("dow_colony_hub_screen").performScrollToKey("colony_entrances")
-        composeTestRule.onNodeWithTag("dow_hub_focus_mode_toggle").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_drawer_defenses_header").assertIsDisplayed().performClick()
+        // Verify on-map Colony perimeter gate and Crisis & Morale Resolution Ledger open cleanly
+        composeTestRule.onNodeWithTag("dow_map_colony_gate_0").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("dow_colony_door_0").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_map_quick_action_bar").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("dow_colony_hub_screen").performScrollToKey("colony_activity_log")
-        composeTestRule.onNodeWithTag("dow_drawer_activity_log_header").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dow_hud_crisis_log_btn").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("dow_colony_activity_log").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_crisis_resolution_log_sheet").assertIsDisplayed()
     }
 
     @Test
