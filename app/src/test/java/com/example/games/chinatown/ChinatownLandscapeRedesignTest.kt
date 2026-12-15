@@ -238,11 +238,23 @@ class ChinatownLandscapeRedesignTest {
         val toastWidth = (toastBounds.right - toastBounds.left).value
         assertTrue("Toast width ($toastWidth dp) should stay compact (<65% of map $mapWidth dp)", toastWidth < mapWidth * 0.65f)
 
-        // 3b. Sidebar tabs & corner notification badge render cleanly with uncrushed bounds inside dock
+        // 3b. All 3 sidebar tabs (Play, Trade, Clans — Logs moved to Top HUD) & inline pill badge render cleanly
+        val playTabBounds = composeRule.onNodeWithTag("chinatown_dock_tab_play").assertIsDisplayed().getUnclippedBoundsInRoot()
         val tradeTabBounds = composeRule.onNodeWithTag("chinatown_dock_tab_trade").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val clansTabBounds = composeRule.onNodeWithTag("chinatown_dock_tab_clans").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(0, composeRule.onAllNodesWithTag("chinatown_dock_tab_log").fetchSemanticsNodes().size)
         val tradeBadgeBounds = composeRule.onNodeWithTag("chinatown_dock_tab_badge_trade", useUnmergedTree = true)
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
+
+        val allTabs = listOf(playTabBounds, tradeTabBounds, clansTabBounds)
+        allTabs.forEachIndexed { idx, bounds ->
+            assertTrue("Tab #$idx must stay inside dock bounds", bounds.left >= dockBounds.left && bounds.right <= dockBounds.right + 1.dp)
+            assertTrue("Tab #$idx width (${bounds.right - bounds.left}) must be >= 40.dp", (bounds.right - bounds.left) >= 40.dp)
+            if (idx > 0) {
+                assertTrue("Tab #$idx must not overlap previous tab", allTabs[idx - 1].right <= bounds.left + 1.dp)
+            }
+        }
         assertTrue(
             "Trade tab badge width (${tradeBadgeBounds.right - tradeBadgeBounds.left}) must stay >= 14.dp",
             (tradeBadgeBounds.right - tradeBadgeBounds.left) >= 14.dp,
@@ -252,13 +264,34 @@ class ChinatownLandscapeRedesignTest {
             (tradeBadgeBounds.bottom - tradeBadgeBounds.top) >= 14.dp,
         )
         assertTrue(
-            "Trade tab badge must stay within command dock horizontal bounds",
-            tradeBadgeBounds.left >= dockBounds.left && tradeBadgeBounds.right <= dockBounds.right + 1.dp,
+            "Trade tab badge must stay strictly inside its own Trade tab bounds",
+            tradeBadgeBounds.left >= tradeTabBounds.left &&
+                tradeBadgeBounds.right <= tradeTabBounds.right + 1.dp &&
+                tradeBadgeBounds.top >= tradeTabBounds.top &&
+                tradeBadgeBounds.bottom <= tradeTabBounds.bottom + 1.dp,
         )
-        assertTrue(
-            "Trade tab pill itself must maintain full clickable width (>= 40.dp)",
-            (tradeTabBounds.right - tradeTabBounds.left) >= 40.dp,
-        )
+
+        // 3c. Top HUD back button and right-side utility tools (Logs, Rules, Sound, Menu) render framed, unclipped, and non-overlapping
+        val backBtnBounds = composeRule.onNodeWithTag("chinatown_hud_back_btn").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val logsBtnBounds = composeRule.onNodeWithTag("chinatown_hud_logs_btn").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val rulesBtnBounds = composeRule.onNodeWithTag("chinatown_hud_rules_btn").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val soundBtnBounds = composeRule.onNodeWithTag("chinatown_hud_sound_btn").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val menuBtnBounds = composeRule.onNodeWithTag("guild_match_menu_btn").assertIsDisplayed().getUnclippedBoundsInRoot()
+        listOf(backBtnBounds, logsBtnBounds, rulesBtnBounds, soundBtnBounds, menuBtnBounds).forEach { btn ->
+            assertTrue("Top HUD tool must stay inside Top HUD", btn.left >= hudBounds.left && btn.right <= hudBounds.right + 1.dp)
+            assertTrue("Top HUD tool must keep >= 32.dp size", (btn.right - btn.left) >= 32.dp && (btn.bottom - btn.top) >= 32.dp)
+        }
+        assertTrue("Logs & Rules buttons must not overlap", logsBtnBounds.right <= rulesBtnBounds.left + 1.dp)
+        assertTrue("Rules & Sound buttons must not overlap", rulesBtnBounds.right <= soundBtnBounds.left + 1.dp)
+        assertTrue("Sound & Menu buttons must not overlap", soundBtnBounds.right <= menuBtnBounds.left + 1.dp)
+
+        // 3d. Tapping Top HUD Logs button opens the Chinatown Ledger Modal and closes cleanly
+        composeRule.onNodeWithTag("chinatown_hud_logs_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chinatown_ledger_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("chinatown_ledger_modal_close_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithTag("chinatown_ledger_modal").fetchSemanticsNodes().size)
 
         // 4. Trade tab is auto-selected in TRADE phase; selecting a Give deed updates Give count badge
         val aliceLotId = ChinatownEngine.ownedLotsForPlayer(initialState, "p1").first().lotId

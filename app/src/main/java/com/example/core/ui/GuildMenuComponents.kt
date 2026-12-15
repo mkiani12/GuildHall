@@ -60,6 +60,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -69,6 +71,7 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ChinatownPalette
 import com.example.core.theme.HubPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
@@ -692,56 +695,145 @@ fun GuildMenuSectionHeader(
 }
 
 /**
- * Standardized In-Game Top Bar Match Menu button across all 4 games.
+ * Standardized Chinatown-style vertical brass hairline separating telemetry pills from utility tools.
+ */
+@Composable
+fun GuildTopHudDivider(
+    modifier: Modifier = Modifier,
+    color: Color = BurnishedGold.copy(alpha = 0.35f),
+    height: Dp = 22.dp,
+) {
+    Box(
+        modifier = modifier
+            .width(1.dp)
+            .height(height)
+            .background(color),
+    )
+}
+
+/**
+ * Standardized Chinatown-style framed rounded-square Top HUD utility icon button.
+ * Provides consistent 34dp tactile framing, haptic feedback, and an optional non-clipping
+ * inset counter pill badge across all board and card games.
+ */
+@Composable
+fun GuildTopHudIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 34.dp,
+    iconSize: Dp = 16.dp,
+    iconTint: Color = BurnishedGoldBright,
+    containerColor: Color = ChinatownPalette.Mahogany_FF2A1D19,
+    borderColor: Color = BurnishedGold.copy(alpha = 0.55f),
+    badgeText: String? = null,
+    badgeColor: Color = LacquerRed,
+    badgeTextColor: Color = IvoryCardSurface,
+    badgeBorderColor: Color = MahoganyInk,
+    badgeTestTag: String? = null,
+    testTag: String? = null,
+) {
+    val haptics = rememberBoardHaptics()
+    val hasBadge = !badgeText.isNullOrBlank()
+    val buttonModifier = Modifier
+        .size(size)
+        .let { m -> if (testTag != null) m.testTag(testTag) else m }
+
+    val buttonSurface: @Composable () -> Unit = {
+        Surface(
+            onClick = {
+                haptics.cardTap()
+                onClick()
+            },
+            shape = RoundedCornerShape(9.dp),
+            color = containerColor,
+            border = BorderStroke(0.9.dp, borderColor),
+            modifier = if (hasBadge) buttonModifier else modifier.then(buttonModifier),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = iconTint,
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+        }
+    }
+
+    if (hasBadge) {
+        Box(
+            modifier = modifier.size(size + 2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            buttonSurface()
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = badgeColor,
+                border = BorderStroke(1.dp, badgeBorderColor),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .height(15.dp)
+                    .widthIn(min = 15.dp)
+                    .let { m -> if (badgeTestTag != null) m.testTag(badgeTestTag) else m },
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 3.5.dp),
+                ) {
+                    Text(
+                        text = badgeText.orEmpty(),
+                        style = TextStyle(
+                            fontSize = 8.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = badgeTextColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    } else {
+        buttonSurface()
+    }
+}
+
+/**
+ * Standardized In-Game Top Bar Match Menu button across all GuildHall games, matching
+ * Chinatown's framed 34dp rounded-square lacquer style with a non-clipping pill badge.
  */
 @Composable
 fun GuildTopHudMenuButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 48.dp,
+    size: Dp = 34.dp,
     badgeCount: Int = 0,
     tint: Color = BurnishedGoldBright,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+    containerColor: Color = ChinatownPalette.Mahogany_FF2A1D19,
+    borderColor: Color = BurnishedGold.copy(alpha = 0.55f),
+    badgeBorderColor: Color = MahoganyInk,
     testTag: String = "guild_match_menu_btn",
 ) {
     val appStrings = LocalAppStrings.current
-    val haptics = rememberBoardHaptics()
-    Surface(
-        shape = CircleShape,
-        color = containerColor,
-        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
-        modifier = modifier.size(size),
-    ) {
-        IconButton(
-            onClick = {
-                haptics.cardTap()
-                onClick()
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag(testTag),
-        ) {
-            BadgedBox(
-                badge = {
-                    if (badgeCount > 0) {
-                        Badge(
-                            containerColor = LacquerRed,
-                            contentColor = IvoryCardSurface,
-                        ) {
-                            Text(appStrings.digits(badgeCount))
-                        }
-                    }
-                },
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = if (appStrings.isPersian) "منوی بازی" else "Match Menu",
-                    tint = tint,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
+    GuildTopHudIconButton(
+        icon = Icons.Default.Menu,
+        contentDescription = if (appStrings.isPersian) "منوی بازی" else "Match Menu",
+        onClick = onClick,
+        modifier = modifier,
+        size = size,
+        iconSize = 17.dp,
+        iconTint = tint,
+        containerColor = containerColor,
+        borderColor = borderColor,
+        badgeText = if (badgeCount > 0) appStrings.digits(badgeCount.coerceAtMost(99)) else null,
+        badgeColor = LacquerRed,
+        badgeTextColor = IvoryCardSurface,
+        badgeBorderColor = badgeBorderColor,
+        testTag = testTag,
+    )
 }
 
 /**

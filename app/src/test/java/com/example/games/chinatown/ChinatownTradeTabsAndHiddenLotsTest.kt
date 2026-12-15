@@ -90,14 +90,15 @@ class ChinatownTradeTabsAndHiddenLotsTest {
         assertFalse(preRevealLedger.contains("claimed plots"))
         botChosenLots.forEach { id -> assertFalse(preRevealLedger.contains("#$id")) }
 
-        // Cara confirms last -> all 15 lots revealed simultaneously and phase moves to DRAW_SHOPS
+        // Cara confirms last -> all 15 lots revealed simultaneously, shops auto-collected in Pass-and-Play, and phase moves directly to TRADE
         val caraKeep = state.playerById("p3")!!.dealtLotIds.take(5).sorted()
         state = ChinatownEngine.applyAction(
             state,
             PlayerAction("k_p3", "p3", ActionTypes.KEEP_LOTS, keptLotIds = caraKeep),
         ).getOrThrow()
 
-        assertEquals(GamePhase.DRAW_SHOPS, state.phaseEnum())
+        assertEquals(GamePhase.TRADE, state.phaseEnum())
+        assertTrue(state.players.all { it.shopsDrawnThisYear && it.shopHand.size == 5 })
         assertEquals(aliceKeep, ChinatownEngine.ownedLotsForPlayer(state, "p1").map { it.lotId }.sorted())
         assertEquals(botChosenLots, ChinatownEngine.ownedLotsForPlayer(state, "p2").map { it.lotId }.sorted())
         assertEquals(caraKeep, ChinatownEngine.ownedLotsForPlayer(state, "p3").map { it.lotId }.sorted())

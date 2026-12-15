@@ -18,6 +18,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -84,6 +85,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -906,17 +909,28 @@ fun ChinatownLandscapeMapCanvas(
             ) {
                 focusedBlockId?.let { bId ->
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MahoganyInk.copy(alpha = 0.90f),
-                        border = BorderStroke(1.dp, BurnishedGold),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MahoganyInk.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.85f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.height(34.dp),
                     ) {
-                        Text(
-                            text = "${strings.blockLetter(bId)} · ${strings.blockName(bId)}",
-                            fontSize = 10.5.sp,
-                            color = BurnishedGoldBright,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                        ) {
+                            Text(
+                                text = "${strings.blockLetter(bId)} · ${strings.blockName(bId)}",
+                                style = TextStyle(
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                color = BurnishedGoldBright,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 Surface(
@@ -924,21 +938,37 @@ fun ChinatownLandscapeMapCanvas(
                         haptics.blockZoomOut()
                         onFocusBlock(null)
                     },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = LacquerRed,
                     border = BorderStroke(1.2.dp, BurnishedGoldBright),
                     shadowElevation = 6.dp,
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 44.dp, minHeight = 36.dp)
+                        .height(34.dp)
+                        .defaultMinSize(minWidth = 44.dp)
                         .testTag("back_to_full_map_button"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Default.ZoomOutMap, contentDescription = strings.fullMapButton, tint = IvoryCardSurface, modifier = Modifier.size(15.dp))
-                        Text(strings.fullMapButton, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = IvoryCardSurface)
+                        Icon(
+                            Icons.Default.ZoomOutMap,
+                            contentDescription = strings.fullMapButton,
+                            tint = IvoryCardSurface,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = strings.fullMapButton,
+                            style = TextStyle(
+                                fontSize = 10.5.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
+                            color = IvoryCardSurface,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -954,16 +984,16 @@ fun ChinatownLandscapeMapCanvas(
                 .padding(end = 10.dp, bottom = 8.dp),
         ) {
             Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MahoganyInk.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
-                shadowElevation = 6.dp,
+                shape = RoundedCornerShape(11.dp),
+                color = MahoganyInk.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.72f)),
+                shadowElevation = 8.dp,
                 modifier = Modifier.testTag("chinatown_map_zoom_pill"),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     IconButton(
                         onClick = {
@@ -975,6 +1005,12 @@ fun ChinatownLandscapeMapCanvas(
                     ) {
                         Icon(Icons.Default.Remove, contentDescription = "Zoom out", tint = IvoryCardSurface, modifier = Modifier.size(15.dp))
                     }
+                    Box(
+                        modifier = Modifier
+                            .width(0.8.dp)
+                            .height(16.dp)
+                            .background(BurnishedGold.copy(alpha = 0.3f)),
+                    )
                     IconButton(
                         onClick = {
                             haptics.blockZoomOut()
@@ -986,6 +1022,12 @@ fun ChinatownLandscapeMapCanvas(
                     ) {
                         Icon(Icons.Default.FitScreen, contentDescription = strings.fullMapButton, tint = BurnishedGoldBright, modifier = Modifier.size(15.dp))
                     }
+                    Box(
+                        modifier = Modifier
+                            .width(0.8.dp)
+                            .height(16.dp)
+                            .background(BurnishedGold.copy(alpha = 0.3f)),
+                    )
                     IconButton(
                         onClick = {
                             haptics.cardTap()
@@ -1020,9 +1062,9 @@ fun ChinatownLandscapeMapCanvas(
                 val isInTrade = lotId in tradeDraft.offeredLots || lotId in tradeDraft.requestedLots
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MahoganyInk.copy(alpha = 0.95f),
-                    border = BorderStroke(1.3.dp, BurnishedGoldBright.copy(alpha = 0.85f)),
+                    shape = RoundedCornerShape(13.dp),
+                    color = MahoganyInk.copy(alpha = 0.96f),
+                    border = BorderStroke(1.2.dp, BurnishedGoldBright.copy(alpha = 0.85f)),
                     shadowElevation = 10.dp,
                     modifier = Modifier
                         .widthIn(max = 540.dp)
@@ -1038,16 +1080,21 @@ fun ChinatownLandscapeMapCanvas(
                         if (owner != null) {
                             Box(
                                 modifier = Modifier
-                                    .size(11.dp)
+                                    .size(12.dp)
                                     .clip(CircleShape)
-                                    .background(clanColor(owner.colorIndex)),
+                                    .background(clanColor(owner.colorIndex))
+                                    .border(1.dp, BurnishedGoldBright.copy(alpha = 0.75f), CircleShape),
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "${strings.plotNumber(lotId)} · ${spec?.let { "${strings.blockLetter(it.blockId)} ${strings.blockName(it.blockId)}" }.orEmpty()}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black,
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Black,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
                                 color = BurnishedGoldBright,
                                 maxLines = 1,
                             )
@@ -1059,8 +1106,12 @@ fun ChinatownLandscapeMapCanvas(
                             }
                             Text(
                                 text = detail,
-                                fontSize = 9.5.sp,
-                                color = IvoryCardSurface,
+                                style = TextStyle(
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 11.sp,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                color = IvoryCardSurface.copy(alpha = 0.92f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1078,6 +1129,7 @@ fun ChinatownLandscapeMapCanvas(
                                     containerColor = if (isOwnLot) ImperialJade else LacquerRed,
                                     contentColor = IvoryCardSurface,
                                 ),
+                                border = BorderStroke(0.9.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
                                 shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier
                                     .heightIn(min = 34.dp)
@@ -1091,8 +1143,13 @@ fun ChinatownLandscapeMapCanvas(
                                         isOwnLot -> if (strings.isPersian) "پیشنهاد زمین" else "Offer Lot"
                                         else -> if (strings.isPersian) "درخواست از ${owner?.name}" else "Ask ${owner?.name?.take(8)}"
                                     },
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    style = TextStyle(
+                                        fontSize = 10.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    maxLines = 1,
                                 )
                             }
                         } else if (buildOpp != null) {
@@ -1106,6 +1163,7 @@ fun ChinatownLandscapeMapCanvas(
                                     containerColor = ImperialJade,
                                     contentColor = IvoryCardSurface,
                                 ),
+                                border = BorderStroke(0.9.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
                                 shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier
                                     .heightIn(min = 34.dp)
@@ -1115,8 +1173,13 @@ fun ChinatownLandscapeMapCanvas(
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = "${strings.businessShort(buildOpp.businessType)} +${strings.formatShortUsd(buildOpp.incomeDelta)}",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    style = TextStyle(
+                                        fontSize = 10.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    maxLines = 1,
                                 )
                             }
                         } else if (phase == GamePhase.DEAL_LOTS && lotId in dealtLotSet) {
@@ -1131,6 +1194,7 @@ fun ChinatownLandscapeMapCanvas(
                                     containerColor = if (kept) LacquerRed else ImperialJade,
                                     contentColor = IvoryCardSurface,
                                 ),
+                                border = BorderStroke(0.9.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
                                 shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier.heightIn(min = 34.dp),
                             ) {
@@ -1138,8 +1202,13 @@ fun ChinatownLandscapeMapCanvas(
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = if (kept) (if (strings.isPersian) "لغو انتخاب" else "Unselect") else (if (strings.isPersian) "انتخاب زمین" else "Keep Plot"),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    style = TextStyle(
+                                        fontSize = 10.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -1172,18 +1241,33 @@ fun ChinatownLandscapeMapCanvas(
                                 Spacer(Modifier.width(3.dp))
                                 Text(
                                     text = if (isZoomedHere) strings.fullMapButton else "${strings.blockPrefix} ${strings.blockLetter(s.blockId)}",
-                                    fontSize = 10.sp,
+                                    style = TextStyle(
+                                        fontSize = 10.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    ),
                                     color = IvoryCardSurface,
-                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
                                 )
                             }
                         }
 
-                        IconButton(
+                        Surface(
                             onClick = onDismissInspectedLot,
+                            shape = RoundedCornerShape(8.dp),
+                            color = ChinatownPalette.Mahogany_FF2A1D19,
+                            border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.4f)),
                             modifier = Modifier.size(30.dp),
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = strings.closeLabel, tint = IvoryCardSurface.copy(alpha = 0.75f), modifier = Modifier.size(15.dp))
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = strings.closeLabel,
+                                    tint = IvoryCardSurface.copy(alpha = 0.82f),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     }
                 }

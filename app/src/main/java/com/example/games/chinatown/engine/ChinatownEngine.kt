@@ -354,6 +354,41 @@ object ChinatownEngine {
             p.copy(pendingKeptLotIds = emptyList())
         }
 
+        // Pass-and-Play UX optimization: skip the separate Draw Shop Tiles step and
+        // automatically deal each family's business tiles directly into TRADE phase.
+        if (state.modeEnum() == GameMode.PASS_AND_PLAY) {
+            val bag = state.shopBag.toMutableList()
+            val playersWithShops = revealedPlayers.map { p ->
+                val drawn = mutableListOf<String>()
+                repeat(quota.drawShops) {
+                    if (bag.isNotEmpty()) {
+                        drawn.add(bag.removeAt(0))
+                    }
+                }
+                p.copy(
+                    shopHand = p.shopHand + drawn,
+                    shopsDrawnThisYear = true,
+                )
+            }
+            val autoDrawEvent = LedgerEvent(
+                id = UUID.randomUUID().toString(),
+                year = state.year,
+                summary = "Year ${state.year}: Each family auto-collected ${quota.drawShops} business tiles. Trading begins!",
+                category = "INFO",
+            )
+            return Result.success(
+                state.copy(
+                    phase = GamePhase.TRADE.name,
+                    players = playersWithShops,
+                    boardLots = updatedBoard,
+                    shopBag = bag,
+                    discardLotDeck = state.discardLotDeck + discarded,
+                    ledger = (state.ledger + revealEvents + autoDrawEvent).takeLast(60),
+                    activeTurnPlayerIndex = 0,
+                )
+            )
+        }
+
         return Result.success(
             state.copy(
                 phase = GamePhase.DRAW_SHOPS.name,

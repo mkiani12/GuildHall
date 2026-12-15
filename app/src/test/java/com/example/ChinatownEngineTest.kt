@@ -145,6 +145,7 @@ class ChinatownEngineTest {
         assertEquals(GamePhase.DEAL_LOTS, state.phaseEnum())
 
         // Phase 1: All 3 players keep 5 of 7 dealt lots
+        // In Pass-and-Play, business tiles auto-collect straight into TRADE (no separate DRAW_SHOPS step)
         for (p in state.players) {
             val keep = p.dealtLotIds.take(5)
             state = ChinatownEngine.applyAction(
@@ -152,17 +153,8 @@ class ChinatownEngineTest {
                 PlayerAction("a_keep_${p.id}", p.id, ActionTypes.KEEP_LOTS, keptLotIds = keep)
             ).getOrThrow()
         }
-        assertEquals(GamePhase.DRAW_SHOPS, state.phaseEnum())
-
-        // Phase 2: All 3 players draw 5 shop tiles
-        for (p in state.players) {
-            state = ChinatownEngine.applyAction(
-                state,
-                PlayerAction("a_draw_${p.id}", p.id, ActionTypes.DRAW_SHOPS)
-            ).getOrThrow()
-        }
         assertEquals(GamePhase.TRADE, state.phaseEnum())
-        assertEquals(5, state.playerById("p1")!!.shopHand.size)
+        assertTrue(state.players.all { it.shopsDrawnThisYear && it.shopHand.size == 5 })
 
         // Phase 3: P1 proposes cash + lot trade to P2, P2 accepts atomically
         val p1Lot = ChinatownEngine.ownedLotsForPlayer(state, "p1").first().lotId
@@ -227,6 +219,30 @@ class ChinatownEngineTest {
     }
 
     @Test
+    fun onlineModeKeepsSeparateDrawShopsPhaseBeforeTrade() {
+        var state = ChinatownEngine.createNewGame("online_draw_test", GameMode.ONLINE, threeSeats, seed = 42L)
+        for (p in state.players) {
+            val keep = p.dealtLotIds.take(5)
+            state = ChinatownEngine.applyAction(
+                state,
+                PlayerAction("on_keep_${p.id}", p.id, ActionTypes.KEEP_LOTS, keptLotIds = keep)
+            ).getOrThrow()
+        }
+        // Online mode keeps the explicit DRAW_SHOPS phase
+        assertEquals(GamePhase.DRAW_SHOPS, state.phaseEnum())
+        assertTrue(state.players.all { !it.shopsDrawnThisYear && it.shopHand.isEmpty() })
+
+        for (p in state.players) {
+            state = ChinatownEngine.applyAction(
+                state,
+                PlayerAction("on_draw_${p.id}", p.id, ActionTypes.DRAW_SHOPS)
+            ).getOrThrow()
+        }
+        assertEquals(GamePhase.TRADE, state.phaseEnum())
+        assertTrue(state.players.all { it.shopsDrawnThisYear && it.shopHand.size == 5 })
+    }
+
+    @Test
     fun duplicatePlayerNamesAreMarkedSequentiallyWhileUniqueNamesStayUntouched() {
         val rawSeats = listOf(
             LobbySeat("p1", "Ali", 0, avatarId = 3),
@@ -261,19 +277,9 @@ class ChinatownEngineTest {
         val botKeepAction = ChinatownSmartBotEngine.nextActionForBot(state, "p2")
         assertEquals(ActionTypes.KEEP_LOTS, botKeepAction?.actionType)
         state = ChinatownEngine.applyAction(state, botKeepAction!!).getOrThrow()
-        assertEquals(GamePhase.DRAW_SHOPS, state.phaseEnum())
-
-        // Phase 2: Humans + Bot draw shops
-        for (pid in listOf("p1", "p3")) {
-            state = ChinatownEngine.applyAction(
-                state,
-                PlayerAction("d_$pid", pid, ActionTypes.DRAW_SHOPS)
-            ).getOrThrow()
-        }
-        val botDrawAction = ChinatownSmartBotEngine.nextActionForBot(state, "p2")
-        assertEquals(ActionTypes.DRAW_SHOPS, botDrawAction?.actionType)
-        state = ChinatownEngine.applyAction(state, botDrawAction!!).getOrThrow()
+        // Pass-and-Play auto-collects business tiles directly into TRADE
         assertEquals(GamePhase.TRADE, state.phaseEnum())
+        assertTrue(state.players.all { it.shopsDrawnThisYear && it.shopHand.size == 5 })
 
         // Phase 3a: Fair/generous offer to Smart Bot -> bot accepts
         val botLot = ChinatownEngine.ownedLotsForPlayer(state, "p2").first().lotId

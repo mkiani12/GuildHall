@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.RestartAlt
@@ -66,7 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -102,7 +105,7 @@ import com.example.games.chinatown.model.TradeStatus
 import com.example.games.chinatown.viewmodel.SessionUiState
 import com.example.games.chinatown.viewmodel.TradeDraft
 
-enum class ChinatownDockTab { PLAY, TRADE, CLANS, LOG }
+enum class ChinatownDockTab { PLAY, TRADE, CLANS }
 
 /**
  * Slim gilded pull-tab flush on the right edge of the map when the command dock is collapsed.
@@ -231,7 +234,6 @@ fun ChinatownLandscapeCommandDock(
     selectedTab: ChinatownDockTab,
     playBadgeCount: Int,
     incomingOfferCount: Int,
-    unreadLedgerCount: Int,
     canReplaceWithBot: Boolean,
     friendUids: Set<String>,
     pendingFriendUids: Set<String>,
@@ -287,13 +289,24 @@ fun ChinatownLandscapeCommandDock(
             .fillMaxHeight()
             .testTag("chinatown_landscape_command_dock"),
     ) {
-        Row(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            ChinatownPalette.Mahogany_FF231815,
+                            ChinatownPalette.Mahogany_FF1A110E,
+                        ),
+                    ),
+                ),
+        ) {
             // Left gilded hairline seam border
             Box(
                 modifier = Modifier
                     .width(1.2.dp)
                     .fillMaxHeight()
-                    .background(BurnishedGold.copy(alpha = 0.55f)),
+                    .background(BurnishedGold.copy(alpha = 0.6f)),
             )
 
             Column(
@@ -325,13 +338,12 @@ fun ChinatownLandscapeCommandDock(
                         )
                     }
 
-                    // 2. Sticky 4-tab bar
+                    // 2. Sticky 3-tab bar (Play | Trade | Clans)
                     stickyHeader(key = "dock_tabs") {
                         DockStickyTabBar(
                             selectedTab = selectedTab,
                             playBadgeCount = playBadgeCount,
                             tradeBadgeCount = incomingOfferCount,
-                            logBadgeCount = unreadLedgerCount,
                             onSelectTab = { tab ->
                                 haptics.cardTap()
                                 onSelectTab(tab)
@@ -390,12 +402,6 @@ fun ChinatownLandscapeCommandDock(
                                 onViewPlayerProfile = onViewPlayerProfile,
                             )
                         }
-                        ChinatownDockTab.LOG -> {
-                            chinatownDockLogItems(
-                                gameState = gameState,
-                                strings = strings,
-                            )
-                        }
                     }
                 }
 
@@ -448,8 +454,15 @@ private fun DockPortfolioHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MahoganyInk)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        ChinatownPalette.Mahogany_FF2A1D19,
+                        MahoganyInk,
+                    ),
+                ),
+            )
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         // Clan identity + projected income
@@ -465,27 +478,38 @@ private fun DockPortfolioHeader(
                 isActive = true,
                 isBot = viewingPlayer.isBot,
             )
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
                 Text(
                     text = viewingPlayer.name,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    style = TextStyle(
+                        fontSize = 11.5.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
                     color = IvoryCardSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = strings.phaseTitle(phase),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BurnishedGoldBright.copy(alpha = 0.85f),
+                    style = TextStyle(
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = BurnishedGoldBright.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // Portfolio micro-chips
+            // Portfolio micro-chips in sleek recessed lacquer pills
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.testTag("inventory_portfolio_ribbon"),
             ) {
@@ -523,8 +547,13 @@ private fun DockPortfolioHeader(
             ) {
                 Text(
                     text = strings.actingLabel,
-                    fontSize = 10.sp,
-                    color = BurnishedGoldBright.copy(alpha = 0.78f),
+                    style = TextStyle(
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = BurnishedGoldBright.copy(alpha = 0.8f),
                 )
                 gameState.players.filter { !it.isBot }.forEach { seat ->
                     val active = seat.id == viewingPlayer.id
@@ -536,12 +565,12 @@ private fun DockPortfolioHeader(
                             }
                         },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (active) clanColor(seat.colorIndex).copy(alpha = 0.3f) else ChinatownPalette.Mahogany_FF2A1D19,
+                        color = if (active) clanColor(seat.colorIndex).copy(alpha = 0.3f) else ChinatownPalette.Mahogany_FF261A17,
                         border = BorderStroke(
-                            width = if (active) 1.2.dp else 0.7.dp,
-                            color = if (active) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.25f),
+                            width = if (active) 1.1.dp else 0.7.dp,
+                            color = if (active) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.28f),
                         ),
-                        modifier = Modifier.height(26.dp),
+                        modifier = Modifier.height(24.dp),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 6.dp),
@@ -556,8 +585,12 @@ private fun DockPortfolioHeader(
                             )
                             Text(
                                 text = seat.name.take(9),
-                                fontSize = 10.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                style = TextStyle(
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
                                 color = IvoryCardSurface,
                                 maxLines = 1,
                             )
@@ -571,27 +604,39 @@ private fun DockPortfolioHeader(
 
 @Composable
 private fun DockMiniStat(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     text: String,
     tint: Color,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    Surface(
+        shape = RoundedCornerShape(7.dp),
+        color = ChinatownPalette.Mahogany_FF19110E,
+        border = BorderStroke(0.7.dp, tint.copy(alpha = 0.32f)),
+        modifier = Modifier.height(20.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(12.dp),
-        )
-        Text(
-            text = text,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = IvoryCardSurface,
-            maxLines = 1,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(11.dp),
+            )
+            Text(
+                text = text,
+                style = TextStyle(
+                    fontSize = 9.5.sp,
+                    lineHeight = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+                color = IvoryCardSurface,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -600,7 +645,6 @@ private fun DockStickyTabBar(
     selectedTab: ChinatownDockTab,
     playBadgeCount: Int,
     tradeBadgeCount: Int,
-    logBadgeCount: Int,
     onSelectTab: (ChinatownDockTab) -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -612,18 +656,20 @@ private fun DockStickyTabBar(
         Surface(
             shape = RoundedCornerShape(11.dp),
             color = ChinatownPalette.Mahogany_FF19110E,
-            border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.28f)),
+            border = BorderStroke(0.9.dp, BurnishedGold.copy(alpha = 0.34f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 7.dp, vertical = 5.dp),
+                .padding(horizontal = 7.dp, vertical = 4.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 3.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 DockTabChip(
+                    icon = Icons.Default.Storefront,
                     label = if (strings.isPersian) "بازی" else "Play",
                     badgeCount = playBadgeCount,
                     selected = selectedTab == ChinatownDockTab.PLAY,
@@ -634,6 +680,7 @@ private fun DockStickyTabBar(
                     modifier = Modifier.weight(1f),
                 )
                 DockTabChip(
+                    icon = Icons.Default.Handshake,
                     label = if (strings.isPersian) "معامله" else "Trade",
                     badgeCount = tradeBadgeCount,
                     selected = selectedTab == ChinatownDockTab.TRADE,
@@ -644,6 +691,7 @@ private fun DockStickyTabBar(
                     modifier = Modifier.weight(1f),
                 )
                 DockTabChip(
+                    icon = Icons.Default.Groups,
                     label = if (strings.isPersian) "خاندان" else "Clans",
                     badgeCount = 0,
                     selected = selectedTab == ChinatownDockTab.CLANS,
@@ -653,24 +701,15 @@ private fun DockStickyTabBar(
                     onClick = { onSelectTab(ChinatownDockTab.CLANS) },
                     modifier = Modifier.weight(1f),
                 )
-                DockTabChip(
-                    label = if (strings.isPersian) "گزارش" else "Log",
-                    badgeCount = logBadgeCount,
-                    selected = selectedTab == ChinatownDockTab.LOG,
-                    accentColor = BurnishedGoldBright,
-                    tabTestTag = "chinatown_dock_tab_log",
-                    badgeTestTag = "chinatown_dock_tab_badge_log",
-                    onClick = { onSelectTab(ChinatownDockTab.LOG) },
-                    modifier = Modifier.weight(1f),
-                )
             }
         }
-        HorizontalDivider(color = BurnishedGold.copy(alpha = 0.3f), thickness = 0.8.dp)
+        HorizontalDivider(color = BurnishedGold.copy(alpha = 0.35f), thickness = 0.9.dp)
     }
 }
 
 @Composable
 private fun DockTabChip(
+    icon: ImageVector,
     label: String,
     badgeCount: Int,
     selected: Boolean,
@@ -681,80 +720,91 @@ private fun DockTabChip(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
-    Box(
-        modifier = modifier.height(36.dp),
-        contentAlignment = Alignment.Center,
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) accentColor.copy(alpha = 0.28f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.85f)) else null,
+        modifier = modifier
+            .height(40.dp)
+            .testTag(tabTestTag),
     ) {
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(8.dp),
-            color = if (selected) accentColor.copy(alpha = 0.30f) else Color.Transparent,
-            border = if (selected) BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.85f)) else null,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 3.dp, end = 2.dp)
-                .testTag(tabTestTag),
-        ) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 3.dp, vertical = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
+                // Tier 1: Crisp icon + inline non-overlapping pill badge
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.height(16.dp),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.68f),
+                        modifier = Modifier.size(13.dp),
+                    )
+                    if (badgeCount > 0) {
+                        val badgeLabel = if (badgeCount > 9) "${strings.digits(9)}+" else strings.digits(badgeCount)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) BurnishedGoldBright else LacquerRed,
+                            border = BorderStroke(0.8.dp, MahoganyInk.copy(alpha = 0.85f)),
+                            modifier = Modifier
+                                .height(15.dp)
+                                .defaultMinSize(minWidth = 16.dp)
+                                .testTag(badgeTestTag),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    style = TextStyle(
+                                        fontSize = 8.5.sp,
+                                        lineHeight = 9.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    color = if (selected) MahoganyInk else IvoryCardSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+                // Tier 2: Clean centered single-line tab label
                 Text(
                     text = label,
                     style = TextStyle(
-                        fontSize = 10.5.sp,
-                        lineHeight = 12.sp,
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
                         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                     ),
                     color = if (selected) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.78f),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                if (selected) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 10.dp)
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                            .background(BurnishedGoldBright),
-                    )
-                }
             }
-        }
-
-        if (badgeCount > 0) {
-            val badgeLabel = if (badgeCount > 9) "${strings.digits(9)}+" else strings.digits(badgeCount)
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (selected) BurnishedGoldBright else LacquerRed,
-                border = BorderStroke(1.dp, ChinatownPalette.Mahogany_FF19110E),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .height(16.dp)
-                    .defaultMinSize(minWidth = 16.dp)
-                    .testTag(badgeTestTag),
-            ) {
+            if (selected) {
                 Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                ) {
-                    Text(
-                        text = badgeLabel,
-                        style = TextStyle(
-                            fontSize = 8.5.sp,
-                            lineHeight = 9.5.sp,
-                            fontWeight = FontWeight.Black,
-                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        ),
-                        color = if (selected) MahoganyInk else IvoryCardSurface,
-                        maxLines = 1,
-                    )
-                }
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 8.dp)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                        .background(BurnishedGoldBright),
+                )
             }
         }
     }
@@ -1933,8 +1983,12 @@ private fun DockTradeSideButton(
         ) {
             Text(
                 text = label,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
+                style = TextStyle(
+                    fontSize = 10.sp,
+                    lineHeight = 11.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
                 color = IvoryCardSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1942,8 +1996,8 @@ private fun DockTradeSideButton(
             )
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = MahoganyInk.copy(alpha = 0.82f),
-                border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.55f)),
+                color = MahoganyInk.copy(alpha = 0.88f),
+                border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.62f)),
                 modifier = Modifier
                     .height(18.dp)
                     .defaultMinSize(minWidth = 18.dp),
@@ -2493,63 +2547,6 @@ private fun LazyListScope.chinatownDockClansItems(
 }
 
 // =========================================================================
-// TAB 4: LEDGER LOG
-// =========================================================================
-
-private fun LazyListScope.chinatownDockLogItems(
-    gameState: GameState,
-    strings: AppStrings,
-) {
-    if (gameState.ledger.isEmpty()) {
-        item(key = "ledger_empty") {
-            Text(
-                text = strings.noLedgerEntries,
-                fontSize = 11.sp,
-                color = IvoryCardSurface.copy(alpha = 0.7f),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            )
-        }
-        return
-    }
-    items(gameState.ledger.asReversed(), key = { "ledger_${it.id}" }) { entry ->
-        Surface(
-            shape = RoundedCornerShape(9.dp),
-            color = ChinatownPalette.Mahogany_FF261A17,
-            border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.22f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = LacquerRed.copy(alpha = 0.35f),
-                ) {
-                    Text(
-                        text = if (strings.isPersian) "س${strings.digits(entry.year)}" else "Y${entry.year}",
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        color = BurnishedGoldBright,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
-                Text(
-                    text = entry.summary,
-                    fontSize = 10.5.sp,
-                    color = IvoryCardSurface.copy(alpha = 0.92f),
-                    lineHeight = 14.sp,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-// =========================================================================
 // PINNED SLIM BOTTOM PHASE CTA BAR
 // =========================================================================
 
@@ -2571,7 +2568,14 @@ private fun DockPinnedPhaseCta(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MahoganyInk)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        ChinatownPalette.Mahogany_FF261A17,
+                        MahoganyInk,
+                    ),
+                ),
+            )
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         when (phase) {
@@ -2585,6 +2589,7 @@ private fun DockPinnedPhaseCta(
                         containerColor = ImperialJade,
                         contentColor = IvoryCardSurface,
                     ),
+                    border = if (ready) BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.65f)) else null,
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
@@ -2598,20 +2603,28 @@ private fun DockPinnedPhaseCta(
                         } else {
                             "${if (strings.isPersian) "تایید زمین‌ها" else "Confirm Deeds"} (${strings.digits(selectedKeepLots.size)}/${strings.digits(needed)})"
                         },
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = TextStyle(
+                            fontSize = 11.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
             GamePhase.DRAW_SHOPS -> {
+                val enabled = !viewingPlayer.shopsDrawnThisYear
                 Button(
                     onClick = onDrawShops,
-                    enabled = !viewingPlayer.shopsDrawnThisYear,
+                    enabled = enabled,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = LacquerRed,
                         contentColor = IvoryCardSurface,
                     ),
+                    border = if (enabled) BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.7f)) else null,
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
@@ -2627,8 +2640,14 @@ private fun DockPinnedPhaseCta(
                         } else {
                             String.format(strings.drawShopsButton, strings.digits(quota.drawShops))
                         },
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = TextStyle(
+                            fontSize = 11.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -2641,7 +2660,10 @@ private fun DockPinnedPhaseCta(
                         containerColor = if (viewingPlayer.doneTrading) ChinatownPalette.Mahogany_FF3E2C25 else ImperialJade,
                         contentColor = IvoryCardSurface,
                     ),
-                    border = if (viewingPlayer.doneTrading) BorderStroke(1.dp, BurnishedGold) else null,
+                    border = BorderStroke(
+                        1.dp,
+                        if (viewingPlayer.doneTrading) BurnishedGold else BurnishedGoldBright.copy(alpha = 0.65f),
+                    ),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
@@ -2651,8 +2673,14 @@ private fun DockPinnedPhaseCta(
                 ) {
                     Text(
                         text = "${if (viewingPlayer.doneTrading) strings.reopenTradeButton else strings.doneTradingButton} · ${strings.digits(doneCount)}/${strings.digits(gameState.players.size)}",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = TextStyle(
+                            fontSize = 11.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -2665,7 +2693,10 @@ private fun DockPinnedPhaseCta(
                         containerColor = if (viewingPlayer.doneBuilding) ChinatownPalette.Mahogany_FF3E2C25 else ImperialJade,
                         contentColor = IvoryCardSurface,
                     ),
-                    border = if (viewingPlayer.doneBuilding) BorderStroke(1.dp, BurnishedGold) else null,
+                    border = BorderStroke(
+                        1.dp,
+                        if (viewingPlayer.doneBuilding) BurnishedGold else BurnishedGoldBright.copy(alpha = 0.65f),
+                    ),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
@@ -2683,8 +2714,12 @@ private fun DockPinnedPhaseCta(
                         } else {
                             String.format(strings.finishBuildingCollect, strings.digits(gameState.year))
                         },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = TextStyle(
+                            fontSize = 11.sp,
+                            lineHeight = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -2698,6 +2733,7 @@ private fun DockPinnedPhaseCta(
                         containerColor = LacquerRed,
                         contentColor = IvoryCardSurface,
                     ),
+                    border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.75f)),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
@@ -2708,8 +2744,14 @@ private fun DockPinnedPhaseCta(
                     Text(
                         text = if (gameState.year >= ChinatownEngine.TOTAL_YEARS) strings.viewFinalStandings
                         else String.format(strings.advanceToYear, strings.digits(gameState.year + 1)),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = TextStyle(
+                            fontSize = 11.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

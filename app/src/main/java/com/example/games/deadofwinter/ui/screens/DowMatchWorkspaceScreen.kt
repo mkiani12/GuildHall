@@ -426,6 +426,7 @@ fun DowMatchWorkspaceScreen(
                 onOpenCrossroads = { showCrossroadsDrawer = true },
                 onOpenRivals = { showRivalsSheet = true },
                 onOpenBetrayer = { if (canAccessBetrayer) showBetrayerPanel = true },
+                onOpenRules = { showArchive = true },
                 onOpenMatchMenu = { showMatchMenu = true },
             )
 

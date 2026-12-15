@@ -19,16 +19,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SmartToy
@@ -66,11 +71,15 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.core.achievements.EndGameAchievementPopupDialog
 import com.example.core.audio.BoardSfx
 import com.example.core.audio.LocalSoundManager
@@ -229,6 +238,7 @@ fun MatchWorkspaceScreen(
     var lastSeenLedgerSize by remember(gameState.sessionId) { mutableIntStateOf(gameState.ledger.size) }
     var dismissedInspectedLotId by remember { mutableStateOf<Int?>(null) }
     var showTradeDeskModal by remember { mutableStateOf(false) }
+    var showLogsModal by remember { mutableStateOf(false) }
     var showMatchMenu by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
     var showRoomChat by remember { mutableStateOf(false) }
@@ -269,8 +279,8 @@ fun MatchWorkspaceScreen(
         }
     }
 
-    LaunchedEffect(selectedDockTab, gameState.ledger.size) {
-        if (selectedDockTab == ChinatownDockTab.LOG) {
+    LaunchedEffect(showLogsModal, gameState.ledger.size) {
+        if (showLogsModal) {
             lastSeenLedgerSize = gameState.ledger.size
         }
     }
@@ -286,6 +296,7 @@ fun MatchWorkspaceScreen(
     BackHandler {
         when {
             showMatchMenu -> showMatchMenu = false
+            showLogsModal -> showLogsModal = false
             showRules -> showRules = false
             showRoomChat -> showRoomChat = false
             showTradeDeskModal -> showTradeDeskModal = false
@@ -343,7 +354,7 @@ fun MatchWorkspaceScreen(
         }
         else -> 0
     }
-    val unreadLedgerCount = if (selectedDockTab == ChinatownDockTab.LOG) 0 else {
+    val unreadLedgerCount = if (showLogsModal) 0 else {
         (gameState.ledger.size - lastSeenLedgerSize).coerceAtLeast(0)
     }
     val collapsedBadgeCount = if (phase == GamePhase.TRADE && incomingOfferCount > 0) incomingOfferCount else playBadgeCount
@@ -415,9 +426,11 @@ fun MatchWorkspaceScreen(
                         soundEnabled = soundEnabled,
                         showChatButton = hasOnlineRoomChat,
                         unreadChatCount = uiState.roomChatState.unreadCount,
+                        unreadLedgerCount = unreadLedgerCount,
                         onBackPressed = { showExitConfirm = true },
                         onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                         onOpenClansTab = {},
+                        onOpenLogs = { showLogsModal = true },
                         onShowRules = { showRules = true },
                         onOpenChat = { showRoomChat = true },
                         onToggleSound = onToggleSound,
@@ -512,12 +525,14 @@ fun MatchWorkspaceScreen(
                         soundEnabled = soundEnabled,
                         showChatButton = hasOnlineRoomChat,
                         unreadChatCount = uiState.roomChatState.unreadCount,
+                        unreadLedgerCount = unreadLedgerCount,
                         onBackPressed = { showExitConfirm = true },
                         onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                         onOpenClansTab = {
                             isDockExpanded = true
                             selectedDockTab = ChinatownDockTab.CLANS
                         },
+                        onOpenLogs = { showLogsModal = true },
                         onShowRules = { showRules = true },
                         onOpenChat = { showRoomChat = true },
                         onToggleSound = onToggleSound,
@@ -564,7 +579,7 @@ fun MatchWorkspaceScreen(
                                 )
 
                                 // Compact Top-Left Map-Only Toast Notification (never covers HUD, dock, or menus!)
-                                val anyModalOrMenuOpen = showMatchMenu || showRules || showRoomChat ||
+                                val anyModalOrMenuOpen = showMatchMenu || showLogsModal || showRules || showRoomChat ||
                                     showTradeDeskModal || showExitConfirm ||
                                     phase == GamePhase.INCOME || uiState.privacyCurtainForPlayerId != null
                                 androidx.compose.animation.AnimatedVisibility(
@@ -786,7 +801,6 @@ fun MatchWorkspaceScreen(
                                     selectedTab = selectedDockTab,
                                     playBadgeCount = playBadgeCount,
                                     incomingOfferCount = incomingOfferCount,
-                                    unreadLedgerCount = unreadLedgerCount,
                                     canReplaceWithBot = canReplaceWithBot,
                                     friendUids = friendUids,
                                     pendingFriendUids = pendingFriendUids,
@@ -909,6 +923,13 @@ fun MatchWorkspaceScreen(
             unreadChatCount = uiState.roomChatState.unreadCount,
             onOpenRoomChat = { showRoomChat = true },
             gameActions = chinatownTools,
+        )
+    }
+
+    if (showLogsModal) {
+        ChinatownLedgerModal(
+            gameState = gameState,
+            onDismiss = { showLogsModal = false },
         )
     }
 
@@ -1222,6 +1243,170 @@ private fun YearEndIncomeOverlay(
                         if (gameState.year >= ChinatownEngine.TOTAL_YEARS) strings.viewFinalStandings
                         else String.format(strings.advanceToYear, strings.digits(gameState.year + 1))
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChinatownLedgerModal(
+    gameState: GameState,
+    onDismiss: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val haptics = rememberBoardHaptics()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = ChinatownPalette.Mahogany_FF211714,
+            border = BorderStroke(1.5.dp, BurnishedGold.copy(alpha = 0.85f)),
+            shadowElevation = 14.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.74f)
+                .widthIn(min = 320.dp, max = 560.dp)
+                .heightIn(max = 360.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("chinatown_ledger_modal"),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MahoganyInk)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = null,
+                        tint = BurnishedGoldBright,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (strings.isPersian) "گزارش بازی محله چینی‌ها" else "Chinatown Ledger Log",
+                        style = TextStyle(
+                            fontSize = 14.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = BurnishedGoldBright,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = LacquerRed.copy(alpha = 0.45f),
+                        border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.5f)),
+                        modifier = Modifier.height(20.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 7.dp),
+                        ) {
+                            Text(
+                                text = strings.digits(gameState.ledger.size),
+                                style = TextStyle(
+                                    fontSize = 10.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                color = IvoryCardSurface,
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            haptics.cardTap()
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = ChinatownPalette.Mahogany_FF2A1D19,
+                        border = BorderStroke(0.9.dp, BurnishedGold.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .size(30.dp)
+                            .testTag("chinatown_ledger_modal_close_btn"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = strings.closeLabel,
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = BurnishedGold.copy(alpha = 0.45f), thickness = 1.dp)
+
+                // Chronological Entries (newest first)
+                if (gameState.ledger.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = strings.noLedgerEntries,
+                            fontSize = 12.sp,
+                            color = IvoryCardSurface.copy(alpha = 0.72f),
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        items(gameState.ledger.asReversed(), key = { "modal_ledger_${it.id}" }) { entry ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ChinatownPalette.Mahogany_FF261A17,
+                                border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = LacquerRed.copy(alpha = 0.38f),
+                                        border = BorderStroke(0.6.dp, BurnishedGold.copy(alpha = 0.4f)),
+                                    ) {
+                                        Text(
+                                            text = if (strings.isPersian) "س${strings.digits(entry.year)}" else "Y${entry.year}",
+                                            style = TextStyle(
+                                                fontSize = 9.5.sp,
+                                                lineHeight = 11.sp,
+                                                fontWeight = FontWeight.Black,
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                            ),
+                                            color = BurnishedGoldBright,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = entry.summary,
+                                        fontSize = 11.5.sp,
+                                        color = IvoryCardSurface.copy(alpha = 0.94f),
+                                        lineHeight = 15.sp,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

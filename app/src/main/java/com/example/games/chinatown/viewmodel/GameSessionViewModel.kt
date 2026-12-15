@@ -5517,6 +5517,9 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             GameMode.PASS_AND_PLAY -> {
                 ChinatownEngine.applyAction(current, action)
                     .onSuccess { updated ->
+                        if (current.phaseEnum() == GamePhase.DEAL_LOTS && updated.phaseEnum() == GamePhase.TRADE) {
+                            soundManager.play(BoardSfx.DRAW_TILES)
+                        }
                         val nextViewingId = resolveNextPassAndPlayPlayer(current, updated, _uiState.value.viewingPlayerId)
                         val humanCount = updated.players.count { !it.isBot }
                         val needCurtain = humanCount > 1 &&

@@ -43,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -100,6 +101,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -111,11 +114,14 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ChinatownPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.LacquerRedDark
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.GuildTopHudDivider
+import com.example.core.ui.GuildTopHudIconButton
 import com.example.core.ui.GuildTopHudMenuButton
 import com.example.core.ui.LiveBeaconDot
 import com.example.games.risk.engine.RiskEngine
@@ -176,102 +182,374 @@ fun RiskTopWarHud(
     } else 0
     val myObjectivesCount = viewingPlayer?.claimedObjectiveIds?.size ?: 0
 
+    val battleLogCount = state.battleLog.size
+
     Surface(
         color = MahoganyInk,
-        shadowElevation = 4.dp,
-        modifier = Modifier.fillMaxWidth(),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("risk_top_war_hud"),
     ) {
-        if (compactLandscape) {
-            // Single sleek horizontal row for immersive full-screen landscape war table
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .displayCutoutPadding()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                IconButton(
-                    onClick = onExitMatch,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            ChinatownPalette.Mahogany_FF261A17,
+                            MahoganyInk,
+                        ),
+                    ),
+                ),
+        ) {
+            if (compactLandscape) {
+                // Single sleek horizontal row unified with Chinatown's Landscape Top HUD
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("risk_exit_match_btn"),
+                        .fillMaxWidth()
+                        .displayCutoutPadding()
+                        .heightIn(min = 42.dp)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    GuildTopHudIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = strings.exitActionDesc,
-                        tint = IvoryCardSurface,
+                        onClick = onExitMatch,
+                        testTag = "risk_exit_match_btn",
                     )
-                }
 
-                if (active != null) {
-                    GuildChangePopBox(triggerKey = active.id, peakScale = 1.12f) {
-                        PixelAvatarMedallion(
-                            avatarId = active.avatarId,
-                            ringColor = factionColor,
-                            size = 32.dp,
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.widthIn(min = 110.dp, max = 210.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    if (active != null) {
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = ChinatownPalette.Mahogany_FF2A1D19,
+                            border = BorderStroke(1.1.dp, factionColor.copy(alpha = 0.85f)),
+                            modifier = Modifier
+                                .height(32.dp)
+                                .widthIn(min = 128.dp, max = 236.dp),
                         ) {
-                            Text(
-                                text = active.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = IvoryCardSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            GuildChangePopBox(triggerKey = active.colorIndex, peakScale = 1.12f) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = factionColor,
-                                ) {
-                                    Text(
-                                        text = riskFactionName(active.colorIndex, strings.isPersian),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                        color = IvoryCardSurface,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                GuildChangePopBox(triggerKey = active.id, peakScale = 1.12f) {
+                                    PixelAvatarMedallion(
+                                        avatarId = active.avatarId,
+                                        ringColor = factionColor,
+                                        size = 22.dp,
                                     )
+                                }
+                                Column(verticalArrangement = Arrangement.Center) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = active.name,
+                                            style = TextStyle(
+                                                fontSize = 10.5.sp,
+                                                lineHeight = 11.5.sp,
+                                                fontWeight = FontWeight.Black,
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                            ),
+                                            color = IvoryCardSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        GuildChangePopBox(triggerKey = active.colorIndex, peakScale = 1.12f) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = factionColor,
+                                            ) {
+                                                Text(
+                                                    text = riskFactionName(active.colorIndex, strings.isPersian),
+                                                    style = TextStyle(
+                                                        fontSize = 8.5.sp,
+                                                        lineHeight = 9.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                    ),
+                                                    color = IvoryCardSurface,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    val statusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}"
+                                    AnimatedContent(
+                                        targetState = statusLine,
+                                        transitionSpec = {
+                                            (slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(160)) togetherWith
+                                                slideOutVertically(tween(130)) { -it / 3 } + fadeOut(tween(110)))
+                                                .using(SizeTransform(clip = false))
+                                        },
+                                        label = "risk_landscape_status_line",
+                                    ) { line ->
+                                        Text(
+                                            text = line,
+                                            style = TextStyle(
+                                                fontSize = 9.sp,
+                                                lineHeight = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                            ),
+                                            color = BurnishedGoldBright,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
-                        val statusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}"
-                        AnimatedContent(
-                            targetState = statusLine,
-                            transitionSpec = {
-                                (slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(160)) togetherWith
-                                    slideOutVertically(tween(130)) { -it / 3 } + fadeOut(tween(110)))
-                                    .using(SizeTransform(clip = false))
-                            },
-                            label = "risk_landscape_status_line",
-                        ) { line ->
-                            Text(
-                                text = line,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = BurnishedGoldBright,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                    }
+
+                    // Horizontally scrollable quick-action pills occupying remaining horizontal space
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GuildChangePopBox(triggerKey = "${myCardsCount}_$mustTradeCards", peakScale = 1.1f) {
+                            HudPillChip(
+                                icon = Icons.Default.Style,
+                                label = "${strings.cardsLabel} (${strings.digits(myCardsCount)})",
+                                highlighted = mustTradeCards,
+                                accent = if (mustTradeCards) LacquerRed else BurnishedGold,
+                                onClick = onOpenCards,
+                                testTag = "risk_hud_cards_btn",
+                            )
+                        }
+                        if (state.hasTroopSupplyLimit() && supplySubject != null) {
+                            val deployedCount = state.totalDeployedTroops(supplySubject.id)
+                            val atSupplyCap = state.remainingTroopSupplyOnBoard(supplySubject.id) <= 0
+                            HudPillChip(
+                                icon = Icons.Default.Shield,
+                                label = strings.supplyPillLabel(deployedCount, state.troopLimitPerPlayer),
+                                highlighted = atSupplyCap,
+                                accent = if (atSupplyCap) LacquerRed else BurnishedGoldBright,
+                                onClick = onOpenCommanders,
+                                testTag = "risk_hud_supply_chip",
+                            )
+                        }
+                        if (state.isRevisedMode()) {
+                            HudPillChip(
+                                icon = Icons.Default.EmojiEvents,
+                                label = if (claimableObjCount > 0) {
+                                    "${strings.objectivesLabel} (${strings.digits(myObjectivesCount)}/3 · +${strings.digits(claimableObjCount)}!)"
+                                } else {
+                                    "${strings.objectivesLabel} (${strings.digits(myObjectivesCount)}/3)"
+                                },
+                                highlighted = claimableObjCount > 0,
+                                accent = if (claimableObjCount > 0) ImperialJade else BurnishedGoldBright,
+                                onClick = onOpenObjectives,
+                                testTag = "risk_hud_objectives_btn",
+                            )
+                        } else if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
+                            HudPillChip(
+                                icon = Icons.Default.MilitaryTech,
+                                label = strings.missionLabel,
+                                highlighted = false,
+                                accent = BurnishedGoldBright,
+                                onClick = onOpenMission,
+                                testTag = "risk_hud_mission_btn",
                             )
                         }
                     }
-                }
 
-                // Horizontally scrollable quick-action pills occupying remaining horizontal space
-                Row(
+                    GuildTopHudDivider()
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (isOnlineMatch) {
+                            GuildTopHudIconButton(
+                                icon = Icons.AutoMirrored.Filled.Chat,
+                                contentDescription = strings.roomChatActionDesc,
+                                onClick = onOpenRoomChat,
+                                badgeText = if (unreadChatCount > 0) strings.digits(unreadChatCount.coerceAtMost(99)) else null,
+                                testTag = "risk_open_room_chat_btn",
+                            )
+                        }
+                        GuildTopHudIconButton(
+                            icon = Icons.Default.History,
+                            contentDescription = if (strings.isPersian) "گزارش نبرد" else "Battle Log",
+                            onClick = onOpenBattleLog,
+                            borderColor = if (isBattleLogExpanded) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.55f),
+                            badgeText = if (battleLogCount > 0) {
+                                if (battleLogCount > 99) "${strings.digits(99)}+" else strings.digits(battleLogCount)
+                            } else {
+                                null
+                            },
+                            testTag = "risk_hud_log_btn",
+                        )
+                        GuildTopHudIconButton(
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = if (strings.isPersian) "قوانین بازی" else "Rules",
+                            onClick = onOpenRules,
+                            testTag = "risk_hud_rules_btn",
+                        )
+                        GuildTopHudIconButton(
+                            icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = if (strings.isPersian) "صدا" else "Sound",
+                            iconTint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
+                            onClick = onToggleSound,
+                            testTag = "risk_hud_sound_btn",
+                        )
+                        GuildTopHudMenuButton(
+                            onClick = onOpenMatchMenu,
+                            size = 34.dp,
+                            badgeCount = if (reconnectingCount > 0) reconnectingCount else if (isOnlineMatch) unreadChatCount else 0,
+                            tint = BurnishedGoldBright,
+                            containerColor = ChinatownPalette.Mahogany_FF2A1D19,
+                            testTag = "guild_match_menu_btn",
+                        )
+                    }
+                }
+            } else {
+                // Two-row portrait fallback layout unified with Chinatown Top HUD chrome
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .fillMaxWidth()
+                        .displayCutoutPadding()
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    GuildChangePopBox(triggerKey = "${myCardsCount}_$mustTradeCards", peakScale = 1.1f) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        GuildTopHudIconButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.exitActionDesc,
+                            onClick = onExitMatch,
+                            testTag = "risk_exit_match_btn",
+                        )
+
+                        if (active != null) {
+                            GuildChangePopBox(triggerKey = active.id, peakScale = 1.12f) {
+                                PixelAvatarMedallion(
+                                    avatarId = active.avatarId,
+                                    ringColor = factionColor,
+                                    size = 30.dp,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(
+                                        text = active.name,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = IvoryCardSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    GuildChangePopBox(triggerKey = active.colorIndex, peakScale = 1.12f) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = factionColor,
+                                        ) {
+                                            Text(
+                                                text = riskFactionName(active.colorIndex, strings.isPersian),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = IvoryCardSurface,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                val portraitStatusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}"
+                                AnimatedContent(
+                                    targetState = portraitStatusLine,
+                                    transitionSpec = {
+                                        (slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(160)) togetherWith
+                                            slideOutVertically(tween(130)) { -it / 3 } + fadeOut(tween(110)))
+                                            .using(SizeTransform(clip = false))
+                                    },
+                                    label = "risk_portrait_status_line",
+                                ) { line ->
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BurnishedGoldBright,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+
+                        GuildTopHudDivider()
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (isOnlineMatch) {
+                                GuildTopHudIconButton(
+                                    icon = Icons.AutoMirrored.Filled.Chat,
+                                    contentDescription = strings.roomChatActionDesc,
+                                    onClick = onOpenRoomChat,
+                                    badgeText = if (unreadChatCount > 0) strings.digits(unreadChatCount.coerceAtMost(99)) else null,
+                                    testTag = "risk_open_room_chat_btn",
+                                )
+                            }
+                            GuildTopHudIconButton(
+                                icon = Icons.Default.History,
+                                contentDescription = if (strings.isPersian) "گزارش نبرد" else "Battle Log",
+                                onClick = onOpenBattleLog,
+                                badgeText = if (battleLogCount > 0) {
+                                    if (battleLogCount > 99) "${strings.digits(99)}+" else strings.digits(battleLogCount)
+                                } else {
+                                    null
+                                },
+                                testTag = "risk_hud_log_btn",
+                            )
+                            GuildTopHudIconButton(
+                                icon = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = if (strings.isPersian) "قوانین بازی" else "Rules",
+                                onClick = onOpenRules,
+                                testTag = "risk_hud_rules_btn",
+                            )
+                            GuildTopHudIconButton(
+                                icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = if (strings.isPersian) "صدا" else "Sound",
+                                iconTint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
+                                onClick = onToggleSound,
+                                testTag = "risk_hud_sound_btn",
+                            )
+                            GuildTopHudMenuButton(
+                                onClick = onOpenMatchMenu,
+                                size = 34.dp,
+                                badgeCount = if (reconnectingCount > 0) reconnectingCount else if (isOnlineMatch) unreadChatCount else 0,
+                                tint = BurnishedGoldBright,
+                                containerColor = ChinatownPalette.Mahogany_FF2A1D19,
+                                testTag = "guild_match_menu_btn",
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         HudPillChip(
                             icon = Icons.Default.Style,
                             label = "${strings.cardsLabel} (${strings.digits(myCardsCount)})",
@@ -280,254 +558,47 @@ fun RiskTopWarHud(
                             onClick = onOpenCards,
                             testTag = "risk_hud_cards_btn",
                         )
-                    }
-                    if (state.hasTroopSupplyLimit() && supplySubject != null) {
-                        val deployedCount = state.totalDeployedTroops(supplySubject.id)
-                        val atSupplyCap = state.remainingTroopSupplyOnBoard(supplySubject.id) <= 0
-                        HudPillChip(
-                            icon = Icons.Default.Shield,
-                            label = strings.supplyPillLabel(deployedCount, state.troopLimitPerPlayer),
-                            highlighted = atSupplyCap,
-                            accent = if (atSupplyCap) LacquerRed else BurnishedGoldBright,
-                            onClick = onOpenCommanders,
-                            testTag = "risk_hud_supply_chip",
-                        )
-                    }
-                    if (state.isRevisedMode()) {
-                        HudPillChip(
-                            icon = Icons.Default.EmojiEvents,
-                            label = if (claimableObjCount > 0) {
-                                "${strings.objectivesLabel} (${strings.digits(myObjectivesCount)}/3 · +${strings.digits(claimableObjCount)}!)"
-                            } else {
-                                "${strings.objectivesLabel} (${strings.digits(myObjectivesCount)}/3)"
-                            },
-                            highlighted = claimableObjCount > 0,
-                            accent = if (claimableObjCount > 0) ImperialJade else BurnishedGoldBright,
-                            onClick = onOpenObjectives,
-                            testTag = "risk_hud_objectives_btn",
-                        )
-                    } else if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
-                        HudPillChip(
-                            icon = Icons.Default.MilitaryTech,
-                            label = strings.missionLabel,
-                            highlighted = false,
-                            accent = BurnishedGoldBright,
-                            onClick = onOpenMission,
-                            testTag = "risk_hud_mission_btn",
-                        )
-                    }
-                }
-
-                if (isOnlineMatch) {
-                    OnlineChatHudButton(
-                        unreadChatCount = unreadChatCount,
-                        strings = strings,
-                        onOpenRoomChat = onOpenRoomChat,
-                    )
-                }
-
-                GuildTopHudMenuButton(
-                    onClick = onOpenMatchMenu,
-                    size = 44.dp,
-                    badgeCount = if (reconnectingCount > 0) reconnectingCount else if (isOnlineMatch) unreadChatCount else 0,
-                    tint = BurnishedGoldBright,
-                    containerColor = MahoganyInk.copy(alpha = 0.85f),
-                    testTag = "guild_match_menu_btn",
-                )
-            }
-        } else {
-            // Two-row portrait fallback layout
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .displayCutoutPadding()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    IconButton(
-                        onClick = onExitMatch,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("risk_exit_match_btn"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = strings.exitActionDesc,
-                            tint = IvoryCardSurface,
-                        )
-                    }
-
-                    if (active != null) {
-                        GuildChangePopBox(triggerKey = active.id, peakScale = 1.12f) {
-                            PixelAvatarMedallion(
-                                avatarId = active.avatarId,
-                                ringColor = factionColor,
-                                size = 34.dp,
+                        if (state.hasTroopSupplyLimit() && supplySubject != null) {
+                            val deployedCount = state.totalDeployedTroops(supplySubject.id)
+                            val atSupplyCap = state.remainingTroopSupplyOnBoard(supplySubject.id) <= 0
+                            HudPillChip(
+                                icon = Icons.Default.Shield,
+                                label = strings.supplyPillLabel(deployedCount, state.troopLimitPerPlayer),
+                                highlighted = atSupplyCap,
+                                accent = if (atSupplyCap) LacquerRed else BurnishedGoldBright,
+                                onClick = onOpenCommanders,
+                                testTag = "risk_hud_supply_chip",
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = active.name,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = IvoryCardSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                GuildChangePopBox(triggerKey = active.colorIndex, peakScale = 1.12f) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = factionColor,
-                                    ) {
-                                        Text(
-                                            text = riskFactionName(active.colorIndex, strings.isPersian),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = IvoryCardSurface,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            val portraitStatusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}"
-                            AnimatedContent(
-                                targetState = portraitStatusLine,
-                                transitionSpec = {
-                                    (slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(160)) togetherWith
-                                        slideOutVertically(tween(130)) { -it / 3 } + fadeOut(tween(110)))
-                                        .using(SizeTransform(clip = false))
-                                },
-                                label = "risk_portrait_status_line",
-                            ) { line ->
-                                Text(
-                                    text = line,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = BurnishedGoldBright,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                        if (state.isRevisedMode()) {
+                            HudPillChip(
+                                icon = Icons.Default.EmojiEvents,
+                                label = "${strings.objectivesLabel} (${strings.digits(myObjectivesCount)}/3)",
+                                highlighted = claimableObjCount > 0,
+                                accent = if (claimableObjCount > 0) ImperialJade else BurnishedGoldBright,
+                                onClick = onOpenObjectives,
+                                testTag = "risk_hud_objectives_btn",
+                            )
+                        } else if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
+                            HudPillChip(
+                                icon = Icons.Default.MilitaryTech,
+                                label = strings.missionLabel,
+                                highlighted = false,
+                                accent = BurnishedGoldBright,
+                                onClick = onOpenMission,
+                                testTag = "risk_hud_mission_btn",
+                            )
                         }
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-
-                    if (isOnlineMatch) {
-                        OnlineChatHudButton(
-                            unreadChatCount = unreadChatCount,
-                            strings = strings,
-                            onOpenRoomChat = onOpenRoomChat,
-                        )
-                    }
-
-                    GuildTopHudMenuButton(
-                        onClick = onOpenMatchMenu,
-                        size = 44.dp,
-                        badgeCount = if (reconnectingCount > 0) reconnectingCount else if (isOnlineMatch) unreadChatCount else 0,
-                        tint = BurnishedGoldBright,
-                        containerColor = MahoganyInk.copy(alpha = 0.85f),
-                        testTag = "guild_match_menu_btn",
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HudPillChip(
-                        icon = Icons.Default.Style,
-                        label = "${strings.cardsLabel} (${strings.digits(myCardsCount)})",
-                        highlighted = mustTradeCards,
-                        accent = if (mustTradeCards) LacquerRed else BurnishedGold,
-                        onClick = onOpenCards,
-                        testTag = "risk_hud_cards_btn",
-                    )
-                    if (state.hasTroopSupplyLimit() && supplySubject != null) {
-                        val deployedCount = state.totalDeployedTroops(supplySubject.id)
-                        val atSupplyCap = state.remainingTroopSupplyOnBoard(supplySubject.id) <= 0
-                        HudPillChip(
-                            icon = Icons.Default.Shield,
-                            label = strings.supplyPillLabel(deployedCount, state.troopLimitPerPlayer),
-                            highlighted = atSupplyCap,
-                            accent = if (atSupplyCap) LacquerRed else BurnishedGoldBright,
-                            onClick = onOpenCommanders,
-                            testTag = "risk_hud_supply_chip",
-                        )
-                    }
-                    if (state.isRevisedMode()) {
-                        HudPillChip(
-                            icon = Icons.Default.EmojiEvents,
-                            label = "${strings.objectivesLabel} (${strings.digits(myObjectivesCount)}/3)",
-                            highlighted = claimableObjCount > 0,
-                            accent = if (claimableObjCount > 0) ImperialJade else BurnishedGoldBright,
-                            onClick = onOpenObjectives,
-                            testTag = "risk_hud_objectives_btn",
-                        )
-                    } else if (state.victoryModeEnum() == RiskVictoryMode.SECRET_MISSIONS) {
-                        HudPillChip(
-                            icon = Icons.Default.MilitaryTech,
-                            label = strings.missionLabel,
-                            highlighted = false,
-                            accent = BurnishedGoldBright,
-                            onClick = onOpenMission,
-                            testTag = "risk_hud_mission_btn",
-                        )
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun OnlineChatHudButton(
-    unreadChatCount: Int,
-    strings: RiskStringBundle,
-    onOpenRoomChat: () -> Unit,
-) {
-    Box {
-        IconButton(
-            onClick = onOpenRoomChat,
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("risk_open_room_chat_btn"),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Forum,
-                contentDescription = strings.roomChatActionDesc,
-                tint = BurnishedGoldBright,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        if (unreadChatCount > 0) {
-            Surface(
-                shape = CircleShape,
-                color = LacquerRed,
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .size(16.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = strings.digits(unreadChatCount.coerceAtMost(9)),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                        color = IvoryCardSurface,
-                    )
-                }
-            }
+                    .fillMaxWidth()
+                    .height(1.2.dp)
+                    .background(BurnishedGold.copy(alpha = 0.62f)),
+            )
         }
     }
 }
@@ -544,15 +615,17 @@ private fun HudPillChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = if (highlighted) LacquerRed else RiskPalette.Mahogany_FF2D211D,
+        shape = RoundedCornerShape(9.dp),
+        color = if (highlighted) LacquerRed else ChinatownPalette.Mahogany_FF2A1D19,
         border = BorderStroke(1.dp, if (highlighted) BurnishedGoldBright else accent.copy(alpha = 0.65f)),
-        modifier = Modifier.testTag(testTag),
+        modifier = Modifier
+            .height(30.dp)
+            .testTag(testTag),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 imageVector = icon,

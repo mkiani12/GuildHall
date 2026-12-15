@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -76,7 +77,12 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ChinatownPalette
+import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LocalIsDarkTheme
+import com.example.core.theme.MahoganyInk
+import com.example.core.ui.GuildTopHudDivider
+import com.example.core.ui.GuildTopHudIconButton
 import com.example.core.ui.GuildTopHudMenuButton
 import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.engine.MarsRulesEngine
@@ -177,60 +183,54 @@ fun MarsTelemetryHud(
     }
     val mcIncomePerGen = viewingPlayer.tr + viewingPlayer.production.mc
 
+    val logCount = maxOf(state.structuredLog.size, state.turnLog.size)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .testTag("mars_telemetry_hud"),
     ) {
-        // Top Brushed Gold GuildHall Trim Line
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(goldBezelBrush),
-        )
-
+        // 1. Unified Chinatown-Style Top Command Header Strip (Back · Turn Pill · Deck · Chat/Log/Rules/Sound/Menu)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            ChinatownPalette.Mahogany_FF261A17,
+                            MahoganyInk,
+                        ),
+                    ),
+                ),
         ) {
-            // 1. Header Row: Back · Active Turn Pill · Project Deck Quick Button · Rivals / Log / Rules
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                IconButton(
-                    onClick = {
-                        haptics.cardTap()
-                        onBack()
-                    },
-                    modifier = Modifier
-                        .size(34.dp)
-                        .testTag("mars_hud_back_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = strings.backDesc,
-                        tint = MarsTokens.uiAccentGold,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
+                GuildTopHudIconButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = strings.backDesc,
+                    onClick = onBack,
+                    testTag = "mars_hud_back_btn",
+                )
 
                 // Active Turn & Phase Status Pill
                 val active = state.activePlayer
                 if (active != null) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(active.colorHex).copy(alpha = if (isDark) 0.22f else 0.14f),
-                        border = BorderStroke(1.dp, Color(active.colorHex).copy(alpha = 0.85f)),
-                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(9.dp),
+                        color = ChinatownPalette.Mahogany_FF2A1D19,
+                        border = BorderStroke(1.1.dp, Color(active.colorHex).copy(alpha = 0.85f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(32.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -255,7 +255,7 @@ fun MarsTelemetryHud(
                                     fontFamily = MarsTokens.bodyFont(strings.isPersian),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = IvoryCardSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -272,11 +272,11 @@ fun MarsTelemetryHud(
                         haptics.cardTap()
                         onOpenProjectDeck()
                     },
-                    shape = RoundedCornerShape(8.dp),
-                    color = MarsTokens.uiCopperCompletedBg,
-                    border = BorderStroke(1.1.dp, MarsTokens.TrackCopperLight),
+                    shape = RoundedCornerShape(9.dp),
+                    color = ChinatownPalette.Mahogany_FF2A1D19,
+                    border = BorderStroke(1.dp, MarsTokens.TrackCopperLight),
                     modifier = Modifier
-                        .height(30.dp)
+                        .height(32.dp)
                         .testTag("mars_hud_deck_btn"),
                 ) {
                     Row(
@@ -287,7 +287,7 @@ fun MarsTelemetryHud(
                         Icon(
                             imageVector = Icons.Default.Style,
                             contentDescription = strings.deckTitle,
-                            tint = MarsTokens.uiCopperAccentText,
+                            tint = BurnishedGoldBright,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
@@ -295,37 +295,78 @@ fun MarsTelemetryHud(
                             fontFamily = MarsTokens.telemetryMonoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
-                            color = MarsTokens.uiCopperAccentText,
+                            color = BurnishedGoldBright,
                             maxLines = 1,
                             softWrap = false,
                         )
                     }
                 }
 
-                if (showRoomChat) {
-                    BadgedBox(
-                        badge = {
-                            if (unreadChatCount > 0) {
-                                Badge(containerColor = MaterialTheme.colorScheme.error) {
-                                    Text("$unreadChatCount", fontSize = 9.sp)
-                                }
-                            }
-                        },
-                    ) {
-                        HudActionIconButton(
-                            icon = Icons.Default.Forum,
-                            contentDesc = if (strings.isPersian) "گفتگوی اتاق" else "Room Chat",
-                            tint = MarsTokens.uiAccentGold,
+                GuildTopHudDivider()
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (showRoomChat) {
+                        GuildTopHudIconButton(
+                            icon = Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = if (strings.isPersian) "گفتگوی اتاق" else "Room Chat",
                             onClick = onOpenRoomChat,
+                            badgeText = if (unreadChatCount > 0) "${unreadChatCount.coerceAtMost(99)}" else null,
+                            testTag = "mars_hud_chat_btn",
                         )
                     }
+                    GuildTopHudIconButton(
+                        icon = Icons.Default.History,
+                        contentDescription = if (strings.isPersian) "گزارش بازی" else "Match Log",
+                        onClick = onOpenLog,
+                        badgeText = if (logCount > 0) {
+                            if (logCount > 99) "99+" else "$logCount"
+                        } else {
+                            null
+                        },
+                        testTag = "mars_hud_log_btn",
+                    )
+                    GuildTopHudIconButton(
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        contentDescription = if (strings.isPersian) "قوانین بازی" else "Rules",
+                        onClick = onOpenRules,
+                        testTag = "mars_hud_rules_btn",
+                    )
+                    if (onToggleSound != null) {
+                        GuildTopHudIconButton(
+                            icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = if (strings.isPersian) "صدا" else "Sound",
+                            iconTint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
+                            onClick = onToggleSound,
+                            testTag = "mars_hud_sound_btn",
+                        )
+                    }
+                    GuildTopHudMenuButton(
+                        onClick = onOpenMenu,
+                        size = 34.dp,
+                        badgeCount = if (showRoomChat) unreadChatCount else 0,
+                        tint = BurnishedGoldBright,
+                        containerColor = ChinatownPalette.Mahogany_FF2A1D19,
+                        testTag = "guild_match_menu_btn",
+                    )
                 }
-                GuildTopHudMenuButton(
-                    onClick = onOpenMenu,
-                    size = 34.dp,
-                    tint = MarsTokens.uiAccentGold,
-                )
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.2.dp)
+                    .background(BurnishedGold.copy(alpha = 0.62f)),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
 
             // 2. Physical Copper-Accented Generation & Turn Phase Tracker (Research -> Action -> Prod -> Solar)
             MarsCopperTurnPhaseTracker(

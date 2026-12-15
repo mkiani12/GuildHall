@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,6 +24,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
@@ -45,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,13 +63,17 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.model.RoomChatUiState
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
+import com.example.core.theme.ChinatownPalette
 import com.example.core.theme.HokmPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
+import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ShelemPalette
 import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
+import com.example.core.ui.GuildTopHudDivider
+import com.example.core.ui.GuildTopHudIconButton
 import com.example.core.ui.GuildTopHudMenuButton
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
@@ -247,104 +258,128 @@ fun HokmMatchWorkspaceScreen(
         modifier = Modifier.testTag("hokm_match_workspace"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Canonical GuildHall Top HUD Bar
+            // 1. Unified Chinatown-Style GuildHall Top HUD Bar
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                color = MahoganyInk,
                 shadowElevation = 6.dp,
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    IconButton(
-                        onClick = {
-                            haptics.cardTap()
-                            showLeaveConfirm = true
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("hokm_hud_back_btn"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = if (strings.isPersian) "خروج از میز" else "Leave Table",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    ChinatownPalette.Mahogany_FF261A17,
+                                    MahoganyInk,
+                                ),
+                            ),
                         )
-                    }
+                        .statusBarsPadding(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 42.dp)
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        GuildTopHudIconButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (strings.isPersian) "خروج از میز" else "Leave Table",
+                            onClick = { showLeaveConfirm = true },
+                            testTag = "hokm_hud_back_btn",
+                        )
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = strings.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = IvoryCardSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (uiState.botThinking) {
+                                    Icon(
+                                        imageVector = Icons.Default.SmartToy,
+                                        contentDescription = null,
+                                        tint = BurnishedGoldBright,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
                             Text(
-                                text = strings.title,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                text = if (strings.isPersian) {
+                                    "دست ${strings.digits(state.roundNumber)} · ${strings.phaseLabel(state.phase)}"
+                                } else {
+                                    "Hand ${state.roundNumber} · ${strings.phaseLabel(state.phase)}"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = BurnishedGoldBright,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (uiState.botThinking) {
-                                Icon(
-                                    imageVector = Icons.Default.SmartToy,
-                                    contentDescription = null,
-                                    tint = BurnishedGold,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
                         }
-                        Text(
-                            text = if (strings.isPersian) {
-                                "دست ${strings.digits(state.roundNumber)} · ${strings.phaseLabel(state.phase)}"
-                            } else {
-                                "Hand ${state.roundNumber} · ${strings.phaseLabel(state.phase)}"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
 
-                    if (showOnlineChat) {
-                        IconButton(
-                            onClick = {
-                                haptics.cardTap()
-                                onMarkRoomChatRead()
-                                showRoomChat = true
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("hokm_hud_chat_btn"),
+                        GuildTopHudDivider()
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            BadgedBox(
-                                badge = {
-                                    if (roomChatState.unreadCount > 0) {
-                                        Badge {
-                                            Text(text = roomChatState.unreadCount.coerceAtMost(99).toString())
-                                        }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ChatBubbleOutline,
-                                    contentDescription = if (strings.isPersian) "چت اتاق" else "Room Chat",
-                                    tint = if (roomChatState.unreadCount > 0) BurnishedGold else MaterialTheme.colorScheme.onSurface,
+                            if (state.lastTrick != null) {
+                                GuildTopHudIconButton(
+                                    icon = Icons.Default.History,
+                                    contentDescription = if (strings.isPersian) "دست قبل" else "Last Trick",
+                                    onClick = { showLastTrickDialog = true },
+                                    testTag = "hokm_hud_last_trick_btn",
                                 )
                             }
+                            if (showOnlineChat) {
+                                GuildTopHudIconButton(
+                                    icon = Icons.AutoMirrored.Filled.Chat,
+                                    contentDescription = if (strings.isPersian) "چت اتاق" else "Room Chat",
+                                    onClick = {
+                                        onMarkRoomChatRead()
+                                        showRoomChat = true
+                                    },
+                                    badgeText = if (roomChatState.unreadCount > 0) strings.digits(roomChatState.unreadCount.coerceAtMost(99)) else null,
+                                    testTag = "hokm_hud_chat_btn",
+                                )
+                            }
+                            GuildTopHudIconButton(
+                                icon = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = if (strings.isPersian) "قوانین بازی" else "Rules",
+                                onClick = { showRulesDialog = true },
+                                testTag = "hokm_hud_rules_btn",
+                            )
+                            GuildTopHudIconButton(
+                                icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = if (strings.isPersian) "صدا" else "Sound",
+                                iconTint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
+                                onClick = onToggleSound,
+                                testTag = "hokm_hud_sound_btn",
+                            )
+                            GuildTopHudMenuButton(
+                                onClick = { showMenuSheet = true },
+                                size = 34.dp,
+                                badgeCount = if (showOnlineChat) roomChatState.unreadCount else 0,
+                                tint = BurnishedGoldBright,
+                                containerColor = ChinatownPalette.Mahogany_FF2A1D19,
+                                testTag = "guild_match_menu_btn",
+                            )
                         }
                     }
-
-                    GuildTopHudMenuButton(
-                        onClick = { showMenuSheet = true },
-                        badgeCount = if (showOnlineChat) roomChatState.unreadCount else 0,
-                        testTag = "guild_match_menu_btn",
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.2.dp)
+                            .background(BurnishedGold.copy(alpha = 0.62f)),
                     )
                 }
             }
