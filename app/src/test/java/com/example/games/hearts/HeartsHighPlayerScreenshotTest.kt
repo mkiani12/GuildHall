@@ -127,6 +127,120 @@ class HeartsHighPlayerScreenshotTest {
         return state to fullTrick
     }
 
+    private fun circularPlayerState(playerCount: Int): Pair<HeartsMatchState, HeartsTrick> {
+        val names = tenNames.take(playerCount)
+        val base = createBase(names, HeartsVariant.CANCELLING, "hearts_${playerCount}p_circular")
+        val plays = listOf(
+            HeartsPlay(0, HeartsCard("c_a_d", HeartsSuit.DIAMONDS, HeartsRank.ACE)),
+            HeartsPlay(1, HeartsCard("c_k_d", HeartsSuit.DIAMONDS, HeartsRank.KING)),
+            HeartsPlay(2, HeartsCard("c_q_d", HeartsSuit.DIAMONDS, HeartsRank.QUEEN)),
+            HeartsPlay(3, HeartsCard("c_j_d", HeartsSuit.DIAMONDS, HeartsRank.JACK)),
+            HeartsPlay(4, HeartsCard("c_10_d", HeartsSuit.DIAMONDS, HeartsRank.TEN)),
+            HeartsPlay(5, HeartsCard("c_9_d", HeartsSuit.DIAMONDS, HeartsRank.NINE)),
+            HeartsPlay(6, HeartsCard("c_8_d", HeartsSuit.DIAMONDS, HeartsRank.EIGHT)),
+            HeartsPlay(7, HeartsCard("c_7_d", HeartsSuit.DIAMONDS, HeartsRank.SEVEN)),
+            HeartsPlay(8, HeartsCard("c_6_d", HeartsSuit.DIAMONDS, HeartsRank.SIX)),
+            HeartsPlay(9, HeartsCard("c_5_d", HeartsSuit.DIAMONDS, HeartsRank.FIVE)),
+        ).take(playerCount)
+        val fullTrick = HeartsTrick(
+            index = 1,
+            leaderSeat = 2,
+            plays = plays,
+            winnerSeat = 0,
+        )
+        val state = base.copy(
+            phase = HeartsPhase.PLAYING,
+            currentTrick = fullTrick,
+            lastTrick = fullTrick,
+        )
+        return state to fullTrick
+    }
+
+    @Test
+    fun circularLayoutsForSixSevenAndEightPlayersEvenlySpaceSeatsAndCards() {
+        val entries = (6..8).map { count -> count to circularPlayerState(count) }
+        var activeState by mutableStateOf(entries.first().second.first)
+        var activeTrick by mutableStateOf(entries.first().second.second)
+        composeTestRule.setContent {
+            GuildHallTheme {
+                HeartsMatchWorkspaceScreen(
+                    uiState = HeartsUiState(
+                        localPlayerId = "p0",
+                        localDisplayName = "You",
+                        matchState = activeState,
+                        viewingSeat = 0,
+                        heldCompletedTrick = activeTrick,
+                        trickSweepActive = false,
+                    ),
+                    soundEnabled = true,
+                    isCurrentUserHost = true,
+                    roomChatState = RoomChatUiState(),
+                    currentUid = "p0",
+                    onToggleSound = {},
+                    onTogglePassCard = {},
+                    onClearPassSelection = {},
+                    onConfirmPass = {},
+                    onDispatchAction = {},
+                    onDismissPrivacyCurtain = {},
+                    onSelectDeckSkin = {},
+                    onClearError = {},
+                    onClearBanner = {},
+                    onSendRoomChat = {},
+                    onClearRoomChatError = {},
+                    onMarkRoomChatRead = {},
+                    onRestartLocalMatch = {},
+                    onLeaveTable = {},
+                    onTerminateHostMatch = {},
+                )
+            }
+        }
+
+        entries.forEach { (count, pair) ->
+            activeState = pair.first
+            activeTrick = pair.second
+            composeTestRule.mainClock.advanceTimeBy(900L)
+            composeTestRule.waitForIdle()
+            captureBitmap("${count}p_circular")
+
+            assertNoOwnerBadges()
+            assertNoPointBadges()
+            val cards = (0 until count).map { bounds("hearts_trick_card_$it") }
+            val firstCard = cards.first()
+            val cardWidth = firstCard.right.value - firstCard.left.value
+            assertTrue(
+                "${count}P circular cards should stay full-size, got ${cardWidth}dp",
+                cardWidth >= (if (count >= 8) 49.5f else 51.5f),
+            )
+            assertNoPairwiseOverlap("${count}P circular played cards", cards)
+            assertCardsSitInFrontOfOwners(
+                arenaTag = "hearts_round_table_stage",
+                cardTagPrefix = "hearts_trick_card",
+                plaqueTagPrefix = "hearts_seat_plaque",
+                seatRange = 1 until count,
+                hasViewerPlaque = false,
+            )
+        }
+    }
+
+    @Test
+    fun ninePlayerTableScreenshotShowsAllCardsWithOwners() {
+        val (state, trick) = circularPlayerState(9)
+        setWorkspace(state, trick, held = true)
+        captureBitmap("9p_final")
+
+        assertNoOwnerBadges()
+        assertNoPointBadges()
+        val cards = (0 until 9).map { bounds("hearts_trick_card_$it") }
+        assertNoPairwiseOverlap("9P played cards", cards)
+        assertCardsSitInFrontOfOwners(
+            arenaTag = "hearts_round_table_stage",
+            cardTagPrefix = "hearts_trick_card",
+            plaqueTagPrefix = "hearts_seat_plaque",
+            seatRange = 1..8,
+            hasViewerPlaque = false,
+        )
+    }
+
     private fun fourPlayerState(): Pair<HeartsMatchState, HeartsTrick> {
         val names = listOf("You", "Kian", "Nima", "Dorsa")
         val base = createBase(names, HeartsVariant.CANCELLING, "hearts_4p_shot")

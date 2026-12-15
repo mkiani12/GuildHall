@@ -676,6 +676,7 @@ fun HeartsRoundTableStage(
                 seatIndex = seatIdx,
                 compact = isCompact || denseSeats,
                 zOrder = 12f,
+                seatPlaqueHeightPx = if (seatCount == 8) pt.plaqueHeightPx else null,
             )
 
             Box(
