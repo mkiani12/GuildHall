@@ -113,13 +113,11 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
     val nearbyManager = NearbyConnectionsManager(application)
     val nearbyState = nearbyManager.state
 
-    private val cosmeticPrefs = application.getSharedPreferences("haft_khabis_cosmetics", Application.MODE_PRIVATE)
+    private val cosmeticPrefs by lazy {
+        application.getSharedPreferences("haft_khabis_cosmetics", Application.MODE_PRIVATE)
+    }
 
-    private val _uiState = MutableStateFlow(
-        HaftKhabisUiState(
-            deckSkin = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null)),
-        ),
-    )
+    private val _uiState = MutableStateFlow(HaftKhabisUiState())
     val uiState: StateFlow<HaftKhabisUiState> = _uiState.asStateFlow()
 
     private val _missionEvents = MutableSharedFlow<MissionEvent>(extraBufferCapacity = 8)
@@ -141,13 +139,16 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
     init {
         viewModelScope.launch {
             val localId = prefs.getOrCreateDevicePlayerId()
-            val saved = withContext(Dispatchers.IO) {
-                matchStore.loadLocalMatchSummary(GameCatalog.HAFT_KHABIS_ID)
+            val (saved, savedDeck) = withContext(Dispatchers.IO) {
+                val match = matchStore.loadLocalMatchSummary(GameCatalog.HAFT_KHABIS_ID)
+                val deck = ShelemCosmetics.deckSkin(cosmeticPrefs.getString(KEY_DECK, null))
+                match to deck
             }
             _uiState.update { current ->
                 current.copy(
                     localPlayerId = localId,
                     savedLocalMatch = saved,
+                    deckSkin = savedDeck,
                     passAndPlaySeats = if (current.passAndPlaySeats.isEmpty()) {
                         defaultSeatsForCount(
                             count = current.playerCount,

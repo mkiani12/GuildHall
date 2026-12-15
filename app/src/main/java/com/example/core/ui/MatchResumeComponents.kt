@@ -494,10 +494,12 @@ fun HomeResumeLocalMatchesBanner(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Image(
-                            painter = painterResource(gameDesc.iconRes),
+                        AsyncDrawableImage(
+                            resId = gameDesc.iconRes,
                             contentDescription = gameDesc.title(strings.isPersian),
                             contentScale = ContentScale.Crop,
+                            targetWidthDp = 42.dp,
+                            targetHeightDp = 42.dp,
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(10.dp))

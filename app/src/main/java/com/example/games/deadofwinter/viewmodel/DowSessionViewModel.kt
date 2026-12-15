@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -262,11 +263,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     init {
         viewModelScope.launch {
             val persistentId = prefs.getOrCreateDevicePlayerId()
-            val saved = matchStore.loadLocalMatchSummary(GameCatalog.DEAD_OF_WINTER_ID)
+            val saved = withContext(Dispatchers.IO) {
+                matchStore.loadLocalMatchSummary(GameCatalog.DEAD_OF_WINTER_ID)
+            }
             val animationsPref = prefs.dowAnimationsEnabled.first()
+            val displayName = prefs.displayName.first().ifBlank { "Survivor" }
+            val avatarId = prefs.avatarId.first()
             _uiState.update { state ->
-                val displayName = prefs.displayName.first().ifBlank { "Survivor" }
-                val avatarId = prefs.avatarId.first()
                 state.copy(
                     localPlayerId = persistentId,
                     localDisplayName = displayName,

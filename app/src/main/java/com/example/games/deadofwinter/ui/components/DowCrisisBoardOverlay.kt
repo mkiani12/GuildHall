@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -147,6 +148,7 @@ fun DowCrisisBoardOverlay(
     ) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 620.dp)
                 .fillMaxWidth(0.95f)
                 .heightIn(max = 700.dp)
                 .testTag("dow_crisis_board_overlay"),

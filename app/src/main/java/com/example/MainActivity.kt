@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import androidx.core.content.ContextCompat
@@ -131,7 +132,9 @@ import com.example.hub.SettingsScreen
 import com.example.hub.UpdateAvailableDialog
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 object GuildHallRoutes {
@@ -188,12 +191,22 @@ object GuildHallRoutes {
 }
 
 class MainActivity : ComponentActivity() {
+    internal var lastAppliedEdgeToEdgeDark: Boolean? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialDark =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val initialBarStyle = if (initialDark) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            statusBarStyle = initialBarStyle,
+            navigationBarStyle = initialBarStyle,
         )
+        lastAppliedEdgeToEdgeDark = initialDark
         setContent {
             GuildHallApp()
         }
@@ -240,9 +253,14 @@ fun GuildHallApp(
     val systemIsDark = isSystemInDarkTheme()
     val isDarkTheme = uiState.themeMode.isDark(systemIsDark)
 
-    // Sync Android status/navigation bar icon polarity with active light/dark theme
+    // Sync Android status/navigation bar icon polarity only when polarity actually changes,
+    // avoiding a redundant Frame-1 enableEdgeToEdge WMS SurfaceSyncGroup relayout.
     LaunchedEffect(isDarkTheme) {
         val activity = context as? ComponentActivity ?: return@LaunchedEffect
+        val mainActivity = activity as? MainActivity
+        if (mainActivity != null && mainActivity.lastAppliedEdgeToEdgeDark == isDarkTheme) {
+            return@LaunchedEffect
+        }
         val barStyle = if (isDarkTheme) {
             SystemBarStyle.dark(Color.TRANSPARENT)
         } else {
@@ -252,11 +270,14 @@ fun GuildHallApp(
             statusBarStyle = barStyle,
             navigationBarStyle = barStyle,
         )
+        mainActivity?.lastAppliedEdgeToEdgeDark = isDarkTheme
     }
 
     // Automatically resume online rooms, live presence & friend observers if already signed in
     LaunchedEffect(Unit) {
-        val signedInUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+        val signedInUid = withContext(Dispatchers.IO) {
+            runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+        }
         if (signedInUid != null) {
             viewModel.startOnlineObserversForSignedInUser(signedInUid)
         }
@@ -487,7 +508,7 @@ fun GuildHallApp(
         GameMode.PASS_AND_PLAY -> true
         GameMode.NEARBY_LOCAL -> nearbyState.role == NearbyRole.HOST
         GameMode.ONLINE -> {
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            val uid = uiState.signedInUid
             uid != null && uiState.activeOnlineRoom?.hostUid == uid
         }
         null -> false
@@ -497,7 +518,7 @@ fun GuildHallApp(
         GameMode.PASS_AND_PLAY -> true
         GameMode.NEARBY_LOCAL -> riskNearbyState.role == NearbyRole.HOST
         GameMode.ONLINE -> {
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            val uid = uiState.signedInUid
             uid != null && riskUiState.activeOnlineHostUid == uid
         }
         null -> false
@@ -533,7 +554,7 @@ fun GuildHallApp(
         )
     }
 
-    val signedInUid = uiState.signedInUid ?: runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+    val signedInUid = uiState.signedInUid
     var showCallPrivacySheet by remember { mutableStateOf(false) }
 
     // Keep live playerProfiles/{uid}.activeGameId in sync for server-side In-Match Do Not Disturb

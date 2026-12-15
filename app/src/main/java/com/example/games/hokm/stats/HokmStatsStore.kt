@@ -19,27 +19,47 @@ import java.io.File
  * Works seamlessly for offline Guests, Pass-and-Play, and Nearby matches while merging
  * cloud-synced records from Firestore (`users/{uid}/hokmMatches`) without duplicating sessions.
  */
-class HokmStatsStore(private val storageFile: File) {
+class HokmStatsStore(
+    private val storageFile: File,
+    preloadSync: Boolean = true,
+) {
 
     constructor(context: Context) : this(
         storageFile = File(File(context.applicationContext.filesDir, "guildhall_stats"), "hokm_matches.json"),
+        preloadSync = false,
     )
 
-    private val moshi: Moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
-
-    private val listType = Types.newParameterizedType(List::class.java, HokmMatchRecord::class.java)
-    private val listAdapter = moshi.adapter<List<HokmMatchRecord>>(listType)
+    private val listAdapter by lazy { sharedListAdapter }
 
     private val writeMutex = Mutex()
-    private val _records = MutableStateFlow<List<HokmMatchRecord>>(loadFromDiskSync())
+    private val loadedFromDisk = java.util.concurrent.atomic.AtomicBoolean(preloadSync)
+    private val _records = MutableStateFlow<List<HokmMatchRecord>>(
+        if (preloadSync) loadFromDiskSync() else emptyList(),
+    )
     val recordsFlow: Flow<List<HokmMatchRecord>> = _records.asStateFlow()
 
     fun currentRecords(): List<HokmMatchRecord> = _records.value
 
+    suspend fun ensureLoadedFromDisk(): List<HokmMatchRecord> = withContext(Dispatchers.IO) {
+        if (loadedFromDisk.get()) return@withContext _records.value
+        writeMutex.withLock {
+            ensureLoadedLocked()
+            _records.value
+        }
+    }
+
+    private fun ensureLoadedLocked() {
+        if (loadedFromDisk.compareAndSet(false, true)) {
+            val diskRecords = loadFromDiskSync()
+            if (diskRecords.isNotEmpty()) {
+                _records.value = mergeRecords(_records.value, diskRecords)
+            }
+        }
+    }
+
     suspend fun recordMatch(record: HokmMatchRecord): List<HokmMatchRecord> = withContext(Dispatchers.IO) {
         writeMutex.withLock {
+            ensureLoadedLocked()
             val merged = mergeRecords(_records.value, listOf(record))
             persistToDiskSync(merged)
             _records.value = merged
@@ -48,8 +68,9 @@ class HokmStatsStore(private val storageFile: File) {
     }
 
     suspend fun mergeCloudRecords(cloudRecords: List<HokmMatchRecord>): List<HokmMatchRecord> = withContext(Dispatchers.IO) {
-        if (cloudRecords.isEmpty()) return@withContext _records.value
+        if (cloudRecords.isEmpty()) return@withContext ensureLoadedFromDisk()
         writeMutex.withLock {
+            ensureLoadedLocked()
             val normalizedCloud = cloudRecords.map { it.copy(syncedToCloud = true) }
             val merged = mergeRecords(_records.value, normalizedCloud)
             persistToDiskSync(merged)
@@ -60,6 +81,7 @@ class HokmStatsStore(private val storageFile: File) {
 
     suspend fun markSyncedToCloud(matchId: String) = withContext(Dispatchers.IO) {
         writeMutex.withLock {
+            ensureLoadedLocked()
             val updated = _records.value.map { rec ->
                 if (rec.matchId == matchId) rec.copy(syncedToCloud = true) else rec
             }
@@ -72,6 +94,7 @@ class HokmStatsStore(private val storageFile: File) {
 
     suspend fun clearLocalOnlyHistory(): List<HokmMatchRecord> = withContext(Dispatchers.IO) {
         writeMutex.withLock {
+            ensureLoadedLocked()
             val remaining = _records.value.filter { it.syncedToCloud }
             persistToDiskSync(remaining)
             _records.value = remaining
@@ -81,6 +104,7 @@ class HokmStatsStore(private val storageFile: File) {
 
     suspend fun clearAllLocalCache() = withContext(Dispatchers.IO) {
         writeMutex.withLock {
+            loadedFromDisk.set(true)
             persistToDiskSync(emptyList())
             _records.value = emptyList()
         }
@@ -134,10 +158,20 @@ class HokmStatsStore(private val storageFile: File) {
     companion object {
         private const val MAX_STORED_MATCHES = 120
 
-        private val sharedMoshi: Moshi = Moshi.Builder()
-            .addLast(KotlinJsonAdapterFactory())
-            .build()
-        private val singleAdapter = sharedMoshi.adapter(HokmMatchRecord::class.java)
+        private val sharedMoshi: Moshi by lazy {
+            Moshi.Builder()
+                .addLast(KotlinJsonAdapterFactory())
+                .build()
+        }
+        private val sharedListType by lazy {
+            Types.newParameterizedType(List::class.java, HokmMatchRecord::class.java)
+        }
+        private val sharedListAdapter by lazy {
+            sharedMoshi.adapter<List<HokmMatchRecord>>(sharedListType)
+        }
+        private val singleAdapter by lazy {
+            sharedMoshi.adapter(HokmMatchRecord::class.java)
+        }
 
         fun encodeRecordJson(record: HokmMatchRecord): String =
             singleAdapter.toJson(record)

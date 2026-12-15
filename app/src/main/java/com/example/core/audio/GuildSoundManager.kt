@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.BufferedOutputStream
 import java.io.File
@@ -123,6 +124,7 @@ class GuildSoundManager(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
     private var soundPool: SoundPool? = null
     private val soundIds = ConcurrentHashMap<BoardSfx, Int>()
     private val loadedIds = ConcurrentHashMap.newKeySet<Int>()
@@ -157,27 +159,35 @@ class GuildSoundManager(context: Context) {
     }
 
     private fun initializePool() {
-        val pool = runCatching {
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            SoundPool.Builder()
-                .setMaxStreams(6)
-                .setAudioAttributes(attrs)
-                .build()
-                .apply {
-                    setOnLoadCompleteListener { _, sampleId, status ->
-                        if (status == 0) {
-                            loadedIds.add(sampleId)
+        scope.launch {
+            // Let Frame 0 finish committing its initial SurfaceSyncGroup before creating SoundPool
+            // or synthesizing 24 WAV sound effects on CPU-constrained devices.
+            delay(250L)
+            if (released) return@launch
+            val pool = runCatching {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                SoundPool.Builder()
+                    .setMaxStreams(6)
+                    .setAudioAttributes(attrs)
+                    .build()
+                    .apply {
+                        setOnLoadCompleteListener { _, sampleId, status ->
+                            if (status == 0) {
+                                loadedIds.add(sampleId)
+                            }
                         }
                     }
-                }
-        }.getOrNull() ?: return
+            }.getOrNull() ?: return@launch
 
-        soundPool = pool
+            if (released) {
+                runCatching { pool.release() }
+                return@launch
+            }
+            soundPool = pool
 
-        scope.launch {
             runCatching {
                 // Bump the folder version whenever a synthesized cue changes so the
                 // cached WAVs are regenerated instead of reusing the old sound.
@@ -286,12 +296,19 @@ class GuildSoundManager(context: Context) {
         }
     }
 
-    private fun startTrackOnIo(track: GuildMusicTrack) {
+    private suspend fun startTrackOnIo(track: GuildMusicTrack) {
         if (released || track == GuildMusicTrack.OFF) return
+        val musicDir = File(appContext.cacheDir, "guildhall_bgm_v2")
+        val targetFile = File(musicDir, track.fileName)
+        if (!targetFile.exists() || targetFile.length() < 1024L) {
+            // Avoid saturating CPU cores with first-run PCM loop synthesis during cold-start frame commit.
+            delay(350L)
+        }
+        if (released || currentTrack != track) return
         val wavFile = runCatching {
             synchronized(wavWriteLock) {
-                val musicDir = File(appContext.cacheDir, "guildhall_bgm_v2").apply { mkdirs() }
-                val file = File(musicDir, track.fileName)
+                musicDir.mkdirs()
+                val file = targetFile
                 if (!file.exists() || file.length() < 1024L) {
                     val samples = GuildMusicSynthesizer.synthesizeLoop(track)
                     writeWavFileAtomic(file, samples, MUSIC_SAMPLE_RATE)

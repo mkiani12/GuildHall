@@ -20,11 +20,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,8 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -130,140 +127,122 @@ fun DowActionFocusPulse(
     val subtitleColor = if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF2D5976)
     val labelAccent = if (isDark) BurnishedGoldBright else BurnishedGold
 
-    Box(
+    Surface(
+        onClick = onDismiss,
         modifier = modifier
-            .fillMaxSize()
-            .background(
-                if (isDark) {
-                    DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.16f)
-                } else {
-                    Color(0x140E2131)
-                },
-            )
-            // Observe the first touch and dismiss, but never consume it: the next tap must
-            // still reach the board underneath. Choreography never blocks interaction.
-            .pointerInput(sequence) {
-                awaitPointerEventScope {
-                    awaitPointerEvent(PointerEventPass.Initial)
-                    onDismiss()
-                }
+            .widthIn(max = 280.dp)
+            .graphicsLayer {
+                scaleX = pulseScale.value
+                scaleY = pulseScale.value
             }
             .testTag("dow_action_focus_pulse"),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Surface(
-            modifier = Modifier
-                .padding(top = 122.dp, start = 18.dp, end = 18.dp)
-                .graphicsLayer {
-                    scaleX = pulseScale.value
-                    scaleY = pulseScale.value
-                },
-            shape = RoundedCornerShape(18.dp),
-            color = surfaceBg,
-            border = BorderStroke(
-                width = 1.8.dp,
-                brush = Brush.horizontalGradient(
-                    listOf(
-                        BurnishedGold.copy(alpha = 0.92f),
-                        BurnishedGoldBright.copy(alpha = 0.95f),
-                        DeadOfWinterPalette.GlacierIce.copy(alpha = 0.78f),
-                    ),
+        shape = RoundedCornerShape(14.dp),
+        color = surfaceBg,
+        border = BorderStroke(
+            width = 1.5.dp,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    BurnishedGold.copy(alpha = 0.92f),
+                    BurnishedGoldBright.copy(alpha = 0.95f),
+                    DeadOfWinterPalette.GlacierIce.copy(alpha = 0.78f),
                 ),
             ),
-            shadowElevation = if (isDark) 14.dp else 8.dp,
+        ),
+        shadowElevation = if (isDark) 10.dp else 6.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .graphicsLayer { alpha = ringPulse }
+                        .border(
+                            width = 1.8.dp,
+                            color = labelAccent,
+                            shape = CircleShape,
+                        )
+                        .padding(2.dp),
+                )
+                if (survivor != null && owner != null && survivorCard != null) {
+                    DowSurvivorPortraitMedallion(
+                        cardId = survivor.cardId,
+                        displayName = if (strings.isPersian) survivorCard.nameFa else survivorCard.name,
+                        playerColorIndex = owner.colorIndex,
+                        size = 36.dp,
+                        selected = true,
+                    )
+                } else {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
-                            .graphicsLayer { alpha = ringPulse }
-                            .border(
-                                width = 2.dp,
-                                color = labelAccent,
-                                shape = CircleShape,
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isDark) {
+                                    DeadOfWinterPalette.CrossroadsHeaderAmber
+                                } else {
+                                    BurnishedGold.copy(alpha = 0.16f)
+                                },
                             )
-                            .padding(3.dp),
-                    )
-                    if (survivor != null && owner != null && survivorCard != null) {
-                        DowSurvivorPortraitMedallion(
-                            cardId = survivor.cardId,
-                            displayName = if (strings.isPersian) survivorCard.nameFa else survivorCard.name,
-                            playerColorIndex = owner.colorIndex,
-                            size = 46.dp,
-                            selected = true,
+                            .border(1.3.dp, labelAccent, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CenterFocusStrong,
+                            contentDescription = null,
+                            tint = labelAccent,
+                            modifier = Modifier.size(18.dp),
                         )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isDark) {
-                                        DeadOfWinterPalette.CrossroadsHeaderAmber
-                                    } else {
-                                        BurnishedGold.copy(alpha = 0.16f)
-                                    },
-                                )
-                                .border(1.5.dp, labelAccent, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CenterFocusStrong,
-                                contentDescription = null,
-                                tint = labelAccent,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
                     }
                 }
+            }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+            Column(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = strings.t(labelEn, labelFa).uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.6.sp,
+                    ),
+                    color = labelAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = survivorName ?: (owner?.name ?: strings.colony),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text(
-                        text = strings.t(labelEn, labelFa).uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.7.sp,
-                        ),
-                        color = labelAccent,
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = subtitleColor,
+                        modifier = Modifier.size(11.dp),
                     )
                     Text(
-                        text = survivorName ?: (owner?.name ?: strings.colony),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = titleColor,
+                        text = locationName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = subtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LocationOn,
-                            contentDescription = null,
-                            tint = subtitleColor,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = locationName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = subtitleColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
-
-                Spacer(Modifier.width(2.dp))
             }
+
+            Spacer(Modifier.width(2.dp))
         }
     }
 }

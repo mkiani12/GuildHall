@@ -67,11 +67,8 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
     )
 
     private val lock = Any()
-    private val moshi: Moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
-    private val localRecordAdapter = moshi.adapter(SavedLocalMatchRecord::class.java)
-    private val onlinePointerAdapter = moshi.adapter(ActiveOnlineSessionPointer::class.java)
+    private val localRecordAdapter get() = sharedLocalRecordAdapter
+    private val onlinePointerAdapter get() = sharedOnlinePointerAdapter
 
     fun saveLocalMatch(record: SavedLocalMatchRecord) {
         synchronized(lock) {
@@ -199,6 +196,18 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
     companion object {
         private const val DEFAULT_DIR_NAME = "guildhall_saved_matches"
         const val DEFAULT_ONLINE_POINTER_MAX_AGE_MS = 3_600_000L
+
+        private val sharedMoshi: Moshi by lazy {
+            Moshi.Builder()
+                .addLast(KotlinJsonAdapterFactory())
+                .build()
+        }
+        private val sharedLocalRecordAdapter by lazy {
+            sharedMoshi.adapter(SavedLocalMatchRecord::class.java)
+        }
+        private val sharedOnlinePointerAdapter by lazy {
+            sharedMoshi.adapter(ActiveOnlineSessionPointer::class.java)
+        }
 
         private val SUPPORTED_GAME_IDS = listOf(
             GameCatalog.MARS_ID,

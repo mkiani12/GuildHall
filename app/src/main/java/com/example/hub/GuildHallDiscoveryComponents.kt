@@ -103,6 +103,7 @@ import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.registry.GameCategory
 import com.example.core.registry.GameDescriptor
 import com.example.core.theme.BurnishedGold
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.HubPalette
 import com.example.core.theme.ImperialJade
@@ -268,11 +269,13 @@ internal fun GuildHallStreamlinedHeader(
                 shape = heroShape,
             ),
     ) {
-        // Warm illustrated tavern artwork
-        Image(
-            painter = painterResource(R.drawable.img_guildhall_tavern_hero_1796255051093),
+        // Warm illustrated tavern artwork (decoded off main thread to keep Frame 0 instant)
+        AsyncDrawableImage(
+            resId = R.drawable.img_guildhall_tavern_hero_1796255051093,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            targetWidthDp = 420.dp,
+            targetHeightDp = 160.dp,
             modifier = Modifier.matchParentSize(),
         )
         // Soft atmospheric velvet scrim keeping legibility crisp and calm
@@ -900,10 +903,12 @@ internal fun GuildRandomPickSpotlightCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Image(
-                painter = painterResource(game.iconRes),
+            AsyncDrawableImage(
+                resId = game.iconRes,
                 contentDescription = game.title(strings.isPersian),
                 contentScale = ContentScale.Crop,
+                targetWidthDp = 50.dp,
+                targetHeightDp = 50.dp,
                 modifier = Modifier
                     .size(50.dp)
                     .clip(RoundedCornerShape(13.dp))
@@ -1638,11 +1643,13 @@ private fun CollectorGridGameCard(
             .height(206.dp)
             .testTag("game_card_${game.gameId}"),
     ) {
-        // Full-bleed illustrated artwork
-        Image(
-            painter = painterResource(game.bannerRes),
+        // Full-bleed illustrated artwork (decoded subsampled off main thread)
+        AsyncDrawableImage(
+            resId = game.bannerRes,
             contentDescription = game.title(strings.isPersian),
             contentScale = ContentScale.Crop,
+            targetWidthDp = 220.dp,
+            targetHeightDp = 210.dp,
             modifier = Modifier.matchParentSize(),
         )
 
@@ -1812,10 +1819,12 @@ private fun RefinedEditorialGameCard(
             .heightIn(min = 128.dp)
             .testTag("game_card_${game.gameId}"),
     ) {
-        Image(
-            painter = painterResource(game.bannerRes),
+        AsyncDrawableImage(
+            resId = game.bannerRes,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            targetWidthDp = 380.dp,
+            targetHeightDp = 140.dp,
             modifier = Modifier.matchParentSize(),
         )
         Box(
@@ -1837,10 +1846,12 @@ private fun RefinedEditorialGameCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Image(
-                painter = painterResource(game.iconRes),
+            AsyncDrawableImage(
+                resId = game.iconRes,
                 contentDescription = game.title(strings.isPersian),
                 contentScale = ContentScale.Crop,
+                targetWidthDp = 62.dp,
+                targetHeightDp = 62.dp,
                 modifier = Modifier
                     .size(62.dp)
                     .shadow(6.dp, RoundedCornerShape(15.dp))
