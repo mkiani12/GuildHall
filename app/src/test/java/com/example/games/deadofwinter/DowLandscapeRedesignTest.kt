@@ -20,7 +20,6 @@ import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowModule
-import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowSet
 import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.ui.DowStrings
@@ -158,8 +157,14 @@ class DowLandscapeRedesignTest {
     fun unifiedLandscapeWorkspaceRendersMapHudCollapsibleDockAndDirectMove() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = DowSessionViewModel(app)
-        vm.setAnimationsEnabled(false)
-        vm.startPassAndPlayMatch(testSeats())
+        // All-human seats keep the viewer as the active player, so the dock's die is enabled immediately.
+        vm.startPassAndPlayMatch(
+            overrideSeats = listOf(
+                LobbySeat("p1", "Commander", 0, host = true),
+                LobbySeat("p2", "Player Two", 1),
+                LobbySeat("p3", "Player Three", 2),
+            ),
+        )
         vm.dismissCrisisBoardOverlay()
 
         composeTestRule.setContent {
@@ -253,14 +258,6 @@ class DowLandscapeRedesignTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("dow_dock_scroll_list").performScrollToIndex(0)
-        composeTestRule.waitForIdle()
-        // The starting player is randomized; wait until the human's turn so the die is enabled.
-        composeTestRule.waitUntil(20_000) {
-            val state = vm.uiState.value.gameState
-            state != null &&
-                state.phaseEnum() == DowPhase.PLAYER_TURNS &&
-                state.activePlayer()?.id == "p1"
-        }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dow_dock_die_0").performClick()
         composeTestRule.waitForIdle()
