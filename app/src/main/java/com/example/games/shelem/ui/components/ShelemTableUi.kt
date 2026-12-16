@@ -1678,7 +1678,7 @@ private fun ShelemThresholdPopover(
     }
 }
 
-private data class OvalSeatPoint(
+internal data class OvalSeatPoint(
     val seatCenterX: Float,
     val seatCenterY: Float,
     val cardLandingX: Float,
@@ -1690,7 +1690,7 @@ private data class OvalSeatPoint(
     val plaqueHeightPx: Float,
 )
 
-private data class OvalTableGeometry(
+internal data class OvalTableGeometry(
     val cx: Float,
     val cy: Float,
     val feltRx: Float,
@@ -1727,7 +1727,7 @@ internal fun shelemSeatAngleDegrees(relativeOffset: Int, seatCount: Int): Double
     }
 }
 
-private fun computeOvalTableGeometry(
+internal fun computeOvalTableGeometry(
     stageW: Float,
     stageH: Float,
     seatCount: Int,
@@ -1769,6 +1769,19 @@ private fun computeOvalTableGeometry(
         val plaqueHeightPx: Float,
     )
 
+    // Very short/narrow stages (e.g. compact portrait layouts) can make a seat's intended
+    // minimum placement exceed its maximum; fall back to an in-stage position instead of
+    // throwing from an empty coerceIn range. Normal-size stages are unchanged.
+    fun clampX(value: Float, minimum: Float, maximum: Float): Float =
+        if (minimum <= maximum) value.coerceIn(minimum, maximum) else cx
+
+    fun clampY(value: Float, minimum: Float, maximum: Float): Float =
+        if (minimum <= maximum) {
+            value.coerceIn(minimum, maximum)
+        } else {
+            value.coerceIn(0f, stageH.coerceAtLeast(0f))
+        }
+
     val rawSeats = (0 until seatCount).map { offset ->
         val rad = shelemSeatAngleDegrees(offset, seatCount) * PI / 180.0
         val cosA = cos(rad).toFloat()
@@ -1781,11 +1794,19 @@ private fun computeOvalTableGeometry(
             offset == 0 -> cx
             isSide && cosA > 0f -> (stageW - pW * 0.5f - edgeMargin).coerceAtLeast(cx + feltRx * 0.78f)
             isSide && cosA < 0f -> (pW * 0.5f + edgeMargin).coerceAtMost(cx - feltRx * 0.78f)
-            else -> (cx + cosA * (feltRx * 0.94f)).coerceIn(pW * 0.5f + edgeMargin, stageW - pW * 0.5f - edgeMargin)
+            else -> clampX(
+                cx + cosA * (feltRx * 0.94f),
+                pW * 0.5f + edgeMargin,
+                stageW - pW * 0.5f - edgeMargin,
+            )
         }
         val seatCenterY = when {
-            offset == 0 -> (stageH - 10f).coerceIn(cy + feltRy * 0.72f, stageH)
-            isSide -> (cy + sinA * (feltRy * 0.88f)).coerceIn(pH * 0.5f + edgeMargin, stageH - bottomGutter - pH * 0.35f)
+            offset == 0 -> clampY(stageH - 10f, cy + feltRy * 0.72f, stageH)
+            isSide -> clampY(
+                cy + sinA * (feltRy * 0.88f),
+                pH * 0.5f + edgeMargin,
+                stageH - bottomGutter - pH * 0.35f,
+            )
             else -> (pH * 0.5f + edgeMargin).coerceAtMost(cy - feltRy * 0.84f)
         }
 

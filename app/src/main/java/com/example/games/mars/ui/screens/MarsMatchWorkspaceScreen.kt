@@ -523,10 +523,14 @@ fun MarsMatchWorkspaceScreen(
                     val innerHeight = (maxHeight - outerPadV * 2).coerceAtLeast(0.dp)
 
                     val peekConsoleHeight = 112.dp.coerceAtMost(innerHeight)
+                    val splitConsoleHeightMin =
+                        286.dp.coerceAtMost(innerHeight * 0.66f)
+                    val splitConsoleHeightMax =
+                        (innerHeight * 0.64f).coerceAtLeast(splitConsoleHeightMin)
                     val splitConsoleHeight = ((innerHeight - splitGap) * 0.56f)
                         .coerceIn(
-                            minimumValue = 286.dp.coerceAtMost(innerHeight * 0.66f),
-                            maximumValue = (innerHeight * 0.64f).coerceAtLeast(0.dp),
+                            minimumValue = splitConsoleHeightMin,
+                            maximumValue = splitConsoleHeightMax,
                         )
                     val splitBoardWidth = ((innerWidth - splitGap) * 0.56f).coerceAtLeast(0.dp)
                     val splitConsoleWidth = ((innerWidth - splitGap) * 0.44f).coerceAtLeast(0.dp)
