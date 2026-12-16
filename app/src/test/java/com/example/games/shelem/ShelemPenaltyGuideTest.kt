@@ -90,25 +90,45 @@ class ShelemPenaltyGuideTest {
     }
 
     @Test
-    fun threePlayerDeclarerNeverDoublesWithoutAPartner() {
-        val guide = ShelemPenaltyGuide.derive(threeJokers, 130)
+    fun threePlayerDoublesOnlyFromBid110() {
+        val lowBid = ShelemPenaltyGuide.derive(threeJokers, 105)
+        assertEquals(220, lowBid.tableTotal)
+        assertFalse(lowBid.doubleEnabled)
+        assertEquals(105, lowBid.simplePenalty)
+        assertEquals(105, lowBid.doublePenalty)
+        assertEquals(105, lowBid.scaleMax)
+        assertEquals(ShelemPenaltyArmedRule.NONE, lowBid.armedRule)
+        assertNull(lowBid.threshold)
+        assertNull(lowBid.thresholdSide)
+        assertEquals(1, lowBid.zones.size)
+        assertEquals(105, lowBid.penaltyMagnitude(doubleNegative = true))
+        assertFalse(lowBid.armsDouble(declaringCardPoints = 0, defendingCardPoints = 115))
+
+        val guide = ShelemPenaltyGuide.derive(threeJokers, 110)
         assertEquals(220, guide.tableTotal)
-        assertEquals(130, guide.simplePenalty)
-        // A 3P declarer has no partner to double, even below half the table.
-        assertFalse(guide.doubleEnabled)
-        assertEquals(130, guide.doublePenalty)
-        assertEquals(130, guide.scaleMax)
-        assertEquals(ShelemPenaltyArmedRule.NONE, guide.armedRule)
-        assertNull(guide.threshold)
-        assertNull(guide.thresholdSide)
-        assertEquals(1, guide.zones.size)
-        assertEquals(130, guide.penaltyMagnitude(doubleNegative = true))
+        assertTrue(guide.doubleEnabled)
+        assertEquals(110, guide.simplePenalty)
+        assertEquals(220, guide.doublePenalty)
+        assertEquals(220, guide.scaleMax)
+        assertEquals(115, guide.threshold)
+        assertEquals(ShelemSideRole.DEFENDING, guide.thresholdSide)
+        assertEquals(ShelemPenaltyArmedRule.DEFENDERS_AT_OR_ABOVE, guide.armedRule)
+        assertEquals(2, guide.zones.size)
+        assertEquals(220, guide.penaltyMagnitude(doubleNegative = true))
+        assertTrue(guide.armsDouble(declaringCardPoints = 0, defendingCardPoints = 115))
         assertFalse(guide.armsDouble(declaringCardPoints = 0, defendingCardPoints = 110))
-        assertFalse(
+        assertTrue(
             guide.isDoubleNegative(
                 contractMade = false,
                 declaringCardPoints = 0,
-                defendingCardPoints = 110,
+                defendingCardPoints = 115,
+            ),
+        )
+        assertFalse(
+            guide.isDoubleNegative(
+                contractMade = true,
+                declaringCardPoints = 110,
+                defendingCardPoints = 115,
             ),
         )
     }

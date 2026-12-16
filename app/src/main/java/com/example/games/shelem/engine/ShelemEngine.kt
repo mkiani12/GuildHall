@@ -1376,8 +1376,8 @@ object ShelemEngine {
             state.rules.playerCount == ShelemPlayerCount.FIVE
         val declaringSeatCount = state.players.count { it.teamId == declaringTeam }
         // Optional Double Penalty: defenders collected strictly more than half the table.
-        // It only doubles a PARTNERED declaring side (4P teams or 5P partner). A 3P declarer
-        // and a 5P solo declarer have no partner to double, so they take the simple penalty only.
+        // Eligible declaring sides: 4P teams, 5P partnered sides, and any 3P bidder at 110+.
+        // A 5P solo declarer has no partner to double and 3P bids below 110 stay exempt.
         val doubleNegative = doubleNegativeApplies(state, contractMade, defendingEarned)
         val declaringDelta = declaringSideDelta(
             bid = bid,
@@ -1551,9 +1551,9 @@ object ShelemEngine {
     /**
      * Whether a failed contract carries the doubled penalty.
      *
-     * Only a partnered declaring side can be doubled: 4P teams, or a 5P declarer with a
-     * recruited partner. A 3P declarer and a 5P solo declarer have nobody to share the
-     * double, so they take the simple penalty.
+     * Eligible declaring sides: 4P teams, a 5P declarer with a recruited partner, and
+     * any 3P player bidding 110 or more. A 5P solo declarer and 3P bids below 110
+     * take the simple penalty.
      */
     internal fun doubleNegativeApplies(
         state: ShelemMatchState,
@@ -1561,12 +1561,13 @@ object ShelemEngine {
         defendingEarned: Int,
     ): Boolean {
         if (!state.rules.doubleNegativeEnabled || contractMade) return false
-        val partnered = when (state.rules.playerCount) {
+        val eligible = when (state.rules.playerCount) {
             ShelemPlayerCount.FOUR -> true
+            ShelemPlayerCount.THREE -> (state.bidding?.highestBid ?: 0) >=
+                ShelemRules.THREE_PLAYER_DOUBLE_NEGATIVE_MINIMUM_BID
             ShelemPlayerCount.FIVE -> !state.solo && state.partnerSeat != null
-            else -> false
         }
-        return partnered && defendingEarned * 2 > state.rules.totalPoints
+        return eligible && defendingEarned * 2 > state.rules.totalPoints
     }
 
     /**

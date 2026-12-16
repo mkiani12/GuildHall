@@ -92,15 +92,20 @@ class ShelemIndividualScoringTest {
     }
 
     @Test
-    fun onlyAPartneredDeclaringSideCanBeDoublePenalized() {
+    fun threePlayerBidsOf110OrMoreCanBeDoublePenalized() {
         val four = ShelemEngine.createMatch(config(4), "double-4p", random = Random(21))
         val three = ShelemEngine.createMatch(config(3), "double-3p", random = Random(22))
         val five = ShelemEngine.createMatch(config(5), "double-5p", random = Random(23))
+        val threeAt110 = three.copy(bidding = requireNotNull(three.bidding).copy(highestBid = 110))
+        val threeAt105 = three.copy(bidding = requireNotNull(three.bidding).copy(highestBid = 105))
         val partnered = five.copy(declarerSeat = 0, partnerSeat = 1, solo = false)
         val solo = five.copy(declarerSeat = 0, partnerSeat = null, solo = true)
 
         assertTrue(ShelemEngine.doubleNegativeApplies(four, contractMade = false, defendingEarned = 105))
-        assertFalse("3P has no partner to double", ShelemEngine.doubleNegativeApplies(three, contractMade = false, defendingEarned = 110))
+        assertTrue("3P bid 110 is eligible", ShelemEngine.doubleNegativeApplies(threeAt110, contractMade = false, defendingEarned = 115))
+        assertFalse("3P bid below 110 is exempt", ShelemEngine.doubleNegativeApplies(threeAt105, contractMade = false, defendingEarned = 115))
+        assertFalse("3P needs defenders above half", ShelemEngine.doubleNegativeApplies(threeAt110, contractMade = false, defendingEarned = 110))
+        assertFalse("3P made contract never doubles", ShelemEngine.doubleNegativeApplies(threeAt110, contractMade = true, defendingEarned = 115))
         assertFalse("5P solo has no partner to double", ShelemEngine.doubleNegativeApplies(solo, contractMade = false, defendingEarned = 110))
         assertTrue(ShelemEngine.doubleNegativeApplies(partnered, contractMade = false, defendingEarned = 110))
         assertFalse(ShelemEngine.doubleNegativeApplies(partnered, contractMade = true, defendingEarned = 200))

@@ -1597,12 +1597,12 @@ fun ShelemRulesCodexDialog(
                     "• پس از دفن زمین، حاکم اول بازی می‌کند و اولین کارت خال، حکم را مشخص می‌کند. جوکر و بارکد نمی‌توانند شروع کنند.\n" +
                         "• فقط در تک‌نفره ۵نفره حکم پیش از دست اول اعلام می‌شود و کارت اول باید از همان خال باشد.\n" +
                         "• موفقیت در قرارداد شلم امتیاز دوبرابر می‌دهد.\n" +
-                        "• اگر حاکم تعهد را نگیرد، مبلغ تعهد منفی می‌شود؛ و در صورت فعال بودن منفی دوبرابر، اگر مدافعان بیش از نصف کل امتیاز میز را بگیرند (مثلاً ۱۰۵ از ۲۰۰ در ۴نفره جوکر)، جریمه حاکم ۲ برابر می‌شود (به‌جز تک‌نفره ۵ نفره)."
+                        "• اگر حاکم تعهد را نگیرد، مبلغ تعهد منفی می‌شود؛ و در صورت فعال بودن منفی دوبرابر، اگر مدافعان بیش از نصف کل امتیاز میز را بگیرند (مثلاً ۱۰۵ از ۲۰۰ در ۴نفره جوکر)، جریمه حاکم ۲ برابر می‌شود (در سه‌نفره فقط از تعهد ۱۱۰ یا بالاتر؛ به‌جز تک‌نفره ۵ نفره)."
                 } else {
                     "• After burying the widow, the declarer leads first and that first suit card names Hokm. Jokers and Barcode cannot open this lead.\n" +
                         "• Only the five-player solo table declares Hokm up front; its opening lead must be that suit.\n" +
                         "• Making a Shelem Slam contract awards double points.\n" +
-                        "• Failing a contract deducts the bid; when Double Penalty is enabled and defenders earn strictly more than half of all table points (e.g., 105+ out of 200 in 4P Jokers), the declarer's penalty doubles (exempt in 5P Solo)."
+                        "• Failing a contract deducts the bid; when Double Penalty is enabled and defenders earn strictly more than half of all table points (e.g., 105+ out of 200 in 4P Jokers), the declarer's penalty doubles (in 3P only from a 110+ bid; exempt in 5P Solo)."
                 },
             )
             ShelemRuleSection(

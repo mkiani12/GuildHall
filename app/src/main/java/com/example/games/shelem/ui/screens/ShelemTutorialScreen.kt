@@ -191,12 +191,12 @@ fun ShelemTutorialScreen(
                 bulletsEn = listOf(
                     "You must follow the led suit if you hold it; Jokers and Barcode do not count. If void, ruff with Trump, play a special, or slough.",
                     "Make your bid to keep every point you captured; fail and lose your bid amount.",
-                    "Double-Negative Danger: If Defenders capture over half the table points, the Declaring side suffers -2x their bid! (5P Solo is exempt.)",
+                    "Double-Negative Danger: If Defenders capture over half the table points, the Declaring side suffers -2x their bid! (3P applies at bids 110+; 5P Solo is exempt.)",
                 ),
                 bulletsFa = listOf(
                     "در صورت داشتن خال زمینه باید همان خال را بازی کنید؛ جوکر و بارکد دنبال کردن خال حساب نمی‌شوند. اگر خالی هستید می‌توانید برش بزنید، کارت ویژه بازی کنید یا رد کنید.",
                     "اگر به تعهد خود برسید تمام امتیازات گرفته‌شده ثبت می‌شود؛ در غیر این صورت منفی تعهد می‌خورید.",
-                    "هشدار منفی دوبرابر: اگر مدافعان بیش از نصف امتیاز میز را بگیرند، حاکم منفی دوبرابر تعهد می‌خورد! (تکی ۵نفره معاف است.)",
+                    "هشدار منفی دوبرابر: اگر مدافعان بیش از نصف امتیاز میز را بگیرند، حاکم منفی دوبرابر تعهد می‌خورد! (در سه‌نفره از تعهد ۱۱۰ به بالا؛ تکی ۵نفره معاف است.)",
                 ),
                 icon = Icons.Default.EmojiEvents,
                 showcaseCards = listOf(

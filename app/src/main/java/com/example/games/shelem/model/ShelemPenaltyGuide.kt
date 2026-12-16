@@ -10,7 +10,8 @@ package com.example.games.shelem.model
  *    earns strictly more than half of all table points (e.g. 105+ out of 200
  *    in 4P Jokers, 85+ out of 165 in 4P Classic, 115+ out of 220 in 3P Jokers,
  *    and 110+ out of 215 in 5P);
- *  - a five-player solo never suffers a double negative.
+ *  - in 3P only a bid of 110 or more is eligible; a five-player solo never
+ *    suffers a double negative.
  *
  * This file is deliberately free of Compose/Android imports and of copy:
  * labels live in ShelemStringBundle, so the ribbon stays testable on the JVM.
@@ -190,12 +191,14 @@ data class ShelemPenaltyGuide(
                 slam -> rules.totalPoints
                 else -> safeBid
             }
-            // Only a partnered declaring side can double. 3P has no partner, and a
-            // 5P solo declarer is also alone, so both take the simple penalty only.
+            // Eligible declaring sides: 4P teams, 5P partnered sides, and any 3P
+            // player bidding 110 or more. A 5P solo declarer and 3P bids below 110
+            // take the simple penalty only.
             val doubleEnabled = rules.doubleNegativeEnabled && when (rules.playerCount) {
                 ShelemPlayerCount.FOUR -> true
+                ShelemPlayerCount.THREE -> safeBid >=
+                    ShelemRules.THREE_PLAYER_DOUBLE_NEGATIVE_MINIMUM_BID
                 ShelemPlayerCount.FIVE -> !solo
-                else -> false
             }
             val double = if (doubleEnabled) simple * 2 else simple
             val zones = when {

@@ -689,13 +689,23 @@ class ShelemEngineTest {
         assertFalse(solo5.isDoublePenaltyEligible())
         assertFalse(solo5.isDoublePenaltyLive())
 
-        // 3P has no partner to double; a partnered 5P side does.
+        // 3P bidders of 110+ can double; bids below 110 stay exempt. Partnered 5P can double.
         val three = base.copy(
             rules = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS, doubleNegativeEnabled = true),
             solo = false,
             partnerSeat = null,
         )
-        assertFalse(three.isDoublePenaltyEligible())
+        assertTrue(three.isDoublePenaltyEligible())
+        assertTrue(
+            three.copy(completedTricks = listOf(
+                com.example.games.shelem.model.ShelemTrick(index = 0, leaderSeat = 1, participantSeats = listOf(0, 1, 2), winnerSeat = 1, points = 115),
+            )).isDoublePenaltyLive(),
+        )
+        val threeLowBid = three.copy(
+            bidding = three.bidding!!.copy(highestBid = 105),
+        )
+        assertFalse(threeLowBid.isDoublePenaltyEligible())
+        assertFalse(threeLowBid.isDoublePenaltyLive())
         val partnered5 = base.copy(
             rules = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS, doubleNegativeEnabled = true),
             solo = false,

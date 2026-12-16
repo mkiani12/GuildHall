@@ -802,9 +802,9 @@ private fun ShelemMatchSettingsModal(
                 )
                 Text(
                     text = if (strings.isPersian) {
-                        "اگر مدافعان بیش از نصف کل امتیاز (${strings.digits(rules.doubleNegativeDefendingThreshold)}+) را بگیرند جریمه ۲ برابر است (به‌جز تک‌نفره ۵نفره)"
+                        "اگر مدافعان بیش از نصف کل امتیاز (${strings.digits(rules.doubleNegativeDefendingThreshold)}+) را بگیرند جریمه ۲ برابر است (در سه‌نفره از تعهد ۱۱۰ به بالا؛ تک‌نفره ۵نفره معاف)"
                     } else {
-                        "2× deduction if defenders win > half of total points (${rules.doubleNegativeDefendingThreshold}+; exempt in 5P Solo)"
+                        "2× deduction if defenders win > half of total points (${rules.doubleNegativeDefendingThreshold}+; 3P needs bid 110+; exempt in 5P Solo)"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

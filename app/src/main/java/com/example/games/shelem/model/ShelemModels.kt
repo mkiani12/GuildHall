@@ -368,8 +368,8 @@ data class ShelemRules(
      * defender total strictly exceeding `totalPoints / 2` is:
      *  - 4P Classic (165) -> 85+
      *  - 4P Jokers  (200) -> 105+
-     *  - 3P Classic (180) -> 95+
-     *  - 3P Jokers  (220) -> 115+
+     *  - 3P Classic (180) -> 95+ (eligible when the bid is 110+)
+     *  - 3P Jokers  (220) -> 115+ (eligible when the bid is 110+)
      *  - 5P (215)         -> 110+ (Partner mode only; 5P Solo exempt)
      */
     val doubleNegativeDefendingThreshold: Int
@@ -422,6 +422,8 @@ data class ShelemRules(
     companion object {
         const val MINIMUM_BID = 100
         const val FOUR_PLAYER_JOKER_MINIMUM_BID = 120
+        /** In 3P, any player bidding this amount or more is susceptible to double negative. */
+        const val THREE_PLAYER_DOUBLE_NEGATIVE_MINIMUM_BID = 110
         const val DEFAULT_BID_STEP = 5
         const val DEFAULT_TARGET_SCORE = 1200
         /** Short, standard and long match lengths as multiples of the table's points. */
@@ -874,10 +876,11 @@ data class ShelemMatchState(
 
     fun isDoublePenaltyEligible(): Boolean = rules.doubleNegativeEnabled && when (rules.playerCount) {
         ShelemPlayerCount.FOUR -> true
-        // Only a partnered 5P declaring side can double; 3P has no partner and 5P solo
-        // is a lone declarer.
+        // In 3P any player bidding 110 or more is susceptible to double negative.
+        ShelemPlayerCount.THREE -> (bidding?.highestBid ?: 0) >=
+            ShelemRules.THREE_PLAYER_DOUBLE_NEGATIVE_MINIMUM_BID
+        // Only a partnered 5P declaring side can double; 5P solo is a lone declarer.
         ShelemPlayerCount.FIVE -> !solo && partnerSeat != null
-        else -> false
     }
 
     fun isDoublePenaltyLive(): Boolean {
