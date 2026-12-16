@@ -16,6 +16,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,9 +81,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -240,6 +243,11 @@ fun GamePreparationOverlay(
     val haptics = rememberBoardHaptics()
     val phase = state.phaseEnum()
     val isDark = LocalIsDarkTheme.current
+    val headerIcon = when (phase) {
+        PreparationPhase.DICE_ROLL_OFF -> Icons.Default.Casino
+        PreparationPhase.COLOR_DRAFT -> Icons.Default.Palette
+        PreparationPhase.ORDER_REVEAL -> Icons.Default.PlayArrow
+    }
 
     GuildEdgeToEdgeDialog(
         onDismissRequest = { if (isHostOrLocal && !isBusy) onCancel() },
@@ -291,7 +299,7 @@ fun GamePreparationOverlay(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Casino,
+                                        imageVector = headerIcon,
                                         contentDescription = null,
                                         tint = BurnishedGoldBright,
                                         modifier = Modifier.size(16.dp),
@@ -447,6 +455,7 @@ fun GamePreparationOverlay(
                                             canPick = canLocalPick,
                                             isPersian = isPersian,
                                             compactLandscape = true,
+                                            selfSeatId = localSeatId,
                                             onPickColor = { cIdx ->
                                                 val pid = picker?.seatId ?: return@PrepColorPickerBoard
                                                 haptics.cardTap()
@@ -476,8 +485,10 @@ fun GamePreparationOverlay(
                                                 seat = seat,
                                                 isActivePicker = seat.seatId == state.activePickerSeatId,
                                                 chosenColor = chosenColor,
+                                                lobbyColor = state.colorOptionFor(seat.initialColorIndex),
                                                 previewTurnOrder = expectedTurn,
                                                 isPersian = isPersian,
+                                                isSelf = seat.seatId == localSeatId,
                                                 compact = true,
                                             )
                                         }
@@ -598,7 +609,7 @@ fun GamePreparationOverlay(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Casino,
+                                        imageVector = headerIcon,
                                         contentDescription = null,
                                         tint = BurnishedGoldBright,
                                         modifier = Modifier.size(20.dp),
@@ -614,9 +625,9 @@ fun GamePreparationOverlay(
                                     )
                                     Text(
                                         text = if (isPersian) {
-                                            "تاس (رتبه‌بندی) · انتخاب رنگ · ترتیب معکوس بازی"
+                                            "تاس (رتبه‌بندی) · انتخاب رنگ · ترتیب نوبت"
                                         } else {
-                                            "Dice Roll-Off · Color Draft · Reverse Turn Order"
+                                            "Dice Roll-Off · Color Draft · Turn Order"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = BurnishedGoldBright,
@@ -710,6 +721,7 @@ fun GamePreparationOverlay(
                                             canPick = canLocalPick,
                                             isPersian = isPersian,
                                             compactLandscape = false,
+                                            selfSeatId = localSeatId,
                                             onPickColor = { cIdx ->
                                                 val pid = picker?.seatId ?: return@PrepColorPickerBoard
                                                 haptics.cardTap()
@@ -725,8 +737,10 @@ fun GamePreparationOverlay(
                                             seat = seat,
                                             isActivePicker = seat.seatId == state.activePickerSeatId,
                                             chosenColor = chosenColor,
+                                            lobbyColor = state.colorOptionFor(seat.initialColorIndex),
                                             previewTurnOrder = expectedTurn,
                                             isPersian = isPersian,
+                                            isSelf = seat.seatId == localSeatId,
                                             compact = false,
                                         )
                                     }
@@ -767,6 +781,13 @@ fun GamePreparationOverlay(
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                if (phase == PreparationPhase.ORDER_REVEAL && localSeatId != null) {
+                                    PrepSelfSeatColorRow(
+                                        state = state,
+                                        selfSeatId = localSeatId,
+                                        isPersian = isPersian,
+                                    )
+                                }
                                 when (phase) {
                                     PreparationPhase.DICE_ROLL_OFF -> {
                                         val pendingHumans = state.seats.count { !it.isBot && state.canSeatRoll(it.seatId) }
@@ -805,14 +826,14 @@ fun GamePreparationOverlay(
 
                                     PreparationPhase.COLOR_DRAFT -> {
                                         val picker = state.seatById(state.activePickerSeatId ?: "")
-                                        Text(
-                                            text = if (isPersian) {
-                                                "در انتظار انتخاب رنگ توسط ${picker?.name ?: "..."} — نفر آخرِ انتخاب، نفر اول بازی است."
-                                            } else {
-                                                "Waiting for ${picker?.name ?: "..."} to pick a color — last picker starts Turn #1."
-                                            },
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        val canAct = !isBusy && picker != null && !picker.isBot &&
+                                            (isPassAndPlay || picker.seatId == localSeatId)
+                                        PrepColorDraftBottomStatus(
+                                            state = state,
+                                            canAct = canAct,
+                                            isPersian = isPersian,
+                                            compact = false,
+                                            selfSeatId = localSeatId,
                                         )
                                     }
 
@@ -977,12 +998,9 @@ fun GamePreparationMapDock(
                     .width(panelWidth)
                     .testTag("prep_map_dock_panel")
                     .pointerInput(Unit) {
-                        // Keep map gestures from firing underneath the docked panel.
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
-                            }
-                        }
+                        // Swallow taps so map gestures never fire underneath the docked panel,
+                        // while letting drag gestures reach the dock's LazyColumn untouched.
+                        detectTapGestures(onTap = {})
                     },
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -1034,9 +1052,9 @@ fun GamePreparationMapDock(
                             )
                             Text(
                                 text = if (isPersian) {
-                                    "نقشه واقعی پشت این پنل است — اول ببینید."
+                                    "ابتدا نقشه زنده را ببینید"
                                 } else {
-                                    "Real board behind this panel — study it first."
+                                    "Study the live board first"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BurnishedGoldBright,
@@ -1117,15 +1135,19 @@ fun GamePreparationMapDock(
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                 )
 
-                PrepEventBannerSurface(
-                    state = state,
-                    phase = phase,
-                    isDark = isDark,
-                    isPersian = isPersian,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp),
-                )
+                // In the tight live-map dock the color draft board already shows who picked what
+                // and who is picking next; the event banner stays for roll-off ties and reveal.
+                if (phase != PreparationPhase.COLOR_DRAFT) {
+                    PrepEventBannerSurface(
+                        state = state,
+                        phase = phase,
+                        isDark = isDark,
+                        isPersian = isPersian,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp),
+                    )
+                }
 
                 LazyColumn(
                     state = listState,
@@ -1171,6 +1193,8 @@ fun GamePreparationMapDock(
                                     canPick = canLocalPick,
                                     isPersian = isPersian,
                                     compactLandscape = true,
+                                    showOrderRail = true,
+                                    selfSeatId = localSeatId,
                                     onPickColor = { colorIndex ->
                                         val pickerId = picker?.seatId ?: return@PrepColorPickerBoard
                                         haptics.cardTap()
@@ -1185,8 +1209,10 @@ fun GamePreparationMapDock(
                                     seat = seat,
                                     isActivePicker = seat.seatId == state.activePickerSeatId,
                                     chosenColor = state.colorOptionFor(seat.chosenColorIndex),
+                                    lobbyColor = state.colorOptionFor(seat.initialColorIndex),
                                     previewTurnOrder = expectedTurn,
                                     isPersian = isPersian,
+                                    isSelf = seat.seatId == localSeatId,
                                     compact = true,
                                 )
                             }
@@ -1218,6 +1244,13 @@ fun GamePreparationMapDock(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (phase == PreparationPhase.ORDER_REVEAL && localSeatId != null) {
+                            PrepSelfSeatColorRow(
+                                state = state,
+                                selfSeatId = localSeatId,
+                                isPersian = isPersian,
+                            )
+                        }
                         when (phase) {
                             PreparationPhase.DICE_ROLL_OFF -> {
                                 val pendingHumans = state.seats.count { !it.isBot && state.canSeatRoll(it.seatId) }
@@ -1255,15 +1288,12 @@ fun GamePreparationMapDock(
                             }
 
                             PreparationPhase.COLOR_DRAFT -> {
-                                val picker = state.seatById(state.activePickerSeatId ?: "")
-                                Text(
-                                    text = if (isPersian) {
-                                        "در انتظار انتخاب رنگ توسط ${picker?.name ?: "..."} — نفر آخرِ انتخاب، نفر اول بازی است."
-                                    } else {
-                                        "Waiting for ${picker?.name ?: "..."} to pick a color — last picker starts Turn #1."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                PrepColorDraftBottomStatus(
+                                    state = state,
+                                    canAct = canActNow && !isBusy,
+                                    isPersian = isPersian,
+                                    compact = true,
+                                    selfSeatId = localSeatId,
                                 )
                             }
 
@@ -1531,18 +1561,19 @@ private fun PreparationStepProgressBar(
             val currentIdx = phase.ordinal
             val isActive = idx == currentIdx
             val isDone = idx < currentIdx
+            val doneAccent = MaterialTheme.colorScheme.secondary
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = when {
                     isActive -> BurnishedGold.copy(alpha = 0.24f)
-                    isDone -> ImperialJade.copy(alpha = 0.18f)
+                    isDone -> doneAccent.copy(alpha = 0.18f)
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 },
                 border = BorderStroke(
                     width = if (isActive) 1.4.dp else 0.9.dp,
                     color = when {
-                        isActive -> BurnishedGoldBright
-                        isDone -> ImperialJade
+                        isActive -> MaterialTheme.colorScheme.tertiary
+                        isDone -> doneAccent
                         else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
                     },
                 ),
@@ -1560,7 +1591,7 @@ private fun PreparationStepProgressBar(
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = when {
                             isActive -> MaterialTheme.colorScheme.onSurface
-                            isDone -> ImperialJade
+                            isDone -> doneAccent
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         maxLines = 1,
@@ -1699,6 +1730,19 @@ private fun PrepDiceRollSeatCard(
     }
 }
 
+/**
+ * Contrast-aware ink for text/icons drawn directly on a drafted faction swatch.
+ * Amber/Gold/Ochre swatches use dark mahogany ink; deeper swatches use ivory.
+ */
+private fun prepSwatchInk(swatch: Color): Color =
+    if (swatch.luminance() > 0.28f) Color(0xFF1D1412) else IvoryCardSurface
+
+/**
+ * Color Draft centerpiece: shows who is picking, how that pick maps to final turn order,
+ * and a tactile grid of large color tiles. Available tiles use the full faction color with
+ * contrast-checked labels; taken tiles keep a saturated swatch chip plus the owner's name so
+ * nobody has to guess which commander already claimed a color.
+ */
 @Composable
 private fun PrepColorPickerBoard(
     state: GamePreparationState,
@@ -1706,122 +1750,416 @@ private fun PrepColorPickerBoard(
     canPick: Boolean,
     isPersian: Boolean,
     compactLandscape: Boolean = false,
+    showOrderRail: Boolean = false,
+    selfSeatId: String? = null,
     onPickColor: (Int) -> Unit,
 ) {
+    val totalPlayers = state.seats.size
+    val pickRank = activePicker?.resolvedPickRank
+    val projectedTurn = pickRank?.let { (totalPlayers - it) + 1 }
+    val pickerAccent = activePicker?.let { seat ->
+        seat.chosenColorIndex?.let { state.colorOptionFor(it) }
+            ?: state.colorOptionFor(seat.initialColorIndex)
+    }?.let { Color(it.colorHex) } ?: MaterialTheme.colorScheme.tertiary
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.4.dp, BurnishedGoldBright),
-        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.4.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.9f)),
+        shadowElevation = 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("prep_color_board"),
     ) {
         Column(
-            modifier = Modifier.padding(if (compactLandscape) 10.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 8.dp else 10.dp),
+            modifier = Modifier.padding(if (compactLandscape) 8.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 5.dp else 11.dp),
         ) {
+            // Active picker hero row
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 8.dp else 10.dp),
             ) {
-                Icon(Icons.Default.Palette, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(18.dp))
-                Text(
-                    text = if (isPersian) {
-                        "انتخاب رنگ برای ${activePicker?.name ?: "..."} (رتبه #${activePicker?.resolvedPickRank ?: "-"})"
-                    } else {
-                        "Color Pick for ${activePicker?.name ?: "..."} (Rank #${activePicker?.resolvedPickRank ?: "-"})"
-                    },
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                PixelAvatarMedallion(
+                    avatarId = activePicker?.avatarId ?: 0,
+                    ringColor = pickerAccent,
+                    size = if (compactLandscape) 30.dp else 40.dp,
                 )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = when {
+                                activePicker != null && isPersian -> "انتخاب رنگ برای ${activePicker.name}"
+                                activePicker != null -> "${activePicker.name} picks a color"
+                                isPersian -> "انتخاب رنگ"
+                                else -> "Color draft"
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Black,
+                                fontSize = if (compactLandscape) 12.5.sp else 15.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (activePicker?.isBot == true) {
+                            Icon(
+                                imageVector = Icons.Default.SmartToy,
+                                contentDescription = if (isPersian) "ربات هوشمند" else "Smart Bot",
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(if (compactLandscape) 12.dp else 14.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = when {
+                            pickRank != null && projectedTurn != null -> if (isPersian) {
+                                "انتخاب #${pickRank} از ${totalPlayers} ← نوبت بازی #${projectedTurn}"
+                            } else {
+                                "Pick #${pickRank} of ${totalPlayers} → plays Turn #${projectedTurn}"
+                            }
+                            isPersian -> "با انتخاب رنگ، ترتیب نوبت بازی مشخص می‌شود"
+                            else -> "Picking a color sets the final turn order"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = if (compactLandscape) 10.sp else 11.5.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val badgeText = when {
+                    canPick -> if (isPersian) "نوبت شما" else "YOUR PICK"
+                    activePicker?.isBot == true -> if (isPersian) "ربات" else "AUTO"
+                    activePicker != null -> if (isPersian) "در انتظار" else "WAITING"
+                    else -> if (isPersian) "آماده" else "READY"
+                }
+                val badgeAccent = if (canPick) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (canPick) {
+                        badgeAccent.copy(alpha = 0.18f)
+                    } else {
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                    },
+                    border = BorderStroke(1.dp, badgeAccent),
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Black,
+                            fontSize = if (compactLandscape) 8.5.sp else 9.5.sp,
+                        ),
+                        color = if (canPick) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        modifier = Modifier.padding(
+                            horizontal = if (compactLandscape) 7.dp else 9.dp,
+                            vertical = if (compactLandscape) 3.dp else 4.dp,
+                        ),
+                    )
+                }
             }
-            Text(
-                text = if (isPersian) {
-                    "یادتان باشد: کسی که اول رنگ انتخاب می‌کند، نفر آخر بازی می‌شود و آخرین انتخاب‌کننده نفر اول!"
-                } else {
-                    "Remember: 1st color picker plays LAST in turn order; last color picker starts 1st!"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
+            // Color option grid — taken tiles stay in place so positions never jump between picks.
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val columns = when {
-                    compactLandscape && maxWidth >= 360.dp -> 3
+                    compactLandscape && maxWidth >= 330.dp -> 3
+                    compactLandscape -> 2
+                    maxWidth >= 420.dp -> 3
                     else -> 2
                 }
-                val rows = state.colorPalette.chunked(columns)
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rows.forEach { rowOptions ->
+                val gap = if (compactLandscape) 5.dp else 8.dp
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    state.colorPalette.chunked(columns).forEach { rowOptions ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(gap),
                         ) {
-                            rowOptions.forEach { opt ->
-                                val owner = state.seats.firstOrNull { it.chosenColorIndex == opt.colorIndex }
-                                val isTaken = owner != null
-                                val swatchColor = Color(opt.colorHex)
-                                val clickable = canPick && !isTaken
-                                Surface(
-                                    onClick = { onPickColor(opt.colorIndex) },
-                                    enabled = clickable,
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (isTaken) swatchColor.copy(alpha = 0.25f) else swatchColor.copy(alpha = 0.92f),
-                                    border = BorderStroke(
-                                        width = if (clickable) 1.5.dp else 1.dp,
-                                        color = if (isTaken) swatchColor.copy(alpha = 0.5f) else IvoryCardSurface.copy(alpha = 0.85f),
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("prep_color_option_${opt.colorIndex}"),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(
-                                            horizontal = if (compactLandscape) 9.dp else 12.dp,
-                                            vertical = if (compactLandscape) 7.dp else 9.dp,
-                                        ),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(14.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor)
-                                                .border(1.dp, IvoryCardSurface, CircleShape),
-                                        )
-                                        Text(
-                                            text = if (owner != null) {
-                                                "${opt.name(isPersian)} · ${owner.name}"
-                                            } else {
-                                                opt.name(isPersian)
-                                            },
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = if (isTaken) MaterialTheme.colorScheme.onSurfaceVariant else IvoryCardSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (isTaken) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = ImperialJade,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                        }
-                                    }
-                                }
+                            rowOptions.forEach { option ->
+                                val chosenOwner = state.seats.firstOrNull { it.chosenColorIndex == option.colorIndex }
+                                val isOwnCurrentColor = activePicker != null &&
+                                    activePicker.seatId == selfSeatId &&
+                                    activePicker.chosenColorIndex == null &&
+                                    activePicker.initialColorIndex == option.colorIndex
+                                val selectable = canPick && activePicker != null &&
+                                    state.isColorSelectableBy(activePicker.seatId, option.colorIndex)
+                                PrepColorOptionTile(
+                                    option = option,
+                                    chosenOwner = chosenOwner,
+                                    isOwnCurrentColor = isOwnCurrentColor,
+                                    selectable = selectable,
+                                    compact = compactLandscape,
+                                    isPersian = isPersian,
+                                    onPickColor = onPickColor,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                             repeat(columns - rowOptions.size) {
                                 Spacer(Modifier.weight(1f))
                             }
                         }
                     }
+                }
+            }
+
+            if (showOrderRail) {
+                PrepPickOrderRail(
+                    state = state,
+                    isPersian = isPersian,
+                    selfSeatId = selfSeatId,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrepColorOptionTile(
+    option: PreparationColorOption,
+    chosenOwner: PreparationSeatState?,
+    isOwnCurrentColor: Boolean,
+    selectable: Boolean,
+    compact: Boolean,
+    isPersian: Boolean,
+    onPickColor: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val swatch = Color(option.colorHex)
+    val ink = prepSwatchInk(swatch)
+    val isChosen = chosenOwner != null
+    val colorName = option.name(isPersian)
+    val description = when {
+        chosenOwner != null -> if (isPersian) {
+            "$colorName — انتخاب‌شده توسط ${chosenOwner.name}"
+        } else {
+            "$colorName — taken by ${chosenOwner.name}"
+        }
+        isOwnCurrentColor -> if (isPersian) {
+            "$colorName — رنگ فعلی شما"
+        } else {
+            "$colorName — your current color"
+        }
+        selectable -> if (isPersian) "$colorName — قابل انتخاب" else "$colorName — tap to pick"
+        else -> if (isPersian) "$colorName — قابل انتخاب" else "$colorName — available"
+    }
+
+    Surface(
+        onClick = { onPickColor(option.colorIndex) },
+        enabled = selectable,
+        shape = RoundedCornerShape(12.dp),
+        color = swatch,
+        border = BorderStroke(
+            width = when {
+                isChosen -> 2.dp
+                selectable -> 1.5.dp
+                else -> 1.dp
+            },
+            color = when {
+                isChosen -> MaterialTheme.colorScheme.tertiary
+                selectable -> IvoryCardSurface.copy(alpha = 0.9f)
+                else -> IvoryCardSurface.copy(alpha = 0.35f)
+            },
+        ),
+        shadowElevation = if (selectable || isChosen) 3.dp else 0.dp,
+        modifier = modifier
+            .heightIn(min = if (compact) 48.dp else 60.dp)
+            .testTag("prep_color_option_${option.colorIndex}")
+            .semantics { contentDescription = description },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = if (compact) 8.dp else 11.dp,
+                    vertical = if (compact) 5.dp else 8.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 3.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (isChosen) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (compact) 16.dp else 18.dp)
+                            .clip(CircleShape)
+                            .background(ink),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = swatch,
+                            modifier = Modifier.size(if (compact) 10.dp else 11.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = colorName,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Black,
+                        fontSize = if (compact) 12.5.sp else 13.5.sp,
+                    ),
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (isChosen) {
+                Text(
+                    text = chosenOwner!!.name,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (compact) 10.sp else 11.sp,
+                    ),
+                    color = ink.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(ink.copy(alpha = if (selectable) 0.85f else 0.55f)),
+                    )
+                    Text(
+                        text = when {
+                            isOwnCurrentColor && selectable && isPersian -> "رنگ فعلی شما"
+                            isOwnCurrentColor && selectable -> "Keep your color"
+                            selectable && isPersian -> "برای انتخاب بزنید"
+                            selectable -> "Tap to pick"
+                            isPersian -> "قابل انتخاب"
+                            else -> "Available"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = if (compact) 10.sp else 11.sp,
+                        ),
+                        color = ink.copy(alpha = if (selectable) 0.92f else 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * At-a-glance pick order rail used in the tight Risk map dock: one avatar per seat in draft
+ * order. Waiting seats keep their lobby color ring, the active seat gets a gold halo, and
+ * completed seats switch their ring + caption to the color they actually drafted.
+ */
+@Composable
+private fun PrepPickOrderRail(
+    state: GamePreparationState,
+    isPersian: Boolean,
+    selfSeatId: String? = null,
+) {
+    val ordered = state.seatsInPickOrder()
+    val railDescription = if (isPersian) {
+        "ترتیب انتخاب رنگ — آخرین انتخاب‌کننده نفر اول بازی است"
+    } else {
+        "Pick order — last picker starts Turn #1"
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("prep_pick_order_rail")
+            .semantics { contentDescription = railDescription },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            ordered.forEach { seat ->
+                val isActive = seat.seatId == state.activePickerSeatId
+                val chosen = state.colorOptionFor(seat.chosenColorIndex)
+                val lobby = state.colorOptionFor(seat.initialColorIndex)
+                val ringColor = when {
+                    chosen != null -> Color(chosen.colorHex)
+                    isActive -> MaterialTheme.colorScheme.tertiary
+                    lobby != null -> Color(lobby.colorHex).copy(alpha = 0.55f)
+                    else -> MaterialTheme.colorScheme.outline
+                }
+                val statusLabel = when {
+                    chosen != null -> chosen.name(isPersian)
+                    isActive -> if (isPersian) "نوبت" else "Picking"
+                    seat.seatId == selfSeatId -> if (isPersian) "شما" else "You"
+                    else -> "#${seat.resolvedPickRank ?: "-"}"
+                }
+                val description = when {
+                    chosen != null -> if (isPersian) {
+                        "${seat.name} رنگ ${chosen.nameFa} را انتخاب کرد"
+                    } else {
+                        "${seat.name} picked ${chosen.nameEn}"
+                    }
+                    isActive -> if (isPersian) {
+                        "${seat.name} در حال انتخاب رنگ است"
+                    } else {
+                        "${seat.name} is picking a color"
+                    }
+                    else -> if (isPersian) {
+                        "${seat.name} در انتظار است"
+                    } else {
+                        "${seat.name} is waiting"
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("prep_order_rail_${seat.seatId}")
+                        .semantics { contentDescription = description },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        PixelAvatarMedallion(
+                            avatarId = seat.avatarId,
+                            ringColor = ringColor,
+                            size = 22.dp,
+                        )
+                    }
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (isActive || chosen != null) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 8.sp,
+                        ),
+                        color = if (isActive || chosen != null) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
@@ -1833,73 +2171,420 @@ private fun PrepPickLadderCard(
     seat: PreparationSeatState,
     isActivePicker: Boolean,
     chosenColor: PreparationColorOption?,
+    lobbyColor: PreparationColorOption?,
     previewTurnOrder: Int?,
     isPersian: Boolean,
+    isSelf: Boolean = false,
     compact: Boolean = false,
 ) {
-    val accent = chosenColor?.let { Color(it.colorHex) } ?: BurnishedGold
+    val chosenSwatch = chosenColor?.let { Color(it.colorHex) }
+    val lobbySwatch = lobbyColor?.let { Color(it.colorHex) }
+    val accent = MaterialTheme.colorScheme.tertiary
+    val ringColor = chosenSwatch ?: when {
+        isActivePicker -> accent
+        lobbySwatch != null -> lobbySwatch.copy(alpha = 0.6f)
+        else -> MaterialTheme.colorScheme.outline
+    }
+
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isActivePicker) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+        color = if (isActivePicker) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
         border = BorderStroke(
             width = if (isActivePicker) 1.5.dp else 1.dp,
-            color = if (isActivePicker) BurnishedGoldBright else MaterialTheme.colorScheme.outlineVariant,
+            color = when {
+                isActivePicker -> accent
+                chosenSwatch != null -> chosenSwatch.copy(alpha = 0.55f)
+                else -> MaterialTheme.colorScheme.outlineVariant
+            },
         ),
-        modifier = Modifier.fillMaxWidth(),
+        shadowElevation = if (isActivePicker) 2.dp else 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("prep_pick_ladder_${seat.seatId}"),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp),
+                .padding(
+                    horizontal = if (compact) 9.dp else 12.dp,
+                    vertical = if (compact) 5.dp else 8.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PrepBadgePill(
-                text = "#${seat.resolvedPickRank ?: "-"}",
-                accent = if (isActivePicker) BurnishedGold else accent,
+            Surface(
+                shape = CircleShape,
+                color = if (isActivePicker) {
+                    accent.copy(alpha = 0.18f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                border = BorderStroke(
+                    1.dp,
+                    when {
+                        isActivePicker -> accent
+                        chosenSwatch != null -> chosenSwatch.copy(alpha = 0.75f)
+                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+                    },
+                ),
+                modifier = Modifier.size(if (compact) 24.dp else 28.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "#${seat.resolvedPickRank ?: "-"}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Black,
+                            fontSize = if (compact) 9.sp else 10.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+            PixelAvatarMedallion(
+                avatarId = seat.avatarId,
+                ringColor = ringColor,
+                size = if (compact) 24.dp else 30.dp,
             )
-            PixelAvatarMedallion(avatarId = seat.avatarId, ringColor = accent, size = if (compact) 26.dp else 30.dp)
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = seat.name,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = if (compact) 12.sp else 13.5.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (seat.isBot) {
+                        Icon(
+                            imageVector = Icons.Default.SmartToy,
+                            contentDescription = if (isPersian) "ربات هوشمند" else "Smart Bot",
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(if (compact) 11.dp else 13.dp),
+                        )
+                    }
+                    if (isSelf) {
+                        PrepBadgePill(
+                            text = if (isPersian) "شما" else "You",
+                            accent = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
+                val secondary = when {
+                    isActivePicker -> buildString {
+                        append(if (isPersian) "در حال انتخاب رنگ" else "Picking now")
+                        if (previewTurnOrder != null) {
+                            append(if (isPersian) " · نوبت بازی #$previewTurnOrder" else " · plays Turn #$previewTurnOrder")
+                        }
+                    }
+                    chosenColor != null -> if (previewTurnOrder != null) {
+                        if (isPersian) "نوبت بازی #$previewTurnOrder" else "Plays Turn #$previewTurnOrder"
+                    } else if (isPersian) {
+                        "رنگ انتخاب شد"
+                    } else {
+                        "Color locked"
+                    }
+                    else -> buildString {
+                        append(if (isPersian) "در انتظار" else "Waiting")
+                        if (previewTurnOrder != null) {
+                            append(if (isPersian) " · نوبت بازی #$previewTurnOrder" else " · plays Turn #$previewTurnOrder")
+                        }
+                    }
+                }
                 Text(
-                    text = seat.name,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    text = secondary,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (isActivePicker) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = if (compact) 9.5.sp else 10.5.sp,
+                    ),
+                    color = if (isActivePicker) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            when {
+                chosenColor != null -> {
+                    val swatch = Color(chosenColor.colorHex)
+                    val ink = prepSwatchInk(swatch)
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = swatch,
+                        border = BorderStroke(1.dp, ink.copy(alpha = 0.35f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = if (compact) 7.dp else 9.dp,
+                                vertical = if (compact) 3.dp else 4.dp,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = ink,
+                                modifier = Modifier.size(if (compact) 10.dp else 11.dp),
+                            )
+                            Text(
+                                text = chosenColor.name(isPersian),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = if (compact) 9.5.sp else 10.5.sp,
+                                ),
+                                color = ink,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                isActivePicker -> {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = accent.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, accent),
+                    ) {
+                        Text(
+                            text = if (isPersian) "انتخاب" else "PICKING",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                else -> {
+                    val heldSwatch = lobbySwatch
+                    if (heldSwatch != null && lobbyColor != null) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = heldSwatch.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, heldSwatch.copy(alpha = 0.8f)),
+                        ) {
+                            Text(
+                                text = lobbyColor.name(isPersian),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = if (compact) 9.5.sp else 10.5.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                text = if (isPersian) "در انتظار" else "WAITING",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrepColorDraftBottomStatus(
+    state: GamePreparationState,
+    canAct: Boolean,
+    isPersian: Boolean,
+    compact: Boolean,
+    selfSeatId: String? = null,
+) {
+    val total = state.seats.size
+    val picked = state.seats.count { it.chosenColorIndex != null }
+    val picker = state.seatById(state.activePickerSeatId ?: "")
+    val selectableForPicker = picker?.let { state.selectableColorsFor(it.seatId) }.orEmpty()
+    val onlyOwnColorSelectable = picker != null &&
+        selectableForPicker.size == 1 &&
+        selectableForPicker.first().colorIndex == picker.initialColorIndex
+    val ordered = state.seatsInPickOrder()
+    val accent = MaterialTheme.colorScheme.tertiary
+    val selfSeat = selfSeatId?.let { state.seatById(it) }
+    val selfChosen = selfSeat?.let { state.colorOptionFor(it.chosenColorIndex) }
+    // In a multi-human pass-and-play draft, the HUD/self summary stays on the commander who just
+    // locked a color while the next human picks. Name the next picker explicitly so the handoff
+    // reads as "pass the device", not as if the locked color changed.
+    val handoffPicker = picker?.takeIf { candidate ->
+        !candidate.isBot &&
+            selfSeatId != null &&
+            candidate.seatId != selfSeatId &&
+            selfSeat?.chosenColorIndex != null
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("prep_draft_status"),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 24.dp else 28.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.85f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Palette,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(if (compact) 13.dp else 15.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = when {
+                        handoffPicker != null -> if (isPersian) {
+                            "نوبت ${handoffPicker.name} است — از بالا یک رنگ انتخاب کنید"
+                        } else {
+                            "Pass to ${handoffPicker.name} — pick a color above"
+                        }
+                        canAct && onlyOwnColorSelectable -> if (isPersian) {
+                            "برای تایید، رنگ خودتان را انتخاب کنید"
+                        } else {
+                            "Tap your color above to confirm it"
+                        }
+                        canAct -> if (isPersian) {
+                            "یکی از رنگ‌های بالا را انتخاب کنید"
+                        } else {
+                            "Pick a color above to lock it in"
+                        }
+                        picker != null -> if (isPersian) {
+                            "در انتظار انتخاب ${picker.name}…"
+                        } else {
+                            "Waiting for ${picker.name} to pick a color…"
+                        }
+                        else -> if (isPersian) "ترتیب انتخاب رنگ" else "Color draft"
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (compact) 11.5.sp else 12.5.sp,
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = buildString {
-                        if (isPersian) append("تاس: ${seat.rollHistory.lastOrNull() ?: "-"}")
-                        else append("Die: ${seat.rollHistory.lastOrNull() ?: "-"}")
-                        if (previewTurnOrder != null) {
-                            append(if (isPersian) " · نوبت بازی #$previewTurnOrder" else " · Play Turn #$previewTurnOrder")
-                        }
+                    text = if (isPersian) {
+                        "$picked از $total رنگ انتخاب شد · آخرین انتخاب‌کننده بازی را شروع می‌کند"
+                    } else {
+                        "$picked of $total colors drafted · last picker starts Turn #1"
                     },
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = if (compact) 10.sp else 10.5.sp,
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (chosenColor != null) {
+            if (selfChosen != null) {
+                val sw = Color(selfChosen.colorHex)
+                val ink = prepSwatchInk(sw)
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(chosenColor.colorHex),
-                ) {
-                    Text(
-                        text = chosenColor.name(isPersian),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                        color = IvoryCardSurface,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                    )
-                }
-            } else {
-                Text(
-                    text = if (isActivePicker) {
-                        if (isPersian) "در حال انتخاب..." else "Picking..."
-                    } else {
-                        if (isPersian) "در انتظار" else "Waiting"
+                    color = sw,
+                    border = BorderStroke(1.dp, ink.copy(alpha = 0.35f)),
+                    modifier = Modifier.semantics {
+                        contentDescription = if (isPersian) {
+                            "رنگ شما: ${selfChosen.nameFa}"
+                        } else {
+                            "Your color: ${selfChosen.nameEn}"
+                        }
                     },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isActivePicker) BurnishedGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = ink,
+                            modifier = Modifier.size(10.dp),
+                        )
+                        Text(
+                            text = selfChosen.name(isPersian),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Black,
+                                fontSize = if (compact) 9.5.sp else 10.5.sp,
+                            ),
+                            color = ink,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ordered.forEach { seat ->
+                val chosen = state.colorOptionFor(seat.chosenColorIndex)
+                val isActive = seat.seatId == state.activePickerSeatId
+                val segmentColor = when {
+                    chosen != null -> Color(chosen.colorHex)
+                    isActive -> accent.copy(alpha = 0.55f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                val segmentBorder = when {
+                    chosen != null -> segmentColor
+                    isActive -> accent
+                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(if (compact) 4.dp else 5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(segmentColor)
+                        .border(0.8.dp, segmentBorder, RoundedCornerShape(999.dp)),
                 )
             }
         }
@@ -2010,6 +2695,75 @@ private fun PrepFinalTurnOrderCard(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Persistent "Your color" chip shown in the draft and turn-order reveal so a pass-and-play
+ * commander can always verify the exact color their own seat drafted without scanning the list.
+ */
+@Composable
+private fun PrepSelfSeatColorRow(
+    state: GamePreparationState,
+    selfSeatId: String?,
+    isPersian: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val seat = selfSeatId?.let { state.seatById(it) } ?: return
+    val chosen = state.colorOptionFor(seat.chosenColorIndex) ?: return
+    val swatch = Color(chosen.colorHex)
+    val ink = prepSwatchInk(swatch)
+    val turnText = seat.finalTurnOrder?.let { turn ->
+        if (isPersian) " · نوبت #$turn" else " · Turn #$turn"
+    }.orEmpty()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("prep_self_color_row")
+            .semantics {
+                contentDescription = if (isPersian) {
+                    "رنگ شما: ${seat.name}، ${chosen.nameFa}$turnText"
+                } else {
+                    "Your color: ${seat.name}, ${chosen.nameEn}$turnText"
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = if (isPersian) "رنگ شما:" else "Your color:",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = swatch,
+            border = BorderStroke(1.dp, ink.copy(alpha = 0.35f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = ink,
+                    modifier = Modifier.size(11.dp),
+                )
+                Text(
+                    text = "${seat.name} · ${chosen.name(isPersian)}$turnText",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp,
+                    ),
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

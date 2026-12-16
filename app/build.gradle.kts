@@ -51,6 +51,10 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      // Keep the dev build side-by-side with the release app so deploying it never touches the
+      // user's stable install or data.
+      applicationIdSuffix = ".debug"
+      versionNameSuffix = "-dev"
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")

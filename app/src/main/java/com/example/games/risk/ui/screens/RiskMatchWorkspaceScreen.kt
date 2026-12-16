@@ -317,20 +317,37 @@ fun RiskMatchWorkspaceScreen(
         }
     }
 
-    val localSeatId = when (state.modeEnum()) {
-        GameMode.ONLINE -> currentOnlineUid
-        GameMode.NEARBY_LOCAL -> uiState.localPlayerId
-        GameMode.PASS_AND_PLAY -> uiState.viewingPlayerId ?: activePlayer?.id
+    val prepActiveHumanId = uiState.activePreparation?.let { prep ->
+        prep.activePickerSeatId?.takeIf { id -> state.playerById(id)?.isBot == false }
     }
+    val prepSelfSeatId = uiState.activePreparation
+        ?.takeIf { it.mode == GameMode.PASS_AND_PLAY.name }
+        ?.passAndPlaySelfSeatId()
     val singleHumanId = remember(state.players) {
         val activeHumans = state.players.filter { !it.isBot && !it.isEliminated }
         if (activeHumans.size == 1) activeHumans.first().id else null
     }
+    val localSeatId = when (state.modeEnum()) {
+        GameMode.ONLINE -> currentOnlineUid
+        GameMode.NEARBY_LOCAL -> uiState.localPlayerId
+        GameMode.PASS_AND_PLAY -> prepSelfSeatId
+            ?: prepActiveHumanId
+            ?: uiState.viewingPlayerId?.takeIf { id -> state.playerById(id)?.isBot == false }
+            ?: singleHumanId
+            ?: activePlayer?.id
+    }
     val localHumanPlayerId = when (state.modeEnum()) {
-        GameMode.PASS_AND_PLAY -> singleHumanId ?: viewingPlayer?.takeIf { !it.isBot }?.id
+        GameMode.PASS_AND_PLAY -> prepSelfSeatId
+            ?: prepActiveHumanId
+            ?: singleHumanId
+            ?: viewingPlayer?.takeIf { !it.isBot }?.id
         else -> localSeatId?.takeIf { id -> state.playerById(id)?.isBot == false }
     }
     val hudViewingPlayer = localHumanPlayerId?.let { state.playerById(it) } ?: displayViewingPlayer
+    // In pass-and-play the HUD follows the active human picker (or the commander who just picked
+    // and locked a color) so the chosen color stays visible through the draft and at launch.
+    val preferSelfHud = isPreparationActive ||
+        (state.modeEnum() == GameMode.PASS_AND_PLAY && singleHumanId != null)
     val localSeat = state.playerById(localSeatId)
     val localSeatNeedsReclaim = state.modeEnum() != GameMode.PASS_AND_PLAY &&
         localSeat != null &&
@@ -373,6 +390,11 @@ fun RiskMatchWorkspaceScreen(
                 onOpenCommanders = { onSetCommandersSheetOpen(true) },
                 onOpenObjectives = { onSetObjectivesSheetOpen(true) },
                 onOpenMatchMenu = { showMatchMenu = true },
+                headerPlayerOverride = if (preferSelfHud) {
+                    hudViewingPlayer ?: displayActivePlayer
+                } else {
+                    null
+                },
                 onExitMatch = {
                     if (displayPhase == RiskPhase.GAME_OVER) {
                         onExitToHub()
@@ -407,6 +429,7 @@ fun RiskMatchWorkspaceScreen(
                         showOtherPlayersDiceRolls = uiState.showOtherPlayersDiceRolls,
                         onToggleOtherPlayersDiceRolls = onToggleOtherPlayersDiceRolls,
                         onTerritoryTapped = onTerritoryTapped,
+                        highlightPlayerId = hudViewingPlayer?.id,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -540,7 +563,8 @@ fun RiskMatchWorkspaceScreen(
 
                     // Gilded Edge Pull-Tab to re-open the Right Command Dock when collapsed
                     if (!isCommandDockExpanded && displayPhase != RiskPhase.GAME_OVER && !isPreparationActive) {
-                        val indicatorColor = displayActivePlayer?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
+                        val indicatorColor = (hudViewingPlayer ?: displayActivePlayer)
+                            ?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
                         Surface(
                             onClick = {
                                 haptics.cardTap()

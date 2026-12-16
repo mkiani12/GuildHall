@@ -169,9 +169,13 @@ fun RiskTopWarHud(
     showOtherPlayersDiceRolls: Boolean = true,
     onToggleOtherPlayersDiceRolls: () -> Unit = {},
     onOpenMatchMenu: () -> Unit = onOpenRules,
+    headerPlayerOverride: RiskPlayerState? = null,
 ) {
     val active = state.activePlayer()
-    val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
+    // During the pre-match draft the turn has not started yet; show the local commander's own
+    // identity/color instead of a random first seat so the HUD never flips to someone else's color.
+    val headerPlayer = headerPlayerOverride ?: active
+    val factionColor = headerPlayer?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
     val cardSubject = viewingPlayer ?: active
     val myCardsCount = cardSubject?.cards?.size ?: 0
     val mustTradeCards = cardSubject != null && RiskEngine.mustForceCardTrade(state, cardSubject)
@@ -221,7 +225,7 @@ fun RiskTopWarHud(
                         testTag = "risk_exit_match_btn",
                     )
 
-                    if (active != null) {
+                    if (headerPlayer != null) {
                         Surface(
                             shape = RoundedCornerShape(9.dp),
                             color = ChinatownPalette.Mahogany_FF2A1D19,
@@ -235,9 +239,9 @@ fun RiskTopWarHud(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                GuildChangePopBox(triggerKey = active.id, peakScale = 1.12f) {
+                                GuildChangePopBox(triggerKey = headerPlayer.id, peakScale = 1.12f) {
                                     PixelAvatarMedallion(
-                                        avatarId = active.avatarId,
+                                        avatarId = headerPlayer.avatarId,
                                         ringColor = factionColor,
                                         size = 22.dp,
                                     )
@@ -248,7 +252,7 @@ fun RiskTopWarHud(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         Text(
-                                            text = active.name,
+                                            text = headerPlayer.name,
                                             style = TextStyle(
                                                 fontSize = 10.5.sp,
                                                 lineHeight = 11.5.sp,
@@ -260,13 +264,13 @@ fun RiskTopWarHud(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
-                                        GuildChangePopBox(triggerKey = active.colorIndex, peakScale = 1.12f) {
+                                        GuildChangePopBox(triggerKey = headerPlayer.colorIndex, peakScale = 1.12f) {
                                             Surface(
                                                 shape = RoundedCornerShape(6.dp),
                                                 color = factionColor,
                                             ) {
                                                 Text(
-                                                    text = riskFactionName(active.colorIndex, strings.isPersian),
+                                                    text = riskFactionName(headerPlayer.colorIndex, strings.isPersian),
                                                     style = TextStyle(
                                                         fontSize = 8.5.sp,
                                                         lineHeight = 9.5.sp,
@@ -280,7 +284,7 @@ fun RiskTopWarHud(
                                             }
                                         }
                                     }
-                                    val statusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}"
+                                    val statusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, headerPlayer.id))} ${strings.territoriesLabel}"
                                     AnimatedContent(
                                         targetState = statusLine,
                                         transitionSpec = {
@@ -434,10 +438,10 @@ fun RiskTopWarHud(
                             testTag = "risk_exit_match_btn",
                         )
 
-                        if (active != null) {
-                            GuildChangePopBox(triggerKey = active.id, peakScale = 1.12f) {
+                        if (headerPlayer != null) {
+                            GuildChangePopBox(triggerKey = headerPlayer.id, peakScale = 1.12f) {
                                 PixelAvatarMedallion(
-                                    avatarId = active.avatarId,
+                                    avatarId = headerPlayer.avatarId,
                                     ringColor = factionColor,
                                     size = 30.dp,
                                 )
@@ -448,20 +452,20 @@ fun RiskTopWarHud(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Text(
-                                        text = active.name,
+                                        text = headerPlayer.name,
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         color = IvoryCardSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
-                                    GuildChangePopBox(triggerKey = active.colorIndex, peakScale = 1.12f) {
+                                    GuildChangePopBox(triggerKey = headerPlayer.colorIndex, peakScale = 1.12f) {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
                                             color = factionColor,
                                         ) {
                                             Text(
-                                                text = riskFactionName(active.colorIndex, strings.isPersian),
+                                                text = riskFactionName(headerPlayer.colorIndex, strings.isPersian),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = IvoryCardSurface,
                                                 maxLines = 1,
@@ -470,7 +474,7 @@ fun RiskTopWarHud(
                                         }
                                     }
                                 }
-                                val portraitStatusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, active.id))} ${strings.territoriesLabel}"
+                                val portraitStatusLine = "${strings.turnLabel} ${strings.digits(state.turnNumber)} · ${strings.phaseLabel(state.phaseEnum())} · ${strings.digits(RiskEngine.territoryCountFor(state, headerPlayer.id))} ${strings.territoriesLabel}"
                                 AnimatedContent(
                                     targetState = portraitStatusLine,
                                     transitionSpec = {
@@ -675,7 +679,10 @@ fun RiskSideCommandDock(
 ) {
     val phase = state.phaseEnum()
     val active = state.activePlayer()
-    val factionColor = active?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
+    // Prefer the local/viewing human's color for the dock accent dot so a bot's color (often
+    // Crimson) never reads as the player's own faction color during bot turns.
+    val accentPlayer = state.playerById(uiState.viewingPlayerId)?.takeIf { !it.isBot } ?: active
+    val factionColor = accentPlayer?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold
 
     Surface(
         color = MaterialTheme.colorScheme.surface,

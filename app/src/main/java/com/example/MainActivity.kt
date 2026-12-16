@@ -2030,9 +2030,15 @@ fun GuildHallApp(
                         )
                         riskUiState.activePreparation?.let { prep ->
                             val isPassPlay = prep.mode == GameMode.PASS_AND_PLAY.name
+                            val prepSelfSeatId = if (isPassPlay) {
+                                prep.passAndPlaySelfSeatId()
+                                    ?: riskUiState.viewingPlayerId
+                            } else {
+                                riskUiState.localPlayerId
+                            }
                             GamePreparationMapDock(
                                 state = prep,
-                                localSeatId = if (isPassPlay) null else riskUiState.localPlayerId,
+                                localSeatId = prepSelfSeatId,
                                 isPassAndPlay = isPassPlay,
                                 isHostOrLocal = isPassPlay || riskNearbyState.role == NearbyRole.HOST,
                                 isPersian = isPersian,

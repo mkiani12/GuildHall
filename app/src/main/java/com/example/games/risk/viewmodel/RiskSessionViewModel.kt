@@ -352,11 +352,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val isAuthoritative = nextPrep.mode == GameMode.PASS_AND_PLAY.name ||
             (nextPrep.mode == GameMode.NEARBY_LOCAL.name && nearbyState.value.role == NearbyRole.HOST)
         val recoloredBoard = if (isAuthoritative && previous.gameState != null) {
-            val draftedColors = RiskEngine.resolvePreparationBoardColors(
-                prep = nextPrep,
-                currentPlayers = previous.gameState.players,
-            )
-            RiskEngine.applyPreparationColors(previous.gameState, draftedColors)
+            RiskEngine.applyPreparationUpdate(previous.gameState, nextPrep)
         } else {
             previous.gameState
         }
@@ -600,19 +596,37 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun cyclePassAndPlaySeatColor(seatId: String) {
         _uiState.update { cur ->
-            val used = cur.passAndPlaySeats.filter { it.id != seatId }.map { it.colorIndex }.toSet()
-            cur.copy(
-                passAndPlaySeats = cur.passAndPlaySeats.map { seat ->
-                    if (seat.id != seatId) seat else {
-                        var nextColor = (seat.colorIndex + 1) % 6
-                        repeat(6) {
-                            if (nextColor !in used) return@repeat
-                            nextColor = (nextColor + 1) % 6
+            val target = cur.passAndPlaySeats.firstOrNull { it.id == seatId } ?: return@update cur
+            val usedByOthers = cur.passAndPlaySeats
+                .filter { it.id != seatId }
+                .map { it.colorIndex }
+                .toSet()
+            val freeColor = (1 until 6)
+                .map { (target.colorIndex + it) % 6 }
+                .firstOrNull { it !in usedByOthers }
+            if (freeColor != null) {
+                cur.copy(
+                    passAndPlaySeats = cur.passAndPlaySeats.map { seat ->
+                        if (seat.id == seatId) seat.copy(colorIndex = freeColor) else seat
+                    },
+                )
+            } else {
+                // A full six-commander table uses every palette color, so swap with the next
+                // commander instead of silently refusing to change the tapped seat's color.
+                val nextColor = (target.colorIndex + 1) % 6
+                val swapSeatId = cur.passAndPlaySeats
+                    .firstOrNull { it.id != seatId && it.colorIndex == nextColor }
+                    ?.id
+                cur.copy(
+                    passAndPlaySeats = cur.passAndPlaySeats.map { seat ->
+                        when (seat.id) {
+                            seatId -> seat.copy(colorIndex = nextColor)
+                            swapSeatId -> seat.copy(colorIndex = target.colorIndex)
+                            else -> seat
                         }
-                        seat.copy(colorIndex = nextColor)
-                    }
-                }
-            )
+                    },
+                )
+            }
         }
     }
 
@@ -692,7 +706,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             beginLocalPreparation(seats, GameMode.PASS_AND_PLAY, provisionalMatch = provisionalMatch)
             return
         }
-        val match = RiskEngine.createNewMatch(
+        val baseMatch = RiskEngine.createNewMatch(
             seats = seats,
             mode = GameMode.PASS_AND_PLAY,
             victoryMode = options.victoryMode,
@@ -701,14 +715,30 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             revisedStaticSetup = options.revisedStaticSetup,
             troopLimitPerPlayer = options.troopLimitPerPlayer,
         )
+        // Prepared overrides already carry the drafted turn order + colors; project them onto the
+        // freshly dealt match (critical for static Revised setup, where createNewMatch otherwise
+        // restores chart order instead of the drafted first-player-to-last order).
+        val match = if (overrideSeats != null) {
+            RiskEngine.applyPreparedTurnOrder(baseMatch, overrideSeats)
+        } else {
+            baseMatch
+        }
         val humanCount = match.players.count { !it.isBot }
         val firstPlayer = match.activePlayer()
         val showCurtain = humanCount > 1 && firstPlayer != null && !firstPlayer.isBot
         val initialViewId = match.players.firstOrNull { !it.isBot }?.id ?: firstPlayer?.id ?: seats.first().id
+        val overrideColors = overrideSeats?.associate { it.id to it.colorIndex.coerceIn(0, 5) }.orEmpty()
         playSfx(BoardSfx.MILESTONE_FANFARE)
         _uiState.update {
             it.copy(
                 activePreparation = null,
+                passAndPlaySeats = if (overrideColors.isEmpty()) {
+                    it.passAndPlaySeats
+                } else {
+                    it.passAndPlaySeats.map { seat ->
+                        overrideColors[seat.id]?.let { color -> seat.copy(colorIndex = color) } ?: seat
+                    }
+                },
                 gameState = match,
                 viewingPlayerId = initialViewId,
                 privacyCurtainForPlayerId = if (showCurtain) firstPlayer.id else null,
@@ -853,7 +883,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             beginLocalPreparation(seats, GameMode.NEARBY_LOCAL, provisionalMatch = provisionalMatch)
             return
         }
-        val state = RiskEngine.createNewMatch(
+        val baseState = RiskEngine.createNewMatch(
             seats = seats,
             mode = GameMode.NEARBY_LOCAL,
             victoryMode = options.victoryMode,
@@ -862,6 +892,11 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             revisedStaticSetup = options.revisedStaticSetup,
             troopLimitPerPlayer = options.troopLimitPerPlayer,
         )
+        val state = if (overrideSeats != null) {
+            RiskEngine.applyPreparedTurnOrder(baseState, overrideSeats)
+        } else {
+            baseState
+        }
         playSfx(BoardSfx.MILESTONE_FANFARE)
         _uiState.update {
             it.copy(
@@ -1265,7 +1300,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         } else {
             _uiState.value.currentMatchOptions().copy(victoryMode = victoryMode).normalized()
         }
-        val state = RiskEngine.createNewMatch(
+        val baseState = RiskEngine.createNewMatch(
             seats = seats,
             mode = GameMode.ONLINE,
             victoryMode = baseOptions.victoryMode,
@@ -1275,6 +1310,11 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             revisedStaticSetup = baseOptions.revisedStaticSetup,
             troopLimitPerPlayer = baseOptions.troopLimitPerPlayer,
         )
+        val state = if (overrideSeats != null) {
+            RiskEngine.applyPreparedTurnOrder(baseState, overrideSeats)
+        } else {
+            baseState
+        }
         val rawMap = RiskStateCodec.encodeStateToFirestoreMap(state)
         latestOnlineRoom = room
         val nowMs = System.currentTimeMillis()
@@ -2243,7 +2283,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         val humanCount = next.players.count { !it.isBot && !it.isEliminated }
 
         val nextViewingId = when (next.modeEnum()) {
-            GameMode.PASS_AND_PLAY -> activeAfter?.id ?: cur.viewingPlayerId
+            // Never bind the local viewer identity to a bot in pass-and-play: keep showing the
+            // last human commander (or the lone human seat) so cards/mission sheets never render
+            // a bot's Crimson identity as if it were the player's own.
+            GameMode.PASS_AND_PLAY -> activeAfter?.takeIf { !it.isBot }?.id
+                ?: cur.viewingPlayerId?.takeIf { id -> next.playerById(id)?.isBot == false }
+                ?: next.players.firstOrNull { !it.isBot }?.id
+                ?: activeAfter?.id
             GameMode.NEARBY_LOCAL -> cur.localPlayerId
             GameMode.ONLINE -> currentOnlineUser()?.uid ?: cur.viewingPlayerId
         }
@@ -2711,15 +2757,23 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         chargeClearJob?.cancel()
         chargeClearJob = null
         val activePlayer = decoded.activePlayer()
-        val resolvedViewing = activePlayer?.id
-            ?: record.summary.viewingPlayerId?.takeIf { id -> decoded.playerById(id) != null }
+        val resolvedViewing = activePlayer?.takeIf { !it.isBot }?.id
+            ?: record.summary.viewingPlayerId?.takeIf { id ->
+                val seat = decoded.playerById(id)
+                seat != null && !seat.isBot
+            }
             ?: decoded.players.firstOrNull { !it.isBot }?.id
+            ?: activePlayer?.id
             ?: decoded.players.firstOrNull()?.id
         val activeHumanCount = decoded.players.count { !it.isBot && !it.isEliminated }
         val showCurtain = activeHumanCount > 1 && activePlayer != null && !activePlayer.isBot
+        val savedColorsById = decoded.players.associate { it.id to it.colorIndex.coerceIn(0, 5) }
         _uiState.update {
             it.copy(
                 gameState = decoded,
+                passAndPlaySeats = it.passAndPlaySeats.map { seat ->
+                    savedColorsById[seat.id]?.let { color -> seat.copy(colorIndex = color) } ?: seat
+                },
                 viewingPlayerId = resolvedViewing,
                 privacyCurtainForPlayerId = if (showCurtain) activePlayer.id else null,
                 activeOnlineRoomCode = null,

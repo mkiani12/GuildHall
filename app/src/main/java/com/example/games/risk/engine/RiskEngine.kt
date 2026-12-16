@@ -2,6 +2,9 @@ package com.example.games.risk.engine
 
 import com.example.core.multiplayer.model.GameMode
 import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.preparation.GamePreparationState
+import com.example.core.preparation.PreparationPhase
+import com.example.core.preparation.PreparationSeatState
 import com.example.core.profile.PlayerNameUtils
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionOutcome
@@ -99,46 +102,26 @@ object RiskEngine {
     }
 
     /**
-     * Computes a collision-free color assignment for the live Risk map while preparation is in
-     * progress: every seat that has already chosen a color is strictly locked to its chosen color,
-     * while unpicked seats keep their current board/initial color if unclaimed or shift
-     * deterministically into the first unused palette color so no two commanders ever collide or
-     * jump randomly when a color is picked.
+     * Computes the live Risk map colors while preparation is in progress.
+     *
+     * A commander who has already picked a color is strictly locked to that exact choice.
+     * Commanders who have not picked yet use their prep state's current color, which is updated
+     * immediately on a color swap, so the live board always has unique team colors that match
+     * what the draft UI and turn-order footer show.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun resolvePreparationBoardColors(
-        prep: com.example.core.preparation.GamePreparationState,
+        prep: GamePreparationState,
         currentPlayers: List<RiskPlayerState>,
     ): Map<String, Int> {
-        val paletteIndices = prep.colorPalette
-            .map { it.colorIndex.coerceIn(0, 5) }
-            .ifEmpty { (0..5).toList() }
-        val currentColorById = currentPlayers.associate { it.id to it.colorIndex.coerceIn(0, 5) }
         val resolved = LinkedHashMap<String, Int>(prep.seats.size)
-        val used = HashSet<Int>(prep.seats.size)
-
-        // 1. Lock every explicitly drafted color first.
         for (seat in prep.seats) {
-            val chosen = seat.chosenColorIndex ?: continue
-            val normalized = chosen.coerceIn(0, 5)
-            resolved[seat.seatId] = normalized
-            used += normalized
-        }
-
-        // 2. Keep unpicked seats on their initial/current color when free; otherwise move
-        // deterministically to the first unused palette color (matching bot fallback selection).
-        val unpicked = prep.seats
-            .filter { it.seatId !in resolved }
-            .sortedBy { it.resolvedPickRank ?: Int.MAX_VALUE }
-        for (seat in unpicked) {
-            val initial = seat.initialColorIndex.coerceIn(0, 5)
-            val current = currentColorById[seat.seatId]
-            val candidate = when {
-                initial !in used -> initial
-                current != null && current !in used -> current
-                else -> paletteIndices.firstOrNull { it !in used } ?: initial
-            }
-            resolved[seat.seatId] = candidate
-            used += candidate
+            // The draft state is authoritative: chosen colors are locked, while waiting seats
+            // carry their current color (including any immediate swap when another color was
+            // picked). The map therefore always shows six distinct, stable team colors.
+            val colorIndex = seat.chosenColorIndex?.coerceIn(0, 5)
+                ?: seat.initialColorIndex.coerceIn(0, 5)
+            resolved[seat.seatId] = colorIndex
         }
         return resolved
     }
@@ -169,6 +152,310 @@ object RiskEngine {
             players = recolored,
             revision = state.revision + 1,
         )
+    }
+
+    private data class StaticRevisedBoard(
+        val territories: Map<String, RiskTerritoryState>,
+        val capitals: Map<String, String>,
+    )
+
+    private fun buildStaticRevisedBoard(
+        chart: RiskRevisedStaticSetups.StaticSetupChart,
+        slotAssignment: Map<RiskRevisedStaticSetups.RevisedChartColor, RiskPlayerState>,
+    ): StaticRevisedBoard {
+        val territories = LinkedHashMap<String, RiskTerritoryState>(RiskWorldAtlas.territories.size)
+        for (slot in chart.turnOrder) {
+            val owner = slotAssignment[slot] ?: continue
+            chart.deployments[slot].orEmpty().forEach { (territoryId, armyCount) ->
+                territories[territoryId] = RiskTerritoryState(
+                    territoryId = territoryId,
+                    ownerId = owner.id,
+                    armies = armyCount,
+                )
+            }
+        }
+        val capitals = chart.turnOrder.mapNotNull { slot ->
+            val owner = slotAssignment[slot] ?: return@mapNotNull null
+            val capitalId = chart.capitals[slot] ?: return@mapNotNull null
+            owner.id to capitalId
+        }.toMap()
+        return StaticRevisedBoard(territories, capitals)
+    }
+
+    private fun redealStaticStartingCards(
+        chart: RiskRevisedStaticSetups.StaticSetupChart,
+        slotAssignment: Map<RiskRevisedStaticSetups.RevisedChartColor, RiskPlayerState>,
+        currentPlayers: List<RiskPlayerState>,
+        cardDeck: List<RiskCard>,
+    ): Pair<Map<String, List<RiskCard>>, List<RiskCard>> {
+        // Static setup hologram cards belong to the printed chart slot, not to the seat that
+        // happened to hold that slot before the color draft. Re-deal the opening hand pool so the
+        // commander who drafted the slot receives its printed opening card count.
+        val pool = currentPlayers.flatMap { it.cards }.toMutableList()
+        val handsByOwner = HashMap<String, List<RiskCard>>(currentPlayers.size)
+        for (slot in chart.turnOrder) {
+            val owner = slotAssignment[slot] ?: continue
+            val wanted = (chart.startingCards[slot] ?: 0).coerceAtLeast(0).coerceAtMost(pool.size)
+            handsByOwner[owner.id] = if (wanted > 0) {
+                val hand = pool.subList(0, wanted).toList()
+                pool.subList(0, wanted).clear()
+                hand
+            } else {
+                emptyList()
+            }
+        }
+        currentPlayers.forEach { player ->
+            if (player.id !in handsByOwner) handsByOwner[player.id] = player.cards
+        }
+        val updatedDeck = if (pool.isEmpty()) cardDeck else pool + cardDeck
+        return handsByOwner to updatedDeck
+    }
+
+    /**
+     * Projects printed static-setup chart slots during a color draft.
+     *
+     * Drafted colors claim their matching printed slot first so the commander who actually chose
+     * a color always sees the matching chart position, even while a still-unpicked commander
+     * temporarily shares that lobby color. Waiting commanders then keep a matching lobby-color
+     * slot when it is still open, and the remainder fill in projected turn order (identical to
+     * the final launch assignment once every color is locked in).
+     */
+    private fun assignPreparationChartSlots(
+        players: List<RiskPlayerState>,
+        slotOrder: List<RiskRevisedStaticSetups.RevisedChartColor>,
+        chosenSeatIds: Set<String>,
+        colorIndexOf: (RiskPlayerState) -> Int,
+    ): Map<RiskRevisedStaticSetups.RevisedChartColor, RiskPlayerState> {
+        val assigned = LinkedHashMap<RiskRevisedStaticSetups.RevisedChartColor, RiskPlayerState>()
+        val usedIds = HashSet<String>()
+
+        for (slot in slotOrder) {
+            val match = players.firstOrNull { player ->
+                player.id in chosenSeatIds && player.id !in usedIds &&
+                    colorIndexOf(player) == slot.guildHallColorIndex
+            }
+            if (match != null) {
+                assigned[slot] = match
+                usedIds += match.id
+            }
+        }
+        for (slot in slotOrder) {
+            if (slot in assigned) continue
+            val match = players.firstOrNull { player ->
+                player.id !in chosenSeatIds && player.id !in usedIds &&
+                    colorIndexOf(player) == slot.guildHallColorIndex
+            }
+            if (match != null) {
+                assigned[slot] = match
+                usedIds += match.id
+            }
+        }
+        val remainingPlayers = players.filter { it.id !in usedIds }.iterator()
+        for (slot in slotOrder) {
+            if (slot !in assigned && remainingPlayers.hasNext()) {
+                val next = remainingPlayers.next()
+                assigned[slot] = next
+                usedIds += next.id
+            }
+        }
+        return assigned
+    }
+
+    private fun projectedTurnOrderPlayers(
+        prep: GamePreparationState,
+        playersById: Map<String, RiskPlayerState>,
+    ): List<RiskPlayerState>? {
+        if (prep.phaseEnum() == PreparationPhase.DICE_ROLL_OFF) return null
+        val total = prep.seats.size
+        if (prep.seats.any { it.finalTurnOrder == null && it.resolvedPickRank == null }) return null
+        val orderedSeats = prep.seats.sortedWith(
+            compareBy<PreparationSeatState> { seat ->
+                seat.finalTurnOrder ?: (total - (seat.resolvedPickRank ?: total) + 1)
+            }.thenBy { it.resolvedPickRank ?: Int.MAX_VALUE },
+        )
+        val ordered = orderedSeats.mapNotNull { playersById[it.seatId] }
+        return if (ordered.size == playersById.size) ordered else null
+    }
+
+    /**
+     * Reassigns territory ownership so each color team keeps the exact territory distribution it
+     * was dealt at match creation even when drafting swaps colors between commanders.
+     *
+     * Before the draft each seat owns one color and its territory set. When a picker takes a
+     * waiting commander's color, the two colors swap; the territory sets follow the colors, not
+     * the seats. That way picking blue gives the picker the blue team's territories and leaves
+     * every team's colored map area unchanged.
+     */
+    private fun remapTerritoriesByColor(
+        state: RiskGameState,
+        resolvedColors: Map<String, Int>,
+    ): Map<String, RiskTerritoryState> {
+        if (state.territories.isEmpty()) return state.territories
+        val oldPlayers = state.players
+        val newHolderByColor = resolvedColors.entries.groupBy({ it.value }, { it.key })
+        if (newHolderByColor.values.any { it.size != 1 }) return state.territories
+        val newOwnerByOldOwner = HashMap<String, String>(oldPlayers.size)
+        for (player in oldPlayers) {
+            val newOwner = newHolderByColor[player.colorIndex]?.singleOrNull() ?: continue
+            if (newOwner != player.id) newOwnerByOldOwner[player.id] = newOwner
+        }
+        if (newOwnerByOldOwner.isEmpty()) return state.territories
+        var changed = false
+        val remapped = state.territories.mapValues { (_, territory) ->
+            val mapped = territory.ownerId?.let { newOwnerByOldOwner[it] }
+            if (mapped != null && mapped != territory.ownerId) {
+                changed = true
+                territory.copy(ownerId = mapped)
+            } else {
+                territory
+            }
+        }
+        return if (changed) remapped else state.territories
+    }
+
+    /**
+     * Projects one authoritative preparation update onto the live provisional match while the
+     * draft is still running so the board players study behind the preparation panel is the exact
+     * board they start with.
+     *
+     * - Drafted/remaining colors always feed the live players.
+     * - Territory ownership follows the color teams: taking another commander's color claims that
+     *   color's existing territory distribution, while the displaced commander takes the picker's
+     *   previous color and territories. The map's colored territory regions never reshuffle.
+     * - Static Revised setups also project their printed chart slots (territories, capitals and
+     *   chart stats) from the draft's final pick order + resolved colors instead of reshuffling
+     *   owners at launch.
+     * - At ORDER_REVEAL the player list is already in final turn order and the opening
+     *   reinforcement pool belongs to the commander who will actually open the war.
+     */
+    fun applyPreparationUpdate(
+        state: RiskGameState,
+        prep: GamePreparationState,
+    ): RiskGameState {
+        val resolvedColors = resolvePreparationBoardColors(prep, state.players)
+        val recoloredPlayers = state.players.map { player ->
+            val requested = resolvedColors[player.id]?.coerceIn(0, 5)
+            if (requested == null || requested == player.colorIndex) player
+            else player.copy(colorIndex = requested)
+        }
+        val playersById = recoloredPlayers.associateBy { it.id }
+        val projectedOrder = projectedTurnOrderPlayers(prep, playersById)
+        val isReveal = prep.phaseEnum() == PreparationPhase.ORDER_REVEAL
+        // Keep the roster, map legend and turn order aligned with the drafted final order from
+        // the very first color pick, not only once ORDER_REVEAL begins.
+        val orderedPlayers = projectedOrder ?: recoloredPlayers
+
+        val isStaticRevised = state.isRevisedMode() &&
+            state.revisedStaticSetup &&
+            RiskRevisedStaticSetups.supportsPlayerCount(state.players.size)
+
+        if (!isStaticRevised) {
+            val remappedTerritories = remapTerritoriesByColor(state, resolvedColors)
+            val boardForProjection = if (remappedTerritories === state.territories) {
+                state
+            } else {
+                state.copy(territories = remappedTerritories)
+            }
+            val updatedPlayers = if (isReveal) {
+                projectRevealEntry(boardForProjection, orderedPlayers)
+            } else {
+                orderedPlayers
+            }
+            if (updatedPlayers == state.players && remappedTerritories === state.territories) {
+                return state
+            }
+            return state.copy(
+                players = updatedPlayers,
+                territories = remappedTerritories,
+                revision = state.revision + 1,
+            )
+        }
+
+        val chart = RiskRevisedStaticSetups.chartForPlayerCount(state.players.size)!!
+        val assignmentOrder = projectedOrder ?: recoloredPlayers
+        val chosenSeatIds = prep.seats
+            .filter { it.chosenColorIndex != null }
+            .map { it.seatId }
+            .toSet()
+        val slotAssignment = assignPreparationChartSlots(
+            players = assignmentOrder,
+            slotOrder = chart.turnOrder,
+            chosenSeatIds = chosenSeatIds,
+            colorIndexOf = { it.colorIndex },
+        )
+        val staticBoard = buildStaticRevisedBoard(chart, slotAssignment)
+        val firstPlayerId = assignmentOrder.firstOrNull()?.id
+        val basePlayers = orderedPlayers.map { player ->
+            player.copy(
+                continentsHeldPeak = controlledContinentsFor(staticBoard.territories, player.id).size,
+                startingZeroContinents = zeroContinentsFor(staticBoard.territories, player.id),
+                fortifiesRemainingThisTurn = 1,
+                citiesConqueredThisTurn = 0,
+                territoriesConqueredThisTurn = 0,
+                hasClaimedObjectiveThisTurn = false,
+            )
+        }
+        val transitionState = state.copy(
+            players = basePlayers,
+            territories = staticBoard.territories,
+            capitals = staticBoard.capitals,
+        )
+        val updatedPlayers = basePlayers.map { player ->
+            val reinforcements = if (player.id == firstPlayerId) {
+                val rawBonus = calculateTurnReinforcements(transitionState, player.id).total
+                capByTroopSupply(transitionState, player.id, rawBonus)
+            } else {
+                0
+            }
+            if (player.reinforcementsRemaining == reinforcements) player
+            else player.copy(reinforcementsRemaining = reinforcements)
+        }
+        if (updatedPlayers == state.players &&
+            staticBoard.territories == state.territories &&
+            staticBoard.capitals == state.capitals
+        ) {
+            return state
+        }
+        return state.copy(
+            players = updatedPlayers,
+            territories = staticBoard.territories,
+            capitals = staticBoard.capitals,
+            revision = state.revision + 1,
+        )
+    }
+
+    private fun projectRevealEntry(
+        state: RiskGameState,
+        orderedPlayers: List<RiskPlayerState>,
+    ): List<RiskPlayerState> {
+        if (orderedPlayers.isEmpty()) return orderedPlayers
+        val isRevised = state.isRevisedMode()
+        val isManualDraft = !isRevised && state.setupStyleEnum() == RiskSetupStyle.MANUAL_DRAFT
+        val startingArmies = startingArmiesPerPlayer(orderedPlayers.size)
+        return when {
+            isManualDraft -> orderedPlayers.map { player ->
+                if (player.reinforcementsRemaining == startingArmies) player
+                else player.copy(reinforcementsRemaining = startingArmies)
+            }
+            isRevised -> orderedPlayers.map { player ->
+                if (player.reinforcementsRemaining == 0) player
+                else player.copy(reinforcementsRemaining = 0)
+            }
+            else -> {
+                val firstPlayer = orderedPlayers.first()
+                val transitionState = state.copy(players = orderedPlayers)
+                val rawFirstBonus = calculateTurnReinforcements(
+                    territories = state.territories,
+                    playerId = firstPlayer.id,
+                ).total
+                val firstTurnBonus = capByTroopSupply(transitionState, firstPlayer.id, rawFirstBonus)
+                orderedPlayers.map { player ->
+                    val reinforcements = if (player.id == firstPlayer.id) firstTurnBonus else 0
+                    if (player.reinforcementsRemaining == reinforcements) player
+                    else player.copy(reinforcementsRemaining = reinforcements)
+                }
+            }
+        }
     }
 
     /**
@@ -216,6 +503,7 @@ object RiskEngine {
 
         var finalizedTerritories = state.territories
         var finalizedCapitals = state.capitals
+        var finalizedCardDeck = state.cardDeck
         val nextPhase: RiskPhase
         val finalizedPlayers: List<RiskPlayerState>
         when {
@@ -232,27 +520,21 @@ object RiskEngine {
                     slotOrder = chart.turnOrder,
                     colorIndexOf = { it.colorIndex },
                 )
-                val staticTerritories = LinkedHashMap<String, RiskTerritoryState>(state.territories.size)
-                for (slot in chart.turnOrder) {
-                    val owner = slotAssignment[slot] ?: continue
-                    chart.deployments[slot].orEmpty().forEach { (territoryId, armyCount) ->
-                        staticTerritories[territoryId] = RiskTerritoryState(
-                            territoryId = territoryId,
-                            ownerId = owner.id,
-                            armies = armyCount,
-                        )
-                    }
-                }
-                finalizedTerritories = staticTerritories
-                finalizedCapitals = chart.turnOrder.mapNotNull { slot ->
-                    val owner = slotAssignment[slot] ?: return@mapNotNull null
-                    val capitalId = chart.capitals[slot] ?: return@mapNotNull null
-                    owner.id to capitalId
-                }.toMap()
+                val staticBoard = buildStaticRevisedBoard(chart, slotAssignment)
+                finalizedTerritories = staticBoard.territories
+                finalizedCapitals = staticBoard.capitals
+                val (cardsByOwner, redealtDeck) = redealStaticStartingCards(
+                    chart = chart,
+                    slotAssignment = slotAssignment,
+                    currentPlayers = state.players,
+                    cardDeck = state.cardDeck,
+                )
+                finalizedCardDeck = redealtDeck
                 nextPhase = RiskPhase.REINFORCE
                 val baseStaticPlayers = recoloredPlayers.map { player ->
                     player.copy(
                         reinforcementsRemaining = 0,
+                        cards = cardsByOwner[player.id] ?: player.cards,
                         continentsHeldPeak = controlledContinentsFor(finalizedTerritories, player.id).size,
                         startingZeroContinents = zeroContinentsFor(finalizedTerritories, player.id),
                         fortifiesRemainingThisTurn = 1,
@@ -308,6 +590,7 @@ object RiskEngine {
                 players = finalizedPlayers,
                 territories = finalizedTerritories,
                 capitals = finalizedCapitals,
+                cardDeck = finalizedCardDeck,
                 conqueredTerritoryThisTurn = false,
                 fortifiedThisTurn = false,
                 pendingOccupy = null,

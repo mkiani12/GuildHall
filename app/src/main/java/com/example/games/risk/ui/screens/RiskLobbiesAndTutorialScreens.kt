@@ -615,9 +615,10 @@ fun RiskPassAndPlayLobbyScreen(
     }
 
     if (activePreparation != null) {
+        val prepSelfSeatId = activePreparation.passAndPlaySelfSeatId()
         GamePreparationOverlay(
             state = activePreparation,
-            localSeatId = null,
+            localSeatId = prepSelfSeatId,
             isPassAndPlay = true,
             isHostOrLocal = true,
             isPersian = strings.isPersian,

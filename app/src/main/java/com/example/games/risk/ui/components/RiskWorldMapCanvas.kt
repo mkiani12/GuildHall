@@ -514,6 +514,7 @@ fun RiskWorldMapCanvas(
     onToggleAutoZoom: (() -> Unit)? = null,
     showOtherPlayersDiceRolls: Boolean = true,
     onToggleOtherPlayersDiceRolls: (() -> Unit)? = null,
+    highlightPlayerId: String? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
     val haptics = rememberBoardHaptics()
@@ -1772,6 +1773,7 @@ fun RiskWorldMapCanvas(
                 RiskFactionForceLegend(
                     state = state,
                     strings = strings,
+                    highlightPlayerId = highlightPlayerId,
                     modifier = Modifier.testTag("risk_map_faction_legend"),
                 )
             }
@@ -2557,16 +2559,20 @@ private fun RiskMiniMapIndicator(
 private fun RiskFactionForceLegend(
     state: RiskGameState,
     strings: RiskStringBundle,
+    highlightPlayerId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val activePlayers = remember(state.players, state.territories) {
-        state.players.filter { !it.isEliminated }.map { p ->
-            Triple(
-                p,
-                RiskEngine.territoryCountFor(state, p.id),
-                RiskEngine.totalArmiesFor(state, p.id),
-            )
-        }
+        // Always keep footer order identical to state.players (first player to last player).
+        state.players
+            .filter { !it.isEliminated }
+            .map { p ->
+                Triple(
+                    p,
+                    RiskEngine.territoryCountFor(state, p.id),
+                    RiskEngine.totalArmiesFor(state, p.id),
+                )
+            }
     }
     if (activePlayers.isEmpty()) return
 
@@ -2578,12 +2584,17 @@ private fun RiskFactionForceLegend(
         activePlayers.forEach { (player, territories, armies) ->
             val factionColor = riskFactionColor(player.colorIndex)
             val isActive = state.activePlayer()?.id == player.id
+            val isSelf = highlightPlayerId != null && player.id == highlightPlayerId
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = MahoganyInk.copy(alpha = if (isActive) 0.94f else 0.78f),
+                color = MahoganyInk.copy(alpha = if (isActive || isSelf) 0.94f else 0.78f),
                 border = BorderStroke(
-                    width = if (isActive) 1.5.dp else 1.dp,
-                    color = if (isActive) BurnishedGoldBright else factionColor.copy(alpha = 0.85f),
+                    width = if (isActive || isSelf) 1.5.dp else 1.dp,
+                    color = when {
+                        isActive -> BurnishedGoldBright
+                        isSelf -> IvoryCardSurface
+                        else -> factionColor.copy(alpha = 0.85f)
+                    },
                 ),
             ) {
                 Row(
@@ -2600,11 +2611,22 @@ private fun RiskFactionForceLegend(
                         text = player.name.take(9),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
-                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            fontWeight = if (isActive || isSelf) FontWeight.ExtraBold else FontWeight.SemiBold,
                         ),
                         color = IvoryCardSurface,
                         maxLines = 1,
                     )
+                    if (isSelf) {
+                        Text(
+                            text = if (strings.isPersian) "شما" else "You",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                            color = BurnishedGoldBright,
+                            maxLines = 1,
+                        )
+                    }
                     Text(
                         text = "${strings.digits(territories)}·${strings.digits(armies)}",
                         style = MaterialTheme.typography.labelSmall.copy(

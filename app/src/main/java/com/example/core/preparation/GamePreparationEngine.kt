@@ -89,6 +89,20 @@ data class GamePreparationState(
         return colorPalette.filter { it.colorIndex !in taken }
     }
 
+    /** Colors the active picker may choose: every color nobody has locked in yet. */
+    fun selectableColorsFor(seatId: String): List<PreparationColorOption> {
+        val seat = seatById(seatId) ?: return emptyList()
+        if (seat.chosenColorIndex != null) return emptyList()
+        return availableColors()
+    }
+
+    fun isColorSelectableBy(seatId: String, colorIndex: Int): Boolean {
+        if (phaseEnum() != PreparationPhase.COLOR_DRAFT) return false
+        val seat = seatById(seatId) ?: return false
+        if (seat.chosenColorIndex != null) return false
+        return colorIndex !in takenColorIndices()
+    }
+
     fun colorOptionFor(colorIndex: Int?): PreparationColorOption? =
         colorIndex?.let { idx -> colorPalette.firstOrNull { it.colorIndex == idx } }
 
@@ -106,6 +120,27 @@ data class GamePreparationState(
 
     fun lastEvent(isPersian: Boolean): String =
         if (isPersian && lastEventFa.isNotBlank()) lastEventFa else lastEventEn
+
+    /**
+     * Stable "self" seat for pass-and-play draft UI.
+     *
+     * Once a human locks a color, keep binding the HUD/self summaries to that seat while later
+     * commanders draft so the chosen color never appears to flip to the next human's default
+     * color. Before the first human pick (and during dice roll-off) it follows the active human
+     * picker, falling back to the first human seat.
+     */
+    fun passAndPlaySelfSeatId(): String? {
+        val activeHuman = activePickerSeatId?.takeIf { id -> seatById(id)?.isBot == false }
+        val lastChosenHuman = seats
+            .filter { !it.isBot && it.chosenColorIndex != null }
+            .maxByOrNull { it.resolvedPickRank ?: Int.MIN_VALUE }
+        val firstHuman = seats.firstOrNull { !it.isBot }?.seatId
+        return when (phaseEnum()) {
+            PreparationPhase.COLOR_DRAFT, PreparationPhase.ORDER_REVEAL ->
+                lastChosenHuman?.seatId ?: activeHuman ?: firstHuman
+            else -> activeHuman ?: lastChosenHuman?.seatId ?: firstHuman
+        }
+    }
 }
 
 object PreparationActionTypes {
@@ -127,7 +162,10 @@ data class GamePreparationAction(
  * and Chinatown 1965:
  * 1. All players roll a d6 (`DICE_ROLL_OFF`). Highest roller wins Pick #1, down to lowest roller (#N).
  *    Tied players re-roll strictly inside their own rank bracket until every pick rank is unique.
- * 2. Players pick their game color from Pick #1 down to Pick #N (`COLOR_DRAFT`).
+ * 2. Players pick their game color from Pick #1 down to Pick #N (`COLOR_DRAFT`). Any color not
+ *    yet locked in may be chosen; a chosen color is permanently locked to its picker. Taking a
+ *    waiting commander's current color swaps the two colors immediately so every team always has
+ *    a unique, stable color.
  * 3. Final gameplay turn order is the exact inverse of color pick order (`ORDER_REVEAL`):
  *    last player to choose a color plays 1st; first player to choose a color plays last.
  */
@@ -148,6 +186,15 @@ object GamePreparationEngine {
             PreparationColorOption(2, "Emerald", "زمردی", 0xFF4CC97EL),
             PreparationColorOption(3, "Crimson", "سرخ", 0xFFE05263L),
             PreparationColorOption(4, "Violet", "بنفش", 0xFFB07CE8L),
+        )
+        GameCatalog.DEAD_OF_WINTER_ID -> listOf(
+            // Must match DeadOfWinterPalette.PlayerStandeeColors order and hex values so a color
+            // chosen in the draft is the exact standee color shown in the match.
+            PreparationColorOption(0, "Crimson", "سرخ", 0xFFC43B3BL),
+            PreparationColorOption(1, "Cobalt", "کبالت", 0xFF2B7BB9L),
+            PreparationColorOption(2, "Pine", "کاج", 0xFF2F8A61L),
+            PreparationColorOption(3, "Ochre", "خردلی", 0xFFD18E28L),
+            PreparationColorOption(4, "Plum", "ارغوانی", 0xFF814BA6L),
         )
         else -> listOf(
             PreparationColorOption(0, "Crimson", "سرخ", 0xFFB71C1CL),
@@ -376,8 +423,35 @@ object GamePreparationEngine {
         val picker = state.seatById(seatId)
             ?: return Result.failure(IllegalArgumentException("Unknown seat $seatId."))
 
+        // If the picker takes a color currently held by another waiting commander, swap the two
+        // colors immediately: the picker gets the chosen color and that commander takes the
+        // picker's previous color, keeping every team's color unique and instantaneously settled.
+        val pickerPreviousColor = picker.initialColorIndex.coerceIn(0, 5)
+        val waitingHolder = state.seats.firstOrNull { seat ->
+            seat.seatId != seatId &&
+                seat.chosenColorIndex == null &&
+                seat.initialColorIndex == colorIndex
+        }
+        val didSwap = waitingHolder != null && pickerPreviousColor != colorIndex
         val updatedSeats = state.seats.map { s ->
-            if (s.seatId == seatId) s.copy(chosenColorIndex = colorIndex) else s
+            when {
+                s.seatId == seatId -> s.copy(chosenColorIndex = colorIndex)
+                didSwap && s.seatId == waitingHolder?.seatId ->
+                    s.copy(initialColorIndex = pickerPreviousColor)
+                else -> s
+            }
+        }
+        val swappedNameEn = state.colorOptionFor(pickerPreviousColor)?.nameEn.orEmpty()
+        val swappedNameFa = state.colorOptionFor(pickerPreviousColor)?.nameFa.orEmpty()
+        val swapNoteEn = if (didSwap) {
+            " ${waitingHolder?.name} swapped to $swappedNameEn."
+        } else {
+            ""
+        }
+        val swapNoteFa = if (didSwap) {
+            " ${waitingHolder?.name} به $swappedNameFa تغییر کرد."
+        } else {
+            ""
         }
 
         val nextPicker = updatedSeats
@@ -390,8 +464,8 @@ object GamePreparationEngine {
                     revision = state.revision + 1,
                     seats = updatedSeats,
                     activePickerSeatId = nextPicker.seatId,
-                    lastEventEn = "${picker.name} chose ${colorOption.nameEn}. ${nextPicker.name} picks next (#${nextPicker.resolvedPickRank}).",
-                    lastEventFa = "${picker.name} رنگ ${colorOption.nameFa} را انتخاب کرد. نوبت انتخاب ${nextPicker.name} (#${nextPicker.resolvedPickRank}).",
+                    lastEventEn = "${picker.name} chose ${colorOption.nameEn}.$swapNoteEn ${nextPicker.name} picks next (#${nextPicker.resolvedPickRank}).",
+                    lastEventFa = "${picker.name} رنگ ${colorOption.nameFa} را انتخاب کرد.$swapNoteFa نوبت انتخاب ${nextPicker.name} (#${nextPicker.resolvedPickRank}).",
                 ),
             )
         }
@@ -410,8 +484,8 @@ object GamePreparationEngine {
                 revision = state.revision + 1,
                 seats = finalizedSeats,
                 activePickerSeatId = null,
-                lastEventEn = "${picker.name} chose ${colorOption.nameEn} last — ${firstPlayer?.name} starts 1st; ${lastPlayer?.name} plays last!",
-                lastEventFa = "${picker.name} آخرین نفر (${colorOption.nameFa}) را انتخاب کرد — ${firstPlayer?.name} بازی را شروع می‌کند و ${lastPlayer?.name} نفر آخر است!",
+                lastEventEn = "${picker.name} chose ${colorOption.nameEn} last.$swapNoteEn ${firstPlayer?.name} starts 1st; ${lastPlayer?.name} plays last!",
+                lastEventFa = "${picker.name} آخرین نفر (${colorOption.nameFa}) را انتخاب کرد.$swapNoteFa ${firstPlayer?.name} بازی را شروع می‌کند و ${lastPlayer?.name} نفر آخر است!",
             ),
         )
     }
@@ -456,9 +530,15 @@ object GamePreparationEngine {
             val bot = state.seatById(activeId)?.takeIf { it.isBot && it.chosenColorIndex == null }
                 ?: return null
             val available = state.availableColors()
-            // Keep the bot's initial lobby color when still free; otherwise take the first
-            // unclaimed palette color deterministically so the live map never randomly jumps.
+            // Keep the bot's initial lobby color when still free; otherwise prefer a color not
+            // currently held by another waiting commander so fewer colors are displaced, and
+            // finally fall back to the first unclaimed palette color deterministically.
+            val heldByWaiting = state.seats
+                .filter { it.chosenColorIndex == null && it.seatId != bot.seatId }
+                .map { it.initialColorIndex }
+                .toSet()
             val preferred = available.firstOrNull { it.colorIndex == bot.initialColorIndex }
+                ?: available.firstOrNull { it.colorIndex !in heldByWaiting }
                 ?: available.firstOrNull()
                 ?: return null
             GamePreparationAction(

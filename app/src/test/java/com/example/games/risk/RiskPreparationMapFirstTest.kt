@@ -214,7 +214,7 @@ class RiskPreparationMapFirstTest {
     }
 
     @Test
-    fun colorDraftNeverCollidesOrRandomizesDisplacedBotColorsOnLiveBoard() {
+    fun colorDraftLocksChosenColorAndDoesNotRecolorWaitingSeatsEarly() {
         val mixedSeats = listOf(
             LobbySeat(id = "p1", name = "Human", colorIndex = 0, ready = true, host = true, isBot = false),
             LobbySeat(id = "p2", name = "Bot 1", colorIndex = 1, ready = true, host = false, isBot = true),
@@ -225,37 +225,42 @@ class RiskPreparationMapFirstTest {
             mode = GameMode.PASS_AND_PLAY,
             random = Random(31),
         )
+        val ownershipBefore = board.territories.mapValues { it.value.ownerId }
         var prep = com.example.core.preparation.GamePreparationEngine.createPreparation(
             gameId = com.example.core.registry.GameCatalog.RISK_ID,
             mode = GameMode.PASS_AND_PLAY.name,
             seats = mixedSeats,
         )
-        // Human rolls highest and picks Bot 1's initial color (Jade = 1).
+        // Human rolls highest and drafts Bot 1's lobby color (Jade = 1).
         prep = com.example.core.preparation.GamePreparationEngine.rollDie(prep, "p1", forcedRoll = 6).getOrThrow()
         prep = com.example.core.preparation.GamePreparationEngine.rollDie(prep, "p2", forcedRoll = 4).getOrThrow()
         prep = com.example.core.preparation.GamePreparationEngine.rollDie(prep, "p3", forcedRoll = 2).getOrThrow()
 
         prep = com.example.core.preparation.GamePreparationEngine.pickColor(prep, "p1", 1).getOrThrow()
         val midColors = RiskEngine.resolvePreparationBoardColors(prep, board.players)
-        // All three live board colors stay strictly unique — no duplicate Jade collision.
-        assertEquals(3, midColors.values.toSet().size)
+        // The picker becomes Jade; Bot 1 swaps immediately to the picker's old Crimson so all
+        // three team colors remain unique and stable from this moment on.
         assertEquals(1, midColors["p1"])
-        val displacedBot1Preview = midColors.getValue("p2")
+        assertEquals(0, midColors["p2"])
+        assertEquals(2, midColors["p3"])
         board = RiskEngine.applyPreparationColors(board, midColors)
+        assertEquals(ownershipBefore, board.territories.mapValues { it.value.ownerId })
 
-        // Bots finish drafting deterministically — Bot 1 locks onto its exact preview color without jumping.
+        // Bot 1 keeps its swapped Crimson on its own turn, leaving Bot 2's Cobalt (2) alone.
         val bot1Action = com.example.core.preparation.GamePreparationEngine.nextBotAction(prep, Random(999))!!
         assertEquals("p2", bot1Action.seatId)
-        assertEquals(displacedBot1Preview, bot1Action.colorIndex)
+        assertEquals(0, bot1Action.colorIndex)
         prep = com.example.core.preparation.GamePreparationEngine.applyAction(prep, bot1Action).getOrThrow()
         val bot2Action = com.example.core.preparation.GamePreparationEngine.nextBotAction(prep, Random(999))!!
+        assertEquals("p3", bot2Action.seatId)
+        assertEquals(2, bot2Action.colorIndex)
         prep = com.example.core.preparation.GamePreparationEngine.applyAction(prep, bot2Action).getOrThrow()
 
         val finalSeats = com.example.core.preparation.GamePreparationEngine.buildFinalOrderedSeats(prep)
         val finalized = RiskEngine.applyPreparedTurnOrder(board, finalSeats)
 
         assertEquals(1, finalized.playerById("p1")!!.colorIndex)
-        assertEquals(displacedBot1Preview, finalized.playerById("p2")!!.colorIndex)
+        assertEquals(0, finalized.playerById("p2")!!.colorIndex)
         assertEquals(2, finalized.playerById("p3")!!.colorIndex)
         assertEquals(3, finalized.players.map { it.colorIndex }.toSet().size)
     }
