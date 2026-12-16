@@ -97,15 +97,15 @@ class RiskWorldMapCanvasTest {
 
         composeTestRule.waitForIdle()
 
-        // Canvas, continent ribbon, floating map layers button, faction legend, and zoom controls render cleanly
+        // Canvas, floating map layers button, faction legend, and zoom controls render cleanly
         composeTestRule.onNodeWithTag("risk_world_map_canvas").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("risk_continent_jump_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("risk_continent_jump_bar").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("risk_jump_${RiskContinent.NORTH_AMERICA.id}").assertDoesNotExist()
         composeTestRule.onNodeWithTag("risk_map_options_fab").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_map_options_popover").assertDoesNotExist()
         composeTestRule.onNodeWithTag("risk_map_faction_legend").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_map_zoom_in").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_map_zoom_out").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("risk_jump_${RiskContinent.NORTH_AMERICA.id}").assertIsDisplayed()
 
         // Open floating Map Options popover and toggle Territory Flags cleanly
         composeTestRule.onNodeWithTag("risk_map_options_fab").performClick()
@@ -132,11 +132,6 @@ class RiskWorldMapCanvasTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("risk_world_map_canvas").assertIsDisplayed()
         composeTestRule.onNodeWithTag("risk_map_faction_legend").assertIsDisplayed()
-
-        // Quick Continent Jump focuses Europe and brings up the mini-map radar
-        composeTestRule.onNodeWithTag("risk_jump_${RiskContinent.EUROPE.id}").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("risk_minimap_indicator").assertIsDisplayed()
     }
 
     @Test

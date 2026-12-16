@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -160,6 +161,7 @@ fun RiskMatchWorkspaceScreen(
     onToggleBattleLog: () -> Unit,
     onToggleMapAutoZoom: () -> Unit = {},
     onToggleOtherPlayersDiceRolls: () -> Unit = {},
+    onToggleMapFlagsLayer: () -> Unit = {},
     onRevealPrivacyCurtain: () -> Unit,
     onClearSelection: () -> Unit,
     onSendRoomChat: (String) -> Unit,
@@ -428,6 +430,8 @@ fun RiskMatchWorkspaceScreen(
                         onToggleAutoZoom = onToggleMapAutoZoom,
                         showOtherPlayersDiceRolls = uiState.showOtherPlayersDiceRolls,
                         onToggleOtherPlayersDiceRolls = onToggleOtherPlayersDiceRolls,
+                        showOwnerFlagsLayer = uiState.showOwnerFlagsLayer,
+                        onToggleOwnerFlagsLayer = onToggleMapFlagsLayer,
                         onTerritoryTapped = onTerritoryTapped,
                         highlightPlayerId = hudViewingPlayer?.id,
                         modifier = Modifier.fillMaxSize(),
@@ -576,6 +580,7 @@ fun RiskMatchWorkspaceScreen(
                             shadowElevation = 6.dp,
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
+                                .offset(y = (-56).dp)
                                 .displayCutoutPadding()
                                 .navigationBarsPadding()
                                 .testTag("risk_dock_expand_btn"),

@@ -41,6 +41,9 @@ class UserPreferencesStore(private val context: Context) {
         private val KEY_SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
         private val KEY_THEME_MODE = stringPreferencesKey("app_theme_mode")
         private val KEY_DOW_ANIMATIONS_ENABLED = booleanPreferencesKey("dow_animations_enabled")
+        private val KEY_RISK_MAP_AUTO_ZOOM_ENABLED = booleanPreferencesKey("risk_map_auto_zoom_enabled")
+        private val KEY_RISK_MAP_RIVAL_DICE_ENABLED = booleanPreferencesKey("risk_map_rival_dice_enabled")
+        private val KEY_RISK_MAP_OWNER_FLAGS_ENABLED = booleanPreferencesKey("risk_map_owner_flags_enabled")
 
         // Local Achievement Tracker keys
         private val KEY_ACHIEVEMENTS_UNLOCKED = stringSetPreferencesKey("achievements_unlocked_ids")
@@ -139,6 +142,18 @@ class UserPreferencesStore(private val context: Context) {
 
     val dowAnimationsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_DOW_ANIMATIONS_ENABLED] ?: true
+    }
+
+    val riskMapAutoZoomEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_RISK_MAP_AUTO_ZOOM_ENABLED] ?: true
+    }
+
+    val riskShowOtherPlayersDiceRolls: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_RISK_MAP_RIVAL_DICE_ENABLED] ?: true
+    }
+
+    val riskShowOwnerFlagsLayer: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_RISK_MAP_OWNER_FLAGS_ENABLED] ?: true
     }
 
     val achievementState: Flow<LocalAchievementState> = context.dataStore.data.map { prefs ->
@@ -275,6 +290,24 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun saveDowAnimationsEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_DOW_ANIMATIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveRiskMapAutoZoomEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_RISK_MAP_AUTO_ZOOM_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveRiskShowOtherPlayersDiceRolls(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_RISK_MAP_RIVAL_DICE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveRiskShowOwnerFlagsLayer(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_RISK_MAP_OWNER_FLAGS_ENABLED] = enabled
         }
     }
 

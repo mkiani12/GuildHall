@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -131,6 +132,7 @@ data class RiskUiState(
     val activeEnemyTurnCharges: Map<String, Int> = emptyMap(),
     val mapAutoZoomEnabled: Boolean = true,
     val showOtherPlayersDiceRolls: Boolean = true,
+    val showOwnerFlagsLayer: Boolean = true,
     val isBotThinking: Boolean = false,
     val bannerMessage: String? = null,
     val savedLocalMatch: SavedLocalMatchSummary? = null,
@@ -201,10 +203,20 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             val savedSummary = withContext(Dispatchers.IO) {
                 matchStore.loadLocalMatchSummary(GameCatalog.RISK_ID)
             }
+            val savedMapOptions = withContext(Dispatchers.IO) {
+                Triple(
+                    prefs.riskMapAutoZoomEnabled.first(),
+                    prefs.riskShowOtherPlayersDiceRolls.first(),
+                    prefs.riskShowOwnerFlagsLayer.first(),
+                )
+            }
             _uiState.update { current ->
                 current.copy(
                     localPlayerId = if (current.gameState == null) persistentId else current.localPlayerId,
                     savedLocalMatch = current.savedLocalMatch ?: savedSummary,
+                    mapAutoZoomEnabled = savedMapOptions.first,
+                    showOtherPlayersDiceRolls = savedMapOptions.second,
+                    showOwnerFlagsLayer = savedMapOptions.third,
                 )
             }
         }
@@ -1960,12 +1972,23 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     fun toggleMapAutoZoom() {
         playSfx(BoardSfx.BUTTON_CLICK)
-        _uiState.update { it.copy(mapAutoZoomEnabled = !it.mapAutoZoomEnabled) }
+        val next = !_uiState.value.mapAutoZoomEnabled
+        _uiState.update { it.copy(mapAutoZoomEnabled = next) }
+        viewModelScope.launch { prefs.saveRiskMapAutoZoomEnabled(next) }
     }
 
     fun toggleShowOtherPlayersDiceRolls() {
         playSfx(BoardSfx.BUTTON_CLICK)
-        _uiState.update { it.copy(showOtherPlayersDiceRolls = !it.showOtherPlayersDiceRolls) }
+        val next = !_uiState.value.showOtherPlayersDiceRolls
+        _uiState.update { it.copy(showOtherPlayersDiceRolls = next) }
+        viewModelScope.launch { prefs.saveRiskShowOtherPlayersDiceRolls(next) }
+    }
+
+    fun toggleShowOwnerFlagsLayer() {
+        playSfx(BoardSfx.BUTTON_CLICK)
+        val next = !_uiState.value.showOwnerFlagsLayer
+        _uiState.update { it.copy(showOwnerFlagsLayer = next) }
+        viewModelScope.launch { prefs.saveRiskShowOwnerFlagsLayer(next) }
     }
 
     fun setCommandersSheetOpen(open: Boolean) {

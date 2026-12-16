@@ -1985,6 +1985,7 @@ fun GuildHallApp(
                             onToggleBattleLog = riskViewModel::toggleBattleLogExpanded,
                             onToggleMapAutoZoom = riskViewModel::toggleMapAutoZoom,
                             onToggleOtherPlayersDiceRolls = riskViewModel::toggleShowOtherPlayersDiceRolls,
+                            onToggleMapFlagsLayer = riskViewModel::toggleShowOwnerFlagsLayer,
                             onSetCommandersSheetOpen = riskViewModel::setCommandersSheetOpen,
                             onKickPlayerToBot = riskViewModel::kickPlayerAndReplaceWithBot,
                             onReclaimLocalSeat = riskViewModel::reclaimLocalSeat,

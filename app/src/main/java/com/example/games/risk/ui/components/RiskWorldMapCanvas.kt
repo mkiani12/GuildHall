@@ -130,7 +130,7 @@ import kotlin.math.sin
  * Pure, testable pan/zoom/projection math for the 1000x540 classic 42-territory Risk world map.
  */
 object RiskMapViewportMath {
-    const val MIN_SCALE = 1.0f
+    const val MIN_SCALE = 0.7f
     const val MAX_SCALE = 3.5f
 
     data class BaseTransform(
@@ -478,21 +478,12 @@ object RiskBattleFxDetector {
             progress < COMPLETE_PROGRESS
 }
 
-private val ContinentFocusCenters = mapOf(
-    RiskContinent.NORTH_AMERICA to MapPoint(195f, 170f),
-    RiskContinent.SOUTH_AMERICA to MapPoint(260f, 410f),
-    RiskContinent.EUROPE to MapPoint(485f, 165f),
-    RiskContinent.AFRICA to MapPoint(530f, 365f),
-    RiskContinent.ASIA to MapPoint(755f, 195f),
-    RiskContinent.AUSTRALIA to MapPoint(865f, 445f),
-)
-
 /**
  * Classic Vintage Risk Parchment Tabletop World Map in Jetpack Compose.
  * Features:
  * - Authentic multi-vertex real-world 42-territory coastlines with shallow-water bathymetry,
  *   aged parchment sea-chart aesthetics, 16-point compass rose, rhumb lines, and tabletop brass frame
- * - Focal-point pinch-to-zoom (1.0x–3.5x), smooth pan, double-tap focus, and Continent Quick-Jump bar
+ * - Focal-point pinch-to-zoom (0.7x–3.5x), smooth pan, and double-tap focus
  * - Live On-Map Attack & Defense Animations (curved cannonball salvo arcs, muzzle flash, defender
  *   cobalt shield deflection ripple, impact shockwave, rising -N casualty markers, conquest starburst)
  * - Native bundled Persian (Changa/Baloo Bhaijaan 2) and English typography on Canvas
@@ -514,6 +505,8 @@ fun RiskWorldMapCanvas(
     onToggleAutoZoom: (() -> Unit)? = null,
     showOtherPlayersDiceRolls: Boolean = true,
     onToggleOtherPlayersDiceRolls: (() -> Unit)? = null,
+    showOwnerFlagsLayer: Boolean = true,
+    onToggleOwnerFlagsLayer: (() -> Unit)? = null,
     highlightPlayerId: String? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -636,7 +629,8 @@ fun RiskWorldMapCanvas(
     val stagedReinforceTotals = remember(state.turnReinforcements) {
         state.turnReinforcements.groupBy { it.territoryId }.mapValues { (_, list) -> list.sumOf { it.count } }
     }
-    var showOwnerFlagsLayer by rememberSaveable { mutableStateOf(true) }
+    var localShowOwnerFlagsLayer by rememberSaveable { mutableStateOf(showOwnerFlagsLayer) }
+    val isOwnerFlagsOn = if (onToggleOwnerFlagsLayer != null) showOwnerFlagsLayer else localShowOwnerFlagsLayer
 
     val needsPulse = validAttackTargets.isNotEmpty() ||
         validFortifyTargets.isNotEmpty() ||
@@ -1327,7 +1321,7 @@ fun RiskWorldMapCanvas(
                 }
 
                 // Owner Flag Pennant anchored cleanly at 2:30 right of the troop medallion (zero overlap with 12:00 Crown)
-                if (showOwnerFlagsLayer && owner != null) {
+                if (isOwnerFlagsOn && owner != null) {
                     drawOwnerFlagPennant(
                         anchor = RiskMapBadgeLayout.ownerFlagAnchor(center, r),
                         scale = (effectiveScale * 0.94f).coerceIn(0.68f, 1.50f),
@@ -1468,7 +1462,7 @@ fun RiskWorldMapCanvas(
             }
         }
 
-        // TOP UNIFIED OVERLAY ROW (Mathematically zero-overlap between Continent Chips and Flags Toggle!)
+        // TOP-LEFT OVERLAY: Bold Enemy Territory Charge / Fortify Callout Strip
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -1476,64 +1470,6 @@ fun RiskWorldMapCanvas(
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                // Horizontally scrollable Continent Quick-Jump Chips
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState())
-                        .testTag("risk_continent_jump_bar"),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RiskContinent.entries.forEach { continent ->
-                        val shortCode = when (continent) {
-                            RiskContinent.NORTH_AMERICA -> if (strings.isPersian) "ش.آمریکا" else "NA"
-                            RiskContinent.SOUTH_AMERICA -> if (strings.isPersian) "ج.آمریکا" else "SA"
-                            RiskContinent.EUROPE -> if (strings.isPersian) "اروپا" else "EU"
-                            RiskContinent.AFRICA -> if (strings.isPersian) "آفریقا" else "AF"
-                            RiskContinent.ASIA -> if (strings.isPersian) "آسیا" else "AS"
-                            RiskContinent.AUSTRALIA -> if (strings.isPersian) "استرالیا" else "AU"
-                        }
-                        Surface(
-                            onClick = {
-                                haptics.cardTap()
-                                ContinentFocusCenters[continent]?.let { focusOnMapPoint(it, targetScale = 2.1f) }
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            color = MahoganyInk.copy(alpha = 0.84f),
-                            border = BorderStroke(1.dp, Color(continent.tintHex).copy(alpha = 0.9f)),
-                            modifier = Modifier.testTag("risk_jump_${continent.id}"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .background(Color(continent.tintHex), CircleShape),
-                                )
-                                Text(
-                                    text = "$shortCode +${strings.digits(continent.bonusArmies)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = IvoryCardSurface,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             // Bold Enemy Territory Charge / Fortify Callout Strip
             val isBattleFxRunning = activeBattleAnimation != null &&
                 renderedBattleEvent?.eventId == activeBattleAnimation.eventId &&
@@ -1604,70 +1540,6 @@ fun RiskWorldMapCanvas(
                 }
             }
 
-            // Inspected / Focused Territory Pill (placed safely below the unified top bar)
-            val focusId = effectiveTargetId ?: effectiveOriginId ?: lastConqueredTerritoryId
-            if (focusId != null) {
-                val def = RiskWorldAtlas.byId[focusId]
-                val tState = state.territories[focusId]
-                val owner = state.playerById(tState?.ownerId)
-                if (def != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MahoganyInk.copy(alpha = 0.90f),
-                        border = BorderStroke(1.dp, BurnishedGold),
-                        modifier = Modifier.widthIn(max = 260.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .background(
-                                        color = owner?.let { riskFactionColor(it.colorIndex) } ?: BurnishedGold,
-                                        shape = CircleShape,
-                                    )
-                            )
-                            Column {
-                                val landmarkSuffix = if (state.isRevisedMode()) {
-                                    buildList {
-                                        if (state.isAnyCapital(focusId)) add("👑 ${strings.capitalBadgeLabel}")
-                                        if (state.isCityTerritory(focusId)) add("🏛 ${strings.cityBadgeLabel}")
-                                        state.airfieldAt(focusId)?.let { af ->
-                                            add(if (af.isMajorCommandAirfield) "✈ ${strings.majorAirfieldBadgeLabel}" else "✈ ${strings.minorAirfieldBadgeLabel}")
-                                        }
-                                    }.joinToString(" · ")
-                                } else ""
-                                Text(
-                                    text = def.name(strings.isPersian),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = IvoryCardSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "${def.continent.title(strings.isPersian)} (+${strings.digits(def.continent.bonusArmies)}) · ${strings.digits(tState?.armies ?: 0)} ${strings.armiesLabel}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = BurnishedGoldBright,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (landmarkSuffix.isNotEmpty()) {
-                                    Text(
-                                        text = landmarkSuffix,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                                        color = RiskPalette.Teal_FF90E0EF,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         // Tap-outside scrim to close the Map Options popover smoothly when open
@@ -1693,7 +1565,7 @@ fun RiskWorldMapCanvas(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val activeOptionsCount = listOf(isAutoZoomOn, showOwnerFlagsLayer, isRivalDiceOn).count { it }
+            val activeOptionsCount = listOf(isAutoZoomOn, isOwnerFlagsOn, isRivalDiceOn).count { it }
             Box {
                 Surface(
                     onClick = {
@@ -1769,7 +1641,7 @@ fun RiskWorldMapCanvas(
                     },
                     modifier = Modifier.testTag("risk_minimap_indicator"),
                 )
-            } else if (showOwnerFlagsLayer) {
+            } else if (isOwnerFlagsOn) {
                 RiskFactionForceLegend(
                     state = state,
                     strings = strings,
@@ -1788,12 +1660,12 @@ fun RiskWorldMapCanvas(
                 .align(Alignment.BottomStart)
                 .padding(start = 8.dp, bottom = 60.dp, top = 6.dp, end = 64.dp),
         ) {
-            val isViewTransformed = scale > 1.02f || panOffset != Offset.Zero
+            val isViewTransformed = scale > 1.02f || scale < 0.98f || panOffset != Offset.Zero
             val currentZoomPct = (scale * 100f).roundToInt()
             RiskMapOptionsPopover(
                 strings = strings,
                 isAutoZoomOn = isAutoZoomOn,
-                showOwnerFlagsLayer = showOwnerFlagsLayer,
+                showOwnerFlagsLayer = isOwnerFlagsOn,
                 isRivalDiceOn = isRivalDiceOn,
                 isViewTransformed = isViewTransformed,
                 currentZoomPct = currentZoomPct,
@@ -1807,7 +1679,11 @@ fun RiskWorldMapCanvas(
                 },
                 onToggleFlags = {
                     haptics.cardTap()
-                    showOwnerFlagsLayer = !showOwnerFlagsLayer
+                    if (onToggleOwnerFlagsLayer != null) {
+                        onToggleOwnerFlagsLayer()
+                    } else {
+                        localShowOwnerFlagsLayer = !localShowOwnerFlagsLayer
+                    }
                 },
                 onToggleRivalDice = {
                     haptics.cardTap()
@@ -1869,7 +1745,7 @@ fun RiskWorldMapCanvas(
                     animateCameraTo(next, if (next <= 1.05f) Offset.Zero else panOffset)
                 },
             )
-            if (scale > 1.02f || panOffset != Offset.Zero) {
+            if (scale > 1.02f || scale < 0.98f || panOffset != Offset.Zero) {
                 MapZoomButton(
                     icon = Icons.Default.CenterFocusStrong,
                     contentDescription = strings.zoomResetLabel,
